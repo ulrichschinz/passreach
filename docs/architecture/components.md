@@ -169,11 +169,10 @@ workspace lints (no `unwrap`/`expect`/`panic` outside tests, ADR 0002).
 | | |
 |---|---|
 | Purpose | The sync server for the `/v1` API of `spec/api.md` |
-| How it is built | The request pipeline and endpoint logic are the F-05 mock's (`tools/mock-server`, used as a library). `passreachd` plugs in a real composite server identity key, real client-signature checks (`pr-account` chain verification, device login signature, commit signatures), OS randomness for tokens and nonces, and persistence (after every non-GET request the durable state is written as one CBOR snapshot into `DIR/passreachd.sqlite3`, WAL, `synchronous=FULL`, mode 0600) |
-| Command line | `passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control]`; listens on `127.0.0.1:8787` by default and refuses non-loopback addresses |
-| Not in the alpha | pairing and blobs are served from memory and not persisted; no Unix socket, no TLS, no admin, no standby, no Tailscale integration; the server key is stored unencrypted |
+| How it is built | The request pipeline and endpoint logic are the F-05 mock's (`tools/mock-server`, used as a library). `passreachd` plugs in a real composite server identity key, real client-signature checks (`pr-account` chain verification, device login signature, commit signatures), OS randomness for tokens and nonces, and persistence (before a change is answered the durable state is written as one CBOR snapshot into `DIR/passreachd.sqlite3`, WAL, `synchronous=FULL`, mode 0600) |
+| Command line | `passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--trusted-proxy] [--no-rate-limits]`; listens on `127.0.0.1:8787` by default and refuses non-loopback addresses |
+| Not in the alpha | no Unix socket, no TLS (`tailscale serve` in front, `--trusted-proxy`), no standby; unfinished attachment uploads are kept in memory only |
 | State | **alpha** (sprint package on top of F-05; covers parts of S-01 to S-08) |
-| Note | The module comment in `src/main.rs` and the `--listen` error message still say client signatures are not verified; `src/verify.rs` and the README show that they are. The comment is stale |
 
 ### pr-admin (`passreach-admin`) — AGPL-3.0-or-later
 
@@ -242,11 +241,8 @@ stop-gaps until these crates exist.
 A set of held-back test pages (T-03b) lives on a separate branch on purpose
 and must never reach `main`; `just no-heldback` guards that.
 
-State of the contract suite against the real server: on 2026-12-14,
-`just contract http://127.0.0.1:<port>` against `passreachd --test-control`
-ran 166 tests: 158 passed, 8 failed (two of the failures need the mock's own
-test signature and are reported as skipped by the harness). Making
-`passreachd` pass the whole suite is open work.
+State of the contract suite against the real server: see
+[building-and-testing](building-and-testing.md#contract-tests-against-a-real-server).
 
 ## Specification (`spec/`)
 

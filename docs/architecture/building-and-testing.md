@@ -86,7 +86,8 @@ until Ctrl-C. Options:
 | `--new-invite` | create one invitation (good for exactly one account) and print it |
 | `--no-rate-limits` | tests only; not needed: `passreach unlock` keeps a session for read commands |
 | `--seed-key FILE` | wrap the server seed with the 32-byte key in `FILE` (or a systemd credential) |
-| `--test-control` | contract tests only: opens the mock's `/mock/*` control endpoints and accepts placeholder client signatures. **Never with real data** |
+| `--trusted-proxy` | take the client address from the last entry of `X-Forwarded-For` (behind `tailscale serve`) |
+| `--test-control` | only in a build with `--features test-control` (never a release): opens the mock's `/mock/*` control endpoints and accepts placeholder client signatures; it needs a data directory of its own (ADR 0739) |
 
 Create an account and use it (each command asks for the master password;
 `shell` stays unlocked between commands):
@@ -266,14 +267,14 @@ sigils.
 ## Contract tests against a real server
 
 ```sh
-./target/release/passreachd --data ./tmp/contract --port 8799 --test-control
+cargo build --release -p pr-server --features test-control
+./target/release/passreachd --data ./tmp/contract --port 8799 --test-control --no-rate-limits
 just contract http://127.0.0.1:8799
 ```
 
 The suite resets the server through `/mock/*` before each test. On
-2026-12-14 this ran 166 tests against `passreachd`: 158 passed, 8 failed (two
-of them need the mock's test signature and count as skipped). The server is
-not yet contract-clean; fixing that is open work. A skipped test fails the
+2026-12-22 this ran 167 tests against `passreachd`: 165 passed, and the two
+that need the mock's test signature were skipped. A skipped test fails the
 run unless `PASSREACH_CONTRACT_ALLOW_SKIP=1` is set.
 
 ## CI

@@ -27,6 +27,7 @@ enum Fault {
     GarbageHeader,
     OtherKeySigns,
     Unsigned503,
+    Unsigned429,
     RateLimited,
 }
 
@@ -123,6 +124,15 @@ impl Http for FakeServer {
                 return Box::pin(async {
                     Ok(HttpResp {
                         status: 503,
+                        body: b"ignored".to_vec(),
+                        server_sig: None,
+                    })
+                });
+            }
+            Fault::Unsigned429 => {
+                return Box::pin(async {
+                    Ok(HttpResp {
+                        status: 429,
                         body: b"ignored".to_vec(),
                         server_sig: None,
                     })
@@ -243,6 +253,14 @@ fn unsigned_503_only_without_authorization() {
     );
     api.set_token([1; 32]);
     assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+}
+
+/// Only `503` may come unsigned (spec/api.md §1.3); anyone in between could
+/// send a `429` to hold the client off.
+#[test]
+fn an_unsigned_rate_limit_is_a_mismatch() {
+    let (api, _srv, _) = setup(Fault::Unsigned429);
+    assert!(is_mismatch(block_on(api.server_info())));
 }
 
 /// A rate-limited first contact is reported as the limit, not as an

@@ -3,7 +3,11 @@
 
 //! Pairing mailbox: `POST /v1/pairing`, `PUT …/hello`, `GET …`, `PUT …/payload`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
 use pr_mock_server::cbor::Value;
+use pr_mock_server::{Config, MockServer, StateStore};
 
 use crate::fixtures::{Account, Ids, b, hexs, login};
 use crate::harness::{Cap, Env};
@@ -578,4 +582,68 @@ async fn confirm_on_unknown_or_expired_mailboxes() {
         .ok_empty();
     let r = anon.get(&format!("/v1/pairing/{pid}")).await;
     assert_eq!(r.body, vb("PairingStatusResponse", "confirmed"));
+}
+
+/// Keeps the stored state in memory; refuses to store while `broken`.
+#[derive(Debug, Default)]
+struct Kept {
+    state: Mutex<Option<Vec<u8>>>,
+    broken: AtomicBool,
+}
+
+impl StateStore for Kept {
+    fn save(&self, snapshot: &[u8]) -> Result<(), String> {
+        if self.broken.load(Ordering::SeqCst) {
+            return Err("broken".to_owned());
+        }
+        *self.state.lock().unwrap() = Some(snapshot.to_vec());
+        Ok(())
+    }
+    fn load(&self) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.state.lock().unwrap().clone())
+    }
+}
+
+/// A hand-over is delivered once, across a restart too: that it is gone is
+/// stored before it is delivered (ADR 0735). If that cannot be stored it is
+/// not delivered, and the next request gets it.
+#[tokio::test]
+async fn a_delivered_handover_stays_delivered_after_a_restart() {
+    let kept = Arc::new(Kept::default());
+    // In this process: the test holds the storage.
+    let start = async || {
+        let config = Config {
+            persist: Some(kept.clone()),
+            initial_snapshot: kept.load().unwrap(),
+            ..Config::default()
+        };
+        Env::with_mock(MockServer::start(config).await.unwrap()).await
+    };
+    let env = start().await;
+    let s = Sample::create(&env).await;
+    let mailbox = format!("/v1/pairing/{}", pairing_id());
+    s.client
+        .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
+        .await
+        .ok_empty();
+    let anon = env.client();
+    let hello = vb("PairingHello", "basic");
+    anon.put(&format!("{mailbox}/hello"), &hello)
+        .await
+        .ok_empty();
+    let handover = vb("PairingHandover", "basic");
+    s.client
+        .put(&format!("{mailbox}/payload"), &handover)
+        .await
+        .ok_empty();
+
+    kept.broken.store(true, Ordering::SeqCst);
+    anon.get(&mailbox).await.err("Unavailable");
+    kept.broken.store(false, Ordering::SeqCst);
+    let r = anon.get(&mailbox).await;
+    assert_eq!(r.body, vb("PairingStatusResponse", "complete"));
+
+    // What is stored now is all that a killed server comes back with.
+    let env = start().await;
+    env.client().get(&mailbox).await.err("NotFound");
 }

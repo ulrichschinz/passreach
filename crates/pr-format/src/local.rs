@@ -56,6 +56,38 @@ closed_array! {
     }
 }
 
+text_enum! {
+    /// Fourth element of `ServerSeedHeader`.
+    pub enum ServerSeedPurpose {
+        /// The server's signing seed.
+        ServerSeed = "server-seed",
+    }
+}
+
+closed_array! {
+    /// AAD of the server's sealed signing seed (SCR-13, ADR 0694).
+    pub struct ServerSeedHeader: "local-sealed" {
+        /// `H("passreachd/server-seed")`.
+        pub id: Hash32,
+        /// Purpose.
+        pub purpose: ServerSeedPurpose,
+    }
+}
+
+closed_array! {
+    /// AAD of one chunk of a server backup (SCR-13, ADR 0736).
+    pub struct ServerBackupChunkHeader: "server-backup" {
+        /// The server the backup is of.
+        pub server_id: Hash32,
+        /// Random for every backup.
+        pub backup_id: Id16,
+        /// 0-based chunk number.
+        pub index: u64,
+        /// `true` only for the last chunk.
+        pub last: bool,
+    }
+}
+
 closed_array! {
     /// A locally sealed blob.
     pub struct LocalSealed: "local-sealed" {

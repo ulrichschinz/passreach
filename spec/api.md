@@ -139,8 +139,11 @@ says for challenges). Clients do not rely on the last second: they renew a sessi
 | `POST /v1/pairing` | 10/hour (ADR 0115) | device |
 | Failed token authentication (SCR-03 fix round 2) | 30 failures/min | source; refuses only requests whose token fails authentication |
 
-**Source** = peer address. With `trusted_proxy = "tailscale-serve"` and a connection over
-the Unix socket it is taken from `X-Forwarded-For`; otherwise that header is ignored.
+**Source** = peer address. If the operator declares a trusted proxy
+(`passreachd --trusted-proxy`) and the connection comes from a loopback address, it is the
+**last** entry of the last `X-Forwarded-For` field, the one the proxy itself added; if that
+is missing or no IP address, the peer address. In every other case the header is ignored
+(SCR-13).
 Exceeding a limit → `429 RateLimited` with `Retry-After`. Every request counts toward its
 limits, whatever its response, refused requests included. **Window and `Retry-After`
 (SCR-08, ADR 0127):** every limit is a sliding window of its length (60 s, or 3600 s for
@@ -757,7 +760,8 @@ Events are hints; the client fetches and verifies.
 **`GET /v1/audit?after=<id>`** — auth: Token
 → `AuditResponse {1: [AuditEvent {1: id (ascending), 2: device_id | null, 3: kind (text),
 4: source (text | null), 5: time}] ≤ 500}`. Kinds: `auth.device.ok`, `auth.device.fail`,
-`auth.emergency_kit.ok`, `auth.emergency_kit.fail`, `chain.append`, `envelope.update`,
+`auth.emergency_kit.ok`, `auth.emergency_kit.fail`, `auth.identity.ok`,
+`auth.identity.fail` (SCR-13), `chain.append`, `envelope.update`,
 `rekey`, `pairing.create`, `session.logout`, `reanchor` (client-reported), `quota.exceeded`.
 **Paging (SCR-03):** `after` is an event id, exclusive; without it the listing starts at
 the oldest retained event; ids are unique and strictly ascending (vector rule

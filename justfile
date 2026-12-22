@@ -143,6 +143,13 @@ test:
     cargo nextest run --workspace --all-features --locked
     cargo test --workspace --all-features --locked --doc
 
+# The server as it is released, without the feature `test-control` that
+# --all-features turns on (ADR 0739): it must not answer /mock/*.
+test-release-server:
+    cargo nextest run -p pr-server -p pr-admin --locked
+    cargo build -p pr-server -p pr-cli -p pr-admin --locked
+    ! grep -q /mock/reset "${CARGO_TARGET_DIR:-target}/debug/passreachd"
+
 # Linux with systemd only (not part of `ci`): runs deploy/systemd/* as
 # transient user units against a release passreachd (no root, no system
 # changes); see deploy/README.md.
@@ -539,7 +546,7 @@ red-probe base="main":
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test test-release-server contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
 
 # Refreshes the bundled Public Suffix List of pr-match (C-08) from its only

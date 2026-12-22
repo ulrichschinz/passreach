@@ -47,22 +47,21 @@ contains a value, it is written in angle brackets, for example `<host>`.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control] [--seed-key FILE]` | `--help` was given | (exit status 2 by design) |
+| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--trusted-proxy] [--no-rate-limits] [--no-request-log] [--seed-key FILE]` | `--help` was given | (exit status 2 by design) |
 | `--data is required` | no data directory given | add `--data DIR` |
 | `unknown argument <arg>` | a misspelled or unknown option | check the options in [chapter 3](03-server.md#options) |
 | `<option> needs a value` | `--data`, `--port` or `--listen` at the end without value | give the value |
 | `--port: invalid digit found in string`, `--port: number too large to fit in target type` | the port is not a number from 1 to 65535 | give a valid port |
 | `--listen: invalid socket address syntax` | the address is not `IP:port` | for example `127.0.0.1:8787` or `[::1]:8787` |
-| `--listen <addr>: the alpha listens on loopback only (no TLS, client signatures not yet verified)` | a non-loopback address such as `0.0.0.0` | use `127.0.0.1` or `::1`; the alpha must not be exposed to a network |
+| `--listen <addr>: passreachd listens on loopback only (…)` | a non-loopback address such as `0.0.0.0` | use `127.0.0.1` or `::1`; the alpha must not be exposed to a network |
 | `passreachd: cannot start: Address already in use (os error 48)` (the number differs on Linux) | another program, or another `passreachd`, uses the port | stop it or use `--port` |
 | `passreachd: <dir>: <reason>` or `passreachd: sqlite: <reason>` | the data directory cannot be created or the database cannot be opened | check the path and permissions; check that no second server uses the same directory |
 | `passreachd: stored server key has the wrong length`, `passreachd: server key: …` | the database is damaged or from an incompatible version | restore a backup |
 | `passreachd: database schema <n> is newer than this passreachd (<m>)` | the data directory was used by a newer version | start the newer version again, or restore the backup made before the upgrade |
 | `passreachd: the database is not a passreachd database` | `--data` points at a directory whose `passreachd.sqlite3` belongs to something else | check the path; the file is left unchanged |
-| `passreachd: cannot persist state: <reason>` | writing the state to SQLite failed (disk full, permissions) | free disk space, check permissions; the last change may not be saved |
+| `cannot store the state: <reason>` | writing the state to SQLite failed (disk full, permissions) | free disk space, check permissions; nothing was confirmed that was not saved, and the clients send the change again |
 | `passreachd: signing failed: …` | the server could not sign a response; clients will reject it | restart; report it if it repeats |
 | `passreachd: the OS random generator failed; stopping` | no randomness from the operating system | the server aborts on purpose; check the system |
-| `WARNING    --test-control: /mock/* control endpoints are open; contract tests only, never real data` | started with `--test-control` | stop it and start without that flag |
 
 ## CLI: starting and arguments
 

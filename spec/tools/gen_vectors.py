@@ -1020,6 +1020,18 @@ add("ExportFile", "local", [("basic", "one 4096-byte padded payload", EXPORT_FIL
     ("sealed-is-bytes", "sealed is a bare byte string", "cddl", put(EXPORT_FILE, [4], b"\x00" * 64)),
     ("too-many-iterations", "t above 16", "cddl", put(EXPORT_FILE, [2, 2], 17)),
 ])
+SERVER_SEED_HEADER = [0, "local-sealed", H(b"passreachd/server-seed"), "server-seed"]
+add("ServerSeedHeader", "local", [("basic", "AAD of the server's sealed signing seed", SERVER_SEED_HEADER)], [
+    ("client-purpose", "a purpose of LocalSealedHeader", "cddl", put(SERVER_SEED_HEADER, [3], "device-keys")),
+    ("account-id", "a 16-byte account id instead of the hash", "cddl", put(SERVER_SEED_HEADER, [2], AID)),
+])
+BACKUP_CHUNK = [0, "server-backup", R("server-id", 32), R("backup-id", 16), 0, False]
+add("ServerBackupChunkHeader", "local", [("first", "chunk 0 of several", BACKUP_CHUNK),
+                                         ("last", "the final chunk 300", put(put(BACKUP_CHUNK, [4], 300), [5], True))], [
+    ("final-as-int", "final flag is the integer 1 instead of true", "cddl", put(BACKUP_CHUNK, [5], 1)),
+    ("negative-index", "chunk index -1", "cddl", put(BACKUP_CHUNK, [4], -1)),
+    ("short-backup-id", "backup_id is 8 bytes", "cddl", put(BACKUP_CHUNK, [3], bytes(8))),
+])
 DEVICE_KEYS = [0, "device-keys", DID, P("key", "dk-sig-priv", 80), P("key", "dk-kem-priv", 32)]
 add("DeviceKeys", "local", [("basic", "seeds of DK_sig and DK_kem", DEVICE_KEYS)], [
     ("short-kem-seed", "DK_kem seed has the wrong length", "cddl", put(DEVICE_KEYS, [4], bytes(64))),

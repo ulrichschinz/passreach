@@ -97,3 +97,22 @@ RekeyPending = [
   request: bstr .size (1..9437184),  ; exact bytes of the PUT /v1/account/rekey body
   created_at: timestamp,
 ]
+
+; Files of the server itself (SCR-13); never sent to a client.
+
+; AAD of the server's signing seed in its database, sealed under the seed key
+; (a 32-byte file used for nothing else, ADR 0694). The id stands in for an
+; account id: H("passreachd/server-seed").
+ServerSeedHeader = [suite, "local-sealed", hash32, "server-seed"]
+
+; AAD of one chunk of a server backup (ADR 0736), sealed under the backup key.
+; A file is "PRDBAK2" 00, server_id, backup_id, then for index 0, 1, ...
+; commit (32) || nonce (24) || ct of 4 MiB of the database; the last chunk may
+; be shorter and is the only one with final = true.
+ServerBackupChunkHeader = [
+  suite, "server-backup",
+  server_id: hash32,
+  backup_id: bstr .size 16,        ; random for every backup
+  index: uint,
+  final: bool,
+]

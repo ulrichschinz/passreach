@@ -77,7 +77,8 @@ fn help(cmd: &[&str]) -> &'static str {
              Registers a new invitation and prints its token and the link clients take\n\
              (passreach:invite?...). The token is shown only now. Each invitation creates\n\
              one account; --for notes whom it is for (shown by invite list and accounts\n\
-             list, never sent to clients, at most 64 characters). --url is the server's\n\
+             list, never sent to clients, at most 64 characters). It expires after 7\n\
+             days, or --expires-days (1 to 3650). --url is the server's\n\
              base URL in the link (default http://127.0.0.1:8787). --seed-key is needed\n\
              if the server key is stored wrapped. Refuses while passreachd runs."
         }
@@ -97,8 +98,9 @@ fn help(cmd: &[&str]) -> &'static str {
             "usage: passreach-admin --data DIR accounts delete ID --yes\n\n\
              Deletes the account ID (or a prefix of at least 4 hex digits) with its\n\
              chain, envelopes, devices, vaults, records, attachments, sessions and\n\
-             audit events, and the invitation that created it. Freed database pages\n\
-             are overwritten. Cannot be undone (except from a backup); without --yes\n\
+             audit events, and the invitation that created it, and rewrites the\n\
+             database file without them. Older backups still hold the account.\n\
+             Cannot be undone (except from a backup); without --yes\n\
              it only shows what would be deleted. Refuses while passreachd runs."
         }
         ["accounts", "quota", ..] => {
@@ -322,17 +324,15 @@ fn run(cli: &Cli) -> Result<String, String> {
     };
     match words.as_slice() {
         ["invite", "create"] => {
-            let expires = match cli.opts.get("--expires-days") {
-                None => None,
-                Some(v) => {
-                    let days: u64 = v
-                        .parse()
-                        .ok()
-                        .filter(|d| (1..=3650).contains(d))
-                        .ok_or("--expires-days: a number of days from 1 to 3650")?;
-                    Some(unix_now() + days * 86_400)
-                }
+            let days: u64 = match cli.opts.get("--expires-days") {
+                None => 7,
+                Some(v) => v
+                    .parse()
+                    .ok()
+                    .filter(|d| (1..=3650).contains(d))
+                    .ok_or("--expires-days: a number of days from 1 to 3650")?,
             };
+            let expires = unix_now() + days * 86_400;
             let url = cli
                 .opts
                 .get("--url")
@@ -348,7 +348,7 @@ fn run(cli: &Cli) -> Result<String, String> {
             let mut token = zeroize::Zeroizing::new([0u8; 32]);
             pr_crypto::random_bytes(&mut token[..]).map_err(|e| format!("random: {e:?}"))?;
             change(&data, |d| {
-                d.add_invite_for(Some(*token), expires, note.clone());
+                d.add_invite_for(Some(*token), Some(expires), note.clone());
                 Ok(())
             })?;
             line(format!(
@@ -358,10 +358,7 @@ fn run(cli: &Cli) -> Result<String, String> {
             if let Some(n) = &note {
                 line(format!("for        {n}"));
             }
-            line(format!(
-                "expires    {}",
-                expires.map_or_else(|| "never".to_owned(), utc)
-            ));
+            line(format!("expires    {}", utc(expires)));
             line(format!("invite     {}", hex(&token[..])));
             line(format!(
                 "link       {}",
@@ -463,6 +460,20 @@ fn run(cli: &Cli) -> Result<String, String> {
             line(format!("vaults     {}", gone.vaults));
             line(format!("blobs      {blobs}"));
             line(format!("sessions   {}", gone.transient));
+            if let Err(e) = db.compact() {
+                line(format!(
+                    "warning    the database file was not rewritten and may still hold \
+                     deleted data: {e}"
+                ));
+            }
+            if !store::copies(&data).is_empty() {
+                line(format!(
+                    "note       a copy from before the last migration ({}) still holds it; \
+                     passreachd deletes that after {} days",
+                    store::copy_name(),
+                    store::COPY_KEEP.as_secs() / 86_400
+                ));
+            }
         }
         ["accounts", "export", id] => {
             let key = backup::read_key(&opt_path(cli, "--key")?)?;
@@ -475,11 +486,12 @@ fn run(cli: &Cli) -> Result<String, String> {
             let one = d.only_account(&acc)?;
             // A scratch server directory beside the live database (same
             // protection), removed again whatever happens.
-            let tmp = data.join(format!(".export-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&tmp);
+            let _lock = lock::acquire_backup(&data)?;
+            backup::remove_scratch(&data);
+            let tmp = data.join(format!("{}{}", backup::SCRATCH[1], std::process::id()));
             let res = (|| {
                 let blobs = {
-                    let src = store::Store::open(&data)?;
+                    let src = store::Store::open_read_only(&data)?;
                     let dst = store::Store::open(&tmp)?;
                     dst.save_snapshot(&one.to_snapshot())?;
                     src.copy_account_to(&dst, &acc)?

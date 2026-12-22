@@ -69,6 +69,7 @@ jobs:
       - run: just fmt-check
       - run: just lint
       - run: just test
+      - run: just test-release-server
       - run: just contract-selfcheck
       - run: just coverage
       # pr-store (C-05): test-only features stay out of production; 50 000

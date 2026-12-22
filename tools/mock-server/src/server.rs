@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -20,21 +21,21 @@ use axum::routing::{get, post, put};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use http_body::Frame;
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::cbor::{Value, decode, encode};
-use crate::domain::{Caller, Ctx, Domain, Done, Event, Limits, Settings};
+use crate::domain::{Caller, Ctx, Domain, Done, Event, Limits, Retained, Settings};
 use crate::error::{ApiError, ApiResult, code_by_name};
 use crate::parse::{Entry, Id};
 use crate::ratelimit::{Limiter, RateLimits};
 use crate::routes;
 use crate::schema;
 use crate::sign::{MockSigner, response_sig_input_hashed};
-use crate::util::{Rng, b64url, hex, unb64url, unhex, unix_now};
+use crate::util::{Rng, b64url, h, hex, log_line, unb64url, unhex, unix_now};
 
 /// Response header carrying the server signature.
 pub const SIG_HEADER: &str = "passreach-server-sig";
@@ -68,17 +69,52 @@ impl ResponseSigner for MockSigner {
     }
 }
 
-/// Receives a state snapshot ([`Domain::to_snapshot`]) after every request
-/// that may have changed the state.
-#[derive(Clone)]
-pub struct PersistHook(pub Arc<PersistFn>);
+/// Durable storage of the state (passreachd): one snapshot
+/// ([`Domain::to_snapshot`]), replaced as a whole (ADR 0735).
+pub trait StateStore: Send + Sync + std::fmt::Debug {
+    /// Stores `snapshot`; `Ok` only once it is durable.
+    fn save(&self, snapshot: &[u8]) -> Result<(), String>;
+    /// The stored snapshot, as the next start would read it.
+    fn load(&self) -> Result<Option<Vec<u8>>, String>;
+}
 
-/// The function behind a [`PersistHook`].
-pub type PersistFn = dyn Fn(&[u8]) + Send + Sync;
+/// Whether the `/mock/*` control surface is compiled in at all. passreachd
+/// has it only with its feature `test-control` (ADR 0739).
+const CONTROL: bool = cfg!(feature = "control");
 
-impl std::fmt::Debug for PersistHook {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("PersistHook")
+/// Bounds on connections and request bodies, so that clients that never
+/// sign in cannot use up memory or file descriptors (ADR 0738).
+#[derive(Clone, Debug)]
+pub struct ConnLimits {
+    /// Open connections; more wait in the listen queue.
+    pub connections: usize,
+    /// A new connection has this long to send its first request head.
+    pub first_head: Duration,
+    /// A kept-alive connection has this long to send the next head. Longer
+    /// than the 90 s after which Go's proxies (`tailscale serve`) drop an
+    /// idle connection themselves, so that they never race with the server.
+    pub idle: Duration,
+    /// Longest pause inside a request body.
+    pub body_pause: Duration,
+    /// Longest time for a whole request body.
+    pub body_total: Duration,
+    /// Bytes of request bodies held for endpoints without a token.
+    pub open_bodies: usize,
+    /// Bytes of request bodies held for signed-in devices.
+    pub token_bodies: usize,
+}
+
+impl Default for ConnLimits {
+    fn default() -> Self {
+        ConnLimits {
+            connections: 512,
+            first_head: Duration::from_secs(15),
+            idle: Duration::from_secs(100),
+            body_pause: Duration::from_secs(20),
+            body_total: Duration::from_secs(300),
+            open_bodies: 32 << 20,
+            token_bodies: 128 << 20,
+        }
     }
 }
 
@@ -89,8 +125,18 @@ pub struct Config {
     pub signer: Option<Arc<dyn ResponseSigner>>,
     /// Replaces the advertised capabilities (`None`: the mock's list).
     pub capabilities: Option<Vec<&'static str>>,
-    /// Persistence hook (passreachd).
-    pub persist: Option<PersistHook>,
+    /// Durable state (passreachd): a change is stored before it is answered.
+    pub persist: Option<Arc<dyn StateStore>>,
+    /// Deletes what its retention has passed, at the start and then at this
+    /// interval (passreachd); `None`: never.
+    pub retention_every: Option<Duration>,
+    /// The retention also deletes superseded records and old commits. A
+    /// client that has not seen them then needs the snapshot endpoint
+    /// (protocol.md §6.5, §6.7); off, because the real client cannot load a
+    /// snapshot yet and could not sign in on a new device (ADR 0737).
+    pub retain_history: bool,
+    /// Bounds on connections and bodies.
+    pub conn: ConnLimits,
     /// Snapshot to start from (passreachd).
     pub initial_snapshot: Option<Vec<u8>>,
     /// Check after every save that the snapshot round-trips (tests).
@@ -116,7 +162,7 @@ pub struct Config {
     pub pairing_per_hour: usize,
     /// Interval of `event: ping`.
     pub ping_interval: Duration,
-    /// Serve the `/mock/*` control endpoints.
+    /// Serve the `/mock/*` control endpoints (needs the feature `control`).
     pub admin: bool,
     /// Allow `listen` on an address other than loopback. Off by default: the
     /// mock has no real authentication and an open control surface
@@ -137,6 +183,9 @@ impl Default for Config {
             signer: None,
             capabilities: None,
             persist: None,
+            retention_every: None,
+            retain_history: false,
+            conn: ConnLimits::default(),
             initial_snapshot: None,
             persist_selfcheck: false,
             client_verifier: None,
@@ -244,8 +293,71 @@ struct Shared {
     domain: Mutex<Domain>,
     control: Mutex<Control>,
     limiter: Mutex<Limiter>,
-    /// Event stream subscribers: account, device, sender.
-    subscribers: Mutex<Vec<(Id, Id, mpsc::UnboundedSender<Event>)>>,
+    /// Event stream subscribers. Locked after `domain`, never before.
+    subscribers: Mutex<Vec<Subscriber>>,
+    /// `H` of the snapshot last stored. Locked after `domain`, never before.
+    saved: Mutex<Option<[u8; 32]>>,
+    open_bodies: BodyPool,
+    token_bodies: BodyPool,
+}
+
+/// One open event stream.
+struct Subscriber {
+    account: Id,
+    device: Id,
+    /// `H(session token)`: the stream ends with its session.
+    session: [u8; 32],
+    tx: mpsc::Sender<Event>,
+}
+
+/// Events a slow event stream may lag behind before it is closed (the
+/// client reconnects and syncs, which is all an event asks for).
+const EVENT_QUEUE: usize = 64;
+
+/// A budget for request bodies held in memory.
+struct BodyPool {
+    used: AtomicUsize,
+    max: usize,
+}
+
+/// A body may always hold this much, so that a full pool does not keep
+/// anyone from signing in; the number of connections bounds the sum.
+const BODY_FREE: usize = 64 << 10;
+
+/// The share of one request body in a [`BodyPool`]; returned on drop.
+struct BodyShare<'a> {
+    pool: &'a BodyPool,
+    held: usize,
+}
+
+impl BodyShare<'_> {
+    /// Grows the share so that it covers `len` bytes; `false` if the pool
+    /// has no room.
+    fn cover(&mut self, len: usize) -> bool {
+        let want = len.saturating_sub(BODY_FREE);
+        let more = want.saturating_sub(self.held);
+        if more == 0 {
+            return true;
+        }
+        let max = self.pool.max;
+        let ok = self
+            .pool
+            .used
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |u| {
+                u.checked_add(more).filter(|n| *n <= max)
+            })
+            .is_ok();
+        if ok {
+            self.held = want;
+        }
+        ok
+    }
+}
+
+impl Drop for BodyShare<'_> {
+    fn drop(&mut self) {
+        self.pool.used.fetch_sub(self.held, Ordering::AcqRel);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -259,20 +371,80 @@ impl Shared {
         lock(&self.control).now()
     }
 
-    fn publish(&self, events: Vec<Event>) {
-        if events.is_empty() {
-            return;
-        }
-        let mut subs = lock(&self.subscribers);
-        subs.retain(|(account, _, tx)| {
-            for e in &events {
-                if e.account() == *account && tx.send(e.clone()).is_err() {
-                    return false;
-                }
-            }
-            !tx.is_closed()
+    /// Ends the streams whose session is over (logout, expiry, revoked
+    /// device), then sends `events`. The caller holds the domain lock, so no
+    /// stream can open in between.
+    fn publish(&self, domain: &Domain, events: &[Event]) {
+        let now = self.now();
+        lock(&self.subscribers).retain(|s| {
+            domain.session_live(&s.session, now)
+                && !s.tx.is_closed()
+                && events
+                    .iter()
+                    .filter(|e| e.account() == s.account)
+                    .all(|e| s.tx.try_send(e.clone()).is_ok())
         });
     }
+
+    /// Stores the state if it differs from the stored one. On an error the
+    /// state in memory goes back to the stored one, so the server never
+    /// builds on a change that a restart would lose; if that fails too, the
+    /// process stops (ADR 0735).
+    fn persist(&self, domain: &mut Domain) -> Result<(), String> {
+        let Some(store) = &self.config.persist else {
+            return Ok(());
+        };
+        let snapshot = domain.to_snapshot();
+        let mark = h(&snapshot);
+        let mut saved = lock(&self.saved);
+        if *saved == Some(mark) {
+            return Ok(());
+        }
+        let Err(e) = store.save(&snapshot) else {
+            *saved = Some(mark);
+            if self.config.persist_selfcheck && !domain.snapshot_round_trips() {
+                log_line("SNAPSHOT SELF-CHECK FAILED");
+            }
+            return Ok(());
+        };
+        log_line(&format!("cannot store the state: {e}"));
+        let back = store.load().ok().flatten();
+        match back.filter(|b| domain.roll_back(b).is_some()) {
+            Some(b) => *saved = Some(h(&b)),
+            None => {
+                log_line("cannot go back to the stored state either; stopping");
+                std::process::abort();
+            }
+        }
+        Err(e)
+    }
+}
+
+/// The answer to a change that could not be stored: nothing was changed.
+fn not_stored() -> ApiError {
+    let mut e = ApiError::new("Unavailable", "the change could not be stored");
+    e.retry_after = Some(5);
+    e
+}
+
+/// The source of a request (api.md §1.6): the peer address, or with a
+/// trusted proxy on loopback the address that proxy added last to
+/// `X-Forwarded-For`. Anything that is not an address is ignored.
+fn request_source(
+    trust_proxy: bool,
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+) -> Option<String> {
+    let peer = peer.map(|p| p.ip());
+    let forwarded = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .filter(|_| trust_proxy && peer.is_some_and(|p| p.is_loopback()))
+        .and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
+    forwarded
+        .or(peer)
+        .map(|ip: std::net::IpAddr| ip.to_string())
 }
 
 /// Request data the middleware hands to the handlers.
@@ -282,6 +454,8 @@ struct ReqInfo {
     query: Option<String>,
     auth: Option<String>,
     source: Option<String>,
+    /// The request may change durable state (every method but GET).
+    changes: bool,
     /// The caller authenticated in step 4, on Token and Enroll endpoints.
     caller: Option<Caller>,
 }
@@ -308,6 +482,7 @@ pub struct MockServer {
     shared: App,
     stop: Option<oneshot::Sender<bool>>,
     task: Option<JoinHandle<()>>,
+    housekeeping: Option<JoinHandle<()>>,
 }
 
 impl MockServer {
@@ -359,8 +534,27 @@ impl MockServer {
             control: Mutex::new(Control::new(config.ping_interval)),
             limiter: Mutex::new(Limiter::new(config.rate_limits.clone())),
             subscribers: Mutex::new(Vec::new()),
+            // As loaded: a converted older snapshot differs and is stored.
+            saved: Mutex::new(config.initial_snapshot.as_deref().map(h)),
+            open_bodies: BodyPool {
+                used: AtomicUsize::new(0),
+                max: config.conn.open_bodies,
+            },
+            token_bodies: BodyPool {
+                used: AtomicUsize::new(0),
+                max: config.conn.token_bodies,
+            },
             config,
         });
+        // The start state is durable before the first request: a rollback
+        // needs one, and so do the verifiers made with its pepper.
+        shared
+            .persist(&mut lock(&shared.domain))
+            .map_err(std::io::Error::other)?;
+        let housekeeping = shared
+            .config
+            .retention_every
+            .map(|every| tokio::spawn(housekeeping(shared.clone(), every)));
         let router = router(shared.clone());
         let (stop_tx, stop_rx) = oneshot::channel();
         let task = tokio::spawn(accept_loop(listener, router, shared.clone(), stop_rx));
@@ -369,15 +563,13 @@ impl MockServer {
             shared,
             stop: Some(stop_tx),
             task: Some(task),
+            housekeeping,
         })
     }
 
-    /// Hands the current state to the persistence hook, if any.
-    pub fn persist_now(&self) {
-        if let Some(hook) = &self.shared.config.persist {
-            let d = lock(&self.shared.domain);
-            (hook.0)(&d.to_snapshot());
-        }
+    /// Stores the current state, if it is kept durably.
+    pub fn persist_now(&self) -> Result<(), String> {
+        self.shared.persist(&mut lock(&self.shared.domain))
     }
 
     /// The bound address.
@@ -398,6 +590,12 @@ impl MockServer {
     /// Registers an invitation token; a random one if `None`.
     pub fn add_invite(&self, token: Option<[u8; 32]>) -> [u8; 32] {
         lock(&self.shared.domain).add_invite(token, None)
+    }
+
+    /// Registers a random invitation token valid for `secs` seconds.
+    pub fn add_invite_for(&self, secs: u64) -> [u8; 32] {
+        let expires = self.shared.now().saturating_add(secs);
+        lock(&self.shared.domain).add_invite(None, Some(expires))
     }
 
     /// Changes the fault switches.
@@ -458,6 +656,9 @@ impl MockServer {
     }
 
     async fn shutdown(&mut self, drain: bool) {
+        if let Some(task) = self.housekeeping.take() {
+            task.abort();
+        }
         if let Some(tx) = self.stop.take() {
             let _ = tx.send(drain);
         }
@@ -501,6 +702,9 @@ async fn shutdown_signal() {
 
 impl Drop for MockServer {
     fn drop(&mut self) {
+        if let Some(task) = self.housekeeping.take() {
+            task.abort();
+        }
         if let Some(tx) = self.stop.take() {
             let _ = tx.send(false);
         }
@@ -538,6 +742,24 @@ impl std::fmt::Display for Dropped {
 
 impl std::error::Error for Dropped {}
 
+/// Applies the retention at the start and then every `every`.
+async fn housekeeping(app: App, every: Duration) {
+    let mut tick = tokio::time::interval(every);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let now = app.now();
+        let mut d = lock(&app.domain);
+        let gone = d.retain(now, app.config.retain_history);
+        if app.persist(&mut d).is_ok() && gone != Retained::default() {
+            log_line(&format!(
+                "event=retention records={} commits={} audit={}",
+                gone.records, gone.commits, gone.audit
+            ));
+        }
+    }
+}
+
 async fn accept_loop(
     listener: TcpListener,
     router: Router,
@@ -546,16 +768,33 @@ async fn accept_loop(
 ) {
     let mut conns = tokio::task::JoinSet::new();
     let (drain_tx, drain_rx) = tokio::sync::watch::channel(false);
+    let limits = app.config.conn.clone();
+    let slots = Arc::new(tokio::sync::Semaphore::new(limits.connections));
     let drain = loop {
+        let next = async {
+            let slot = slots.clone().acquire_owned().await;
+            let accepted = listener.accept().await;
+            if accepted.is_err() {
+                // Out of file descriptors, most likely: let some close
+                // instead of trying again at once.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            (slot, accepted)
+        };
         tokio::select! {
             d = &mut stop => break d.unwrap_or(false),
-            accepted = listener.accept() => {
+            // Collect finished connections, or they pile up.
+            Some(_) = conns.join_next(), if !conns.is_empty() => {}
+            (slot, accepted) = next => {
                 let Ok((stream, peer)) = accepted else { continue };
                 let svc = TowerToHyperService::new(router.clone());
                 let app = app.clone();
+                let seen = Arc::new(AtomicBool::new(false));
+                let first = seen.clone();
                 let service = hyper::service::service_fn(move |mut req: http::Request<hyper::body::Incoming>| {
                     let svc = svc.clone();
                     let app = app.clone();
+                    first.store(true, Ordering::Release);
                     async move {
                         let drop_it = {
                             let mut c = lock(&app.control);
@@ -570,17 +809,19 @@ async fn accept_loop(
                         }
                         req.extensions_mut().insert(Peer(peer));
                         let log = app.config.access_log.then(|| {
-                            (req.method().clone(), log_path(req.uri().path()), std::time::Instant::now())
+                            let trust = lock(&app.limiter).cfg.trust_forwarded_for;
+                            let source = request_source(trust, req.headers(), Some(peer));
+                            (req.method().clone(), log_path(req.uri().path()), source, std::time::Instant::now())
                         });
                         let mut resp = hyper::service::Service::call(&svc, req)
                             .await
                             .map_err(|e: Infallible| match e {})?;
                         security_headers(resp.headers_mut());
-                        if let Some((method, path, started)) = log {
-                            eprintln!(
-                                "{}",
-                                access_line(&method, &path, resp.status().as_u16(), started.elapsed(), peer)
-                            );
+                        if let Some((method, path, source, started)) = log {
+                            let source = source.unwrap_or_default();
+                            log_line(&access_line(
+                                &method, &path, resp.status().as_u16(), started.elapsed(), &source,
+                            ));
                         }
                         // Above the signing budget a Token or Enroll request
                         // that fails before authenticating gets no answer.
@@ -591,12 +832,23 @@ async fn accept_loop(
                     }
                 });
                 let mut drain_rx = drain_rx.clone();
+                let limits = limits.clone();
                 conns.spawn(async move {
+                    let _slot = slot;
                     let conn = hyper::server::conn::http1::Builder::new()
+                        .timer(TokioTimer::new())
+                        .header_read_timeout(limits.idle)
                         .serve_connection(TokioIo::new(stream), service);
                     tokio::pin!(conn);
+                    let silent = async {
+                        tokio::time::sleep(limits.first_head).await;
+                        if seen.load(Ordering::Acquire) {
+                            std::future::pending::<()>().await;
+                        }
+                    };
                     tokio::select! {
                         _ = conn.as_mut() => {}
+                        () = silent => {}
                         _ = drain_rx.changed() => {
                             // Finish the request in flight, then close.
                             conn.as_mut().graceful_shutdown();
@@ -658,20 +910,13 @@ fn log_path(path: &str) -> String {
 }
 
 /// One access-log line in logfmt.
-fn access_line(
-    method: &Method,
-    path: &str,
-    status: u16,
-    took: Duration,
-    peer: SocketAddr,
-) -> String {
+fn access_line(method: &Method, path: &str, status: u16, took: Duration, source: &str) -> String {
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     format!(
-        "ts={ts} event=request method={method} path={path} status={status} ms={} source={}",
+        "ts={ts} event=request method={method} path={path} status={status} ms={} source={source}",
         took.as_millis(),
-        peer.ip()
     )
 }
 
@@ -713,7 +958,7 @@ fn router(app: App) -> Router {
         .route("/v1/blobs/{id}", get(blob_get))
         .route("/v1/events", get(events))
         .route("/v1/audit", get(audit));
-    if app.config.admin {
+    if CONTROL && app.config.admin {
         r = r
             .route("/mock/invites", post(admin_invite))
             .route("/mock/faults/latency", post(admin_latency))
@@ -882,20 +1127,35 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     if declared.is_some_and(|n| n > PROTOCOL_MAX_BODY as u64) {
         return unsignable(StatusCode::PAYLOAD_TOO_LARGE);
     }
+    let control = CONTROL && app.config.admin && path.starts_with("/mock/");
+    let route = routes::classify(&method, &path);
+    let nonce = request_nonce(&parts.headers);
+    let auth = header_str(&parts.headers, http::header::AUTHORIZATION.as_str());
+    // A body is held only where a handler will need it: for a token that is
+    // unknown it is hashed (the refusal is signed over it) and dropped.
+    let pool = match route {
+        routes::Route::Endpoint(e) if e.auth.is_token() => {
+            let now = app.now();
+            lock(&app.domain)
+                .token_known(auth.as_deref(), now)
+                .then_some(&app.token_bodies)
+        }
+        routes::Route::Endpoint(_) => Some(&app.open_bodies),
+        _ => control.then_some(&app.open_bodies),
+    };
+    let mut share = pool.map(|pool| BodyShare { pool, held: 0 });
     let limit = usize::try_from(lock(&app.domain).limits().request).unwrap_or(usize::MAX);
-    let Some(read) = read_body(body, limit).await else {
-        return unsignable(StatusCode::PAYLOAD_TOO_LARGE);
+    let read = match read_body(body, limit, share.as_mut(), &app.config.conn).await {
+        Ok(read) => read,
+        Err(Unread::TooLarge) => return unsignable(StatusCode::PAYLOAD_TOO_LARGE),
+        Err(Unread::Stalled) => return close_now(),
     };
     let req_hash = read.hash;
     let body_bytes = read.body;
 
-    let nonce = request_nonce(&parts.headers);
-    let auth = header_str(&parts.headers, http::header::AUTHORIZATION.as_str());
-    let trust_xff = lock(&app.limiter).cfg.trust_forwarded_for;
-    let forwarded = header_str(&parts.headers, "x-forwarded-for")
-        .and_then(|v| v.split(',').next().map(|s| s.trim().to_owned()))
-        .filter(|s| trust_xff && !s.is_empty());
-    let source = forwarded.or_else(|| parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string()));
+    let trust = lock(&app.limiter).cfg.trust_forwarded_for;
+    let peer = parts.extensions.get::<Peer>().map(|p| p.0);
+    let source = request_source(trust, &parts.headers, peer);
     let source_key = source.clone().unwrap_or_default();
     let unsigned_endpoint = is_unsigned_endpoint(&method, &path);
     let sign_with =
@@ -917,7 +1177,7 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         sign_with(status, &body_bytes, resp, Bytes::from(e.body()))
     };
 
-    if path.starts_with("/mock/") && app.config.admin {
+    if control {
         if let Err((status, e)) = control_guard(&parts.headers, &parts.uri) {
             let mut resp = error_response(&e);
             *resp.status_mut() = status;
@@ -931,9 +1191,15 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
             query: parts.uri.query().map(str::to_owned),
             auth,
             source: None,
+            changes: true,
             caller: None,
         });
         let resp = next.run(Request::from_parts(parts, Body::empty())).await;
+        // Bound first: the lock guard must not live into the next await.
+        let stored = app.persist(&mut lock(&app.domain));
+        if stored.is_err() {
+            return reject(not_stored());
+        }
         let (rparts, rbody) = resp.into_parts();
         let rbytes = axum::body::to_bytes(rbody, usize::MAX)
             .await
@@ -952,7 +1218,6 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     // above it an unauthenticated endpoint gets an unsigned `503`; a Token
     // or Enroll request is closed without an answer if it fails at steps
     // 2-4. Paths that name no endpoint count as unauthenticated.
-    let route = routes::classify(&method, &path);
     let class = match route {
         routes::Route::Endpoint(e) => e.auth,
         _ => routes::Auth::Open,
@@ -1095,11 +1360,18 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         }
     }
 
+    if read.dropped {
+        // No room for the body, or a token that became valid meanwhile.
+        let mut e = ApiError::new("Unavailable", "too many large requests at once");
+        e.retry_after = Some(2);
+        return reject(e);
+    }
     parts.extensions.insert(ReqInfo {
         body: body_bytes.clone(),
         query: parts.uri.query().map(str::to_owned),
         auth,
         source,
+        changes: method != Method::GET,
         caller,
     });
     let resp = next.run(Request::from_parts(parts, Body::empty())).await;
@@ -1276,32 +1548,55 @@ struct ReadBody {
     hash: [u8; 32],
     /// Above the configured limit (but within the protocol ceiling).
     over_limit: bool,
+    /// Received and hashed, but not held: no share, or no room in its pool.
+    dropped: bool,
+}
+
+/// Why a request body was not read to its end.
+enum Unread {
+    /// Above the protocol ceiling, or the connection failed.
+    TooLarge,
+    /// The client stopped sending, or sends too slowly.
+    Stalled,
 }
 
 /// Reads the request body. A body above the configured `limit` but within
 /// the protocol ceiling is read to its end and hashed without being kept,
 /// so that its `413 TooLarge` is signed over `H(body as sent)` (api.md §1.7).
-/// Returns `None` as soon as the body passes the protocol ceiling (reading
-/// stops there; the caller answers unsigned and closes) or cannot be read.
-async fn read_body(mut body: Body, limit: usize) -> Option<ReadBody> {
+/// Fails as soon as the body passes the protocol ceiling (reading stops
+/// there; the caller answers unsigned and closes) or cannot be read, and
+/// when the client is too slow. Without a `share` nothing is held.
+async fn read_body(
+    mut body: Body,
+    limit: usize,
+    mut share: Option<&mut BodyShare<'_>>,
+    conn: &ConnLimits,
+) -> Result<ReadBody, Unread> {
     use http_body::Body as _;
     use sha2::Digest;
     let mut hasher = sha2::Sha512::new();
     let mut buf: Vec<u8> = Vec::new();
     let mut seen = 0usize;
+    let mut dropped = false;
+    let end = tokio::time::Instant::now() + conn.body_total;
     loop {
-        let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await;
+        let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx));
+        let until = end.min(tokio::time::Instant::now() + conn.body_pause);
+        let Ok(frame) = tokio::time::timeout_at(until, frame).await else {
+            return Err(Unread::Stalled);
+        };
         match frame {
             None => break,
-            Some(Err(_)) => return None,
+            Some(Err(_)) => return Err(Unread::TooLarge),
             Some(Ok(f)) => {
                 let Ok(data) = f.into_data() else { continue };
                 seen = seen.saturating_add(data.len());
                 if seen > PROTOCOL_MAX_BODY {
-                    return None;
+                    return Err(Unread::TooLarge);
                 }
                 hasher.update(&data);
-                if seen > limit {
+                dropped |= seen > 0 && !share.as_mut().is_some_and(|s| s.cover(seen.min(limit)));
+                if seen > limit || dropped {
                     buf = Vec::new();
                 } else {
                     buf.extend_from_slice(&data);
@@ -1312,11 +1607,12 @@ async fn read_body(mut body: Body, limit: usize) -> Option<ReadBody> {
     let full = hasher.finalize();
     let mut hash = [0u8; 32];
     hash.copy_from_slice(&full[..32]);
-    Some(ReadBody {
+    Ok(ReadBody {
         body: Bytes::from(buf),
         len: seen,
         hash,
         over_limit: seen > limit,
+        dropped,
     })
 }
 
@@ -1346,15 +1642,6 @@ fn finish(
         nonce,
     );
     let sig = app.signer.sign(&input);
-    if *method != Method::GET
-        && let Some(hook) = &app.config.persist
-    {
-        let d = lock(&app.domain);
-        (hook.0)(&d.to_snapshot());
-        if app.config.persist_selfcheck && !d.snapshot_round_trips() {
-            eprintln!("SNAPSHOT SELF-CHECK FAILED after {method} {target}");
-        }
-    }
     if let Ok(v) = HeaderValue::from_str(&b64url(&sig)) {
         resp.headers_mut().insert(SIG_HEADER, v);
     }
@@ -1475,12 +1762,9 @@ fn q_id(q: &HashMap<String, String>, k: &str) -> ApiResult<Option<Id>> {
     q.get(k).map(|v| parse_id(v)).transpose()
 }
 
-fn respond(r: ApiResult<Done>, app: &Shared) -> Response {
+fn respond(r: ApiResult<Done>) -> Response {
     match r {
-        Ok(d) => {
-            app.publish(d.events);
-            cbor_response(StatusCode::OK, encode(&d.body))
-        }
+        Ok(d) => cbor_response(StatusCode::OK, encode(&d.body)),
         Err(e) => error_response(&e),
     }
 }
@@ -1531,11 +1815,31 @@ impl Shared {
         }
     }
 
-    /// Runs `f` on the locked domain.
+    /// Runs `f` on the locked domain. What it changed is stored before
+    /// anyone learns of it, also when `f` refuses (audit events).
     fn run(&self, ri: &ReqInfo, f: impl FnOnce(&mut Domain, &Ctx) -> ApiResult<Done>) -> Response {
+        self.run_if(ri, |_| ri.changes, f)
+    }
+
+    /// [`Shared::run`], storing only if `changes` says so of the result.
+    fn run_if(
+        &self,
+        ri: &ReqInfo,
+        changes: impl FnOnce(&ApiResult<Done>) -> bool,
+        f: impl FnOnce(&mut Domain, &Ctx) -> ApiResult<Done>,
+    ) -> Response {
         let ctx = self.ctx(ri);
-        let r = f(&mut lock(&self.domain), &ctx);
-        respond(r, self)
+        let mut domain = lock(&self.domain);
+        let mut r = f(&mut domain, &ctx);
+        if changes(&r) {
+            if self.persist(&mut domain).is_err() {
+                r = Err(not_stored());
+            }
+            let events = r.as_ref().map_or(&[][..], |d| &d.events);
+            self.publish(&domain, events);
+        }
+        drop(domain);
+        respond(r)
     }
 
     /// Decodes the body as `structure`, then runs `f`.
@@ -1642,7 +1946,13 @@ async fn pairing_get(
     axum::Extension(ri): Ri,
 ) -> Response {
     let id = try_resp!(parse_id(&id));
-    app.run(&ri, |d, c| d.pairing_get(&id, c))
+    // Delivering the hand-over deletes the mailbox: stored first, so that it
+    // is delivered once.
+    let delivered = |r: &ApiResult<Done>| {
+        r.as_ref()
+            .is_ok_and(|d| d.body.get(2).is_some_and(|v| !v.is_null()))
+    };
+    app.run_if(&ri, delivered, |d, c| d.pairing_get(&id, c))
 }
 
 async fn pairing_payload(
@@ -2033,24 +2343,39 @@ async fn blob_get(
 async fn events(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     try_resp!(query(&ri, &[]));
     let ctx = app.ctx(&ri);
-    let (account, device) = try_resp!(lock(&app.domain).events_auth(ri.auth.as_deref(), &ctx));
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::channel(EVENT_QUEUE);
+    let expires;
     {
+        // Held until the stream is registered: a logout in between would
+        // miss it.
+        let mut domain = lock(&app.domain);
+        let (account, device, session, until) =
+            try_resp!(domain.events_auth(ri.auth.as_deref(), &ctx));
+        expires = until;
         let mut subs = lock(&app.subscribers);
-        subs.retain(|(_, _, t)| !t.is_closed());
+        subs.retain(|s| !s.tx.is_closed());
         // `08` §8: at most five event streams per device.
-        if subs.iter().filter(|(_, d, _)| *d == device).count() >= MAX_STREAMS_PER_DEVICE {
+        if subs.iter().filter(|s| s.device == device).count() >= MAX_STREAMS_PER_DEVICE {
             drop(subs);
+            drop(domain);
             let mut e = ApiError::new("RateLimited", "too many event streams for this device");
             e.retry_after = Some(5);
             return error_response(&e);
         }
-        subs.push((account, device, tx));
+        subs.push(Subscriber {
+            account,
+            device,
+            session,
+            tx,
+        });
     }
     let period = lock(&app.control).ping_interval;
     let ping = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+    // The session is valid through the second `expires`.
+    let left = Duration::from_secs(expires.saturating_sub(ctx.now).saturating_add(1));
     let body = SseBody {
         rx,
+        end: Box::pin(tokio::time::sleep(left)),
         ping,
         hello: true,
     };
@@ -2084,7 +2409,9 @@ pub fn sse_message(e: &Event) -> String {
 }
 
 struct SseBody {
-    rx: mpsc::UnboundedReceiver<Event>,
+    rx: mpsc::Receiver<Event>,
+    /// Fires when the session expires.
+    end: Pin<Box<tokio::time::Sleep>>,
     ping: tokio::time::Interval,
     hello: bool,
 }
@@ -2102,6 +2429,9 @@ impl http_body::Body for SseBody {
             return Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(
                 b": passreach mock event stream\n\n",
             )))));
+        }
+        if self.end.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(None);
         }
         match self.rx.poll_recv(cx) {
             Poll::Ready(Some(e)) => {
@@ -2543,7 +2873,7 @@ mod tests {
             "/v1/pairing/{id}/hello",
             200,
             std::time::Duration::from_millis(3),
-            SocketAddr::from(([127, 0, 0, 1], 5000)),
+            "127.0.0.1",
         );
         assert!(line.contains(
             "event=request method=POST path=/v1/pairing/{id}/hello status=200 ms=3 source=127.0.0.1"
@@ -2590,5 +2920,116 @@ mod tests {
         let mut rest = Vec::new();
         assert!(idle.read_to_end(&mut rest).is_ok(), "closed, not timed out");
         assert!(std::net::TcpStream::connect(addr).is_err());
+    }
+
+    fn short_limits() -> super::ConnLimits {
+        let ms = std::time::Duration::from_millis;
+        super::ConnLimits {
+            connections: 4,
+            first_head: ms(300),
+            idle: ms(600),
+            body_pause: ms(300),
+            body_total: ms(1000),
+            ..super::ConnLimits::default()
+        }
+    }
+
+    /// Connections that say nothing, stop in a request head, stop in a body
+    /// or send it drop by drop are closed, and until then they only delay
+    /// others: there are more of them than the server takes at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn silent_and_slow_connections_are_closed() {
+        use std::io::{Read, Write};
+        let server = MockServer::start(Config {
+            conn: short_limits(),
+            ..Config::default()
+        })
+        .await
+        .expect("start");
+        let addr = server.addr();
+        let connect = |head: &str| {
+            let mut c = std::net::TcpStream::connect(addr).expect("connect");
+            c.set_read_timeout(Some(std::time::Duration::from_secs(20)))
+                .expect("timeout");
+            c.write_all(head.as_bytes()).expect("write");
+            c
+        };
+        let body = "POST /v1/accounts HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\nabc";
+        let started = std::time::Instant::now();
+        let mut open: Vec<_> = (0..6).map(|_| connect("")).collect();
+        open.push(connect("GET /v1/health HT"));
+        open.push(connect(body));
+        let mut dripping = connect(body);
+        let drip = std::thread::spawn(move || {
+            while dripping.write_all(b"x").is_ok() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                assert!(started.elapsed() < std::time::Duration::from_secs(20));
+            }
+        });
+        let mut good = connect("GET /v1/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        let mut got = Vec::new();
+        good.read_to_end(&mut got).expect("served in the end");
+        assert!(got.starts_with(b"HTTP/1.1 "));
+        for mut c in open {
+            let mut rest = Vec::new();
+            // Closed: an end or a reset, but no timeout.
+            if let Err(e) = c.read_to_end(&mut rest) {
+                assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset);
+            }
+            assert!(!rest.starts_with(b"HTTP/1.1 200"));
+        }
+        drip.join().expect("the dripping connection ends");
+        server.stop().await;
+    }
+
+    /// Large bodies are held only within the budget; a small one always
+    /// passes, and the budget is free again afterwards.
+    #[test]
+    fn body_budget() {
+        use super::{BODY_FREE, BodyPool, BodyShare};
+        let pool = BodyPool {
+            used: 0.into(),
+            max: 100_000,
+        };
+        let mut a = BodyShare {
+            pool: &pool,
+            held: 0,
+        };
+        let mut b = BodyShare {
+            pool: &pool,
+            held: 0,
+        };
+        assert!(a.cover(BODY_FREE + 60_000));
+        assert!(b.cover(BODY_FREE + 40_000));
+        assert!(!b.cover(BODY_FREE + 40_001));
+        let mut c = BodyShare {
+            pool: &pool,
+            held: 0,
+        };
+        assert!(c.cover(BODY_FREE));
+        drop(a);
+        assert!(b.cover(BODY_FREE + 100_000));
+        drop(b);
+        assert_eq!(pool.used.load(std::sync::atomic::Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn source_behind_a_proxy() {
+        use super::request_source;
+        let mut h = http::HeaderMap::new();
+        let local: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let remote: SocketAddr = "192.0.2.9:5000".parse().unwrap();
+        let at = |h: &http::HeaderMap, trust, peer| request_source(trust, h, Some(peer)).unwrap();
+        assert_eq!(at(&h, true, local), "127.0.0.1");
+        h.append("x-forwarded-for", "198.51.100.1".parse().unwrap());
+        h.append(
+            "x-forwarded-for",
+            "198.51.100.2, 2001:db8::1".parse().unwrap(),
+        );
+        assert_eq!(at(&h, true, local), "2001:db8::1");
+        assert_eq!(at(&h, false, local), "127.0.0.1");
+        assert_eq!(at(&h, true, remote), "192.0.2.9");
+        h.append("x-forwarded-for", "someone".parse().unwrap());
+        assert_eq!(at(&h, true, local), "127.0.0.1");
     }
 }

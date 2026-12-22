@@ -1,0 +1,72 @@
+{
+ "structure": "ServerSeedHeader",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "AAD of the server's sealed signing seed",
+   "cbor": "84006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b7365727665722d73656564"
+  },
+  {
+   "id": "client-purpose",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a purpose of LocalSealedHeader",
+   "cbor": "84006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b6465766963652d6b657973"
+  },
+  {
+   "id": "account-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a 16-byte account id instead of the hash",
+   "cbor": "84006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af13796b7365727665722d73656564"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "84016c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b7365727665722d73656564"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "84006e6c6f63616c2d7365616c65642d7858206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b7365727665722d73656564"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "85006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b7365727665722d7365656400"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "83006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb6253"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "9804006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b7365727665722d73656564"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "9f006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b7365727665722d73656564ff"
+  }
+ ]
+}

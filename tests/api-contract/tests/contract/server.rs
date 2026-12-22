@@ -637,3 +637,64 @@ async fn request_content_type_is_enforced() {
         .unwrap()
         .ok("HealthResponse");
 }
+
+/// The body of a request whose token is unknown is hashed but not held: it
+/// is refused like any other, and it takes no room from signed-in devices
+/// (ADR 0738).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bodies_with_unknown_tokens_take_no_room() {
+    use tokio::io::AsyncWriteExt;
+    let mut config = Config::default();
+    // Beside the 64 KiB that every body may have.
+    config.conn.token_bodies = 256 << 10;
+    // In this process: the control endpoints cannot change this limit.
+    let mock = pr_mock_server::MockServer::start(config).await.unwrap();
+    let env = Env::with_mock(mock).await;
+    let (acc, client) = crate::fixtures::Account::create(&env).await;
+    let path = format!(
+        "/v1/vaults/{}/commits",
+        crate::fixtures::hexs(&acc.personal.id)
+    );
+    let unknown = env.client().with_token(&[9; 32]);
+    unknown
+        .post(&path, &vec![0; 1 << 20])
+        .await
+        .err("Unauthorized");
+
+    // A client that sends 300 KiB of 1 MiB and then nothing more.
+    let stall = async |token: &[u8]| {
+        let addr = env.base.strip_prefix("http://").unwrap();
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: {addr}\r\npassreach-nonce: {}\r\n\
+             Authorization: PassReach {}\r\nContent-Type: application/cbor\r\n\
+             Content-Length: 1048576\r\n\r\n",
+            b64url(&[7; 16]),
+            b64url(token)
+        );
+        s.write_all(head.as_bytes()).await.unwrap();
+        s.write_all(&vec![0; 300 << 10]).await.unwrap();
+        s
+    };
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(50));
+    let body = vec![0; 200 << 10];
+    let _a = stall(&[9; 32]).await;
+    let _b = stall(&[8; 32]).await;
+    for _ in 0..10 {
+        // Held, read and only then found malformed.
+        client.post(&path, &body).await.err("BadRequest");
+        pause().await;
+    }
+    // The same from a signed-in device does take the room. Again each time:
+    // one that arrives beside a post finds no room and holds nothing.
+    let token = crate::fixtures::login(&env, &acc.device).await;
+    let mut open = Vec::new();
+    loop {
+        open.push(stall(&token).await);
+        pause().await;
+        if client.post(&path, &body).await.status == 503 {
+            break;
+        }
+        assert!(open.len() < 100, "the pool is never used up");
+    }
+}

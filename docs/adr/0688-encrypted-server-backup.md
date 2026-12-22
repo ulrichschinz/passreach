@@ -1,6 +1,6 @@
 # 0688 — Encrypted server backup and restore (passreachd)
 
-- Status: accepted (purpose string provisional)
+- Status: accepted; file format and restore target superseded by 0736
 - Date: 2026-12-14
 - Work package: H-3
 

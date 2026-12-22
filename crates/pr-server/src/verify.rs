@@ -85,3 +85,61 @@ impl ClientVerifier for RealVerifier {
         Composite.verify(chain.ik_sig_pub(), RECOVERY_LOGIN, &input, sig)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pr_account::{DeviceKeys, NewAccount, NewAccountInput, Password, new_account};
+    use pr_crypto::KdfParams;
+
+    const SERVER: [u8; 32] = [3; 32];
+
+    fn account() -> NewAccount {
+        let password = Password::from_nfkc("correct horse battery staple".to_owned());
+        new_account(NewAccountInput {
+            device: DeviceKeys::generate().unwrap(),
+            device_name: "test".to_owned(),
+            platform: "test".to_owned(),
+            password: &password,
+            kdf: KdfParams::new(KdfParams::MIN_M_KIB, KdfParams::MIN_T, KdfParams::P).unwrap(),
+            time: 1_700_000_000,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_chain_with_a_wrong_signature_is_refused() {
+        let v = RealVerifier { server_id: SERVER };
+        let a = account();
+        assert!(v.verify_chain(&[a.genesis.encode().unwrap()]).is_ok());
+        let mut bad = a.genesis.clone();
+        bad.signatures[0].0[20] ^= 1;
+        let bad = bad.encode().unwrap();
+        assert!(v.verify_chain(std::slice::from_ref(&bad)).is_err());
+        assert!(!v.verify_commit(&[bad], &a.device.device_id, b"x", b"y"));
+    }
+
+    #[test]
+    fn an_identity_login_needs_the_signature_of_the_identity_key() {
+        let v = RealVerifier { server_id: SERVER };
+        let a = account();
+        let chain = [a.genesis.encode().unwrap()];
+        let input = |server: &[u8; 32], nonce: &[u8; 32]| {
+            encode(&Value::Array(vec![
+                Value::Uint(0),
+                Value::text("auth-identity"),
+                Value::bytes(server),
+                Value::bytes(&a.account_id),
+                Value::bytes(nonce),
+            ]))
+        };
+        let nonce = [9; 32];
+        let check = |sig: &[u8]| v.verify_identity_auth(&chain, &a.account_id, &nonce, sig);
+        let sign = |k: &pr_crypto::SigningKey, m: &[u8]| k.sign(RECOVERY_LOGIN, m).unwrap();
+        assert!(check(&sign(&a.identity_sig, &input(&SERVER, &nonce))));
+        assert!(!check(&[]));
+        assert!(!check(&sign(&a.device.sig, &input(&SERVER, &nonce))));
+        assert!(!check(&sign(&a.identity_sig, &input(&SERVER, &[8; 32]))));
+        assert!(!check(&sign(&a.identity_sig, &input(&[4; 32], &nonce))));
+    }
+}

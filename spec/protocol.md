@@ -235,7 +235,8 @@ Rules:
   protects (ADR 0103). The AAD structures of suite 0 are: `RecordKeyAad`,
   `RecordBodyAad`, `PwEnvelopeHeader`, `KeyEnvelopeHeader`, `RecoveryEnvelopeHeader`,
   `PairingTranscript`, `LocalSealedHeader`, `PinSlotHeader`, `PrfSlotHeader`,
-  `AttachmentChunkAad`.
+  `AttachmentChunkAad`, `ExportHeader`, and, only inside the server's own files,
+  `ServerSeedHeader` and `ServerBackupChunkHeader` (SCR-13).
 - **Who checks the AAD prefix (SCR-07 item 5, ADR 0543).** `aead_seal` MUST refuse an AAD
   that does not begin with `[suite, struct_type]` of a registered AAD structure (the list
   above). `aead_open` does not check the prefix: an AAD other than the one sealed fails the
@@ -1136,9 +1137,9 @@ authenticates again (`auth/challenge`, `auth/device`; limited only per pair) bef
 retries, at most once per episode: if the request with the fresh token gets `429` again,
 the client waits `Retry-After` with back-off and does not re-authenticate again until a
 Token request has succeeded; the same back-off applies after transport failures (SCR-03
-fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind `tailscale serve` (setting
-`trusted_proxy = "tailscale-serve"`, effective only on the Unix socket) it is read from
-`X-Forwarded-For`, otherwise that header is ignored.
+fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind a trusted proxy on
+loopback, such as `tailscale serve`, it is read from the last entry of `X-Forwarded-For`
+(SCR-13), otherwise that header is ignored.
 
 ---
 

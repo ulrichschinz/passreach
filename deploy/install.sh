@@ -81,7 +81,10 @@ fi
 
 # 3. keys: created once, never overwritten, never printed
 if [ ! -e "$ETC/seed-key" ]; then
-    run sh -c "umask 077 && head -c 32 /dev/urandom > '$ETC/seed-key'"
+    # Under a temporary name first: an interrupted run leaves no short key.
+    run sh -c "umask 077 && head -c 32 /dev/urandom > '$ETC/seed-key.new' && \\
+        [ \$(wc -c < '$ETC/seed-key.new') -eq 32 ] && sync '$ETC/seed-key.new' && \\
+        mv '$ETC/seed-key.new' '$ETC/seed-key'"
     echo "created $ETC/seed-key: copy it OFF this machine; without it the server identity is lost"
 fi
 if [ ! -e "$ETC/backup.key" ]; then

@@ -12,6 +12,10 @@ An alternative to the systemd install (`deploy/install.sh`). Two containers:
 | `tailscale` | Official image, pinned by digest. Joins the tailnet as its own device `passreach` (tag `tag:passreach`) and runs `tailscale serve` from [`../tailscale/serve.json`](../tailscale/serve.json): HTTPS with the tailnet certificate for `https://passreach.<tailnet>.ts.net`, proxied to `127.0.0.1:8787`. Userspace networking, no capabilities. |
 | `passreachd` | Built from this repository ([`Dockerfile`](Dockerfile)), runs as uid 10001, read-only root filesystem, no capabilities. Shares the network namespace of `tailscale`, so it keeps listening on loopback only (the server refuses anything else). |
 
+A third service, `backup`, never runs on its own: `passreach-docker` starts it
+for backups and admin commands. It has no network, and it is the only one that
+gets the backup key.
+
 No port is published on the host. Only devices in the tailnet reach the
 server. Never enable `tailscale funnel`.
 
@@ -80,11 +84,20 @@ machine; both use `/etc/passreach`.
 | Update | `git pull`, then `sudo deploy/docker/install.sh` again, or `passreach-docker build` and `passreach-docker up` (recreates only what changed) |
 | Stop | `passreach-docker down` (data and node state stay) |
 
-Restore: stop the stack, then
-`passreachd restore` as in [handbook chapter 3](../../docs/handbook/en/03-server.md),
-run inside the image with the same mounts (`docker compose run --rm --no-deps
--v /srv/passreach/backups:/backups --entrypoint /usr/local/bin/passreachd
-passreachd restore ...`). A restore rolls the server back.
+Restore (into an empty data directory; the old one is kept beside it):
+
+```sh
+sudo passreach-docker down
+sudo mv /srv/passreach/data /srv/passreach/data.old
+sudo install -d -m 0700 -o 10001 -g 10001 /srv/passreach/data
+sudo docker compose -f deploy/docker/compose.yaml run --rm --no-deps backup restore \
+    --from /backups/<file>.prbak --key /run/secrets/backup-key \
+    --seed-key /run/secrets/seed-key --data /data
+sudo passreach-docker up
+```
+
+A restore rolls the server back; what that means is in
+[handbook chapter 3](../../docs/handbook/en/03-server.md#backups).
 
 ## Host firewall
 
@@ -94,7 +107,4 @@ traffic from the Docker bridges (`docker0`, `br-*`) and the replies.
 
 ## Known limits
 
-- All requests reach `passreachd` from 127.0.0.1, so the per-source rate
-  limits count all tailnet clients together (as with `tailscale serve` on
-  the host).
 - The image is built locally; nothing is pushed to a registry.

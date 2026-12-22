@@ -72,23 +72,19 @@ try:
     assert "Phone" in ls_a, ls_a
     print("OK: both devices see all items")
     # Devices management (F-pairing task 2): A lists both devices, revokes B
-    # (master password, ADR 0126); B loses access at its next sync.
+    # (master password, ADR 0126); B loses access at its next sync. --yes:
+    # it was surely locked, so no key rotation (the tests of
+    # pr-client cover that one).
     devs = cli("a", "devices", inp=f"{PW}\n")
     print("A devices:\n" + devs)
     assert "phone" in devs and "(this device)" in devs, devs
     assert "last seen just now" in devs, devs
-    # "may have been unlocked" needs a rotation, which the real client
-    # cannot do yet: it must refuse and change nothing (fail closed).
-    r = subprocess.run([CLI, "--data-dir", f"{tmp}/a", "devices", "revoke", "phone"],
-                       input=f"{PW}\nn\n", capture_output=True, text=True, timeout=120)
-    assert r.returncode != 0 and "nothing was changed" in r.stderr, (r.stdout, r.stderr)
-    assert "(revoked)" not in cli("a", "devices", inp=f"{PW}\n")
     # A wrong master password is refused before anything changes.
     r = subprocess.run([CLI, "--data-dir", f"{tmp}/a", "devices", "revoke", "phone", "--yes"],
                        input=f"{PW}\nwrong password\n", capture_output=True, text=True, timeout=120)
     assert r.returncode != 0, (r.stdout, r.stderr)
     assert "(revoked)" not in cli("a", "devices", inp=f"{PW}\n")
-    out = cli("a", "devices", "revoke", "phone", inp=f"{PW}\ny\n{PW}\n")
+    out = cli("a", "devices", "revoke", "phone", "--yes", inp=f"{PW}\n{PW}\n")
     print("A revoke:", out.strip())
     devs = cli("a", "devices", inp=f"{PW}\n")
     assert re.search(r"phone.*\(revoked\)", devs), devs

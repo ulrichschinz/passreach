@@ -62,7 +62,8 @@ migration (ADR 0699, CONTRIBUTING "Persisted formats"):
 | Structure | Version carrier | Migration |
 |---|---|---|
 | Local store (`pr-store`, SQLite) | `PRAGMA user_version` (`SCHEMA_VERSION`), `application_id` "PRst" | `MIGRATIONS` in `crates/pr-store/src/sqlite.rs`, fixture `crates/pr-store/tests/fixtures/store-v1.sqlite3` |
-| Server database (`passreachd.sqlite3`) | `PRAGMA user_version`, `application_id` "PRsv" | `MIGRATIONS` in `crates/pr-server/src/store.rs`, fixtures `passreachd-v0-alpha.sqlite3` and `passreachd-v1.sqlite3` |
-| Server state snapshot (row in `state`) | `SNAPSHOT_VERSION`, element 0 of the CBOR array (`tools/mock-server/src/persist.rs`) | none yet (version 1 only); an unknown version is refused, the server does not start |
+| Server database (`passreachd.sqlite3`) | `PRAGMA user_version`, `application_id` "PRsv" | `MIGRATIONS` in `crates/pr-server/src/store.rs`, fixtures `passreachd-v0-alpha.sqlite3`, `passreachd-v1.sqlite3` and (schema 2) `backup-v1.prdbak` |
+| Server state snapshot (row in `state`) | `SNAPSHOT_VERSION`, element 0 of the CBOR array (`tools/mock-server/src/persist.rs`) | version 1 is converted by schema step 3 (`convert_snapshot`), fixture `backup-v1.prdbak`; an unknown version is refused, the server does not start |
+| Server backup (`*.prbak`) | magic `PRDBAK2` (`crates/pr-server/src/backup.rs`) | `PRDBAK1` can still be restored, fixture `backup-v1.prdbak` |
 | Wire and record formats (`pr-format`, `spec/cddl`) | version fields per `spec/` | frozen; change only by SCR |
 | Local store in the browser (`pr-store`, IndexedDB) | IndexedDB database version (`SCHEMA_VERSION` in `crates/pr-store/src/idb.rs`); a newer one is refused | version 1 only; the first change adds its step to the upgrade handler and a browser test (ADR 0699) |

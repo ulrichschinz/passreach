@@ -37,7 +37,7 @@ Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 | `invite` | the invitation token (only with `--new-invite`) |
 | `link` | the invitation link to give to the person who creates an account (only with `--new-invite`) |
 
-The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and launchd send on stop) stops it gracefully (exit status 0): it stops accepting connections, lets requests in flight finish for up to 3 seconds and closes idle connections. Every change is written to the database inside its request, so a finished request is never lost. Open live-sync streams are cut; the clients reconnect on their own. Every response carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a `Content-Security-Policy` that allows nothing, so a browser or proxy never caches or renders server answers. Expired sessions, enroll tokens and challenges are removed from the database at the next login; an open recovery login (enroll token) survives a restart.
+The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and launchd send on stop) stops it gracefully (exit status 0): it stops accepting connections, lets requests in flight finish for up to 3 seconds and closes idle connections. Every change is written to the database before it is answered, so a finished request is never lost. If it cannot be written (disk full), the client gets an error, the server forgets the change, and the client sends it again later. Open live-sync streams are cut; the clients reconnect on their own. Every response carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a `Content-Security-Policy` that allows nothing, so a browser or proxy never caches or renders server answers. Expired sessions, enroll tokens and challenges are removed from the database at the next login; an open recovery login (enroll token) survives a restart.
 
 ## Options
 
@@ -53,7 +53,7 @@ command line.
 | `--no-request-log` | off | Switch the request log off. By default passreachd writes one line per request to stderr, for example `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. It carries no secrets: no headers, tokens, bodies or query strings, and identifiers in the path (pairing mailboxes, vaults, blobs) appear as `{id}`. |
 | `--no-rate-limits` | off | Switch the rate limits off. Testing only, not recommended: `passreach unlock` makes it unnecessary; see [rate limits](#rate-limits). |
 | `--seed-key FILE` | none | Key file that wraps the server's signing key in the database; see [the seed key](#the-seed-key). Also read from the systemd credential `passreachd-seed-key`. |
-| `--test-control` | off | **Never use this.** It opens unauthenticated control endpoints and accepts fake client signatures. It exists for the contract tests only. |
+| `--trusted-proxy` | off | The program that connects from loopback is a reverse proxy that sets `X-Forwarded-For` (`tailscale serve` does). Rate limits, request log and security events then use the client's address (the last entry of the header) instead of `127.0.0.1`. The installers set it. Do not use it if other programs connect directly: they could claim any address. |
 | `-h`, `--help` | | Print the usage line and exit with status 2. |
 
 `--port` and `--listen` both set the port; the one given last wins.
@@ -62,20 +62,16 @@ Subcommands for backups (see [Backups](#backups)):
 
 ```
 passreachd backup-key --out KEYFILE
-passreachd backup --data DIR --key KEYFILE --out FILE
-passreachd restore --from FILE --key KEYFILE --data DIR
+passreachd backup --data DIR --key KEYFILE --out FILE [--seed-key FILE]
+passreachd restore --from FILE --key KEYFILE --data DIR [--seed-key FILE]
 ```
 
 Example of a refused address:
 
 ```
 $ passreachd --data ~/passreach-test/server --listen 0.0.0.0:8787
---listen 0.0.0.0:8787: the alpha listens on loopback only (no TLS, client signatures not yet verified)
+--listen 0.0.0.0:8787: passreachd listens on loopback only (it has no TLS; put a reverse proxy in front of it)
 ```
-
-The message text says "client signatures not yet verified"; that part is
-outdated: the alpha server does verify client signatures (unless
-`--test-control` is given). The missing TLS is the reason that still holds.
 
 ### Exit status
 
@@ -93,6 +89,8 @@ outdated: the alpha server does verify client signatures (unless
   passreachd.sqlite3-wal    SQLite write-ahead log
   passreachd.sqlite3-shm    SQLite shared memory
   passreachd.lock           held while passreachd runs
+  passreachd-backup.lock    held during a backup or export
+  passreachd-before-v3.sqlite3  copy from before an upgrade, deleted after 14 days
 ```
 
 The database holds:
@@ -102,8 +100,11 @@ The database holds:
   encrypted; without one it is stored unencrypted, protected only by the file
   permissions, and whoever copies this file can impersonate your server.
 - the server state: accounts, their signed account chains, the encrypted
-  vault records, devices, sessions and invitations. After every request that
-  changes something, the whole state is written as one snapshot.
+  vault records, devices, sessions and invitations. Before a change is
+  answered, the whole state is written as one snapshot. Invitation tokens are
+  kept as hashes only. Security events are deleted after 400 days. Older
+  versions of a record and old commits are kept for now, and they count
+  against the account's quota: a new device still needs them to sign in.
 - **attachments**: the encrypted files clients upload, one row each, written
   when the upload completes and counted against the account's quota (1 GiB
   per account for vault data and attachments together; above it uploads get
@@ -125,8 +126,8 @@ An account can only be created with an invitation from the server.
   adds one invitation.
 - Each invitation is good for **exactly one account**. Using it a second
   time fails with `InviteUsed`.
-- Invitations created by `passreachd --new-invite` do **not expire**.
-  Unused invitations survive restarts.
+- Invitations expire after **7 days** (`passreach-admin invite create
+  --expires-days N` sets another time). Unused invitations survive restarts.
 - The link has the form
   `passreach:invite?u=<server address>&f=<server fingerprint>&t=<token>`.
   The `f` part is the server fingerprint the client shows and asks you to
@@ -160,7 +161,7 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
 - `invite create` prints the invitation's id, the token and the link **once**.
   `--url` puts your real server address into the link (for example
   `--url https://<machine>.<tailnet>.ts.net`); default `http://127.0.0.1:8787`.
-  `--expires-days` makes it expire. `--for NAME` notes whom the invitation
+  It expires after 7 days; `--expires-days` sets 1 to 3650. `--for NAME` notes whom the invitation
   is for (at most 64 characters; only the admin tool shows it, clients never
   see it). One invitation creates one account, so give every person their
   own invitation: several people can have their own accounts on one server.
@@ -178,8 +179,7 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
   was for). With `--yes` it deletes the account (ID or its first 4+ hex
   digits) and **all** its data: chain, envelopes, devices, vaults with all
   commits and records, attachments, sessions, audit events and the
-  invitation that created it. Freed database pages are overwritten. This
-  cannot be undone except by restoring a backup made before. Stop the
+  invitation that created it. The database file is then rewritten without it. This cannot be undone except by restoring a backup made before; such backups still hold the account until they are deleted. Stop the
   server first.
 - `accounts export ID --key KEYFILE --out FILE` moves one person to a server
   of their own: it writes an encrypted copy of this server that holds only
@@ -212,6 +212,7 @@ sudo passreach-admin --data /var/lib/passreach/data doctor --seed-key /etc/passr
 | `schema` | the schema version is the one of this release | older: WARN (passreachd migrates on its next start); newer: FAIL (install the matching `passreach-admin`) |
 | `state` | the stored server state loads (shows accounts and invitations) | FAIL; restore a backup |
 | `server key` | stored wrapped and `--seed-key` opens it | unwrapped: WARN (start passreachd with a seed key, it wraps on start); wrapped without `--seed-key`: not checked; a wrong key: FAIL |
+| `old copy`, `leftovers` | shown only if there is one: the copy from before an upgrade (deleted after 14 days), or files of a backup that was killed: plaintext in the data directory, an unfinished `*.tmp-*` in the backup directory (it never counts as a backup) | leftovers: WARN; fix: make a backup; it deletes both |
 | `backups` | the newest backup in `--backups DIR` (default `/var/backups/passreach`) is at most 2 days old | older than 2 days: WARN, older than 7 days or none: FAIL; fix: check `passreachd-backup.timer` |
 | `disk space` | at least 1 GiB free | below 1 GiB: WARN, below 100 MiB: FAIL |
 | `passreachd` | something listens on `--upstream` (default `127.0.0.1:8787`) | FAIL; fix: `systemctl status passreachd` |
@@ -221,7 +222,7 @@ On a server installed with `deploy/install.sh`, `sudo passreach-admin-svc doctor
 runs it as the service user with the seed key handed in, so the server key
 check runs without `--seed-key`.
 
-Backups are recognised by their content (`PRDBAK1` header), not by their
+Backups are recognised by their content (`PRDBAK2` header, `PRDBAK1` for older ones), not by their
 name. The exit status is 1 if any check fails; warnings do not count. The
 plaintext server key is never read: for an unwrapped key only its length is
 checked.
@@ -250,6 +251,10 @@ By default the server enforces the rate limits of `spec/api.md` §1.6:
 | requests per signed-in device | 600 per minute |
 | failed token authentications per source | 30 per minute |
 | `POST /v1/pairing` | 10 per device and hour (always on) |
+
+All sources together get at most 1200 signed answers per minute before sign-in.
+The server also holds at most 512 connections, closes silent ones, and bounds
+the memory for requests that are being received.
 
 **Keep the limits on.** Each one-shot CLI command without a session signs in
 again; with the default limits the server locks you out after about five
@@ -343,8 +348,8 @@ so only devices in your tailnet reach it.
    ```
 
    Clients then use `https://<machine>.<tailnet>.ts.net` as server address.
-   All requests reach `passreachd` from 127.0.0.1, so the per-source rate
-   limits count all tailnet clients together. The CLI speaks TLS itself
+   `tailscale serve` tells `passreachd` the address of each client
+   (`--trusted-proxy`), so the rate limits count every device by itself. The CLI speaks TLS itself
    (rustls with the Mozilla root store; the Let's Encrypt certificate of
    `tailscale serve` verifies) and refuses plain `http://` to anything but
    loopback. The extension asks the browser for access to the `ts.net`
@@ -374,10 +379,10 @@ warning and skips it).
 
 `passreachd` makes encrypted backups while it runs (ADR 0688).
 
-> **Alpha limit:** a backup file holds a database of at most 64 MiB. Attachments
-> are stored in the database, so with large attachments `passreachd backup`
-> stops with a `seal` error (nothing is overwritten). Until backups are split
-> into parts, stop the server and copy the data directory instead.
+A backup may be of any size; it is written in sealed parts of 4 MiB, and a
+missing, moved or damaged part is noticed. Backups of older versions
+(`PRDBAK1`) can still be restored. While it works, `backup` needs room for a
+second copy of the database in the data directory.
 
 1. Once, create a backup key and keep a copy **off the machine** (password
    manager of last resort, paper, a USB stick in a drawer). Without the key
@@ -408,14 +413,16 @@ warning and skips it).
    `rsync` to a NAS); a backup on the same disk does not survive a dead
    disk. The files are encrypted, so they may sit on a less trusted disk.
 
-3. Restore into an **empty** data directory (it refuses to overwrite an
-   existing database), then start the server on it:
+3. Restore into a missing or **empty** data directory (any other is refused
+   and left alone), then start the server on it. `--seed-key` is the seed key
+   of the server that was backed up; both installers create one:
 
    ```sh
    sudo systemctl stop passreachd
    sudo mv /var/lib/passreach/data /var/lib/passreach/data.old
    sudo passreachd restore --from /var/backups/passreach/<file>.prbak \
-       --key /etc/passreach/backup.key --data /var/lib/passreach/data
+       --key /etc/passreach/backup.key --seed-key /etc/passreach/seed-key \
+       --data /var/lib/passreach/data
    sudo chown -R passreach:passreach /var/lib/passreach/data
    sudo systemctl start passreachd
    ```
@@ -427,8 +434,9 @@ warning and skips it).
    change made after that is lost unless a device that still holds it
    uploads it again; the alpha CLI keeps no unsent changes, and clients do
    not warn about the older state. Invitations used after the backup are
-   valid again: revoke them. Restore the newest file. With a seed key, pass
-   `--seed-key FILE` to `backup` and `restore`.
+   valid again: revoke them. Restore the newest file. For a server without a seed key
+   leave `--seed-key` out. With the Docker deployment, use the commands in
+   [`deploy/docker/README.md`](../../../deploy/docker/README.md).
 
 Test a restore now and then on another machine (or another directory and
 port): a backup you never restored is a hope, not a backup.
@@ -446,14 +454,17 @@ copy, changes made after the backup that no device still holds are lost.
 ## Upgrading
 
 1. Stop the server.
-2. Back up the data directory (see above).
+2. Back up (see above). The server also keeps a copy of its own from before
+   the upgrade, see below.
 3. Build the new version (`git pull`, then
    `cargo build --release -p pr-server`).
 4. Start the new binary with the same `--data` directory.
 
 The database carries a schema version. On start the server upgrades an
 older database in place, in one transaction: if the upgrade fails, the file
-stays at its old version and the server does not start. A database from a
+stays at its old version and the server does not start. Before that it copies
+the old database to `passreachd-before-v<n>.sqlite3` in the data directory and
+deletes this copy after 14 days; without room for the copy it does not upgrade. A database from a
 **newer** version, or a file that is not a `passreachd` database, is refused
 and left unchanged; downgrading means restoring the backup from step 2.
 Every change to a stored format ships with a tested migration (ADR 0699),
@@ -462,7 +473,7 @@ version has run for a while.
 
 ## What the server logs
 
-`passreachd` prints only the start-up lines above and, on failure, a line
-starting with `passreachd:` on standard error (for example
-`passreachd: cannot persist state: …`). It does not log requests. Structured
-logs are planned.
+`passreachd` prints the start-up lines above, one line per request on standard
+error (see `--no-request-log`: method, path without identifiers, status,
+duration and source address), a line when it deletes old data, and on failure
+a line starting with `passreachd:` or `cannot store the state:`.

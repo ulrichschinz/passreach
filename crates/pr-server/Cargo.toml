@@ -17,11 +17,16 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+# `--test-control` for contract tests: the `/mock/*` control endpoints and
+# placeholder client signatures. Never in a release (ADR 0739).
+test-control = ["pr-mock-server/control"]
+
 [dependencies]
 pr-account = { path = "../pr-account" }
 pr-crypto = { path = "../pr-crypto" }
 pr-format = { path = "../pr-format" }
-pr-mock-server = { path = "../../tools/mock-server" }
+pr-mock-server = { path = "../../tools/mock-server", default-features = false }
 rusqlite.workspace = true
 zeroize.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }

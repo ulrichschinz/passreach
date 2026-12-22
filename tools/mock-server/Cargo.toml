@@ -17,6 +17,12 @@ path = "src/lib.rs"
 name = "pr-mock-server"
 path = "src/main.rs"
 
+[features]
+default = ["control"]
+# The `/mock/*` control endpoints (ADR 0504). passreachd builds without them
+# unless its own feature `test-control` is on (ADR 0739).
+control = []
+
 [dependencies]
 axum.workspace = true
 bytes.workspace = true

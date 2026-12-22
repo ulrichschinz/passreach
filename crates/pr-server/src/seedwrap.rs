@@ -6,9 +6,10 @@
 //! The seed is sealed with `aead_seal` (protocol §3.2) under a 32-byte
 //! uniformly random key read from a file only the service can read
 //! (systemd `LoadCredential=`). The key is used for nothing else. The AAD
-//! reuses the `LocalSealedHeader` shape (`spec/cddl/50-local.cddl`) with a
-//! fixed pseudo account id, because the spec has no server-local purpose
-//! yet; key separation comes from the dedicated key (ADR 0694).
+//! is a `LocalSealedHeader` (`spec/cddl/50-local.cddl`) with the purpose
+//! "server-seed" (SCR-13) and a fixed pseudo account id. Until 0.2.0-alpha.1
+//! the purpose was "device-keys"; such a seed still opens and is sealed
+//! again when the server starts (ADR 0739).
 
 use std::path::{Path, PathBuf};
 
@@ -20,14 +21,19 @@ use pr_crypto::{
 /// Credential name looked up in `$CREDENTIALS_DIRECTORY` (systemd).
 pub const CREDENTIAL_NAME: &str = "passreachd-seed-key";
 
-/// AAD: `[0, "local-sealed", h("passreachd/server-seed"), "device-keys"]`.
-fn aad() -> Vec<u8> {
+const PURPOSE: &str = "server-seed";
+/// The purpose of seeds wrapped before SCR-13.
+const OLD_PURPOSE: &str = "device-keys";
+
+/// AAD: `[0, "local-sealed", h("passreachd/server-seed"), purpose]`; both
+/// purposes have eleven letters.
+fn aad(purpose: &str) -> Vec<u8> {
     let mut a = vec![0x84, 0x00, 0x6c];
     a.extend_from_slice(b"local-sealed");
     a.extend_from_slice(&[0x58, 0x20]);
     a.extend_from_slice(&pr_crypto::h(b"passreachd/server-seed"));
     a.push(0x6b);
-    a.extend_from_slice(b"device-keys");
+    a.extend_from_slice(purpose.as_bytes());
     a
 }
 
@@ -49,7 +55,10 @@ pub fn read_key(path: &Path) -> Result<SymmetricKey, String> {
     {
         use std::os::unix::fs::PermissionsExt;
         let meta = std::fs::metadata(path).map_err(|e| format!("seed key {name}: {e}"))?;
-        if meta.permissions().mode() & 0o077 != 0 {
+        // systemd (since v256 for system services) hands credentials out as
+        // 0440 root:root in a directory only the service can enter.
+        let allowed = if is_credential(path) { 0o040 } else { 0 };
+        if meta.permissions().mode() & 0o077 & !allowed != 0 {
             return Err(format!(
                 "seed key {name}: readable by group or others; chmod 600 (or use \
                  systemd LoadCredential=)"
@@ -77,6 +86,17 @@ pub fn read_key(path: &Path) -> Result<SymmetricKey, String> {
     ))
 }
 
+/// Whether `path` lies directly in the credentials directory of systemd.
+fn is_credential(path: &Path) -> bool {
+    let Some(dir) = std::env::var_os("CREDENTIALS_DIRECTORY").filter(|d| !d.is_empty()) else {
+        return false;
+    };
+    match (std::fs::canonicalize(dir), std::fs::canonicalize(path)) {
+        (Ok(d), Ok(p)) => p.parent() == Some(&d),
+        _ => false,
+    }
+}
+
 fn hexval(c: u8) -> Option<u8> {
     match c {
         b'0'..=b'9' => Some(c - b'0'),
@@ -88,7 +108,7 @@ fn hexval(c: u8) -> Option<u8> {
 
 /// Seals the seed: `commit ‖ nonce ‖ ct`.
 pub fn wrap(key: &SymmetricKey, seed: &[u8]) -> Result<Vec<u8>, String> {
-    let s = aead_seal_bounded(key, &aad(), seed, SIGNING_SEED_LEN)
+    let s = aead_seal_bounded(key, &aad(PURPOSE), seed, SIGNING_SEED_LEN)
         .map_err(|e| format!("seed wrap: {e:?}"))?;
     let mut out = Vec::with_capacity(COMMIT_LEN + NONCE_LEN + s.ct.len());
     out.extend_from_slice(&s.commit);
@@ -106,7 +126,19 @@ pub fn unwrap(key: &SymmetricKey, wrapped: &[u8]) -> Result<SecretBytes, String>
     }
     let (commit, rest) = wrapped.split_at(COMMIT_LEN);
     let (nonce, ct) = rest.split_at(NONCE_LEN);
-    aead_open_bounded(key, &aad(), commit, nonce, ct, SIGNING_SEED_LEN).map_err(|_| ERR.to_owned())
+    let open = |purpose| aead_open_bounded(key, &aad(purpose), commit, nonce, ct, SIGNING_SEED_LEN);
+    open(PURPOSE)
+        .or_else(|_| open(OLD_PURPOSE))
+        .map_err(|_| ERR.to_owned())
+}
+
+/// Whether `wrapped` was sealed before SCR-13 and should be sealed again.
+pub fn is_old(key: &SymmetricKey, wrapped: &[u8]) -> bool {
+    wrapped.len() >= COMMIT_LEN + NONCE_LEN && {
+        let (commit, rest) = wrapped.split_at(COMMIT_LEN);
+        let (nonce, ct) = rest.split_at(NONCE_LEN);
+        aead_open_bounded(key, &aad(OLD_PURPOSE), commit, nonce, ct, SIGNING_SEED_LEN).is_ok()
+    }
 }
 
 #[cfg(test)]
@@ -130,7 +162,20 @@ mod tests {
     }
 
     #[test]
+    fn a_seed_wrapped_with_the_old_purpose_opens_and_is_recognised() {
+        let k = SymmetricKey::generate().unwrap();
+        let seed = [7u8; SIGNING_SEED_LEN];
+        let s = aead_seal_bounded(&k, &aad(OLD_PURPOSE), &seed, SIGNING_SEED_LEN).unwrap();
+        let old = [&s.commit[..], &s.nonce[..], &s.ct[..]].concat();
+        assert_eq!(unwrap(&k, &old).unwrap().expose(), &seed[..]);
+        assert!(is_old(&k, &old));
+        assert!(!is_old(&k, &wrap(&k, &seed).unwrap()));
+    }
+
+    #[test]
     fn aad_has_registered_prefix() {
-        assert!(pr_crypto::aad_has_registered_prefix(&aad()));
+        assert!(pr_crypto::aad_has_registered_prefix(&aad(PURPOSE)));
+        assert_eq!(PURPOSE.len(), 11);
+        assert_eq!(OLD_PURPOSE.len(), 11);
     }
 }

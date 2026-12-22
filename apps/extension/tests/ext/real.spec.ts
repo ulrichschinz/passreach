@@ -4,7 +4,7 @@
 // End-to-end smoke of the extension on the REAL client (E-01 sprint), in
 // Chromium and Firefox. Runs only when PR_MOCK_URL and PR_MOCK_SERVER_ID
 // are set. Since the client verifies PassReach-Server-Sig (H-4), the server
-// must sign for real: `passreachd --data DIR --test-control` (its /mock/*
+// must sign for real: `passreachd --data DIR --test-control`, built with `--features test-control` (its /mock/*
 // control endpoints mint the invitations), not pr-mock-server, whose fake
 // signer the client rightly refuses. The extension must be built with
 //   PR_CLIENT=real PR_WASM_PKG=<real pr-wasm package> PR_DEV_HOSTS=1 node build/build.mjs

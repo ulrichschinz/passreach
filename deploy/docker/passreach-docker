@@ -42,7 +42,11 @@ cmd_init() {
     install -d -m 0700 -o root -g root "$SRV/tailscale"
     install -d -m 0700 -o root -g root "$ETC"
     if [ ! -e "$ETC/seed-key" ]; then
-        (umask 077 && head -c 32 /dev/urandom > "$ETC/seed-key")
+        # Under a temporary name first: an interrupted run leaves no short key.
+        (umask 077 && head -c 32 /dev/urandom > "$ETC/seed-key.new")
+        [ "$(wc -c < "$ETC/seed-key.new")" -eq 32 ] || die "could not create $ETC/seed-key"
+        sync "$ETC/seed-key.new"
+        mv "$ETC/seed-key.new" "$ETC/seed-key"
         echo "created $ETC/seed-key: copy it OFF this machine; without it the server identity is lost"
     fi
     if [ ! -e "$ETC/backup.key" ]; then
@@ -75,9 +79,9 @@ cmd_status() {
     dc exec -T tailscale tailscale serve status || true
 }
 
+# In the container without network; doctor needs the one of passreachd.
 admin_run() {
-    dc run --rm --no-deps -T -v "$SRV/backups:/backups:ro" \
-        --entrypoint /usr/local/bin/passreach-admin passreachd \
+    dc run --rm --no-deps -T --entrypoint /usr/local/bin/passreach-admin backup \
         --data /data --seed-key /run/secrets/seed-key "$@"
 }
 
@@ -85,7 +89,9 @@ cmd_admin() {
     [ $# -gt 0 ] || die "usage: $0 admin COMMAND [ARGS]"
     if [ "$1" = doctor ]; then
         # The tailscale CLI lives in the other container: see 'status'.
-        admin_run "$@" --no-tailscale --backups /backups
+        dc run --rm --no-deps -T -v "$SRV/backups:/backups:ro" \
+            --entrypoint /usr/local/bin/passreach-admin passreachd \
+            --data /data --seed-key /run/secrets/seed-key "$@" --no-tailscale --backups /backups
         return
     fi
     # passreach-admin refuses to change data while passreachd holds the lock.
@@ -105,8 +111,7 @@ cmd_backup() {
     as_root backup "$@"
     local name
     name="passreachd-$(date -u +%Y%m%dT%H%M%SZ).prbak"
-    dc run --rm --no-deps -T -v "$SRV/backups:/backups" --entrypoint /usr/local/bin/passreachd \
-        passreachd backup --data /data --key /run/secrets/backup-key \
+    dc run --rm --no-deps -T backup backup --data /data --key /run/secrets/backup-key \
         --seed-key /run/secrets/seed-key --out "/backups/$name"
     find "$SRV/backups" -maxdepth 1 -name 'passreachd-*.prbak' -mtime +"$KEEP_DAYS" -delete
     echo "backup: $SRV/backups/$name"

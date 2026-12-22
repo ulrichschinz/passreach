@@ -14,9 +14,14 @@ use crate::require;
 use crate::sample::vb;
 
 /// A header that moves a request to another source (the mock trusts it
-/// only with `xff=1`, standing in for `trusted_proxy`).
+/// only with `xff=1`, standing in for `trusted_proxy`). The header carries
+/// addresses, so a name becomes one.
 fn from(source: &str) -> Vec<(&'static str, String)> {
-    vec![("x-forwarded-for", source.to_owned())]
+    let n = source
+        .bytes()
+        .fold(0u32, |n, b| n.wrapping_mul(31).wrapping_add(b.into()));
+    let [_, a, b, c] = n.to_be_bytes();
+    vec![("x-forwarded-for", format!("10.{a}.{b}.{c}"))]
 }
 
 async fn status(c: &Client, m: Method, path: &str, body: Option<&[u8]>, src: &str) -> u16 {

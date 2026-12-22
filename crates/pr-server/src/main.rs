@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--no-request-log]
-//!            [--seed-key FILE]
+//!            [--trusted-proxy] [--seed-key FILE]
 //! ```
 //!
 //! With `--seed-key FILE` (or a systemd credential `passreachd-seed-key`)
@@ -18,8 +18,10 @@
 //! control surface, with the rate limits of api.md §1.6, and with its state
 //! kept in SQLite (`DIR/passreachd.sqlite3`).
 //!
-//! ALPHA LIMITS: client signatures (chain entries, commits, auth
-//! challenges) are NOT verified yet; see the crate report.
+//! Client signatures (chain entries, commits, login challenges) are
+//! verified by [`verify::RealVerifier`]. The `/mock/*` control surface of
+//! contract tests exists only with the cargo feature `test-control`
+//! (ADR 0739), which no release has.
 
 #![forbid(unsafe_code)]
 
@@ -32,11 +34,19 @@ use std::sync::Arc;
 
 use pr_crypto::labels::SERVER_RESPONSE;
 use pr_crypto::{SIGNING_SEED_LEN, SigningKey, SymmetricKey};
-use pr_mock_server::util::hex;
-use pr_mock_server::{Config, MockServer, PersistHook, ResponseSigner};
+use pr_mock_server::util::{hex, log_line};
+use pr_mock_server::{Config, MockServer, ResponseSigner};
 
 const USAGE: &str = "usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] \
-                     [--no-rate-limits] [--test-control] [--seed-key FILE]";
+                     [--trusted-proxy] [--no-rate-limits] [--no-request-log] [--seed-key FILE]";
+
+/// Signed answers per minute, all sources together (api.md §1.6). Signing
+/// is the most expensive step an unknown client can cause; one device needs
+/// a handful of requests per minute.
+const SIGNING_BUDGET: usize = 1200;
+
+/// How long the invitation of `--new-invite` is valid.
+const INVITE_SECS: u64 = 7 * 86_400;
 
 /// Name and version of this binary, as shown to the user.
 fn banner() -> String {
@@ -52,6 +62,7 @@ struct Args {
     rate_limits: bool,
     /// One structured line per request on stderr (no secrets).
     request_log: bool,
+    trusted_proxy: bool,
     test_control: bool,
     seed_key: Option<PathBuf>,
 }
@@ -62,6 +73,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut new_invite = false;
     let mut rate_limits = true;
     let mut request_log = true;
+    let mut trusted_proxy = false;
     let mut test_control = false;
     let mut seed_key = None;
     let mut it = args.iter();
@@ -86,20 +98,23 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             }
             "--new-invite" => new_invite = true,
             "--seed-key" => seed_key = Some(PathBuf::from(value("--seed-key")?)),
+            // The reverse proxy in front of this server is on loopback and
+            // sets X-Forwarded-For.
+            "--trusted-proxy" => trusted_proxy = true,
             "--no-rate-limits" => rate_limits = false,
             "--no-request-log" => request_log = false,
             // Contract tests only: serves the F-05 `/mock/*` control
             // endpoints (reset, invites, clock) and accepts placeholder
             // client signatures. Never for real data.
-            "--test-control" => test_control = true,
+            "--test-control" if cfg!(feature = "test-control") => test_control = true,
             "-h" | "--help" => return Err(USAGE.to_owned()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
     if !listen.ip().is_loopback() {
         return Err(format!(
-            "--listen {listen}: the alpha listens on loopback only (no TLS, client \
-             signatures not yet verified)"
+            "--listen {listen}: passreachd listens on loopback only (it has no TLS; put a \
+             reverse proxy in front of it)"
         ));
     }
     let data = data.ok_or_else(|| format!("--data is required\n{USAGE}"))?;
@@ -109,6 +124,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         new_invite,
         rate_limits,
         request_log,
+        trusted_proxy,
         test_control,
         seed_key,
     })
@@ -154,7 +170,7 @@ impl ResponseSigner for RealSigner {
             Err(e) => {
                 // An empty signature fails every client check: the response
                 // is refused rather than trusted.
-                eprintln!("passreachd: signing failed: {e:?}");
+                log_line(&format!("passreachd: signing failed: {e:?}"));
                 Vec::new()
             }
         }
@@ -183,7 +199,12 @@ fn server_key(db: &store::Store, wrap_key: Option<&SymmetricKey>) -> Result<Sign
                 seedwrap::CREDENTIAL_NAME
             )
         })?;
-        return from_seed(seedwrap::unwrap(key, &wrapped)?.expose());
+        let seed = seedwrap::unwrap(key, &wrapped)?;
+        let signing = from_seed(seed.expose())?;
+        if seedwrap::is_old(key, &wrapped) {
+            db.set_server_seed_wrapped(&seedwrap::wrap(key, seed.expose())?)?;
+        }
+        return Ok(signing);
     }
     if let Some(plain) = db.server_seed()? {
         if plain.len() != SIGNING_SEED_LEN {
@@ -223,9 +244,22 @@ fn server_key(db: &store::Store, wrap_key: Option<&SymmetricKey>) -> Result<Sign
 }
 
 fn run(args: Args) -> Result<(), String> {
-    let db = Arc::new(store::Store::open(&args.data)?);
+    // Taken before the database is opened, because opening may migrate it.
     // Held until the process ends: the admin tool refuses changes meanwhile.
+    store::Store::create_dir(&args.data)?;
     let _lock = lock::acquire(&args.data)?;
+    let db = Arc::new(store::Store::open(&args.data)?);
+    if args.test_control {
+        if db.server_seed()?.is_some() && !db.is_test_data()? {
+            return Err("--test-control: this data directory belongs to a real server".to_owned());
+        }
+        db.mark_test_data()?;
+    } else if db.is_test_data()? {
+        return Err(
+            "this data directory was used with --test-control; it cannot hold real data".to_owned(),
+        );
+    }
+    tidy(&args.data);
     let wrap_key = seedwrap::key_path(args.seed_key.clone())
         .map(|p| seedwrap::read_key(&p))
         .transpose()?;
@@ -244,7 +278,7 @@ fn run(args: Args) -> Result<(), String> {
     let rng = pr_mock_server::util::ExternalRng(Arc::new(|out: &mut [u8]| {
         if pr_crypto::random_bytes(out).is_err() {
             // No randomness: never hand out predictable tokens.
-            eprintln!("passreachd: the OS random generator failed; stopping");
+            log_line("passreachd: the OS random generator failed; stopping");
             std::process::abort();
         }
     }));
@@ -266,13 +300,14 @@ fn run(args: Args) -> Result<(), String> {
         ..Config::default()
     };
     config.rate_limits.enabled = args.rate_limits;
+    config.rate_limits.trust_forwarded_for = args.trusted_proxy;
+    config.rate_limits.signing_budget = args.rate_limits.then_some(SIGNING_BUDGET);
     config.access_log = args.request_log;
-    let hook_db = db.clone();
-    config.persist = Some(PersistHook(Arc::new(move |snap: &[u8]| {
-        if let Err(e) = hook_db.save_snapshot(snap) {
-            eprintln!("passreachd: cannot persist state: {e}");
-        }
-    })));
+    config.persist = Some(Arc::new(store::SqliteState(db.clone())));
+    // Audit events and abandoned uploads only: `retain_history` stays off
+    // until the client can load a snapshot (ADR 0737). Contract tests move
+    // the clock and prune by themselves.
+    config.retention_every = (!args.test_control).then_some(DAY);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -281,6 +316,13 @@ fn run(args: Args) -> Result<(), String> {
         let server = MockServer::start(config)
             .await
             .map_err(|e| format!("cannot start: {e}"))?;
+        let data = args.data.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(DAY).await;
+                tidy(&data);
+            }
+        });
         println!("{}", banner());
         println!("data       {}", args.data.display());
         println!("base URL   {}", server.base_url());
@@ -291,9 +333,12 @@ fn run(args: Args) -> Result<(), String> {
             pr_account::base32_encode(&server.server_id())
         );
         if args.new_invite {
-            let token = server.add_invite(None);
-            server.persist_now();
+            let token = server.add_invite_for(INVITE_SECS);
+            server
+                .persist_now()
+                .map_err(|e| format!("the invitation could not be stored: {e}"))?;
             println!("invite     {}", hex(&token));
+            println!("valid      {} days, for one account", INVITE_SECS / 86_400);
             println!(
                 "link       {}",
                 invite_link(&server.base_url(), &server.server_id(), &token)
@@ -311,7 +356,20 @@ fn run(args: Args) -> Result<(), String> {
     })
 }
 
-/// `backup-key`, `backup` and `restore` (ADR 0688).
+const DAY: std::time::Duration = std::time::Duration::from_secs(86_400);
+
+/// Deletes what nothing needs any more in the data directory: old copies
+/// from before a migration, and plaintext scratch files of a backup or
+/// export that was killed.
+fn tidy(data: &std::path::Path) {
+    store::drop_old_copies(data);
+    // Busy: a backup is running and owns its files.
+    if let Ok(_lock) = lock::acquire_backup(data) {
+        backup::remove_scratch(data);
+    }
+}
+
+/// `backup-key`, `backup` and `restore` (ADR 0688, ADR 0736).
 fn ops(cmd: &str, args: &[String]) -> Result<(), String> {
     let mut opts = std::collections::BTreeMap::new();
     let mut it = args.iter();
@@ -378,7 +436,8 @@ fn ops_help(cmd: &str) -> &'static str {
         _ => {
             "usage: passreachd restore --from FILE --key KEYFILE --data DIR [--seed-key FILE]\n\n\
              Opens a backup made by `passreachd backup` and installs it as the\n\
-             database of DIR. The server must be stopped."
+             database of DIR, which must be missing or empty. If the server key is\n\
+             stored wrapped, --seed-key is the seed key of that server."
         }
     }
 }
@@ -445,6 +504,42 @@ mod tests {
         // Fail closed: no key, or a wrong key.
         assert!(server_key(&db, None).is_err());
         assert!(server_key(&db, Some(&SymmetricKey::generate().unwrap())).is_err());
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A seed wrapped before SCR-13 (purpose "device-keys") is sealed again
+    /// at the start, once, and stays the same identity.
+    #[test]
+    fn a_seed_wrapped_with_the_old_purpose_is_sealed_again_at_start() {
+        let dir = std::env::temp_dir().join(format!("passreachd-seedold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = store::Store::open(&dir).unwrap();
+        let k = SymmetricKey::generate().unwrap();
+        let key = SigningKey::generate().unwrap();
+        let aad = pr_mock_server::cbor::encode(&pr_mock_server::cbor::Value::Array(vec![
+            pr_mock_server::cbor::Value::Uint(0),
+            pr_mock_server::cbor::Value::text("local-sealed"),
+            pr_mock_server::cbor::Value::bytes(&pr_crypto::h(b"passreachd/server-seed")),
+            pr_mock_server::cbor::Value::text("device-keys"),
+        ]));
+        let s = pr_crypto::aead_seal(&k, &aad, &key.to_seed_bytes()[..]).unwrap();
+        let old = [&s.commit[..], &s.nonce[..], &s.ct[..]].concat();
+        db.set_server_seed_wrapped(&old).unwrap();
+        assert!(seedwrap::is_old(&k, &old), "sealed as before SCR-13");
+        let started = server_key(&db, Some(&k)).unwrap();
+        assert_eq!(
+            started.verifying_key().as_bytes(),
+            key.verifying_key().as_bytes()
+        );
+        let stored = db.server_seed_wrapped().unwrap().unwrap();
+        assert!(!seedwrap::is_old(&k, &stored));
+        assert_eq!(
+            seedwrap::unwrap(&k, &stored).unwrap().expose(),
+            &key.to_seed_bytes()[..]
+        );
+        server_key(&db, Some(&k)).unwrap();
+        assert_eq!(db.server_seed_wrapped().unwrap().unwrap(), stored);
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }

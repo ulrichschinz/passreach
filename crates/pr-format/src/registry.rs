@@ -119,6 +119,8 @@ wire! {
     LocalSealed => MAX_LOCAL_SEALED_BYTES,
     ExportHeader => MSG,
     ExportFile => MAX_LOCAL_SEALED_BYTES,
+    ServerSeedHeader => MSG,
+    ServerBackupChunkHeader => MSG,
     DeviceKeys => MSG,
     PinSlotHeader => MSG,
     PinSlot => MSG,

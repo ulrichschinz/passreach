@@ -355,9 +355,6 @@ impl Api {
                     code: "Unavailable".to_owned(),
                 });
             }
-            if resp.status == 429 && !authorized {
-                return Err(rate_limited());
-            }
             return Err(self.mismatch("unsigned response"));
         };
         let sig =

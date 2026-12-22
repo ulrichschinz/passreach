@@ -592,6 +592,11 @@
    "format": "cbor"
   },
   {
+   "structure": "ServerBackupChunkHeader",
+   "file": "local/ServerBackupChunkHeader.json",
+   "format": "cbor"
+  },
+  {
    "structure": "ServerInfoResponse",
    "file": "api/ServerInfoResponse.json",
    "format": "cbor"
@@ -604,6 +609,11 @@
   {
    "structure": "ServerResponseSigInput",
    "file": "session/ServerResponseSigInput.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ServerSeedHeader",
+   "file": "local/ServerSeedHeader.json",
    "format": "cbor"
   },
   {

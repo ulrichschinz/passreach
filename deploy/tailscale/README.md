@@ -49,10 +49,10 @@ sudo systemctl start passreachd
 ## Known limits (alpha)
 
 - All requests reach `passreachd` from `127.0.0.1` (tailscaled is the
-  proxy). The per-source rate limits (`spec/api.md` §1.6) therefore count
-  all tailnet clients together; `passreachd` does not trust
-  `X-Forwarded-For`. For a household this is fine; many simultaneous
-  sign-ins can hit the unauthenticated limit (30 per minute).
+  proxy). The unit starts it with `--trusted-proxy`, so the per-source rate
+  limits (`spec/api.md` §1.6) use the address `tailscale serve` puts into
+  `X-Forwarded-For`. Other programs on the server itself can reach the port
+  and claim any address; sign-in stays limited per device and account.
 - The unit's `IPAddressDeny=any` / `IPAddressAllow=localhost` keeps working
   with serve, because the proxy connects over loopback.
 - Whether every alpha client (CLI, extension) accepts the HTTPS address end
