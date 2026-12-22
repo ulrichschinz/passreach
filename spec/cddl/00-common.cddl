@@ -28,7 +28,7 @@ u32 = uint .le 4294967295
 ; also be correct CDDL, but the pinned validator (cddl 0.10.7) wrongly accepts
 ; byte strings for a bare integer range. validate.py rejects bare ranges.
 
-; --- PROVISIONAL (F-03b, ADR 0302): composite signature ----------------------
+; --- Composite signature (F-03b, ADR 0302; settled by SCR-12) ----------------
 ; RFC 10073 id-MLDSA87-ECDSA-P384-SHA512, application context "passreach/v1".
 ; Public key: ML-DSA-87 pk (2592) || uncompressed P-384 point (97).
 ; Signature: ML-DSA-87 signature (4627) || DER ECDSA-Sig-Value (strict DER,
@@ -37,7 +37,7 @@ sig-pub = bstr .size 2689
 sig-priv = bstr .size 80           ; seeds: ML-DSA 32 || P-384 48
 signature = bstr .size (4635..4730)
 
-; --- PROVISIONAL (F-03c, ADR 0303): HPKE KEM MLKEM1024-P384 (0x0051) ----------
+; --- HPKE KEM MLKEM1024-P384 0x0051 (F-03c, ADR 0303; settled by SCR-12) -----
 ; Sizes: ML-KEM-1024 (ek 1568, ct 1568) followed by a P-384 point (97).
 ; The private key is a single 32-byte seed (replaces the separate ML-KEM and
 ; P-384 seeds of 08 section 2).
@@ -45,7 +45,7 @@ kem-pub = bstr .size 1665
 kem-priv = bstr .size 32
 kem-ct = bstr .size 1665           ; HPKE "enc"
 
-; --- PROVISIONAL (F-03e, ADR 0305): AEAD with key commitment -----------------
+; --- AEAD with key commitment (F-03e, ADR 0305; settled by SCR-12) -----------
 ; aead_seal output: commitment tag, nonce, ciphertext including the 16-byte tag.
 AeadSealed = [
   commit: hash32,
@@ -58,7 +58,7 @@ sealed-body = [hash32, nonce24, bstr .size (528..278544)]  ; a sealed padded ite
 ; protocol.md 2.4), so ct is 173..62641 bytes.
 sealed-pairing-payload = [hash32, nonce24, bstr .size (173..62641)]
 
-; --- PROVISIONAL (F-03c, ADR 0303): seal_to output ----------------------------
+; --- seal_to output (F-03c, ADR 0303; settled by SCR-12) ---------------------
 ; HPKE Base mode, KEM 0x0051, KDF HKDF-SHA-512, AEAD ChaCha20-Poly1305:
 ; kem_ct = HPKE enc, sealed = HPKE ciphertext (plaintext + 16-byte tag).
 SealedTo = [
@@ -70,7 +70,7 @@ SealedTo = [
 sealed-rekey-grant = [kem_ct: kem-ct, sealed: bstr .size (116..120)]
 sealed-vault-key = [kem_ct: kem-ct, sealed: bstr .size 48]
 
-; HPKE "info" input of seal_to (protocol.md 3.3). PROVISIONAL (ADR 0303 and its
+; HPKE "info" input of seal_to (protocol.md 3.3; ADR 0303 and its
 ; critique, ADR 0111): HPKE Base is unauthenticated, the KEM combiner does not
 ; bind the full public key and ChaCha20-Poly1305 is not key-committing. info
 ; therefore names the recipient by the full hash of its KEM public key, and is
@@ -96,5 +96,7 @@ chain-seq-any = uint .le 9999      ; account chain is limited to 10 000 entries
 chain-seq = uint .and chain-seq-range
 chain-seq-range = 1..9999
 
+; Control, line-separator and bidirectional formatting characters are refused at
+; the rule stage (protocol.md 5.2, validate.py "device-name-text").
 device-name = tstr .size (1..64)
 platform-name = tstr .size (1..32)

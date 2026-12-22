@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "placeholder",
- "provisional": [
-  "F-03c / ADR 0303: seal_to as HPKE Base with KEM MLKEM1024-P384 0x0051 (serialization, sizes)"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {

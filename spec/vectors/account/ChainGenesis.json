@@ -3,10 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "placeholder",
- "provisional": [
-  "F-03b / ADR 0302: composite signature RFC 10073 id-MLDSA87-ECDSA-P384-SHA512 (serialization, sizes)",
-  "F-03c / ADR 0303: seal_to as HPKE Base with KEM MLKEM1024-P384 0x0051 (serialization, sizes)"
- ],
+ "provisional": [],
  "rules": [
   "chain-prev-hash"
  ],

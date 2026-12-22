@@ -1044,6 +1044,44 @@ async fn two_devices_pair() {
         a.vault().list(ListFilter::default()).await.unwrap().len(),
         4
     );
+    // Device rename (SCR-10): B names itself, A sees it after a sync; bad
+    // names are refused.
+    b.devices()
+        .rename_this_device("  Work phone ")
+        .await
+        .unwrap();
+    // The same name again writes no chain entry (SCR-10): the server's chain
+    // stays as long as it was.
+    let account: [u8; 16] = a.status().account.unwrap().account_id.to_bytes();
+    let entries = || mock.chain_len(&account).unwrap();
+    let after_rename = entries();
+    b.devices().rename_this_device("Work phone").await.unwrap();
+    b.devices()
+        .rename_this_device(" Work phone  ")
+        .await
+        .unwrap();
+    assert_eq!(entries(), after_rename, "the same name wrote an entry");
+    a.sync().now().await.unwrap();
+    for c in [&a, &b] {
+        let mut names: Vec<String> = c
+            .devices()
+            .list()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Work phone", "laptop"]);
+    }
+    for bad in ["  ", &"x".repeat(65), "x\n00000000  Phone", "x\u{1b}[2K"] {
+        assert!(b.devices().rename_this_device(bad).await.is_err());
+    }
+    assert_eq!(entries(), after_rename);
+    // A renames after B did: it must first take B's entry over.
+    b.devices().rename_this_device("Phone 2").await.unwrap();
+    assert_eq!(entries(), after_rename + 1, "a new name writes one entry");
+    a.devices().rename_this_device("Desk").await.unwrap();
     // The new device unlocks later with the master password.
     b.lock().await.unwrap();
     b.unlock_with_password(SecretString::from(PW))

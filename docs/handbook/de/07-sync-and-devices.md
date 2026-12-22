@@ -140,6 +140,14 @@ CLI zeigt dieselbe Liste mit `passreach devices`. Namen und Status kommen aus
 der signierten Kette; nur „zuletzt gesehen“ kommt vom Server (leer, wenn er
 nicht erreichbar ist).
 
+**Ein Gerät umbenennen** (Erweiterung: **Gerät umbenennen** auf der Karte
+dieses Geräts; CLI: `passreach devices rename <name>`) ändert den Namen auf
+jedem Gerät nach dessen nächstem Sync. Ein Gerät kann nur sich selbst
+umbenennen, niemand kann also ein anderes deiner Geräte umetikettieren.
+Aktualisiere PassReach auf allen deinen Geräten, bevor du eines umbenennst:
+Eine ältere Version kennt den neuen Ketteneintrag nicht und verweigert den
+Sync.
+
 **Ein Gerät widerrufen** (Erweiterung: **Gerät widerrufen** auf der Karte des
 Geräts; CLI: `passreach devices revoke <gerät>`) braucht das
 Master-Passwort, keine PIN und keinen Passkey (ADR 0126). Es signiert ein

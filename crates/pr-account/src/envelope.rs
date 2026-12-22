@@ -403,7 +403,7 @@ pub(crate) fn open_key_envelope_unanchored(
 }
 
 /// A recovery code: 32 random bytes, shown once (`spec/protocol.md` §4.4,
-/// PROVISIONAL, R-01). Wiped on drop.
+/// R-01). Wiped on drop.
 pub struct RecoveryCode(Secret<32>);
 
 impl RecoveryCode {

@@ -1064,6 +1064,7 @@ impl RealClient {
         if password.len() < 8 {
             return Err(ClientError::PasswordTooShort { min: 8 });
         }
+        device.check()?;
         let invite = parse_invite(&link)?;
         let base = invite.urls[0].clone();
         let api = Arc::new(Api::new(&base, self.http.clone(), invite.server_id));
@@ -1081,7 +1082,7 @@ impl RealClient {
         let keys = DeviceKeys::generate().map_err(internal)?;
         let na = pr_account::new_account(NewAccountInput {
             device: keys,
-            device_name: device.name.clone(),
+            device_name: device.name.trim().to_owned(),
             platform: platform_name(device.platform).to_owned(),
             password: &pw,
             kdf: pr_crypto::KdfParams::DEFAULT,
@@ -1250,6 +1251,7 @@ impl RealClient {
         if self.lock_inner().account.is_some() {
             return Err(ClientError::AccountExists);
         }
+        device.check()?;
         let kit = parse_kit(kit.expose())?;
         let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
         Self::check_server(&api, &kit.server_id).await?;
@@ -1300,7 +1302,7 @@ impl RealClient {
             .map_err(sync_err)?;
         let dk = DeviceKeys::generate().map_err(internal)?;
         let cert = dk
-            .cert(&device.name, platform_name(device.platform))
+            .cert(device.name.trim(), platform_name(device.platform))
             .map_err(|_| ClientError::invalid("device", InvalidReason::OutOfRange))?;
         let (entry, chain) = pr_account::device_add_recovery(
             &chain,

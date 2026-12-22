@@ -137,6 +137,13 @@ the CLI shows the same list with `passreach devices`. Names and status come
 from the signed chain; only "last seen" comes from the server (empty when
 it cannot be reached).
 
+**Renaming a device** (extension: **Rename device** on the card of this
+device; CLI: `passreach devices rename <name>`) changes the name on every
+device after its next sync. A device can only rename itself, so nobody can
+relabel another of your devices. Update PassReach on all your devices before
+you rename one: an older version does not know the new chain entry and refuses
+to sync.
+
 **Revoking a device** (extension: **Revoke device** on the device's card; CLI:
 `passreach devices revoke <device>`) needs the master password, not a PIN
 or passkey (ADR 0126). It signs a `device_revoke` into the account's chain;

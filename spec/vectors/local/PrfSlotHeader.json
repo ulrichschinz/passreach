@@ -4,7 +4,7 @@
  "schema": "closed",
  "crypto": "none",
  "provisional": [
-  "F-03g/F-03i: key holding and unlock paths in the extension"
+  "reserved, not part of the G0 freeze (SCR-12): passkey PRF unlock (F-03i, ADR 0109)"
  ],
  "rules": [],
  "vectors": [

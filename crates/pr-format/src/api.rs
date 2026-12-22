@@ -16,7 +16,9 @@ use crate::account::{
     check_chain_page, strictly_ascending,
 };
 use crate::cbor::{Reader, Writer};
-use crate::codec::{List, Nullable, Schema, Secret, Signature, TextLen, U32, UintIn};
+use crate::codec::{
+    DeviceNameText, List, Nullable, Schema, Secret, Signature, TextLen, U32, UintIn,
+};
 use crate::common::{
     ChainHead, ChainSeqAny, Id16, KemCt, KemPub, Key32, SealedPairingPayload, SealedRekeyGrant,
     SigPub, VaultHead,
@@ -225,7 +227,7 @@ closed_map! {
         /// `dk_kem_pub`.
         req 3 => pub dk_kem_pub: KemPub,
         /// Device name.
-        req 4 => pub name: String as TextLen<1, 64>,
+        req 4 => pub name: String as DeviceNameText,
         /// Platform name.
         req 5 => pub platform: String as TextLen<1, 32>,
         /// MAC over `PairingMacInput`.
@@ -279,7 +281,7 @@ closed_map! {
         req 3 => pub key_envelope: KeyEnvelope,
         /// Seq of the chain head.
         req 4 => pub head_seq: u64 as ChainSeqAny,
-        /// Recovery envelope, or `null` (PROVISIONAL).
+        /// Recovery envelope, or `null`.
         req 5 => pub recovery_envelope: Option<RecoveryEnvelope>,
     }
     check check_bootstrap;
@@ -338,7 +340,7 @@ closed_map! {
 }
 
 closed_map! {
-    /// Identity challenge for a recovery login (PROVISIONAL, R-01).
+    /// Identity challenge for a recovery login.
     pub struct AuthIdentityChallengeRequest {
         /// Account.
         req 1 => pub account_id: Id16,
@@ -346,7 +348,7 @@ closed_map! {
 }
 
 closed_map! {
-    /// Recovery login with the identity key (PROVISIONAL, R-01).
+    /// Recovery login with the identity key.
     pub struct AuthIdentityRequest {
         /// Account.
         req 1 => pub account_id: Id16,
@@ -450,6 +452,7 @@ fn check_chain_append(b: &ChainAppendRequest) -> Result<(), DecodeError> {
         ChainPayload::DeviceAdd(_)
         | ChainPayload::DeviceAddRecovery(_)
         | ChainPayload::DeviceRevoke(_)
+        | ChainPayload::DeviceRename(_)
         | ChainPayload::SecurityState(_)
         | ChainPayload::RecoveryRevoke
         | ChainPayload::RotationEnd(_) => Ok(()),
@@ -554,7 +557,7 @@ fn check_envelope_update(b: &EnvelopeUpdateRequest) -> Result<(), DecodeError> {
 }
 
 closed_map! {
-    /// Set or replace the recovery envelope (PROVISIONAL, R-01).
+    /// Set or replace the recovery envelope.
     pub struct RecoveryUpdateRequest {
         /// Recovery envelope.
         req 1 => pub recovery_envelope: RecoveryEnvelope,
@@ -660,7 +663,7 @@ closed_map! {
         /// Device.
         req 1 => pub device_id: Id16,
         /// Name.
-        req 2 => pub name: String as TextLen<1, 64>,
+        req 2 => pub name: String as DeviceNameText,
         /// Platform.
         req 3 => pub platform: String as TextLen<1, 32>,
         /// Last seen, or `null`.

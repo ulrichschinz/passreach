@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Local storage formats (`spec/cddl/50-local.cddl`, `protocol.md` §11,
-//! PROVISIONAL). Never sent to the server.
+//! SCR-06, SCR-12). Never sent to the server. `PrfSlot` is reserved and not
+//! part of the G0 freeze.
 
 use crate::account::KdfParams;
 use crate::codec::{Bytes, SecretBytes, SecretBytesIn, TextLen, U32, UintIn};
@@ -30,6 +31,29 @@ closed_array! {
         pub account_id: Id16,
         /// Purpose.
         pub purpose: LocalPurpose,
+    }
+}
+
+text_enum! {
+    /// What a server-local seal of `passreachd` holds (SCR-12).
+    pub enum ServerSealPurpose {
+        /// An encrypted server backup (ADR 0688); scope is the `server_id`.
+        ServerBackup = "server-backup",
+        /// The wrapped `SRV_sig` seed (ADR 0694); scope is
+        /// `H("passreachd/server-seed")`.
+        ServerSeed = "device-keys",
+    }
+}
+
+closed_array! {
+    /// AAD of a server-local seal (SCR-12). Shares its struct type with
+    /// [`LocalSealedHeader`]; the 32-byte scope in place of the 16-byte
+    /// account id keeps the two apart.
+    pub struct ServerSealHeader: "local-sealed" {
+        /// What the seal belongs to, see [`ServerSealPurpose`].
+        pub scope: Hash32,
+        /// Purpose.
+        pub purpose: ServerSealPurpose,
     }
 }
 

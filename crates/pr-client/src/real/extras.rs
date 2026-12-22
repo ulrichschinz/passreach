@@ -36,7 +36,7 @@ pub(super) fn devices(c: &RealClient) -> ApiFuture<'_, Vec<Device>> {
             .devices()
             .map(|d| Device {
                 id: DeviceId::from_bytes(d.cert.device_id),
-                name: d.cert.name.clone(),
+                name: d.name.clone(),
                 platform: platform_of(&d.cert.platform),
                 last_seen: None,
                 this_device: d.cert.device_id == a.device_id,

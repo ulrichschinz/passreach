@@ -409,21 +409,18 @@ export function createHandlers(ctx: Context): Handlers {
     "totp.code": async ({ id }) => c().totpCode(id),
     "devices.list": async () => {
       // The fake's sample names this device "Firefox on this computer" in
-      // every browser; a real device is named at setup (ADR 0603).
+      // every browser; a real device is named at setup (ADR 0603) and keeps
+      // that name until the user changes it (`devices.rename`, SCR-10):
+      // listing the devices never writes a chain entry.
       const list = await c().devicesList();
       const own = list.find((d) => d.thisDevice);
-      const name = ctx.browser === "firefox" ? "Firefox" : "Chromium";
-      if (own !== undefined && own.name !== name) {
-        // The real client has no rename yet: it keeps the name the chain
-        // signed at pairing or setup (F-pairing).
-        const renamed = await orUnsupported(async () => {
-          await c().devicesRenameThisDevice(name);
-          return true;
-        }, false);
-        if (renamed) own.name = name;
-      }
+      if (ctx.core.demo && own?.name === "Firefox on this computer") own.name = ctx.browser === "firefox" ? "Firefox" : "Chromium";
       if (own !== undefined) own.platform = ctx.browser;
       return list;
+    },
+    "devices.rename": async ({ name }) => {
+      await c().devicesRenameThisDevice(name);
+      return null;
     },
     "devices.revoke": async ({ id, wasUnlocked, password }) => {
       const outcome = await c().devicesRevoke(id, wasUnlocked, { kind: "password", value: password });

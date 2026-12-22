@@ -73,6 +73,46 @@ fn add_edit_get_rm_roundtrip() {
     assert!(trash.contains("Sprint Renamed"), "{trash}");
 }
 
+/// SCR-10: a device name can neither forge a line of the device list nor
+/// steer the terminal, and the CLI refuses to set such a name.
+#[test]
+fn device_names_cannot_forge_the_device_list() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let mut d = crate::exec::block_on(fake.devices().list())
+        .unwrap()
+        .remove(0);
+    d.name = "x\n00000000  Phone   Android\u{1b}[2K\u{1b}]0;t\u{7}\u{202e}".to_owned();
+    let line = crate::cmd::device_line(&d);
+    assert!(
+        line.chars().all(pr_client::DeviceInfo::name_char_ok),
+        "{line:?}"
+    );
+    assert!(
+        line.contains("x\\u{a}00000000  Phone   Android\\u{1b}[2K"),
+        "{line:?}"
+    );
+
+    let before = run(&fake, "devices").unwrap();
+    for bad in [
+        "a\nb",
+        "a\u{1b}[2K",
+        "a\u{9b}2K",
+        "a\u{202e}b",
+        "a\u{2028}b",
+    ] {
+        let e = run(&fake, &format!("devices rename \"{bad}\"")).unwrap_err();
+        assert!(e.contains("must not contain"), "{bad:?}: {e}");
+    }
+    assert!(run(&fake, &format!("devices rename {}", "x".repeat(65))).is_err());
+    assert_eq!(run(&fake, "devices").unwrap(), before);
+    let out = run(&fake, "devices rename \"Büro \u{5d1}\u{5d9}\u{5ea}\"").unwrap();
+    assert!(out.contains("Büro"), "{out}");
+    // The name given when a device joins is checked before any prompt.
+    let empty = FakeClient::new(FakeClient::DEFAULT_SEED);
+    let e = run(&empty, "login --device-name \"a\nb\"").unwrap_err();
+    assert!(e.contains("must not contain"), "{e}");
+}
+
 #[test]
 fn init_on_empty_fake() {
     // `--yes` skips the fingerprint question; the password and "saved" are

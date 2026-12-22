@@ -5,7 +5,7 @@
 //! `protocol.md` §9–§10). These structures are hashed, MACed, signed or
 //! sealed; except for `PairingPayload` (inside a seal) they are never sent.
 
-use crate::codec::{Secret, TextLen, UintIn};
+use crate::codec::{DeviceNameText, Secret, TextLen, UintIn};
 use crate::common::{ChainHead, Hash32, Id16, KemCt, KemPub, Key32, SigPub, VaultHeads};
 use crate::error::{DecodeError, Rule};
 use alloc::string::String;
@@ -33,7 +33,7 @@ closed_array! {
         /// Its `DK_kem_pub`.
         pub dk_kem_pub: KemPub,
         /// Device name, 1 … 64 bytes.
-        pub name: String as TextLen<1, 64>,
+        pub name: String as DeviceNameText,
         /// Platform name, 1 … 32 bytes.
         pub platform: String as TextLen<1, 32>,
     }
@@ -71,7 +71,7 @@ closed_array! {
         /// Its `DK_kem_pub`.
         pub dk_kem_pub: KemPub,
         /// Device name.
-        pub name: String as TextLen<1, 64>,
+        pub name: String as DeviceNameText,
         /// Platform name.
         pub platform: String as TextLen<1, 32>,
         /// The pairing MAC.
@@ -114,7 +114,7 @@ closed_array! {
 }
 
 closed_array! {
-    /// Signed by `IK_sig` with label `passreach/v1/recovery-login` (PROVISIONAL, R-01).
+    /// Signed by `IK_sig` with label `passreach/v1/recovery-login`.
     pub struct IdentityAuthSigInput: "auth-identity" {
         /// `H(srv_sig_pub)`.
         pub server_id: Hash32,

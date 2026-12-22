@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "open",
  "crypto": "placeholder",
- "provisional": [
-  "C-11: passkey authenticator storage"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {

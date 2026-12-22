@@ -472,10 +472,6 @@ async fn unsupported_calls_fail_closed() {
     unsupported(ps.accept(psid.clone()).await.map(drop), "accept");
     unsupported(ps.dismiss(psid.clone()).await, "dismiss");
     unsupported(ps.never_for_site(psid).await, "never_for_site");
-    unsupported(
-        c.devices().rename_this_device("x").await,
-        "rename_this_device",
-    );
     unsupported(c.sharing().vaults().await.map(drop), "vaults");
     unsupported(c.sharing().contacts().await.map(drop), "contacts");
     let t = c.transfer();

@@ -799,6 +799,12 @@ impl Domain {
         token
     }
 
+    /// The number of entries in an account's chain.
+    pub fn chain_len(&self, account: &Id) -> ApiResult<usize> {
+        let acc = self.accounts.get(account);
+        Ok(acc.ok_or_else(|| ApiError::bare("NotFound"))?.chain.len())
+    }
+
     /// Sets the quota of an account.
     pub fn set_quota(&mut self, account: &Id, limit: u64) -> ApiResult<()> {
         let acc = self
@@ -1438,7 +1444,7 @@ impl Domain {
             Ok(true)
         };
         match e.typ.as_str() {
-            // Defensive (ADR 0503): chain append takes only its six types,
+            // Defensive (ADR 0503): chain append takes only its seven types,
             // the other endpoints check the type first, and restore refuses
             // a genesis with `ChainConflict` before it applies anything.
             "genesis" => return Err(ApiError::bad("genesis is created with POST /v1/accounts")),
@@ -1471,6 +1477,14 @@ impl Domain {
                     d.active = false;
                 }
                 acc.grants.remove(&target);
+            }
+            // SCR-10: the active signer's new name in `GET /v1/devices`;
+            // `Entry::parse` has checked that it names only itself.
+            "device_rename" => {
+                let name = text(field(&e.payload, 2)?)?;
+                if let Some(d) = e.signer.and_then(|s| acc.device_mut(&s)) {
+                    name.clone_into(&mut d.name);
+                }
             }
             "pw_envelope_hash" | "security_state" | "recovery_set" => {}
             "recovery_revoke" => {
@@ -1553,7 +1567,8 @@ impl Domain {
             | "device_revoke"
             | "security_state"
             | "recovery_revoke"
-            | "rotation_end" => {}
+            | "rotation_end"
+            | "device_rename" => {}
             other => {
                 return Err(ApiError::bad(format!(
                     "{other} entries are appended by their own endpoint"

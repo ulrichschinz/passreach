@@ -117,7 +117,7 @@ pub fn session_write(command: &str, args: &Args) -> bool {
 }
 
 /// Read commands with subcommands the agent runs only in their read
-/// form: `devices` (not `revoke`), `security-log`, `recovery-code`
+/// form: `devices` (not `rename`, `revoke`), `security-log`, `recovery-code`
 /// (`status` only), `conflicts` (not `resolve`), `settings` (the list),
 /// `attach ls` (not `add`/`get`, whose paths are relative to the caller),
 /// `rotate status` (not the rotation itself or `confirm-kit`).
@@ -614,6 +614,7 @@ mod tests {
             "add Visa --type card --generate",
             "add Bank --generate --totp",
             "devices revoke abc --yes",
+            "devices rename laptop",
             "recovery-code create --yes",
             "settings set default-match host",
             "conflicts resolve Bank --keep",

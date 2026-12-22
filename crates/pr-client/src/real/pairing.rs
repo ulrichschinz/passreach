@@ -12,7 +12,7 @@
 //! MAC verifies. Then it appends `device_add`; the new device waits until
 //! it finds itself in the chain from the pinned Genesis hash.
 //!
-//! The safety-number word list is PROVISIONAL (I-01), as in the spec.
+//! The safety-number word list is open before G0 (`spec/protocol.md` §9.1, SCR-12).
 
 use std::sync::Arc;
 
@@ -107,7 +107,7 @@ fn ct_eq(a: &[u8; 64], b: &[u8; 64]) -> bool {
         == 0
 }
 
-/// PROVISIONAL word list (I-01): 64 words, 6 bits each.
+/// Word list of `spec/protocol.md` §9.1: 64 words, 6 bits each (open, SCR-12).
 const WORDS: [&str; 64] = [
     "amber", "anchor", "aspen", "badger", "basil", "birch", "bison", "breeze", "brook", "cedar",
     "cliff", "clover", "comet", "coral", "crane", "delta", "dune", "eagle", "ember", "falcon",
@@ -565,6 +565,7 @@ impl RealClient {
         if self.lock_inner().account.is_some() {
             return Err(ClientError::AccountExists);
         }
+        device.check()?;
         let l = parse_pair_link(link.expose())?;
         let api = Arc::new(Api::new(&l.urls[0], self.http.clone(), l.server_id));
         Self::check_server(&api, &l.server_id).await?;
@@ -786,5 +787,18 @@ mod tests {
         let b = safety_number(&[8; 20], &h, &[1; 32], &[2; 16]).unwrap_or_default();
         assert_eq!(a.split(' ').count(), 6);
         assert_ne!(a, b);
+    }
+
+    /// The client's check of a device name and the format's rule agree.
+    #[test]
+    fn device_name_characters_match_the_format() {
+        for c in '\0'..=char::MAX {
+            assert_eq!(
+                DeviceInfo::name_char_ok(c),
+                pr_format::is_device_name_char(c),
+                "U+{:04X}",
+                u32::from(c)
+            );
+        }
     }
 }

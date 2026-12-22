@@ -10,17 +10,18 @@
 //! grown state, so a client never sends what it would itself reject
 //! (ADR 0666).
 
+use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use pr_crypto::{KdfParams, KemPrivateKey, SigningKey, SymmetricKey, labels};
 use pr_format::{
-    ChainEntry, ChainPayload, CreateAccountRequest, DeviceCert, DeviceRevokePayload, Embedded,
-    EnvelopeUpdateRequest, GenesisPayload, Hash32, Id16, IdentityKeys, KemPub, KeyEnvelope,
-    PwEnvelope, PwEnvelopeHashPayload, RecoveryEnvelope, RecoverySetPayload, RecoveryUpdateRequest,
-    Secret, SecurityStatePayload, SigPub, Signature, SignedChainEntry, VaultGenesis, VaultHeads,
-    Wire,
+    ChainEntry, ChainPayload, CreateAccountRequest, DeviceCert, DeviceRenamePayload,
+    DeviceRevokePayload, Embedded, EnvelopeUpdateRequest, GenesisPayload, Hash32, Id16,
+    IdentityKeys, KemPub, KeyEnvelope, PwEnvelope, PwEnvelopeHashPayload, RecoveryEnvelope,
+    RecoverySetPayload, RecoveryUpdateRequest, Secret, SecurityStatePayload, SigPub, Signature,
+    SignedChainEntry, VaultGenesis, VaultHeads, Wire,
 };
 
 use crate::ask::AccountSecretKey;
@@ -455,6 +456,33 @@ pub fn device_revoke(
     )
 }
 
+/// `device_rename`: the signing device gives itself a new display name
+/// (`spec/protocol.md` §5.2, SCR-10). Changes no key, epoch or vault head.
+///
+/// # Errors
+/// [`AccountError::DeviceNotActive`]; [`AccountError::Encode`] for a name
+/// that is not 1 … 64 bytes long; [`AccountError::Chain`].
+pub fn device_rename(
+    state: &ChainState,
+    signer: Signer<'_>,
+    name: &str,
+    time: u64,
+    check: &impl SignatureCheck,
+) -> Result<(SignedChainEntry, ChainState), AccountError> {
+    require_active(state, &signer.device_id)?;
+    append(
+        state,
+        ChainPayload::DeviceRename(DeviceRenamePayload {
+            device_id: signer.device_id,
+            name: name.to_owned(),
+        }),
+        Some(signer.device_id),
+        &[signer.key],
+        time,
+        check,
+    )
+}
+
 /// `security_state`: the signed security level.
 ///
 /// # Errors
@@ -530,7 +558,7 @@ pub fn change_password(
     Ok((req, next))
 }
 
-/// Set a recovery code (`PUT /v1/account/recovery`, PROVISIONAL R-01):
+/// Set a recovery code (`PUT /v1/account/recovery`, R-01):
 /// the recovery envelope, its `recovery_set` entry and `recovery_auth`.
 ///
 /// # Errors

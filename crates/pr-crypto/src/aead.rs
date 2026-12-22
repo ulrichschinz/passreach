@@ -46,7 +46,8 @@ pub const MAX_AAD_LEN: usize = 64 * 1024;
 /// §3.2, `spec/cddl/`): `RecordKeyAad`, `RecordBodyAad`, `PwEnvelopeHeader`,
 /// `KeyEnvelopeHeader`, `RecoveryEnvelopeHeader`, `PairingTranscript`,
 /// `LocalSealedHeader`, `PinSlotHeader`, `PrfSlotHeader`,
-/// `AttachmentChunkAad`, `ExportHeader` (SCR-09).
+/// `AttachmentChunkAad`, `ExportHeader` (SCR-09). `ServerSealHeader`
+/// (SCR-12) shares `local-sealed`.
 pub const AAD_STRUCT_TYPES: &[&str] = &[
     "record-key",
     "record-body",

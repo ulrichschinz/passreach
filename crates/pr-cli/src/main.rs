@@ -45,6 +45,8 @@ Account
   pair join [--link-file PATH]    join an account from another device's
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
+  devices rename <name>           give this device a new name, shown on all
+                                  devices (update passreach on them first)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
                                   needs the master password; a device that
                                   may have been unlocked gets a key rotation

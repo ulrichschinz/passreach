@@ -56,6 +56,8 @@ Account
   pair join [--link-file PATH]    join an account from another device's
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
+  devices rename <name>           give this device a new name, shown on all
+                                  devices (update passreach on them first)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
                                   needs the master password; a device that
                                   may have been unlocked gets a key rotation
@@ -347,11 +349,18 @@ vorhandene Gerät erst, wenn beide Ja gesagt haben. Siehe
 
 ```
 passreach devices
+passreach devices rename <name>
 passreach devices revoke <gerät> [--yes]
 ```
 
 `devices` listet die Geräte des Kontos: Id-Präfix, Name, Plattform, wann der
-Server es zuletzt gesehen hat und welches dieses Gerät oder widerrufen ist. `devices revoke` entfernt ein
+Server es zuletzt gesehen hat und welches dieses Gerät oder widerrufen ist.
+`devices rename` gibt **diesem** Gerät einen neuen Namen (1 bis 64 Byte, keine
+Steuerzeichen; einen Namen mit Leerzeichen in Anführungszeichen setzen). Der Name wird in die
+Kontokette signiert, und jedes Gerät zeigt ihn nach seinem nächsten Sync. Ein
+Gerät kann nur sich selbst umbenennen. **Aktualisiere PassReach vorher auf
+allen deinen Geräten**: Eine Version ohne diesen Befehl verweigert den Sync,
+sobald ein Gerät umbenannt wurde. `devices revoke` entfernt ein
 anderes Gerät (Name, Id oder Id-Präfix mit mindestens 4 Ziffern): Es fragt,
 ob das Gerät sicher gesperrt war (`--yes` beantwortet das mit Ja), dann
 nach dem Master-Passwort. Das widerrufene Gerät verliert den Zugang bei

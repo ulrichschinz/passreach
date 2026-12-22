@@ -648,7 +648,7 @@ impl crate::Vault for RealClient {
             let names: BTreeMap<[u8; 16], String> = a
                 .chain
                 .devices()
-                .map(|d| (d.cert.device_id, d.cert.name.clone()))
+                .map(|d| (d.cert.device_id, d.name.clone()))
                 .collect();
             Ok(item_history(&v.personal, &id, a.device_id, &names)?.0)
         }))

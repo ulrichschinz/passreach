@@ -83,11 +83,10 @@ def H(data):
 
 PLACEHOLDERS = {}
 
-PROVISIONAL = {
-    "sig": "F-03b / ADR 0302: composite signature RFC 10073 id-MLDSA87-ECDSA-P384-SHA512 (serialization, sizes)",
-    "kem": "F-03c / ADR 0303: seal_to as HPKE Base with KEM MLKEM1024-P384 0x0051 (serialization, sizes)",
-    "aead": "F-03e / ADR 0305: AEAD key-commitment construction (commit/nonce/ct layout)",
-}
+# "provisional" in a vector file names why its structure is not part of the G0 freeze (SCR-12,
+# protocol.md 15). Signatures, seal_to and the AEAD layout are settled, so placeholder bytes alone
+# ("crypto": "placeholder") no longer make a structure provisional.
+RESERVED = "reserved, not part of the G0 freeze (SCR-12): "
 
 
 def P(cat, label, n):
@@ -296,8 +295,7 @@ def emit():
             "format": "cbor",
             "schema": "open" if s["open_schema"] else "closed",
             "crypto": "placeholder" if cats else "none",
-            "provisional": sorted(PROVISIONAL[c] for c in cats if c in PROVISIONAL)
-            + ([s["provisional"]] if s["provisional"] else []),
+            "provisional": [s["provisional"]] if s["provisional"] else [],
             "rules": s["rules"],
             "vectors": vectors,
         }
@@ -321,7 +319,8 @@ TEXTS = []
 def emit_text(manifest):
     for s in TEXTS:
         field = "hex" if s["fmt"] == "padded-plaintext" else "text"
-        vectors = [{"id": i, "valid": True, "description": d, field: t} for i, d, t in s["valid"]]
+        vectors = [{"id": v[0], "valid": True, "description": v[1], field: v[2], **(v[3] if len(v) > 3 else {})}
+                   for v in s["valid"]]
         vectors += [{"id": i, "valid": False, "fails": "format", "reason": r, field: t} for i, r, t in s["invalid"]]
         doc = {"structure": s["name"], "format": s["fmt"], "crypto": "none",
                "provisional": [s["provisional"]] if s["provisional"] else [], "vectors": vectors}
@@ -431,7 +430,7 @@ add("KeyEnvelopeHeader", "account", [("basic", "AAD of the key envelope", KEY_HE
 add("KeyEnvelope", "account", [("basic", "identity keys sealed under HKDF(URK, identity)", KEY_ENV)], [
     ("ct-size", "ciphertext length does not match IdentityKeys", "cddl", put(KEY_ENV, [4, 2], P("aead", "ke", 100))),
     ("short-account-id", "account_id is 8 bytes", "cddl", put(KEY_ENV, [2], AID[:8])),
-], provisional="F-03b/F-03c: ciphertext length follows the private-key seed sizes")
+])
 add("IdentityKeys", "account", [("basic", "seeds of IK_sig and IK_kem", IDENTITY_KEYS)], [
     ("short-sig-seed", "IK_sig seed has the wrong length", "cddl", put(IDENTITY_KEYS, [2], P("key", "s", 32))),
     ("split-kem-seeds", "IK_kem private key is 112 bytes (separate ML-KEM and P-384 seeds) instead of one 32-byte seed",
@@ -439,15 +438,15 @@ add("IdentityKeys", "account", [("basic", "seeds of IK_sig and IK_kem", IDENTITY
     ("swapped", "KEM seed and signature seed are swapped", "cddl",
      [0, "identity-keys", IDENTITY_KEYS[3], IDENTITY_KEYS[2], IDENTITY_KEYS[4]]),
     ("no-ask", "ASK is missing (a rotation grant could not be checked against it)", "cddl", IDENTITY_KEYS[:4]),
-], provisional="F-03b/F-03c (ADR 0302, 0303): private keys as seeds; ADR 0303 critique: ASK authenticated by the key envelope")
+])
 REC_HEADER_ENV = [0, "recovery-envelope", AID, T0]
 REC_ENV = REC_HEADER_ENV + [aead("rec", 48)]
 add("RecoveryEnvelopeHeader", "account", [("basic", "AAD of the recovery envelope", REC_HEADER_ENV)], [
     ("negative-time", "created_at is negative", "cddl", put(REC_HEADER_ENV, [3], -1)),
-], provisional="R-01: recovery code")
+])
 add("RecoveryEnvelope", "account", [("basic", "URK sealed under the recovery code", REC_ENV)], [
     ("ct-size", "ciphertext is not 48 bytes", "cddl", put(REC_ENV, [4, 2], P("aead", "r", 47))),
-], provisional="R-01: recovery code")
+])
 REKEY_GRANT = [0, "rekey-grant", AID, 1, key("urk-new"), key("ask-new")]
 add("RekeyGrant", "account", [("basic", "new URK and ASK for a remaining device", REKEY_GRANT)], [
     ("short-urk", "URK is 16 bytes", "cddl", put(REKEY_GRANT, [4], key("urk-new")[:16])),
@@ -464,13 +463,17 @@ add("DeviceCert", "account", [("basic", "device certificate", CERT)], [
     ("short-sig-pub", "DK_sig_pub has the wrong length", "cddl", put(CERT, [2], P("sig", "x", 2688))),
     ("empty-name", "device name is empty", "cddl", put(CERT, [4], "")),
     ("name-too-long", "device name is longer than 64 bytes", "cddl", put(CERT, [4], "x" * 65)),
-])
+    ("name-newline", "device name contains a line feed: it could forge a second line in a device list",
+     "rule:device-name-text", put(CERT, [4], "x\n00000000  Phone")),
+], rules=["device-name-text"])
 GENESIS_PAYLOAD = {1: sigpub("ik"), 2: kempub("ik"), 3: CERT, 4: H(enc(PW_ENV)), 5: H(enc(KEY_ENV)), 6: AVID}
 add("GenesisPayload", "account", [("basic", "identity keys, first device, envelope hashes, account vault id",
                                    GENESIS_PAYLOAD)], [
     ("no-first-device", "first device certificate is missing", "cddl", drop(GENESIS_PAYLOAD, [3])),
     ("short-envelope-hash", "pw_envelope_hash is 31 bytes", "cddl", put(GENESIS_PAYLOAD, [4], bytes(31))),
-])
+    ("device-name-escape", "the first device's name contains ESC (U+001B)", "rule:device-name-text",
+     put(GENESIS_PAYLOAD, [3, 4], "Laptop\x1b[2K")),
+], rules=["device-name-text"])
 REVOKE_PAYLOAD = {1: DID2, 2: {VID: [3, R("commit-hash", 32)], AVID: [1, R("commit-hash-a", 32)]}}
 add("DeviceRevokePayload", "account", [("basic", "revoked device and pinned heads of both vaults", REVOKE_PAYLOAD),
                                        ("no-vaults", "empty head map", {1: DID2, 2: {}})], [
@@ -483,6 +486,35 @@ add("DeviceRevokePayload", "account", [("basic", "revoked device and pinned head
     ("vault-ids-unsorted", "vault id keys are not sorted bytewise", "encoding",
      enc({1: DID2, 2: Raw(b"\xa2" + b"".join(enc(k) + enc(v) for k, v in sorted(REVOKE_PAYLOAD[2].items(), reverse=True)))})),
 ])
+RENAME_PAYLOAD = {1: DID, 2: "Office laptop"}
+add("DeviceRenamePayload", "account", [
+    ("basic", "the renamed device and its new name (SCR-10)", RENAME_PAYLOAD),
+    ("longest-name", "64 bytes of UTF-8 in 32 characters: the bound counts bytes", {1: DID, 2: "\u00e4" * 32}),
+    ("name-other-scripts", "Hebrew letters, a no-break space and an emoji joined with U+200D are allowed: only the "
+     "characters of rule device-name-text are refused", {1: DID, 2: "\u05d1\u05d9\u05ea\u00a0\U0001f468\u200d\U0001f4bb"}),
+], [
+    ("empty-name", "device name is empty", "cddl", put(RENAME_PAYLOAD, [2], "")),
+    ("name-too-long", "device name is longer than 64 bytes", "cddl", put(RENAME_PAYLOAD, [2], "x" * 65)),
+    ("name-too-many-bytes", "33 two-byte characters: 66 bytes", "cddl", put(RENAME_PAYLOAD, [2], "\u00e4" * 33)),
+    ("no-name", "name is missing", "cddl", drop(RENAME_PAYLOAD, [2])),
+    ("name-bytes", "name is a byte string", "cddl", put(RENAME_PAYLOAD, [2], b"Office laptop")),
+] + [
+    ("name-" + vid, "device name contains %s (U+%04X)" % (what, ord(ch)), "rule:device-name-text",
+     put(RENAME_PAYLOAD, [2], "Work" + ch + "laptop"))
+    for vid, what, ch in (
+        ("nul", "NUL", "\x00"), ("newline", "a line feed", "\n"), ("escape", "ESC", "\x1b"),
+        ("unit-separator", "the last C0 control", "\x1f"), ("delete", "DEL", "\x7f"),
+        ("c1-csi", "the C1 control CSI", "\x9b"), ("last-c1", "the last C1 control", "\x9f"),
+        ("arabic-letter-mark", "the Arabic letter mark", "\u061c"),
+        ("left-to-right-mark", "the left-to-right mark", "\u200e"),
+        ("right-to-left-mark", "the right-to-left mark", "\u200f"),
+        ("line-separator", "the line separator", "\u2028"),
+        ("paragraph-separator", "the paragraph separator", "\u2029"),
+        ("bidi-embedding", "the left-to-right embedding", "\u202a"),
+        ("bidi-override", "the right-to-left override", "\u202e"),
+        ("bidi-isolate", "the left-to-right isolate", "\u2066"),
+        ("bidi-pop-isolate", "the pop directional isolate", "\u2069"))
+], rules=["device-name-text"])
 PWH_PAYLOAD = {1: H(enc(PW_ENV))}
 add("PwEnvelopeHashPayload", "account", [("basic", "hash of the whole password envelope", PWH_PAYLOAD)], [
     ("long-hash", "hash is 64 bytes (untruncated SHA-512)", "cddl", {1: hashlib.sha512(enc(PW_ENV)).digest()}),
@@ -501,7 +533,7 @@ add("IdentityRotatePayload", "account", [("basic", "new identity keys and envelo
 RECSET_PAYLOAD = {1: H(enc(REC_ENV))}
 add("RecoverySetPayload", "account", [("basic", "hash of the recovery envelope", RECSET_PAYLOAD)], [
     ("short-hash", "hash is 16 bytes", "cddl", {1: bytes(16)}),
-], provisional="R-01: recovery code")
+])
 HEADS = {VID: [3, R("commit-hash", 32)], AVID: [1, R("commit-hash-a", 32)]}
 ROTB_PAYLOAD = {1: 1, 2: sorted([DID, DID3]), 3: HEADS}
 add("RotationBeginPayload", "account", [("basic", "epoch 1, two remaining devices", ROTB_PAYLOAD)], [
@@ -540,11 +572,18 @@ E_ROTE = chain_add("ChainRotationEnd", "rotation_end", ROTE_PAYLOAD)
 E_RECSET = chain_add("ChainRecoverySet", "recovery_set", RECSET_PAYLOAD)
 E_RECREV = chain_add("ChainRecoveryRevoke", "recovery_revoke", {})
 E_ADDREC = chain_add("ChainDeviceAddRecovery", "device_add_recovery", cert(3, "Rescue", "cli"), signer=None)
+E_RENAME = chain_add("ChainDeviceRename", "device_rename", RENAME_PAYLOAD)
 
 for structure, entry in CHAIN:
     typ = entry[5]
     extra = []
     rules = ["chain-prev-hash"]
+    if typ == "device_rename":
+        rules += ["chain-rename-self", "device-name-text"]
+        extra.append(("name-newline", "the new name contains a line feed", "rule:device-name-text",
+                      put(entry, [6, 2], "x\n00000000  Phone")))
+        extra.append(("other-device", "device_id is not the signer: a device renames only itself (SCR-10)",
+                      "rule:chain-rename-self", put(entry, [6, 1], DID2)))
     if typ == "genesis":
         extra += [
             ("seq-not-zero", "genesis must have seq 0", "cddl", put(entry, [3], 1)),
@@ -567,7 +606,7 @@ for structure, entry in CHAIN:
     add(structure, "account", [("basic", "entry type %s at seq %d" % (typ, entry[3]), entry)], extra, rules=rules)
 
 add("ChainEntry", "account", [(e[5].replace("_", "-"), "entry type " + e[5], e) for _, e in CHAIN], [
-    ("unknown-type", "unknown entry type (closed schema)", "cddl", put(E_ADD, [5], "device_rename")),
+    ("unknown-type", "unknown entry type (closed schema)", "cddl", put(E_ADD, [5], "device_relabel")),
     ("genesis-at-seq-3", "genesis entry at seq 3", "cddl", put(E_GENESIS, [3], 3)),
     ("seq-over-limit", "seq 10000 exceeds the chain limit", "cddl", put(E_ADD, [3], 10000)),
     ("genesis-prev-hash", "genesis prev_hash is not zero", "rule:chain-prev-hash", put(E_GENESIS, [4], R("x", 32))),
@@ -612,12 +651,14 @@ def build_chain(steps):
 
 
 S_GENESIS, S_ADD, S_ROT, S_ADDREC, S_PWH = signed(E_GENESIS), signed(E_ADD), signed(E_ROT), signed(E_ADDREC), signed(E_PWH)
-FULL = [signed(e) for _, e in CHAIN]
+S_RENAME = signed(E_RENAME)
+FULL = [signed(e) for _, e in CHAIN if e[5] != "device_rename"]     # up to device_add_recovery
 add("SignedChainEntry", "account", [
     ("genesis", "genesis: signatures by IK_sig and by DK_sig of the first device", S_GENESIS),
     ("device-add", "device_add: one signature by DK_sig of the signer", S_ADD),
     ("identity-rotate", "identity_rotate: signatures by the device, the old IK_sig and the new IK_sig", S_ROT),
     ("device-add-recovery", "device_add_recovery: one signature by IK_sig", S_ADDREC),
+    ("device-rename", "device_rename: one signature by DK_sig of the renamed device (SCR-10)", S_RENAME),
 ], [
     ("genesis-one-signature", "genesis carries only one signature (IK_sig and DK_sig are both required)", "cddl",
      put(S_GENESIS, [1], S_GENESIS[1][:1])),
@@ -641,9 +682,12 @@ add("SignedChainEntry", "account", [
      sign_with(put(E_GENESIS, [8], DID2), [IK0, DEVPUB[DID]])),
     ("genesis-wrong-ik-signature", "first genesis signature is by a device key instead of IK_sig", "rule:chain-signature",
      sign_with(E_GENESIS, [DEVPUB[DID], DEVPUB[DID]])),
+    ("rename-other-device", "device_rename names another device than its signer", "rule:chain-rename-self",
+     sign_with(put(E_RENAME, [6, 1], DID2), [DEVPUB[DID]])),
+    ("rename-two-signatures", "device_rename carries two signatures", "cddl", put(S_RENAME, [1], S_RENAME[1] * 2)),
     ("rotate-new-ik-not-signing", "identity_rotate: third signature is not by the new IK_sig", "rule:chain-signature",
      sign_with(E_ROT, [DEVPUB[DID], IK0, IK0])),
-], rules=["chain-prev-hash", "chain-genesis-signer", "chain-signature"], auto=("extra", "short"))
+], rules=["chain-prev-hash", "chain-genesis-signer", "chain-rename-self", "chain-signature"], auto=("extra", "short"))
 
 # ----------------------------------------------------------------- vault ----
 def record(item, rev, base, kind=0, padded=512, epoch=0, vault=None):
@@ -772,7 +816,7 @@ add("AttachmentChunkAad", "vault", [("first", "AAD of chunk 0 of a multi-chunk a
     ("final-as-int", "final flag is the integer 1 instead of true", "cddl", put(ACHUNK, [4], 1)),
     ("index-over-limit", "chunk index 1601 exceeds the 100 MiB limit", "cddl", put(ACHUNK, [3], 1601)),
     ("short-blob-id", "blob_id is 8 bytes", "cddl", put(ACHUNK, [2], BLOB[:8])),
-], provisional="C-12: attachment format")
+], provisional=RESERVED + "attachments (C-12, ADR 0110)")
 
 # ------------------------------------------------------------------ item ----
 FIELD_USER = {1: R("f1", 8), 2: "username", 3: "Username", 4: "uli", 5: False}
@@ -809,7 +853,7 @@ add("Attachment", "item", [("basic", "attachment reference", ATT)], [
     ("no-hash", "ciphertext hash is missing (blob downloads are not signed; the hash is the only integrity anchor)",
      "cddl", drop(ATT, [5])),
     ("negative-size", "size is negative", "cddl", put(ATT, [3], -1)),
-], open_schema=True, auto=(), provisional="C-12: attachment format")
+], open_schema=True, auto=(), provisional=RESERVED + "attachments (C-12, ADR 0110)")
 SIGIL = {1: "UL", 2: 4}
 add("SigilOverride", "item", [("letters", "two letters on tile colour 4", SIGIL)], [
     ("empty-glyph", "glyph is empty", "cddl", {1: "", 2: 4}),
@@ -828,7 +872,7 @@ add("Passkey", "item", [("es256", "discoverable ES256 credential", PASSKEY)], [
     ("empty-credential-id", "credential id is empty", "cddl", put(PASSKEY, [1], b"")),
     ("alg-text", "algorithm is a text string", "cddl", put(PASSKEY, [6], "ES256")),
     ("no-private-key", "private key is missing", "cddl", drop(PASSKEY, [7])),
-], open_schema=True, auto=(), provisional="C-11: passkey authenticator storage")
+], open_schema=True, auto=())
 CONFLICT = {1: 3, 2: "Name on phone", 3: DID2, 4: T0}
 CONFLICT_F = {1: R("f2", 8), 2: "other password", 3: DID2, 4: T0}
 add("Conflict", "item", [("scalar-key", "losing value of ItemBody key 3 (name)", CONFLICT),
@@ -915,7 +959,7 @@ add("ContactBody", "item", [("basic", "pinned contact", CONTACT)], [
     ("no-genesis-pin", "pinned genesis hash is missing", "cddl", drop(CONTACT, [41])),
     ("short-sig-pub", "pinned IK_sig_pub has the wrong length", "cddl", put(CONTACT, [42], b"\x00" * 64)),
     ("wrong-type", "type is not contact", "cddl", put(CONTACT, [2], "login")),
-], open_schema=True, auto=(), provisional="Phase 4 (SH-01): contacts")
+], open_schema=True, auto=(), provisional=RESERVED + "sharing (Phase 4, SH-01)")
 
 # --------------------------------------------------------------- pairing ----
 PS = P("key", "pairing-secret", 20)
@@ -926,7 +970,8 @@ MAC = P("mac", "pairing-mac", 64)
 add("PairingMacInput", "pairing", [("basic", "MAC input for the new device's hello", MAC_INPUT)], [
     ("keys-swapped", "KEM key and signature key are swapped", "cddl", put(put(MAC_INPUT, [3], NEW[3]), [4], NEW[2])),
     ("empty-platform", "platform is empty", "cddl", put(MAC_INPUT, [6], "")),
-])
+    ("name-newline", "device name contains a line feed", "rule:device-name-text", put(MAC_INPUT, [5], "a\nb")),
+], rules=["device-name-text"])
 SAS_INPUT = [0, "sas", PS, NEW[2], NEW[3], H(enc(E_GENESIS)), AID]
 CONFIRM_INPUT = [0, "pairing-confirm", PAIRING_ID, MAC, True]
 add("PairingConfirmMacInput", "pairing", [("accept", "MAC input of the new device's confirmation (ADR 0124)",
@@ -948,7 +993,8 @@ TRANSCRIPT = [0, "pairing-transcript", AID, H(enc(E_GENESIS)), PAIRING_ID, NEW[1
 add("PairingTranscript", "pairing", [("basic", "transcript bound as AAD of the hand-over", TRANSCRIPT)], [
     ("short-mac", "mac is 32 bytes instead of 64", "cddl", put(TRANSCRIPT, [10], MAC[:32])),
     ("no-existing-device", "existing device id is null", "cddl", put(TRANSCRIPT, [11], None)),
-])
+    ("name-newline", "device name contains a line feed", "rule:device-name-text", put(TRANSCRIPT, [8], "a\nb")),
+], rules=["device-name-text"])
 PAYLOAD = [0, "pairing-payload", AID, key("urk"), key("ask"), [1, H(enc(E_ADD))],
            {VID: [2, H(enc(C2))], AVID: [0, H(enc(AC0))]}, DID]
 add("PairingPayload", "pairing", [("basic", "URK, ASK and the known heads of chain and vaults", PAYLOAD)], [
@@ -971,7 +1017,7 @@ add("IdentityAuthSigInput", "session", [("basic", "signed by the current IK_sig 
      put(ID_AUTH_INPUT, [1], "auth")),
     ("short-account-id", "account_id is 8 bytes", "cddl", put(ID_AUTH_INPUT, [3], AID[:8])),
     ("short-nonce", "nonce is 16 bytes", "cddl", put(ID_AUTH_INPUT, [4], R("nonce", 16))),
-], provisional="R-01 (ADR 0116): recovery login")
+])
 RESP_INPUT = [0, "server-response", "POST", "/v1/vaults/%s/commits" % VID.hex(), R("req", 32), 409, R("resp", 32),
               R("cnonce", 16)]
 BAD_NONCE_INPUT = [0, "server-response", "GET", "/v1/account", H(b""), 400,
@@ -998,16 +1044,18 @@ add("ServerResponseSigInput", "session", [
 ], rules=["response-zero-nonce"])
 
 # ----------------------------------------------------------------- local ----
-PROV_LOCAL = "F-03g/F-03i: key holding and unlock paths in the extension"
+PROV_PRF = RESERVED + "passkey PRF unlock (F-03i, ADR 0109)"
 LS_HEADER = [0, "local-sealed", AID, "device-keys"]
 LS = LS_HEADER + [aead("local", 138 + 16)]
 add("LocalSealedHeader", "local", [("basic", "AAD of a local seal", LS_HEADER)], [
     ("unknown-purpose", "purpose is not registered", "cddl", put(LS_HEADER, [3], "cache")),
-], provisional=PROV_LOCAL)
+    ("server-scope", "a 32-byte scope instead of the account id: that is a ServerSealHeader (SCR-12)", "cddl",
+     put(LS_HEADER, [2], SERVER_ID)),
+])
 add("LocalSealed", "local", [("device-keys", "device keys sealed under the URK", LS)], [
     ("unknown-purpose", "purpose is not registered", "cddl", put(LS, [3], "cache")),
     ("sealed-is-bytes", "sealed is a bare byte string", "cddl", put(LS, [4], b"\x00" * 64)),
-], provisional=PROV_LOCAL)
+])
 # Encrypted PassReach export PRX1 (SCR-09, ADR 0685).
 EXPORT_KDF = ["argon2id-v13", 262144, 3, 1]
 EXPORT_HEADER = [0, "export", EXPORT_KDF, R("export-salt", 32)]
@@ -1020,11 +1068,22 @@ add("ExportFile", "local", [("basic", "one 4096-byte padded payload", EXPORT_FIL
     ("sealed-is-bytes", "sealed is a bare byte string", "cddl", put(EXPORT_FILE, [4], b"\x00" * 64)),
     ("too-many-iterations", "t above 16", "cddl", put(EXPORT_FILE, [2, 2], 17)),
 ])
+# Server-local seals (SCR-12, ADR 0688, 0694).
+SERVER_SEAL = [0, "local-sealed", SERVER_ID, "server-backup"]
+add("ServerSealHeader", "local", [
+    ("backup", "AAD of an encrypted server backup: scope is the server_id", SERVER_SEAL),
+    ("seed", "AAD of the wrapped SRV_sig seed: scope is H(\"passreachd/server-seed\")",
+     [0, "local-sealed", H(b"passreachd/server-seed"), "device-keys"]),
+], [
+    ("unknown-purpose", "purpose is not registered", "cddl", put(SERVER_SEAL, [3], "local-index")),
+    ("account-scope", "scope is a 16-byte account id: that is a LocalSealedHeader", "cddl",
+     put(SERVER_SEAL, [2], AID)),
+])
 DEVICE_KEYS = [0, "device-keys", DID, P("key", "dk-sig-priv", 80), P("key", "dk-kem-priv", 32)]
 add("DeviceKeys", "local", [("basic", "seeds of DK_sig and DK_kem", DEVICE_KEYS)], [
     ("short-kem-seed", "DK_kem seed has the wrong length", "cddl", put(DEVICE_KEYS, [4], bytes(64))),
     ("no-device-id", "device_id is null", "cddl", put(DEVICE_KEYS, [2], None)),
-], provisional=PROV_LOCAL)
+])
 PIN_KDF = ["argon2id-v13", 65536, 3, 1]
 PIN_HEADER = [0, "pin-slot", AID, PIN_KDF, R("pin-salt", 32), 0, None]
 PIN_HEADER_CHROME = [0, "pin-slot", AID, PIN_KDF, R("pin-salt", 32), 1, R("pepper-id", 16)]
@@ -1037,7 +1096,7 @@ add("PinSlotHeader", "local", [("basic", "AAD of the PIN slot without a pepper h
     ("pepper-without-holder", "holder 0 (no holder) but a pepper_id", "cddl", put(PIN_HEADER, [6], R("pepper-id", 16))),
     ("holder-without-pepper", "holder 1 (offscreen document) without a pepper_id", "cddl",
      put(PIN_HEADER_CHROME, [6], None)),
-], provisional=PROV_LOCAL)
+])
 add("PinSlot", "local", [("basic", "URK sealed under Argon2id(PIN), no pepper holder (Firefox), no failures yet",
                           PIN_SLOT),
                          ("chrome-holder", "URK sealed under Argon2id(PIN) and the offscreen holder's pepper, two "
@@ -1049,7 +1108,7 @@ add("PinSlot", "local", [("basic", "URK sealed under Argon2id(PIN), no pepper ho
     ("failures-above-5", "failures is 6: the attempt that reaches 5 deletes the slot", "cddl", put(PIN_SLOT, [7], 6)),
     ("no-failures", "the failure counter is missing (slot of the shape before SCR-06)", "cddl",
      PIN_HEADER + [aead("pin", 48)]),
-], provisional=PROV_LOCAL)
+])
 REKEY_PENDING = [0, "rekey-pending", AID, 1, key("urk-new"), key("ask-new"), P("key", "ik2-sig-priv", 80),
                  P("key", "ik2-kem-priv", 32), R("rekey-request", 600), T0]
 add("RekeyPending", "local", [("basic", "write-ahead record of a rotation, sealed under the old URK", REKEY_PENDING)], [
@@ -1058,7 +1117,7 @@ add("RekeyPending", "local", [("basic", "write-ahead record of a rotation, seale
     ("split-kem-seed", "new IK_kem private key is 112 bytes instead of one 32-byte seed", "cddl",
      put(REKEY_PENDING, [7], P("key", "k112", 112))),
     ("no-new-ask", "new ASK is null (every rotation changes the ASK)", "cddl", put(REKEY_PENDING, [5], None)),
-], provisional=PROV_LOCAL)
+])
 PRF_HEADER = [0, "prf-slot", AID, "vault.example.ts.net", R("credential", 32), R("prf-input", 32)]
 PRF_SLOT = PRF_HEADER + [aead("prf", 48)]
 add("PrfSlotHeader", "local", [("basic", "AAD of the passkey PRF slot", PRF_HEADER)], [
@@ -1066,15 +1125,15 @@ add("PrfSlotHeader", "local", [("basic", "AAD of the passkey PRF slot", PRF_HEAD
     ("empty-rp-id", "rp_id is empty", "cddl", put(PRF_HEADER, [3], "")),
     ("short-credential-id", "credential id is 8 bytes (WebAuthn requires at least 16)", "cddl",
      put(PRF_HEADER, [4], R("credential", 8))),
-], provisional=PROV_LOCAL)
+], provisional=PROV_PRF)
 add("PrfSlot", "local", [("basic", "URK sealed under a WebAuthn PRF output", PRF_SLOT)], [
     ("ct-size", "ciphertext is not 48 bytes", "cddl", put(PRF_SLOT, [6, 2], bytes(32))),
     ("pin-slot-type", "struct_type of the PIN slot", "cddl", put(PRF_SLOT, [1], "pin-slot")),
     ("no-sealed-urk", "sealed URK is null", "cddl", put(PRF_SLOT, [6], None)),
-], provisional=PROV_LOCAL)
+], provisional=PROV_PRF)
 
 # --------------------------------------------------------------- sharing ----
-PROV_SHARE = "Phase 4 (SH-01..SH-03): sharing structures are reserved shapes"
+PROV_SHARE = RESERVED + "sharing (Phase 4, SH-01..SH-03)"
 SVID = R("vault-shared")
 ANNA = R("account-anna")
 MEMBER_PAYLOAD = {1: ANNA, 2: "write"}
@@ -1182,7 +1241,9 @@ add("PairingHello", "api", [("basic", "new device announces its keys", HELLO)], 
     ("no-mac", "mac is missing (keys would not be bound to the link holder)", "cddl", drop(HELLO, [6])),
     ("short-mac", "mac is 32 bytes", "cddl", put(HELLO, [6], MAC[:32])),
     ("short-kem-pub", "dk_kem_pub has the wrong length", "cddl", put(HELLO, [3], bytes(1568))),
-], auto=("unknown",))
+    ("name-escape", "device name contains ESC (U+001B): the existing device shows it before the approval",
+     "rule:device-name-text", put(HELLO, [4], "Phone\x1b]0;t\x07")),
+], auto=("unknown",), rules=["device-name-text"])
 HANDOVER = {1: DID, 2: KEMCT, 3: aead("handover", 400)}
 HANDOVER_MAX = 62641
 add("PairingHandover", "api", [("basic", "sealed hand-over from the existing device", HANDOVER),
@@ -1263,7 +1324,7 @@ add("AuthEmergencyKitResponse", "api", [("basic", "enroll token, 5 minutes", ENR
 ], auto=("unknown", "type"))
 add("AuthIdentityChallengeRequest", "api", [("basic", "ask for a nonce for an identity login", {1: AID})], [
     ("device-id-list", "account_id is a list", "cddl", {1: [AID]}),
-], provisional="R-01 (ADR 0116): recovery login")
+])
 RECOVERY_AUTH = P("key", "recovery-auth", 32)
 ID_AUTH = {1: AID, 2: R("nonce", 32), 3: sig("auth-identity"), 4: RECOVERY_AUTH}
 add("AuthIdentityRequest", "api", [("basic", "nonce signed by the current IK_sig", ID_AUTH)], [
@@ -1271,7 +1332,7 @@ add("AuthIdentityRequest", "api", [("basic", "nonce signed by the current IK_sig
     ("k-auth-instead", "a k_auth value is sent instead of a signature", "cddl", put(ID_AUTH, [3], key("k-auth"))),
     ("no-recovery-auth", "recovery_auth is missing: an IK_sig signature alone must not enrol a device (a revoked "
      "device holds the current IK_sig)", "cddl", drop(ID_AUTH, [4])),
-], auto=("unknown", "drop"), provisional="R-01 (ADR 0116): recovery login")
+], auto=("unknown", "drop"))
 QUOTA = {1: 1048576, 2: 1073741824}
 add("Quota", "api", [("basic", "used and limit in bytes", QUOTA)], [
     ("negative-used", "used_bytes is negative", "cddl", {1: -1, 2: 10}),
@@ -1301,6 +1362,12 @@ ROT2_PAYLOAD = {1: IK2, 2: kempub("ik3"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1))
 TWO_ROT = build_chain([G, ROTB1, ROT1, ROTE1, ROTB2, ("identity_rotate", ROT2_PAYLOAD, DID, [DEVPUB[DID], IK1, IK2])])
 
 
+def rename(i, name, signer=None, pub=None):
+    """A device_rename step for device i (SCR-10), by default signed by that device."""
+    d, who = R("device-%d" % i), R("device-%d" % (signer or i))
+    return ("device_rename", {1: d, 2: name}, who, [DEVPUB[R("device-%d" % pub)] if pub else DEVPUB[who]])
+
+
 def chain_list(entries):
     last = entries[-1][0].value
     return {1: entries, 2: [last[3], H(enc(last))]}
@@ -1320,7 +1387,20 @@ add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LI
                                                            [DEVPUB[DID]]), ROTE1]))),
                                  ("page-starts-with-rotate", "a page after seq 0 that starts with identity_rotate: it "
                                   "pairs with the rotation_begin of the previous page (allowed)",
-                                  chain_list(build_chain([G, ROTB1, ROT1, ROTE1])[2:]))], [
+                                  chain_list(build_chain([G, ROTB1, ROT1, ROTE1])[2:])),
+                                 ("device-rename", "both devices rename themselves, device 2 twice; the second time "
+                                  "during a rotation in which it stays (SCR-10)",
+                                  chain_list(build_chain([G, ADD2, rename(2, "Work browser"), rename(1, "Office laptop"),
+                                                          ROTB_BOTH, ROT1, rename(2, "Home browser"), ROTE1])))], [
+    ("rename-other-device", "device 1 renames device 2 (only a device names itself, SCR-10)",
+     "rule:chain-rename-self", chain_list(build_chain([G, ADD2, rename(2, "Old phone", signer=1)]))),
+    ("rename-forged-signer", "device_rename names device 2 as signer but is signed by device 1's key",
+     "rule:chain-signature", chain_list(build_chain([G, ADD2, rename(2, "Old phone", pub=1)]))),
+    ("revoked-device-renames", "a revoked device renames itself", "rule:chain-signer-valid",
+     chain_list(build_chain([G, ADD2, ("device_revoke", {1: DID2, 2: {}}, DID, [DEVPUB[DID]]),
+                             rename(2, "Back again")]))),
+    ("excluded-device-renames", "device 2 was left off rotation_begin.remaining and renames itself",
+     "rule:chain-signer-valid", chain_list(build_chain([G, ADD2, ROTB1, ROT1, rename(2, "Back again")]))),
     ("old-ik-after-rotation", "device_add_recovery after identity_rotate is signed by the genesis IK_sig instead of "
      "the current one", "rule:chain-current-ik",
      chain_list(FULL[:-1] + [sign_with(E_ADDREC, [IK0])])),
@@ -1395,7 +1475,14 @@ add("ChainAppendRequest", "api", [("device-add", "append a device_add entry", {1
                                    {1: signed(E_REVOKE)}),
                                   ("security-state", "append a security_state entry", {1: signed(E_SEC)}),
                                   ("recovery-revoke", "append a recovery_revoke entry", {1: signed(E_RECREV)}),
-                                  ("rotation-end", "append a rotation_end entry", {1: signed(E_ROTE)})], [
+                                  ("rotation-end", "append a rotation_end entry", {1: signed(E_ROTE)}),
+                                  ("device-rename", "append a device_rename entry (SCR-10)", {1: S_RENAME})], [
+    ("rename-other-device", "device_rename of another device than the signer", "rule:chain-rename-self",
+     {1: sign_with(put(E_RENAME, [6, 1], DID2), [DEVPUB[DID]])}),
+    ("rename-newline", "device_rename to a name with a line feed", "rule:device-name-text",
+     {1: sign_with(put(E_RENAME, [6, 2], "x\n00000000  Phone"), [DEVPUB[DID]])}),
+    ("add-name-escape", "device_add with ESC in the device name", "rule:device-name-text",
+     {1: sign_with(put(E_ADD, [6, 4], "Phone\x1b[2K"), [DEVPUB[DID]])}),
     ("bare-entry", "entry is not signed", "cddl", {1: E_ADD}),
     ("entry-list", "more than one entry", "cddl", {1: [S_ADD, S_PWH]}),
     ("pw-envelope-hash", "pw_envelope_hash travels with its envelope (PUT /v1/account/envelope)",
@@ -1407,7 +1494,7 @@ add("ChainAppendRequest", "api", [("device-add", "append a device_add entry", {1
      {1: signed(E_RECSET)}),
     ("rotation-begin", "rotation_begin is appended only together with identity_rotate by PUT /v1/account/rekey",
      "rule:chain-append-type", {1: signed(E_ROTB)}),
-], auto=("unknown", "drop"), rules=["chain-append-type"])
+], auto=("unknown", "drop"), rules=["chain-append-type", "chain-rename-self", "device-name-text"])
 add("ChainAppendResponse", "api", [("basic", "accepted seq", {1: 1})], [
     ("seq-over-limit", "seq exceeds the chain limit", "cddl", {1: 10000}),
     ("seq-is-map", "seq is a map with an integer key (the pinned cddl tool accepts it as a uint; validate.py's "
@@ -1432,13 +1519,14 @@ add("RecoveryUpdateRequest", "api", [("basic", "recovery envelope with its recov
      put(REC_UPDATE, [2], S_PWH)),
     ("hash-mismatch", "recovery_set hash does not match the envelope", "rule:recovery-update-entry",
      put(REC_UPDATE, [1, 3], T0 + 1)),
-], auto=("unknown", "type"), rules=["recovery-update-entry"], provisional="R-01 (ADR 0116): recovery code")
+], auto=("unknown", "type"), rules=["recovery-update-entry"])
 RESTORE = {1: [FULL[5], FULL[6], FULL[7]], 2: PW_ENV, 3: KEY_ENV1}
 add("RestoreUploadRequest", "api", [
     ("rotation-pair", "rotation pair and rotation_end with the envelopes identity_rotate names", RESTORE),
     ("password-change", "one pw_envelope_hash entry with its envelope", {1: [FULL[2]], 2: PW_ENV}),
     ("recovery-set", "recovery_set with its envelope", {1: [FULL[8]], 4: REC_ENV}),
     ("no-envelopes", "a single security_state entry needs no envelope", {1: [FULL[3]]}),
+    ("device-rename", "a device_rename entry needs no envelope (SCR-10)", {1: [S_RENAME]}),
 ], [
     ("pair-split", "rotation_begin without its identity_rotate", "rule:restore-upload", {1: [FULL[5]]}),
     ("rotate-without-begin", "identity_rotate without its rotation_begin", "rule:restore-upload",
@@ -1514,7 +1602,9 @@ add("DeviceInfo", "api", [("active", "active device", DINFO),
     ("no-name", "name is missing", "cddl", drop(DINFO, [2])),
     ("name-tag24", "name is a tag-24 item around an encoded text (the pinned cddl tool ignores the tag; "
      "validate.py's shadow check refuses it, ADR 0528 item 5)", "cddl", put(DINFO, [2], T24("Laptop"))),
-], auto=("unknown",))
+    ("name-bidi-override", "name contains the right-to-left override (U+202E)", "rule:device-name-text",
+     put(DINFO, [2], "Laptop\u202e")),
+], auto=("unknown",), rules=["device-name-text"])
 add("DevicesResponse", "api", [("basic", "one device", {1: [DINFO]})], [
     ("device-ids-only", "list holds bare ids", "cddl", {1: [DID]}),
 ])
@@ -1650,6 +1740,31 @@ add_text("AskText", "text", "ask-text", [("basic", "256-bit ASK plus 4 check bit
     ("twelve-groups", "only 12 groups", ASK_TEXT[:-5]),
     ("invalid-character", "character 1 is not in the Base32 alphabet", "1" + ASK_TEXT[1:]),
     ("no-separators", "groups are not separated by '-'", ASK_TEXT.replace("-", "")),
+])
+
+
+def recovery_text(code):
+    s = b32(code)
+    return "RC-" + "-".join(s[i:i + 4] for i in range(0, 52, 4))
+
+
+def typed_forms(text):
+    """What a person may type for a printed recovery code (protocol.md 4.4)."""
+    return [text.lower(), text.replace("-", " "), text[3:], text.replace("-", "")]
+
+
+REC_CODES = [("counting", "bytes 00 01 02 ... 1f", bytes(range(32))), ("ones", "32 bytes ff", b"\xff" * 32),
+             ("random", "an arbitrary code", R("recovery-code-example", 32))]
+REC_TEXT = recovery_text(REC_CODES[0][2])
+add_text("RecoveryCodeText", "text", "recovery-code-text", [
+    (i, d, recovery_text(c), {"code": c.hex(), "typed": typed_forms(recovery_text(c))}) for i, d, c in REC_CODES
+], [
+    ("trailing-bits", "the 4 unused trailing bits are not zero (last character 7)", "RC" + "-7777" * 13),
+    ("twelve-groups", "only 12 groups", REC_TEXT[:-5]),
+    ("last-character-missing", "51 characters", REC_TEXT[:-1]),
+    ("one-group-too-many", "14 groups", REC_TEXT + "-AAAA"),
+    ("invalid-character", "character 1 is not in the Base32 alphabet", REC_TEXT.replace("RC-AAAQ", "RC-1AAQ")),
+    ("other-prefix", "the prefix is not RC", "RK" + REC_TEXT[2:]),
 ])
 URLS = "https%3A%2F%2Fpassreach.tail1234.ts.net,https%3A%2F%2F192.168.1.10%3A8443"
 FP, A32, G32, S32 = b32(SERVER_ID), b32(AID), b32(H(enc(E_GENESIS))), b32(PS)

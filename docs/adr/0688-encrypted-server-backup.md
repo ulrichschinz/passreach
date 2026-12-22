@@ -1,6 +1,6 @@
 # 0688 — Encrypted server backup and restore (passreachd)
 
-- Status: accepted (purpose string provisional)
+- Status: accepted (purpose string registered as `ServerSealHeader`, SCR-12, 2026-12-22)
 - Date: 2026-12-14
 - Work package: H-3
 

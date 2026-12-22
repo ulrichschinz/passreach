@@ -83,6 +83,11 @@ rules! {
     ChainPrevHash = "chain-prev-hash",
     /// The genesis signer is the device of the first `DeviceCert`.
     ChainGenesisSigner = "chain-genesis-signer",
+    /// `device_rename` names the device that signs it (SCR-10).
+    ChainRenameSelf = "chain-rename-self",
+    /// A device name has no control, line-separator or bidirectional
+    /// formatting characters (SCR-10).
+    DeviceNameText = "device-name-text",
     /// `StateList` sorted by `item_id`, unique.
     StateListSortedUnique = "state-list-sorted-unique",
     /// The remaining devices of `rotation_begin` are sorted and unique.
@@ -150,7 +155,8 @@ rules! {
     SnapshotCursor = "snapshot-cursor",
     /// `ChainAppendRequest` carries only the entry types
     /// `POST /v1/account/chain` takes: `device_add`, `device_add_recovery`,
-    /// `device_revoke`, `security_state`, `recovery_revoke`, `rotation_end`.
+    /// `device_revoke`, `security_state`, `recovery_revoke`, `rotation_end`,
+    /// `device_rename`.
     ChainAppendType = "chain-append-type",
     /// `AuditResponse` event ids are unique and strictly ascending.
     AuditAscending = "audit-ascending",

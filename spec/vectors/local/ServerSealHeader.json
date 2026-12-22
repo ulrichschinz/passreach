@@ -1,0 +1,78 @@
+{
+ "structure": "ServerSealHeader",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "backup",
+   "valid": true,
+   "description": "AAD of an encrypted server backup: scope is the server_id",
+   "cbor": "84006c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026d7365727665722d6261636b7570"
+  },
+  {
+   "id": "seed",
+   "valid": true,
+   "description": "AAD of the wrapped SRV_sig seed: scope is H(\"passreachd/server-seed\")",
+   "cbor": "84006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b6465766963652d6b657973"
+  },
+  {
+   "id": "unknown-purpose",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "purpose is not registered",
+   "cbor": "84006c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026b6c6f63616c2d696e646578"
+  },
+  {
+   "id": "account-scope",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "scope is a 16-byte account id: that is a LocalSealedHeader",
+   "cbor": "84006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af13796d7365727665722d6261636b7570"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "84016c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026d7365727665722d6261636b7570"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "84006e6c6f63616c2d7365616c65642d785820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026d7365727665722d6261636b7570"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "85006c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026d7365727665722d6261636b757000"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "83006c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "9804006c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026d7365727665722d6261636b7570"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "9f006c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026d7365727665722d6261636b7570ff"
+  }
+ ]
+}

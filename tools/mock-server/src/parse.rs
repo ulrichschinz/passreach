@@ -99,14 +99,20 @@ impl Entry {
             Value::Null => None,
             v => Some(fixed::<16>(v)?),
         };
+        let typ = text(elem(inner, 5)?)?.to_owned();
+        let payload = elem(inner, 6)?.clone();
+        // Request rule `chain-rename-self` (SCR-10): one entry decides it.
+        if typ == "device_rename" && signer != Some(fixed::<16>(field(&payload, 1)?)?) {
+            return Err(ApiError::bad("a device renames only itself"));
+        }
         Ok(Entry {
             signed: signed.clone(),
             hash: h(bytes),
             account: fixed(elem(inner, 2)?)?,
             seq: uint(elem(inner, 3)?)?,
             prev: fixed(elem(inner, 4)?)?,
-            typ: text(elem(inner, 5)?)?.to_owned(),
-            payload: elem(inner, 6)?.clone(),
+            typ,
+            payload,
             signer,
             sigs,
         })

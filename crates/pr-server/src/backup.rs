@@ -14,8 +14,8 @@
 //!
 //! File: `MAGIC (8) || server_id (32) || commit (32) || nonce (24) || ct`.
 //! AAD: CBOR `[0, "local-sealed", server_id, "server-backup"]` (a
-//! server-local file, never on the wire; see ADR 0688 for the provisional
-//! purpose string).
+//! server-local file, never on the wire): `ServerSealHeader` of
+//! `spec/cddl/50-local.cddl` (ADR 0688, registered with SCR-12).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -293,8 +293,13 @@ mod tests {
     }
 
     #[test]
-    fn aad_has_registered_prefix() {
+    fn aad_is_the_registered_header() {
         assert!(pr_crypto::aad_has_registered_prefix(&aad(&[7; 32])));
+        let want = pr_format::ServerSealHeader {
+            scope: [7; 32],
+            purpose: pr_format::ServerSealPurpose::ServerBackup,
+        };
+        assert_eq!(aad(&[7; 32]), pr_format::Wire::encode(&want).unwrap());
     }
 
     #[test]

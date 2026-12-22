@@ -311,6 +311,7 @@ impl RealClient {
         code: RecoveryCode,
         new_password: SecretString,
     ) -> ClientResult<Status> {
+        nd.device.check()?;
         let kit = parse_kit(nd.kit.expose())?;
         let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
         Self::check_server(&api, &kit.server_id).await?;
@@ -327,7 +328,7 @@ impl RealClient {
         .map_err(sync_err)?;
         let dk = DeviceKeys::generate().map_err(internal)?;
         let cert = dk
-            .cert(&nd.device.name, platform_name(nd.device.platform))
+            .cert(nd.device.name.trim(), platform_name(nd.device.platform))
             .map_err(|_| ClientError::invalid("device", InvalidReason::OutOfRange))?;
         let (entry, chain) = pr_account::device_add_recovery(
             &f.chain,

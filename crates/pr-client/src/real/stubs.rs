@@ -149,7 +149,7 @@ impl Devices for RealClient {
         Box::pin(self.revoke_impl(id, was_unlocked, proof))
     }
     fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()> {
-        unsup("Devices::rename_this_device")
+        Box::pin(self.rename_this_device_impl(name.to_owned()))
     }
 }
 

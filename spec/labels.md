@@ -48,11 +48,11 @@ Rules:
 | `passreach/v1/device-keys` | HKDF info | Local seal of the device private keys (from URK) | protocol §11.1 | F-02 |
 | `passreach/v1/prf-unlock` | HKDF info | Key of the passkey PRF slot (`PrfSlot`) | protocol §11.3 | F-02 |
 | `passreach/v1/kit-check` | labelled hash | Check bits of the ASK text form | protocol §9.3 | F-02 |
-| `passreach/v1/member-log` | signature label | Member log entries (Phase 4, provisional) | protocol §12 | F-02 |
-| `passreach/v1/vault-grant` | signature label | Vault key grants (Phase 4, provisional) | protocol §12 | F-02 |
-| `passreach/v1/contact-card` | signature label | Contact cards (Phase 4, provisional) | protocol §12 | F-02 |
-| `passreach/v1/recovery-login` | signature label | Identity login of a recovery (`IdentityAuthSigInput`; named `recovery-login` because `auth-identity` would have the registered `auth` as a prefix, signed by the current `IK_sig`; provisional) | protocol §4.4 | F-02 (ADR 0118) |
-| `passreach/v1/recovery-auth` | HKDF info | `recovery_auth` from the recovery code; the server keeps `HMAC(pepper, recovery_auth)` to gate the identity login (provisional) | protocol §4.4 | F-02 (ADR 0118) |
+| `passreach/v1/member-log` | signature label | Member log entries (Phase 4, reserved, not part of the G0 freeze) | protocol §12 | F-02 |
+| `passreach/v1/vault-grant` | signature label | Vault key grants (Phase 4, reserved, not part of the G0 freeze) | protocol §12 | F-02 |
+| `passreach/v1/contact-card` | signature label | Contact cards (Phase 4, reserved, not part of the G0 freeze) | protocol §12 | F-02 |
+| `passreach/v1/recovery-login` | signature label | Identity login of a recovery (`IdentityAuthSigInput`; named `recovery-login` because `auth-identity` would have the registered `auth` as a prefix, signed by the current `IK_sig`) | protocol §4.4 | F-02 (ADR 0118) |
+| `passreach/v1/recovery-auth` | HKDF info | `recovery_auth` from the recovery code; the server keeps `HMAC(pepper, recovery_auth)` to gate the identity login | protocol §4.4 | F-02 (ADR 0118) |
 | `passreach/v1/rekey-pending` | HKDF info | Local seal (under the **old** URK) of the rekey write-ahead record (`RekeyPending`) | protocol §8.1 | F-02 (ADR 0122) |
 | `passreach/v1/hold-check` | HKDF info | Check value of a split URK in the extension (`check = HKDF(ikm = URK, info, L = 32)`), verified before a restore is accepted | protocol §11.5 | F-03g (SCR-06, SCR-08) |
 | `passreach/v1/never-origin` | labelled hash | Hashed copy of the "never for this site" list in `storage.session` (serialized origin `scheme://A-label-host:port`) | protocol §13 | F-02 (ADR 0123) |

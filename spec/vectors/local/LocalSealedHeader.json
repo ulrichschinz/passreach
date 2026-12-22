@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "none",
- "provisional": [
-  "F-03g/F-03i: key holding and unlock paths in the extension"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {
@@ -20,6 +18,13 @@
    "fails": "cddl",
    "reason": "purpose is not registered",
    "cbor": "84006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af1379656361636865"
+  },
+  {
+   "id": "server-scope",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a 32-byte scope instead of the account id: that is a ServerSealHeader (SCR-12)",
+   "cbor": "84006c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026b6465766963652d6b657973"
   },
   {
    "id": "wrong-suite",

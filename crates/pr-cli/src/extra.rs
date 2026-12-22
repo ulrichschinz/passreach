@@ -1101,7 +1101,7 @@ pub fn security_log(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         let dev = e.device_id.to_string();
         let short = dev.get(..8).unwrap_or(&dev).to_owned();
         let who = match name_of(&e.device_id) {
-            Some(n) => format!("{n} ({short})"),
+            Some(n) => format!("{} ({short})", cmd::shown(&n)),
             None => short,
         };
         let item = e
@@ -1429,7 +1429,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "pair",
         "add a device (start) or join from another device (join)",
     ),
-    ("devices", "list or revoke devices"),
+    ("devices", "list, rename or revoke devices"),
     ("unlock", "start a CLI session"),
     ("lock", "end the session"),
     ("status", "account, lock, server trust, sync state"),
@@ -1558,7 +1558,7 @@ _passreach() {{\n\
       config) COMPREPLY=($(compgen -W \"list get set unset path server lock-minutes\" -- \"$cur\")) ;;\n\
       attach) COMPREPLY=($(compgen -W \"ls add get rm\" -- \"$cur\")) ;;\n\
       pair) COMPREPLY=($(compgen -W \"start join\" -- \"$cur\")) ;;\n\
-      devices) COMPREPLY=($(compgen -W \"list revoke\" -- \"$cur\")) ;;\n\
+      devices) COMPREPLY=($(compgen -W \"list rename revoke\" -- \"$cur\")) ;;\n\
       history) COMPREPLY=($(compgen -W \"restore\" -- \"$cur\")) ;;\n\
       import|export) COMPREPLY=($(compgen -f -- \"$cur\")) ;;\n\
     esac\n\
@@ -1585,7 +1585,7 @@ _passreach() {{\n\
       completions) compadd bash zsh fish ;;\n\
       config) compadd list get set unset path server lock-minutes ;;\n\
       pair) compadd start join ;;\n\
-      devices) compadd list revoke ;;\n\
+      devices) compadd list rename revoke ;;\n\
       history) compadd restore ;;\n\
       import|export) _files ;;\n\
     esac\n\

@@ -20,7 +20,7 @@ Teil A listet Entscheidungen, die **du** treffen solltest, bevor die Umsetzung b
 | D-18 | Tresor als lineare Commit-Kette, eine Signatur je Commit statt je Record | `08` §4 |
 | D-19 | Zuordnung in drei Stufen: Treffer, Verwandt (mit Bestätigung), Kein Bezug | `08` §6 |
 | D-20 | Feldmarke öffnet das Popup; kein Inline-Menü mit Daten in der Seite (ersetzt D-16) | `07` §4.2 |
-| D-21 | Entsperren in der Extension zusätzlich per PIN (nur im Arbeitsspeicher) und Passkey-PRF | `08` §10.1 |
+| D-21 (für diese Version ausgesetzt am 2026-12-22, SCR-12: nur das Master-Passwort entsperrt) | Entsperren in der Extension zusätzlich per PIN (nur im Arbeitsspeicher) und Passkey-PRF | `08` §10.1 |
 | D-22 | Item-Typen sind Vorlagen über ein gemeinsames Feldmodell; inneres Schema offen | `08` §5, `07` §5 |
 | D-23 | Argon2id mit p = 1 und einem Parametersatz je Konto (64–256 MiB) | `08` §3.1 |
 | D-24 | Reihenfolge: Welle A (alles außer Android), dann Welle B (Android) | `05` §1 |

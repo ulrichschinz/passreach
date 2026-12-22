@@ -433,6 +433,11 @@ impl MockServer {
         lock(&self.shared.domain).prune(vault, before, superseded)
     }
 
+    /// The number of entries in an account's chain.
+    pub fn chain_len(&self, account: &Id) -> ApiResult<usize> {
+        lock(&self.shared.domain).chain_len(account)
+    }
+
     /// Sets the quota of an account.
     pub fn set_quota(&self, account: &Id, limit: u64) -> ApiResult<()> {
         lock(&self.shared.domain).set_quota(account, limit)

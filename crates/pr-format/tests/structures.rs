@@ -161,6 +161,10 @@ fn chain_entries_by_type() {
                 (u(2), map(&[(b(&[1; 16]), arr(&[u(3), b(&[2; 32])]))])),
             ]),
         ),
+        (
+            "device_rename",
+            map(&[(u(1), b(&[8; 16])), (u(2), t("Work laptop"))]),
+        ),
         ("pw_envelope_hash", map(&[(u(1), b(&[1; 32]))])),
         ("security_state", map(&[(u(1), u(0)), (u(2), u(0))])),
         ("identity_rotate", rotate_payload()),
@@ -196,6 +200,16 @@ fn chain_entries_by_type() {
                 [1; 32],
                 "device_revoke",
                 map(&[(u(1), b(&[0x10; 16])), (u(2), map(&[]))]),
+                b(&[8; 16]),
+            ),
+        ),
+        (
+            "ChainDeviceRename",
+            entry_items(
+                5,
+                [1; 32],
+                "device_rename",
+                map(&[(u(1), b(&[8; 16])), (u(2), t("Work laptop"))]),
                 b(&[8; 16]),
             ),
         ),
@@ -272,6 +286,36 @@ fn chain_entries_by_type() {
                 "{other}"
             );
         }
+    }
+    // device_rename: only of the signer itself, name 1 to 64 bytes (SCR-10)
+    let rename = |id: [u8; 16], name: &str| {
+        arr(&entry_items(
+            5,
+            [1; 32],
+            "device_rename",
+            map(&[(u(1), b(&id)), (u(2), t(name))]),
+            b(&[8; 16]),
+        ))
+    };
+    rejects::<ChainEntry>(
+        &rename([9; 16], "Work laptop"),
+        DecodeError::Rule(Rule::ChainRenameSelf),
+    );
+    rejects::<ChainEntry>(&rename([8; 16], ""), DecodeError::WrongLength);
+    rejects::<ChainEntry>(&rename([8; 16], &"x".repeat(65)), DecodeError::WrongLength);
+    let _: ChainEntry = roundtrips(&rename([8; 16], &"x".repeat(64)));
+    for bad in [
+        "a\nb",
+        "\u{1b}[2K",
+        "a\u{7f}",
+        "a\u{9b}",
+        "a\u{2029}",
+        "\u{202e}a",
+    ] {
+        rejects::<ChainEntry>(
+            &rename([8; 16], bad),
+            DecodeError::Rule(Rule::DeviceNameText),
+        );
     }
     // recovery_revoke with a non-empty payload; rotation_begin unsorted
     let bad = arr(&entry_items(
@@ -783,7 +827,7 @@ fn raw_and_errors() {
     assert_eq!(ids.len(), Rule::ALL.len());
     assert_eq!(Stage::Rule.name(), "rule");
     assert!(roundtrip("NoSuchStructure", &[]).is_none());
-    assert_eq!(STRUCTURES.len(), 133);
+    assert_eq!(STRUCTURES.len(), 136);
     assert_eq!(VaultHeads::NAME, "vault-heads");
     // id-map limit: 1025 ids
     let entries: Vec<(Vec<u8>, Vec<u8>)> = (0u16..1025)

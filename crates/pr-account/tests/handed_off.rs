@@ -166,6 +166,9 @@ fn every_handed_off_vector_is_rejected_with_its_rule() {
         "ChainListResponse/excluded-device-adds",
         "ChainListResponse/excluded-device-revokes",
         "ChainListResponse/revoked-device-signs",
+        "ChainListResponse/revoked-device-renames",
+        "ChainListResponse/excluded-device-renames",
+        "ChainListResponse/rename-forged-signer",
         "ChainListResponse/revoked-id-readded",
         "ChainListResponse/revoke-unknown-device",
         "ChainListResponse/wrong-device-key",
@@ -185,7 +188,7 @@ fn every_handed_off_vector_is_rejected_with_its_rule() {
     ] {
         assert!(checked.iter().any(|c| c == id), "{id} was not checked");
     }
-    assert_eq!(checked.len(), 22);
+    assert_eq!(checked.len(), 25);
 }
 
 #[test]

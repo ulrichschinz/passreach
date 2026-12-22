@@ -132,6 +132,11 @@
    "format": "cbor"
   },
   {
+   "structure": "ChainDeviceRename",
+   "file": "account/ChainDeviceRename.json",
+   "format": "cbor"
+  },
+  {
    "structure": "ChainDeviceRevoke",
    "file": "account/ChainDeviceRevoke.json",
    "format": "cbor"
@@ -269,6 +274,11 @@
   {
    "structure": "DeviceKeys",
    "file": "local/DeviceKeys.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "DeviceRenamePayload",
+   "file": "account/DeviceRenamePayload.json",
    "format": "cbor"
   },
   {
@@ -522,6 +532,11 @@
    "format": "cbor"
   },
   {
+   "structure": "RecoveryCodeText",
+   "file": "text/RecoveryCodeText.json",
+   "format": "recovery-code-text"
+  },
+  {
    "structure": "RecoveryEnvelope",
    "file": "account/RecoveryEnvelope.json",
    "format": "cbor"
@@ -604,6 +619,11 @@
   {
    "structure": "ServerResponseSigInput",
    "file": "session/ServerResponseSigInput.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ServerSealHeader",
+   "file": "local/ServerSealHeader.json",
    "format": "cbor"
   },
   {

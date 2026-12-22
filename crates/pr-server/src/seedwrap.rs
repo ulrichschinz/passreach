@@ -20,7 +20,8 @@ use pr_crypto::{
 /// Credential name looked up in `$CREDENTIALS_DIRECTORY` (systemd).
 pub const CREDENTIAL_NAME: &str = "passreachd-seed-key";
 
-/// AAD: `[0, "local-sealed", h("passreachd/server-seed"), "device-keys"]`.
+/// AAD: `[0, "local-sealed", h("passreachd/server-seed"), "device-keys"]`
+/// (`ServerSealHeader`, `spec/cddl/50-local.cddl`, SCR-12).
 fn aad() -> Vec<u8> {
     let mut a = vec![0x84, 0x00, 0x6c];
     a.extend_from_slice(b"local-sealed");
@@ -130,7 +131,12 @@ mod tests {
     }
 
     #[test]
-    fn aad_has_registered_prefix() {
+    fn aad_is_the_registered_header() {
         assert!(pr_crypto::aad_has_registered_prefix(&aad()));
+        let want = pr_format::ServerSealHeader {
+            scope: pr_crypto::h(b"passreachd/server-seed"),
+            purpose: pr_format::ServerSealPurpose::ServerSeed,
+        };
+        assert_eq!(aad(), pr_format::Wire::encode(&want).unwrap());
     }
 }

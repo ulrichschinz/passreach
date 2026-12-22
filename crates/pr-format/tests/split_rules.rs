@@ -249,7 +249,7 @@ fn chain_page_one_account() {
 
 /// SCR-03 decision 10, `chain-append-type`: `ChainAppendRequest` takes
 /// exactly `device_add`, `device_add_recovery`, `device_revoke`,
-/// `security_state`, `recovery_revoke` and `rotation_end`. The spec has
+/// `security_state`, `recovery_revoke`, `rotation_end` and `device_rename`. The spec has
 /// valid `ChainAppendRequest` vectors for the first two only, so each
 /// `ChainEntry` vector is wrapped (with the signature count of its type,
 /// signatures copied; `pr-format` does not verify them) and must be
@@ -265,6 +265,7 @@ fn chain_append_types() {
         "security-state",
         "recovery-revoke",
         "rotation-end",
+        "device-rename",
     ];
     let refused_types = [
         "genesis",

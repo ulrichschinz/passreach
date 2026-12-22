@@ -229,9 +229,50 @@ pub(crate) fn totp_code(ctx: &Ctx<'_>, id: &ItemId) -> R<pr_client::TotpCode> {
     }
 }
 
-fn this_device(args: &Args) -> DeviceInfo {
-    let name = args.value("device-name").map_or_else(
-        || {
+/// A device name for the terminal. Another device chose it, so whatever could
+/// forge a line or steer the terminal is shown as an escape. The formats
+/// refuse such names already (rule `device-name-text`); this is the second
+/// line of defence for the list the owner reads before a revocation.
+pub(crate) fn shown(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if DeviceInfo::name_char_ok(c) {
+            out.push(c);
+        } else {
+            out.extend(c.escape_unicode());
+        }
+    }
+    out
+}
+
+/// A device name the user typed, or why it cannot be one.
+fn device_name(name: &str) -> R<&str> {
+    DeviceInfo::parse_name(name).map_err(|r| match r {
+        pr_client::InvalidReason::Malformed => {
+            "a device name must not contain line breaks, control characters or \
+             text-direction characters"
+                .to_owned()
+        }
+        _ => "a device name is 1 to 64 bytes long".to_owned(),
+    })
+}
+
+/// `name` without refused characters, cut to the longest device name.
+fn fit_device_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().filter(|c| DeviceInfo::name_char_ok(*c)) {
+        if out.len() + c.len_utf8() > DeviceInfo::MAX_NAME_BYTES {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn this_device(args: &Args) -> R<DeviceInfo> {
+    let name = match args.value("device-name") {
+        Some(n) => device_name(n)?.to_owned(),
+        None => {
             let host = std::process::Command::new("hostname")
                 .arg("-s")
                 .output()
@@ -240,17 +281,15 @@ fn this_device(args: &Args) -> DeviceInfo {
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty());
             match host {
-                Some(h) => format!("PassReach CLI on {h}"),
+                Some(h) => fit_device_name(&format!("PassReach CLI on {h}")),
                 None => "PassReach CLI".to_owned(),
             }
-        },
-        str::to_owned,
-    );
-    let name: String = name.chars().take(DeviceInfo::MAX_NAME_CHARS).collect();
-    DeviceInfo {
+        }
+    };
+    Ok(DeviceInfo {
         name,
         platform: DevicePlatform::Cli,
-    }
+    })
 }
 
 // --- item lookup -----------------------------------------------------------
@@ -430,6 +469,7 @@ fn ago(last_ok: Option<u64>, now: u64) -> String {
 /// `init [<invite-link>]`
 pub fn init(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&["yes"], &["device-name"])?;
+    let device = this_device(args)?;
     let link = match args.arg(0) {
         Some(l) => l.to_owned(),
         None => default_invite(ctx)?,
@@ -454,10 +494,7 @@ pub fn init(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     let pw = term::read_new_secret("New master password: ", "Repeat master password: ")
         .map_err(io_err)?;
-    let kit = api(ctx
-        .client
-        .onboarding()
-        .create_account(&link, pw, this_device(args)))?;
+    let kit = api(ctx.client.onboarding().create_account(&link, pw, device))?;
     say!(ctx, "");
     say!(
         ctx,
@@ -531,6 +568,7 @@ pub(crate) fn kit_link_in(text: &str) -> &str {
 /// `login [--kit-file <path>]`: a further device with the emergency kit.
 pub fn login(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &["device-name", "kit-file"])?;
+    let device = this_device(args)?;
     let kit = match args.value("kit-file") {
         Some(path) => {
             let raw = zeroize::Zeroizing::new(std::fs::read_to_string(path).map_err(io_err)?);
@@ -546,11 +584,11 @@ pub fn login(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     };
     let bare = !kit.expose().starts_with("passreach:kit?");
     let pw = password("Master password: ")?;
-    let status = block_on(ctx.client.onboarding().login_with_emergency_kit(
-        kit,
-        pw,
-        this_device(args),
-    ))
+    let status = block_on(
+        ctx.client
+            .onboarding()
+            .login_with_emergency_kit(kit, pw, device),
+    )
     .map_err(|e| match e {
         ClientError::InvalidInput { .. } if bare => format!(
             "{}: this needs the whole kit link (it starts with passreach:kit?); the Account \
@@ -566,13 +604,16 @@ pub fn login(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-/// `devices [list] | devices revoke <device> [--yes]` (`08` §7.3).
+/// `devices [list] | devices rename <name> | devices revoke <device> [--yes]`
+/// (`08` §7.3, SCR-10).
 pub fn devices(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     match args.arg(0) {
         None | Some("list" | "ls") => devices_list(ctx, args),
+        Some("rename") => devices_rename(ctx, args),
         Some("revoke" | "rm") => devices_revoke(ctx, args),
         _ => Err(
-            "usage: passreach devices [list] | passreach devices revoke <device> [--yes]"
+            "usage: passreach devices [list] | passreach devices rename <name> | \
+             passreach devices revoke <device> [--yes]"
                 .to_owned(),
         ),
     }
@@ -587,24 +628,28 @@ fn devices_list(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         return Ok(());
     }
     for d in &list {
-        let id = d.id.to_string();
-        let seen = d.last_seen.map_or_else(|| "-".to_owned(), seen_ago);
-        let mut mark = String::new();
-        if d.this_device {
-            mark.push_str("  (this device)");
-        }
-        if d.revoked {
-            mark.push_str("  (revoked)");
-        }
-        say!(
-            ctx,
-            "{}  {:<24} {:<9} last seen {seen}{mark}",
-            id.get(..8).unwrap_or(&id),
-            d.name,
-            format!("{:?}", d.platform),
-        );
+        say!(ctx, "{}", device_line(d));
     }
     Ok(())
+}
+
+/// One line of the device list.
+pub(crate) fn device_line(d: &Device) -> String {
+    let id = d.id.to_string();
+    let seen = d.last_seen.map_or_else(|| "-".to_owned(), seen_ago);
+    let mut mark = String::new();
+    if d.this_device {
+        mark.push_str("  (this device)");
+    }
+    if d.revoked {
+        mark.push_str("  (revoked)");
+    }
+    format!(
+        "{}  {:<24} {:<9} last seen {seen}{mark}",
+        id.get(..8).unwrap_or(&id),
+        shown(&d.name),
+        format!("{:?}", d.platform),
+    )
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 days ago" from Unix seconds.
@@ -638,6 +683,22 @@ fn find_device<'a>(list: &'a [Device], query: &str) -> R<&'a Device> {
     }
 }
 
+/// `devices rename <name>`: only this device, as only a device may name itself.
+fn devices_rename(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    const USAGE: &str =
+        "usage: passreach devices rename <name>   (renames this device; quote a name with spaces)";
+    args.allow(&[], &[])?;
+    let name = args.arg(1).ok_or(USAGE)?.trim().to_owned();
+    if args.arg(2).is_some() {
+        return Err(USAGE.to_owned());
+    }
+    let name = device_name(&name)?.to_owned();
+    ensure_unlocked(ctx)?;
+    api(ctx.client.devices().rename_this_device(&name))?;
+    say!(ctx, "This device is now called \"{name}\".");
+    Ok(())
+}
+
 fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&["yes"], &[])?;
     let query = args
@@ -650,7 +711,7 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         return Err("this is the device you are using; revoke it from another device".to_owned());
     }
     if d.revoked {
-        return Err(format!("\"{}\" is already revoked", d.name));
+        return Err(format!("\"{}\" is already revoked", shown(&d.name)));
     }
     let was_unlocked = if args.flag("yes") {
         WasUnlocked::No
@@ -658,7 +719,7 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         let locked = term::confirm(
             &format!(
                 "Was \"{}\" surely locked (nobody could open the vault on it)?",
-                d.name
+                shown(&d.name)
             ),
             false,
         )
@@ -670,7 +731,7 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 ctx,
                 "\"{}\" may have been unlocked: the account keys are rotated, every item \
                  is re-encrypted, and you get a new emergency kit.",
-                d.name
+                shown(&d.name)
             );
             WasUnlocked::Yes
         }
@@ -685,7 +746,7 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     say!(
         ctx,
         "Device \"{}\" revoked: it loses access at its next sync.",
-        d.name
+        shown(&d.name)
     );
     if out.rotation_started {
         finish_rotation(ctx, pw, None, false)?;
@@ -750,7 +811,12 @@ fn pair_start(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             Err(e) => return Err(client_err(&e)),
         }
     };
-    say!(ctx, "New device: {} ({:?})", peer.name, peer.platform);
+    say!(
+        ctx,
+        "New device: {} ({:?})",
+        shown(&peer.name),
+        peer.platform
+    );
     say!(ctx, "Safety number: {}", peer.safety_number);
     let same = term::confirm(
         "Does the new device show exactly the same safety number?",
@@ -775,7 +841,7 @@ fn pair_start(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             AccessProof::Password(pw),
         )) {
             Ok(dev) => {
-                say!(ctx, "Device \"{}\" added to the account.", dev.name);
+                say!(ctx, "Device \"{}\" added to the account.", shown(&dev.name));
                 return Ok(());
             }
             Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
@@ -789,6 +855,7 @@ fn pair_start(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 
 fn pair_join(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &["device-name", "link-file"])?;
+    let device = this_device(args)?;
     let link = match args.value("link-file") {
         Some(path) => {
             let raw = std::fs::read_to_string(path).map_err(io_err)?;
@@ -796,10 +863,7 @@ fn pair_join(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         }
         None => password("Pairing link (passreach:pair?…): ")?,
     };
-    let session = api(ctx
-        .client
-        .onboarding()
-        .pair_as_new_device(link, this_device(args)))?;
+    let session = api(ctx.client.onboarding().pair_as_new_device(link, device))?;
     say!(ctx, "Safety number: {}", session.safety_number);
     let same = term::confirm(
         "Does the other device show exactly the same safety number?",
@@ -2678,6 +2742,7 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 /// account and this device joins it.
 pub fn recover(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &["device-name", "kit-file"])?;
+    let device = this_device(args)?;
     let new_device = match ctx.client.status().lock {
         LockState::Unlocked => {
             return Err(
@@ -2699,10 +2764,7 @@ pub fn recover(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                     password("Emergency kit: ")?
                 }
             };
-            Some(pr_client::NewDevice {
-                kit,
-                device: this_device(args),
-            })
+            Some(pr_client::NewDevice { kit, device })
         }
     };
     let code = password("Recovery code: ")?;

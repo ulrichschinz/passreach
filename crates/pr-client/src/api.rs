@@ -570,8 +570,7 @@ pub trait PendingSaves: MaybeSend + MaybeSync {
     fn never_for_site(&self, id: PendingSaveId) -> ApiFuture<'_, ()>;
 }
 
-/// The passkey authenticator in the core (`04` §6.2 rule 7). Provisional
-/// until C-11.
+/// The passkey authenticator in the core (`04` §6.2 rule 7).
 ///
 /// Every function checks the origin from the browser: only `https`, and
 /// the `rp_id` must be its host or a registrable parent of it (never a
@@ -731,7 +730,11 @@ pub trait Devices: MaybeSend + MaybeSync {
         proof: AccessProof,
     ) -> ApiFuture<'_, RevokeOutcome>;
 
-    /// Renames this device.
+    /// Renames this device on every device of the account (a signed
+    /// `device_rename` entry, SCR-10). `name` is trimmed; 1 to 64 bytes.
+    ///
+    /// Errors: `InvalidInput` (`name`, `Empty` or `OutOfRange`), `Locked`,
+    /// `Offline`, `ServerUntrusted`, connection errors.
     fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()>;
 }
 

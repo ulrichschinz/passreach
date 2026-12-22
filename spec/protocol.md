@@ -4,7 +4,7 @@ Status: **DRAFT**, work package F-02. Frozen at checkpoint G0 after the results 
 spikes F-03b, c, e and f are in. Sources: `docs/03-sicherheitsarchitektur-krypto.md` and
 `docs/08-protokoll-praezisierung.md`; where they disagree, `08` wins. Decisions taken
 while writing this draft are recorded as ADRs 0100–0128 in `docs/adr/` (spec change
-packages SCR-01 to SCR-08 in `docs/scr/`; SCR-08: ADRs 0124–0128).
+packages SCR-01 to SCR-12 in `docs/scr/`; SCR-08: ADRs 0124–0128; SCR-05 is not applied).
 
 Companion documents: `spec/api.md` (HTTP API), `spec/errors.md` (error codes and client
 states), `spec/labels.md` (label register), `spec/threat-model.md` (threat model),
@@ -17,9 +17,11 @@ Licence: CC-BY-4.0.
 ## 1. Introduction
 
 ### 1.1 Status of this document
-This draft is normative for implementations of suite 0 (“PR1 draft”). Sections and
-structures marked **PROVISIONAL** may still change at G0; every such mark names the spike
-or work package and the ADR it depends on. The register of provisional items is §15.
+This draft is normative for implementations of suite 0 (“PR1 draft”). SCR-12
+settled the items that were marked provisional; the register is §15. What this version does
+not freeze is marked **RESERVED**: *reserved, not part of the G0 freeze*. A reserved
+structure keeps its labels and struct types, may still change by a spec change request, and
+is not a promise of compatibility between implementations.
 
 ### 1.2 Notation
 - MUST, MUST NOT, SHOULD, MAY as in RFC 2119 / RFC 8174.
@@ -207,7 +209,7 @@ Every derived key, signature, MAC and labelled hash uses exactly one label from
 `H(label ‖ 0x00 ‖ data)` (ADR 0102); where several values are hashed, `data` is the
 encoding of a closed structure.
 
-### 3.2 `aead_seal` / `aead_open` — PROVISIONAL (F-03e, ADR 0305)
+### 3.2 `aead_seal` / `aead_open` (F-03e, ADR 0305)
 ```
 aead_seal(key, aad, plaintext) -> AeadSealed = [commit (32), nonce (24), ct]
   key    32 bytes, uniformly random or a KDF output (never a password)
@@ -235,7 +237,7 @@ Rules:
   protects (ADR 0103). The AAD structures of suite 0 are: `RecordKeyAad`,
   `RecordBodyAad`, `PwEnvelopeHeader`, `KeyEnvelopeHeader`, `RecoveryEnvelopeHeader`,
   `PairingTranscript`, `LocalSealedHeader`, `PinSlotHeader`, `PrfSlotHeader`,
-  `AttachmentChunkAad`.
+  `AttachmentChunkAad`, `ExportHeader` (§11.6), `ServerSealHeader` (§11.7).
 - **Who checks the AAD prefix (SCR-07 item 5, ADR 0543).** `aead_seal` MUST refuse an AAD
   that does not begin with `[suite, struct_type]` of a registered AAD structure (the list
   above). `aead_open` does not check the prefix: an AAD other than the one sealed fails the
@@ -254,7 +256,7 @@ Rules:
 
 Overhead: 72 bytes (`sealed-key` for a 32-byte key is `[32, 24, 48]` bytes).
 
-### 3.3 `seal_to` — PROVISIONAL (F-03c, ADR 0303; authentication ADR 0111)
+### 3.3 `seal_to` (F-03c, ADR 0303; authentication ADR 0111)
 `seal_to(recipient_kem_pub, info, plaintext) -> SealedTo = [kem_ct (1665), sealed]` is
 HPKE (RFC 9180) Base mode with KEM MLKEM1024-P384 (`0x0051`, draft-irtf-cfrg-hybrid-kems-12,
 draft-irtf-cfrg-concrete-hybrid-kems-04, draft-ietf-hpke-pq-05), KDF HKDF-SHA-512, AEAD
@@ -288,7 +290,7 @@ KEM public key validation (on import and before use): exactly 1665 bytes; ML-KEM
 the FIPS 203 modulus check; P-384 part `0x04 ‖ X ‖ Y` on the curve. Opening returns one
 error value. Detailed byte-level construction: ADR 0303.
 
-### 3.4 Signatures — PROVISIONAL (F-03b, ADR 0302)
+### 3.4 Signatures (F-03b, ADR 0302)
 `sign(sig_priv, label, msg)` and `verify(sig_pub, label, msg, sig)` are RFC 10073
 `id-MLDSA87-ECDSA-P384-SHA512` (OID 1.3.6.1.5.5.7.6.49), unmodified, with:
 - message `M = label ‖ 0x00 ‖ msg`; `msg` is the embedded bytes of the signed object;
@@ -374,10 +376,9 @@ IdentityKeys    = [suite, "identity-keys", ik_sig_priv (80), ik_kem_priv (32), a
 Its hash is in the genesis entry and in every `identity_rotate` entry. A device that has
 only the kit and the password obtains the identity keys from it without loading a vault.
 The ASK inside lets a device authenticate a rotation grant (§8.2, ADR 0111).
-**PROVISIONAL** (key sizes: ADR 0302/0303; ASK field: ADR 0111).
+(Key sizes: ADR 0302/0303; ASK field: ADR 0111.)
 
-### 4.4 Recovery envelope — PROVISIONAL (R-01, ADR 0111, ADR 0116)
-This section is a draft and not yet normative; R-01 finalises it.
+### 4.4 Recovery envelope (R-01, ADR 0111, ADR 0116)
 Optional (D-05). The recovery code is 32 random bytes, shown to the user once.
 ```
 K_recovery = HKDF(ikm = recovery_code, info = "passreach/v1/seal/recovery", L = 32)
@@ -430,7 +431,14 @@ symmetrically (no `seal_to`).
   the kit login (§9.2) and pairing (§9.1) remain. Write `device_add_recovery`, log in,
   then set a new password with a new password envelope (same URK and ASK) via
   `PUT /v1/account/envelope`.
-- The text form of the recovery code is defined with R-01.
+- **Text form (SCR-11).** The code is shown, printed and saved as `RC-` followed by the
+  canonical Base32 (§9.3) of the 32 bytes: 52 characters, the 4 unused trailing bits zero,
+  in 13 groups of 4 separated by `-`. The prefix keeps it apart from the ASK, which has the
+  same length. A reader of typed input ignores spaces and `-` anywhere, accepts lower case
+  and an absent `RC` prefix, and requires exactly 52 characters in canonical form. The text
+  has no check value: a mistyped character fails when the envelope does not open
+  (`BadCredentials` in the client), before anything is sent to the server. Vectors:
+  `spec/vectors/text/RecoveryCodeText.json`.
 
 ### 4.5 Account Secret Key
 32 random bytes created on the first device. Stored on every paired device and in the
@@ -466,6 +474,7 @@ SignedChainEntry = [#6.24(enc(ChainEntry)), [signature, …]]
 | `device_add` | `DeviceCert {1: device_id, 2: DK_sig_pub, 3: DK_kem_pub, 4: name, 5: platform}` | Device paired |
 | `device_add_recovery` | `DeviceCert` | Device enrolled via emergency kit |
 | `device_revoke` | `{1: device_id, 2: vault_heads {vault_id: [counter, commit_hash]}}` | Device revoked |
+| `device_rename` | `DeviceRenamePayload {1: device_id, 2: name (1–64 bytes)}` | The signing device's new display name (SCR-10) |
 | `pw_envelope_hash` | `{1: H(PwEnvelope)}` | Password or KDF change |
 | `security_state` | `{1: min_suite, 2: flags}` | Signed security level; no flags in suite 0 |
 | `identity_rotate` | `{1: IK_sig_pub new, 2: IK_kem_pub new, 3: H(PwEnvelope new), 4: H(KeyEnvelope new), 5: epoch}` | Key rotation step 2 |
@@ -473,6 +482,31 @@ SignedChainEntry = [#6.24(enc(ChainEntry)), [signature, …]]
 | `recovery_revoke` | `{}` | Recovery code revoked |
 | `rotation_begin` | `{1: new epoch, 2: [remaining device_id …] (sorted, unique, 1–64), 3: vault_heads}` | Rotation started; devices not in `remaining` are revoked from here on |
 | `rotation_end` | `{1: epoch}` | Rotation finished |
+
+**Device names (SCR-10).** The name of a device is that of its latest `device_rename`, else
+that of the `DeviceCert` that added it. `device_rename` changes no key, epoch or vault head
+and is not a security event (no rotation, no new kit). Clients show the current name; the
+certificate's name stays part of the record of how the device joined. A name is chosen by
+its device: treat it as untrusted text, and identify a device in a decision about access
+(revoke, rotation) by `device_id`.
+
+**Characters of a device name (rule `device-name-text`, SCR-10).** Wherever a structure
+carries a device name (`DeviceCert`, `DeviceRenamePayload`, `PairingHello`,
+`PairingMacInput`, `PairingTranscript`, `DeviceInfo`), it is 1 to 64 bytes of UTF-8 and
+contains none of these: the C0 controls U+0000–U+001F, U+007F–U+009F (DEL and the C1
+controls), U+2028 and U+2029 (line and paragraph separator), and the bidirectional
+formatting characters U+061C, U+200E, U+200F, U+202A–U+202E and U+2066–U+2069. With them a
+device could forge a line of the device list or reorder what the owner reads before a
+revocation. The list is fixed and does not follow later Unicode versions. A structure that
+breaks the rule is refused: by the server as a request rule (`BadRequest`), by clients like
+any other rule violation. Everything else is allowed, so two names can still look alike;
+that is why `device_id` decides. Clients trim surrounding white space and refuse an empty
+rest before they sign a name; a client that prints names to a terminal also escapes these
+characters itself.
+
+An entry type outside this table is a schema violation, never ignored. A client that does
+not know `device_rename` therefore refuses the chain that contains one: update every device
+of an account before renaming one.
 
 ### 5.3 Signing rules (label `passreach/v1/chain`)
 | Type | Signatures, in this order | `signer` |
@@ -503,6 +537,11 @@ Rules (ADR 0113):
    devices may be added in between. The **account epoch** is the epoch of the latest `identity_rotate` (0 before
    the first); it numbers URK/IK generations. **Vault epochs** (`VK[epoch]`, `Record.epoch`,
    `Commit.epoch`) count per vault, independently.
+6. **A device renames only itself (SCR-10).** The `device_id` in `device_rename` equals
+   `signer`, so no other device can relabel a device, for example to mislead the owner
+   before a revocation. One entry decides this rule, so it is a request rule
+   (`BadRequest`). Like every entry it needs an active signer (rule 1), also while a
+   rotation is open after its `identity_rotate`.
 
 **The pairing is a page rule (ADR 0528 item 7, SCR-08).** Rule 5 has a part that every list
 of consecutive entries (a page, a restore upload) decides on its own: inside it a
@@ -513,7 +552,7 @@ page; the rest of rule 5 (epochs, remaining devices, `rotation_end`, an `identit
 first in a page pairing with the previous page) needs the verified chain.
 
 A revoked or excluded device can therefore not extend the chain, not even with the server's
-help. The validator checks rules 1–5 on full chains and the page rule on every page
+help. The validator checks rules 1–6 on full chains and the page rule on every page
 (`spec/tools/validate.py`, ADR 0117); every rule vector breaks exactly one rule, or also
 the rules it lists in `also_breaks` when its defect cannot avoid them (ADR 0128 item 4);
 `validate.py` runs every rule check on a rule vector to enforce this (a check run that cannot
@@ -531,13 +570,13 @@ atomically with the append (spent if and only if the entry is appended); the ent
 before the link check, `spec/api.md` §1.7 step 7). On `identity_rotate`
 it drops the recovery envelope (§4.4). It also accepts re-uploaded entries that extend its head (§6.9).
 **Endpoints and error mapping (SCR-03).** `POST /v1/account/chain` takes only
-`device_add`, `device_add_recovery`, `device_revoke`, `security_state`, `recovery_revoke`
-and `rotation_end`; `genesis`, `pw_envelope_hash`, `recovery_set`, `rotation_begin` and
-`identity_rotate` travel with their envelopes on their own endpoints, and a restore
+`device_add`, `device_add_recovery`, `device_revoke`, `device_rename`, `security_state`,
+`recovery_revoke` and `rotation_end`; `genesis`, `pw_envelope_hash`, `recovery_set`,
+`rotation_begin` and `identity_rotate` travel with their envelopes on their own endpoints, and a restore
 re-upload of any type uses `POST /v1/account/restore`. The server checks in this order:
 request rules (`BadRequest`, `spec/api.md` §1.7); the entry, or the first entry of a
 multi-entry request, links to its head (`ChainConflict`, retryable after reloading);
-the chain limit (`TooLarge`, a state check, not a schema bound); signatures and rules 1–5 of §5.3 (`BadSignature`);
+the chain limit (`TooLarge`, a state check, not a schema bound); signatures and rules 1–5 of §5.3 (`BadSignature`; rule 6 is a request rule);
 `vault_heads` currency (`HeadsStale`, retryable after refreshing the heads). Links between entries of the same request are
 request rules, not `ChainConflict`.
 
@@ -760,7 +799,10 @@ Device-specific settings (timeout, theme) are local only.
 - The client keeps the last 10 revisions per item locally (configurable) for history and
   restore; the server guarantees 90 days only. Password history is part of the item.
 
-### 6.8 Attachments — PROVISIONAL (C-12, ADR 0110)
+### 6.8 Attachments — RESERVED (C-12, ADR 0110)
+*Reserved, not part of the G0 freeze (SCR-12).* The format below is implemented and tested,
+but may still change. Data already stored in it must stay readable: a change ships with a
+migration (§1.3).
 - Each attachment has its own 32-byte random key, stored in the item's `Attachment`.
 - The plaintext stream is `pad(file)` (§3.7) cut into 64 KiB chunks; chunk `i` (from 0) is
   `aead_seal(attachment_key, aad = enc([suite, "attachment-chunk", blob_id, i, final]),
@@ -863,8 +905,17 @@ Uri   = { 1: uri, 2: match }    match ∈ host (default) | domain | exact | pref
   bank account, ID document, API access, custom) that suggest fields; data is always
   `fields[]`. New types need no protocol change.
 - Other elements: `PasswordHistoryEntry`, `Attachment`, `SigilOverride`, `AppLink
-  {package, cert_sha256, verified_by: assetlinks|user}`, `Passkey` (PROVISIONAL, C-11),
+  {package, cert_sha256, verified_by: assetlinks|user}`, `Passkey` (key 7: the 32-byte P-256
+  scalar for ES256, the 32-byte seed for EdDSA),
   `Conflict {ref, value, device_id, time}`.
+- **A second passkey warns before it replaces the first (owner decision 2026-12-22,
+  SCR-12).** Two passkeys are for the same account if key 2 (`rp_id`) and key 3
+  (`user_handle`) are equal; an item holds at most one of them, so storing the second
+  removes the first. Before a client does that, it MUST say that a passkey for this website
+  and account exists and will be replaced, and get the user's confirmation. If the user
+  declines, nothing is stored and the old passkey stays. A passkey for the same website but
+  another `user_handle` replaces nothing and needs no warning: both are kept. The rule
+  concerns clients only; the format does not change.
 
 ### 7.2 Merge per item (base B, local L, remote R)
 | Key | Rule |
@@ -933,7 +984,7 @@ opens only envelopes anchored after `identity_rotate`. The UI requires printing 
 and tells the user to destroy the old one. A rotation also invalidates the recovery code
 (§4.4).
 
-### 8.2 Rotation grant — PROVISIONAL (ADR 0303, ADR 0111)
+### 8.2 Rotation grant (ADR 0303, ADR 0111)
 ```
 RekeyGrant = [suite, "rekey-grant", account_id, epoch, urk, ask]
 grant      = seal_to(DK_kem_pub of the device, info = enc(SealInfo[suite, "seal-info",
@@ -1042,6 +1093,7 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
 - Pairing link: `passreach:pair?u=<urls>&f=<server_id>&a=<account_id>&g=<genesis_hash>&s=<ps>`.
 - Invitation link: `passreach:invite?u=<urls>&f=<server_id>&t=<invite_token (32 B)>`.
 - Kit link (QR in the kit): `passreach:kit?u=<urls>&f=<server_id>&a=<account_id>&g=<genesis_hash>&k=<ASK, 52 chars>`.
+- Recovery code text: `RC-` and 13 groups of 4 (§4.4, SCR-11).
 - ASK text: 256 bits ‖ 4 check bits `H("passreach/v1/kit-check" ‖ 0x00 ‖ ASK)[0] >> 4`,
   52 Base32 characters, printed as 13 groups of 4 separated by `-`.
 - Parameters appear exactly in the order shown.
@@ -1142,7 +1194,9 @@ fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind 
 
 ---
 
-## 11. Local storage and unlock (F-03g, ADR 0310; PRF slot PROVISIONAL, F-03i)
+## 11. Local storage and unlock (F-03g, ADR 0310)
+**Decided by the owner on 2026-12-22 (SCR-12): in this version only the master password
+unlocks.** No client offers PIN unlock (§11.2) or passkey (PRF) unlock (§11.3).
 
 ### 11.1 Device keys and local index
 - Local stores are keyed by `account_id` (multi-account later without migration). Tables:
@@ -1157,15 +1211,14 @@ fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind 
   are rebuilt instead) as `LocalSealed` with purpose `local-index` and `K = HKDF(ikm = URK, info = "passreach/v1/local-index", L = 32)`.
 
 ### 11.2 PIN slot (extension) — SCR-06, applied by SCR-08
-**Offered or not: owner decision pending (SCR-08).** Until the owner decides, the
+**Not offered in this version (owner decision, SCR-12).** The
 extension does **not** offer PIN unlock: a memory image of a device that is locked with a
 PIN slot allows offline guessing (below), and no browser extension has hardware-limited
 PIN attempts, so the extension PIN would be a deviation from goal Z8 (`docs/02`; SCR-06
-open point 2). Unlock in the extension is then by master password only. **If the owner
-allows it**, the PIN is **at least 8 digits or a passphrase of at least 4 words**; the
+open point 2). Unlock in the extension is then by master password only. **If a later version
+offers it**, the PIN is **at least 8 digits or a passphrase of at least 4 words**; the
 earlier "6 digits or one word" is not allowed (one word from a 10⁵-word list is weaker
-than 6 digits). The format below is fixed either way, so that E-08 does not wait for the
-decision.
+than 6 digits). The format below is fixed, so that a later version needs no new one.
 ```
 PinSlot   = [suite, "pin-slot", account_id, kdf, salt, holder, pepper_id, failures, sealed_urk]
 holder    = 0 (none: Firefox, Chrome keepalive fallback) / 1 (Chrome offscreen document)
@@ -1205,7 +1258,8 @@ offline at Argon2id cost: at 0.1–0.2 s per Argon2id(64 MiB, t = 3) evaluation 
 list (3.7 × 10¹⁵ guesses) is out of reach; a rented cluster divides the times by its core
 count.
 
-### 11.3 Passkey PRF slot (ADR 0109)
+### 11.3 Passkey PRF slot — RESERVED (ADR 0109)
+*Reserved, not part of the G0 freeze (SCR-12).* No client writes or reads this slot.
 ```
 PrfSlot = [suite, "prf-slot", account_id, rp_id, credential_id, prf_input (32), sealed_urk]
 K_prf   = HKDF(ikm = PRF output for eval.first = prf_input, info = "passreach/v1/prf-unlock", L = 32)
@@ -1280,7 +1334,20 @@ info = "passreach/v1/export" ‖ enc(ExportHeader), L = 32)`. The payload is UTF
 (0x20) to a multiple of 4096 bytes; it holds secret values in clear and exists only
 inside the seal. Wrong password and every change to the file are one error.
 
-## 12. Sharing — PROVISIONAL (Phase 4: SH-01, SH-02, SH-03)
+### 11.7 Server-local seals (SCR-12, ADR 0688, ADR 0694)
+`passreachd` seals two values of its own; neither is ever sent to a client. The AAD is
+`ServerSealHeader = [suite, "local-sealed", scope (32), purpose]`:
+| `purpose` | `scope` | Content |
+|---|---|---|
+| `server-backup` | the `server_id` | an encrypted database backup |
+| `device-keys` | `H("passreachd/server-seed")` | the wrapped seed of the server's signing key |
+
+The struct type is shared with `LocalSealedHeader` (§11.1). The two never coincide: the
+third element is 32 bytes here and a 16-byte `account_id` there. The keys are random
+32-byte keys used for nothing else.
+
+## 12. Sharing — RESERVED (Phase 4: SH-01, SH-02, SH-03)
+*Reserved, not part of the G0 freeze (SCR-12).*
 Shapes are reserved so that labels and struct types are stable; they are finalised by a
 spec change request before Phase 4.
 - **Contacts:** `ContactCard [suite, "contact-card", account_id, genesis_hash, ik_sig_pub,
@@ -1329,17 +1396,16 @@ identity.
   scheme) a submission gives at most a **save** for that origin, never an update of
   another item — also when the username equals a stored item's and the password differs.
 - **No stored-password oracle** (rule `prompt-no-oracle`, SCR-02 rule 8; rewritten by SCR-03
-  fix round 3 as option B, "badge only"; the owner's choice between options A and B is
-  pending, SCR-03; goal Z7). A page can observe focus (blur, `document.hasFocus()`),
+  fix round 3 as option B, "badge only"; decided by the owner on 2026-12-22, SCR-12;
+  goal Z7). A page can observe focus (blur, `document.hasFocus()`),
   timing, its DOM and its own network traffic, and can fill and submit forms by script; a
   network attacker controls every plain-`http` page. The save and update prompts therefore
   reveal nothing about stored passwords:
   1. **Never opens by itself.** A save or update prompt never opens automatically, in any
      browser, on any page. After a login submission (item 5) that no exception of item 2
      covers, the extension only sets its toolbar badge. The rule needs no in-page element,
-     and **there is no in-page hint** (SCR-04 rule 6; default pending the owner's decision,
-     SCR-08). The sentences below about an in-page hint apply only if the owner later
-     allows one: it is then constant in text and size, appears exactly when the badge is
+     and **there is no in-page hint** (SCR-04 rule 6; decided, SCR-12). The
+     sentences below about an in-page hint apply only if a later version adds one: it is then constant in text and size, appears exactly when the badge is
      set, and its content never depends on vault content. Apart from the exceptions of item 2, badge and hint are the same whatever
      was submitted, whatever the vault
      holds, and whether or not the vault is locked (one exception: 2 (b) before the first
@@ -1413,8 +1479,7 @@ identity.
      and storage behaviour; only the popup's content, after the user opens it, may differ
      (observables and tolerance: SCR-03, T-04).
 - **Field mark and the popup it opens** (SCR-04 rules 1–5 and 8, ADR 0311; the 500 ms lock,
-  "nothing pre-selected" and the vault-blind mark are defaults pending the owner's decision,
-  SCR-08). The mark is page DOM and the page controls whether a click on it was the user's
+  "nothing pre-selected" and the vault-blind mark are decided, SCR-12). The mark is page DOM and the page controls whether a click on it was the user's
   intent, so: (1) a popup opened by the mark ignores all input for at least 500 ms from the
   first paint of its content, and an input counts only if it began after that lock;
   (2) nothing in such a popup is pre-selected, and every fill, row action and main action
@@ -1440,24 +1505,31 @@ Vault/account states: **Ok**, **ServerUntrusted**, **ServerBehind**, **Restoring
 
 ---
 
-## 15. Provisional items and open points
-| Item | Depends on | ADR |
-|---|---|---|
-| Signature format, sizes (`sig-pub`, `sig-priv`, `signature`) and every signed structure | F-03b | 0302, 0101, 0107 |
-| `seal_to`, `SealedTo`, `SealInfo`, KEM key sizes, `RekeyGrant` authentication | F-03c | 0303, 0111 |
-| `aead_seal`, `AeadSealed` and all AAD structures | F-03e | 0305, 0103 |
-| CBOR library behaviour (determinism) | F-03f | — |
-| PRF slot (PIN slot and key holding decided by F-03g, ADR 0310, SCR-06; whether the extension offers PIN unlock is an owner decision, §11.2) | F-03i | 0109 |
-| Recovery envelope, recovery login (identity enrolment), recovery endpoints, recovery-code text form | R-01 | 0111, 0116 |
-| Rotation rules that depend on grants (`RekeyGrant`, mandatory new ASK) | F-03c | 0111, 0113 |
-| Chain-signature placeholders in the vectors | F-03b real vectors | 0117 |
-| Attachment format | C-12 | 0110 |
-| Passkey storage (`Passkey`) | C-11 | — |
-| Sharing structures | SH-01…03 | — |
-| SAS word list | I-01 | — |
-| **Owner defaults (SCR-08):** field-mark popup — 500 ms input lock, no pre-armed `Enter` in mark-opened popups, mark independent of vault state, no in-page save hint (§13, SCR-04 rules 1, 2, 4, 6) | owner | 0311 |
-| **Owner default:** save prompt option B "badge only" instead of option A (§13, SCR-03) | owner | — |
-| **Owner default:** PIN unlock in the extension not offered (Z8); if offered, ≥ 8 digits or a ≥ 4-word passphrase (§11.2, SCR-06) | owner | 0310 |
+## 15. Settled, reserved and open items
+Reasons for each row: `docs/scr/SCR-12-provisional-items-settled.md`.
+
+**Settled (part of the G0 freeze):** signatures and every signed structure (§3.4, ADR 0302);
+`seal_to`, key sizes and grant authentication (§3.3, §8.2, ADR 0303, 0111); `aead_seal` and
+all AAD structures (§3.2, ADR 0305, 0103); deterministic CBOR (§2.1, F-03f); recovery
+envelope, login, endpoints and text form (§4.4, R-01, SCR-11); passkey storage (§7.1, C-11);
+the format of the PIN slot (§11.2, SCR-06); device rename (§5, SCR-10).
+
+**Decided by the owner on 2026-12-22:**
+| Decision | Section |
+|---|---|
+| Only the master password unlocks: no PIN and no passkey (PRF) unlock in this version | §11 |
+| The save and update prompt never opens automatically (option B, badge only), and there is no in-page hint | §13 |
+| The field-mark defaults of SCR-04 stay: 500 ms input lock, nothing pre-selected, vault-blind mark | §13 |
+| A second passkey for the same website warns before it replaces the first (it replaces only one with the same user handle, §7.1). **Not built yet** | §7.1, last rule |
+
+**Reserved, not part of the G0 freeze:**
+| Item | Section |
+|---|---|
+| Attachments (`Attachment`, `AttachmentChunkAad`, blob format) | §6.8 |
+| Passkey PRF slot (`PrfSlot`, `PrfSlotHeader`) | §11.3 |
+| Sharing (contacts, member log, vault-key grants, `ContactBody`) | §12, `spec/api.md` §2.10 |
+
+The words of the safety number (§9.1) are settled by SCR-16, not here.
 
 ### Checks the vector validator cannot make
 `spec/tools/validate.py` checks single structures, self-contained pages and full chains that
@@ -1470,5 +1542,4 @@ start at genesis. It cannot check, and these packages own instead:
 | Grant acceptance (§8.2), envelope anchoring (§4.2), recovery gate (§4.4) | C-03, S-01 (server), T-01 |
 | Real signature, AEAD and KEM verification (vectors carry placeholders, ADR 0117) | C-01 with the F-03b/c/e vectors |
 
-Open: the exact SAS word extraction; the export format PRX1 (label `export`, C-09);
-release manifests (label `release`, SEC-05); sigils (`09` §5).
+Outside this document: release manifests (label `release`, SEC-05); sigils (`09` §5).

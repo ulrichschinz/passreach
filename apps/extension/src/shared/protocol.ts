@@ -355,6 +355,8 @@ export interface Api {
   /** E-03: stores a checked `otpauth://` URI as the item's TOTP field. */
   "totp.add": [{ id: string; uri: string }, ItemDetail];
   "devices.list": [Empty, Device[]];
+  /** A new name for this device, signed into the account chain (SCR-10); a device names only itself. */
+  "devices.rename": [{ name: string }, null];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
   "devices.rotation": [Empty, RotationProgress | null];
   /** Existing-device side of pairing: opens a session and returns the link for the new device. */
@@ -500,6 +502,22 @@ function attachmentRef(r: Record<string, unknown>): { id: string; attachment: st
   const item = id(r);
   const att = text(r["attachment"], 32);
   return item === undefined || att === undefined || !/^[0-9a-f]{32}$/.test(att) ? undefined : { id: item.id, attachment: att };
+}
+
+/** Longest device name in UTF-8 bytes (`DeviceCert.name`, spec/cddl/10-account.cddl). */
+export const DEVICE_NAME_BYTES = 64;
+
+/**
+ * Characters a device name must not contain (spec/protocol.md 5.2, rule device-name-text): control characters, line
+ * separators and bidirectional formatting characters.
+ */
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+const DEVICE_NAME_REFUSED = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
+
+/** Whether `name` can be a device's name: not blank, at most 64 bytes, no refused characters. */
+export function isDeviceName(name: string): boolean {
+  const n = name.trim();
+  return n !== "" && new TextEncoder().encode(n).length <= DEVICE_NAME_BYTES && !DEVICE_NAME_REFUSED.test(n);
 }
 
 function text(v: unknown, max = MAX_TEXT): string | undefined {
@@ -651,6 +669,13 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["popup"],
   },
   "devices.list": { parse: none, from: ["vault"] },
+  "devices.rename": {
+    parse: fields(["name"], (r) => {
+      const name = text(r["name"], DEVICE_NAME_BYTES);
+      return name === undefined || !isDeviceName(name) ? undefined : { name };
+    }),
+    from: ["vault"],
+  },
   "devices.revoke": {
     parse: fields(["id", "wasUnlocked", "password"], (r) => {
       const item = id(r);

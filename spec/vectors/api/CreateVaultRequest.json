@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "placeholder",
- "provisional": [
-  "F-03b / ADR 0302: composite signature RFC 10073 id-MLDSA87-ECDSA-P384-SHA512 (serialization, sizes)"
- ],
+ "provisional": [],
  "rules": [
   "vault-genesis-counter-zero",
   "commit-*",

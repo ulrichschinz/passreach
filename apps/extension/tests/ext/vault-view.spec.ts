@@ -108,3 +108,44 @@ test("New opens the editor with a choice of every item type", async ({ driver: d
   expect(options).toContain("login");
   expect(options.length).toBeGreaterThanOrEqual(10);
 });
+
+test("the Devices page renames this device", async ({ driver: d }) => {
+  interface Dev { name: string; thisDevice: boolean }
+  const devices = async () => ((await send(d, "devices.list", {})) as { value: Dev[] }).value;
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  const others = (await devices()).filter((x) => !x.thisDevice).map((x) => x.name);
+  await d.open("vault.html#devices");
+  const shown = await d.evaluate(async () => {
+    const until = async (f: () => boolean) => {
+      for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+    };
+    await until(() => document.body.dataset["ready"] === "devices" && document.querySelector(".pr-device") !== null);
+    // Only this device has the button: every other card offers "revoke".
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>(".pr-device .pr-button:not(.pr-button--danger)")];
+    buttons[0]?.click();
+    await until(() => document.querySelector("dialog[open] input") !== null);
+    const type = async (name: string) => {
+      const input = document.querySelector<HTMLInputElement>("dialog[open] input");
+      if (input === null) return;
+      input.value = name;
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 50));
+      document.querySelector<HTMLButtonElement>("dialog[open] .pr-button--ruled")?.click();
+    };
+    await type("  ");
+    await until(() => document.querySelector("dialog[open] .pr-input--error") !== null);
+    const refused = document.querySelector("dialog[open] .pr-input--error") !== null;
+    await type(" Work laptop ");
+    await until(() => document.querySelector("dialog[open]") === null);
+    await until(() => [...document.querySelectorAll(".pr-device__name")].some((e) => e.textContent === "Work laptop"));
+    return { count: buttons.length, refused, names: [...document.querySelectorAll(".pr-device__name")].map((e) => e.textContent) };
+  }, null);
+  expect(shown.count).toBe(1);
+  expect(shown.refused).toBe(true);
+  expect(shown.names).toContain("Work laptop");
+  // Listing again keeps the user's name; the other devices keep theirs.
+  const after = await devices();
+  expect(after.find((x) => x.thisDevice)?.name).toBe("Work laptop");
+  expect(after.filter((x) => !x.thisDevice).map((x) => x.name)).toEqual(others);
+});

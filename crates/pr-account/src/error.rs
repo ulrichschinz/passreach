@@ -26,6 +26,9 @@ pub enum ChainRule {
     /// `device_revoke` names an unknown or inactive device
     /// (`chain-revoke-target`).
     RevokeTarget,
+    /// `device_rename` names another device than its signer
+    /// (`chain-rename-self`, SCR-10).
+    RenameSelf,
     /// `prev_hash` does not match the previous entry of the same page
     /// (`chain-page-linked`).
     PageLinked,
@@ -68,6 +71,7 @@ impl ChainRule {
             Self::SignerValid => "chain-signer-valid",
             Self::DeviceUnique => "chain-device-unique",
             Self::RevokeTarget => "chain-revoke-target",
+            Self::RenameSelf => "chain-rename-self",
             Self::PageLinked | Self::Gap | Self::Fork | Self::AccountMismatch => {
                 "chain-page-linked"
             }

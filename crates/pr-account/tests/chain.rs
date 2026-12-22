@@ -21,7 +21,8 @@ use common::*;
 use pr_account::{
     AccountError, ChainError, ChainRule, ChainState, DeviceStatus, GrantError, HeadStatus,
     LinkError, PlaceholderKey, RotationError, Signer, TextError, append, device_add,
-    device_add_recovery, device_revoke, genesis_entry, revoke_recovery, security_state,
+    device_add_recovery, device_rename, device_revoke, genesis_entry, revoke_recovery,
+    security_state,
 };
 use pr_crypto::h;
 use pr_format::{
@@ -138,6 +139,21 @@ impl Chain {
             },
             device_id(n),
             heads(self.entries.len() as u64),
+            T0,
+            &MOCK,
+        );
+        self.push(r)
+    }
+
+    fn rename(&mut self, by: u8, name: &str) -> Result<(), AccountError> {
+        let (id, k) = Self::signer(by);
+        let r = device_rename(
+            &self.state,
+            Signer {
+                device_id: id,
+                key: &k,
+            },
+            name,
             T0,
             &MOCK,
         );
@@ -558,6 +574,99 @@ fn builders_refuse_what_receivers_would_refuse() {
     );
 }
 
+/// `device_rename` (SCR-10): the latest name wins, the certificate keeps the
+/// one from `device_add`, and nothing else changes.
+#[test]
+fn device_rename_changes_the_name_only() {
+    let mut c = Chain::new();
+    c.add(0, 1).unwrap();
+    let before = c.state.clone();
+    c.rename(1, "Work laptop").unwrap();
+    c.rename(1, "Arbeitsgerät").unwrap();
+    let d = c.state.device(&device_id(1)).unwrap();
+    assert_eq!(d.name, "Arbeitsgerät");
+    assert_eq!(d.cert.name, "p1");
+    assert!(d.is_active());
+    assert_eq!(c.state.device(&device_id(0)).unwrap().name, "p0");
+    assert_eq!(c.state.epoch(), before.epoch());
+    assert_eq!(c.state.active_devices(), before.active_devices());
+    assert_eq!(c.state.pw_envelope_hash(), before.pw_envelope_hash());
+    assert_eq!(c.state.head().seq, before.head().seq + 2);
+    // Another device verifies the same names.
+    let full = ChainState::verify_full(&c.entries, &c.genesis(), &MOCK).unwrap();
+    assert_eq!(full, c.state);
+    // Inside an open rotation, after the atomic pair.
+    c.rotate(0, &[0, 1]).unwrap();
+    c.rename(1, "Laptop").unwrap();
+    c.end(0).unwrap();
+    // The name survives the rotation and a revocation.
+    c.revoke(0, 1).unwrap();
+    assert_eq!(c.state.device(&device_id(1)).unwrap().name, "Laptop");
+    assert_eq!(
+        c.rename(1, "ghost").unwrap_err(),
+        AccountError::DeviceNotActive
+    );
+    let ev = c
+        .state
+        .events()
+        .iter()
+        .filter(|e| e.kind == "device_rename");
+    assert_eq!(
+        ev.map(|e| e.subject).collect::<Vec<_>>(),
+        [Some(device_id(1)); 3]
+    );
+}
+
+#[test]
+fn device_rename_is_refused_for_others_and_bad_names() {
+    let mut c = Chain::new();
+    c.add(0, 1).unwrap();
+    // Name bounds of `DeviceCert.name`: 1 to 64 bytes.
+    for bad in ["", &"x".repeat(65), &"ä".repeat(33)] {
+        assert!(matches!(
+            c.rename(1, bad).unwrap_err(),
+            AccountError::Encode(_)
+        ));
+    }
+    c.rename(1, &"x".repeat(64)).unwrap();
+    // Device 0 names device 1.
+    let other = |to: u8| {
+        ChainPayload::DeviceRename(pr_format::DeviceRenamePayload {
+            device_id: device_id(to),
+            name: "decoy".into(),
+        })
+    };
+    assert_eq!(
+        c.other(0, other(1)).unwrap_err(),
+        AccountError::Encode(pr_format::EncodeError::Invalid(DecodeError::Rule(
+            pr_format::Rule::ChainRenameSelf
+        ))),
+        "one entry decides it: pr-format neither writes nor reads such an entry"
+    );
+    // Device 0 signs as device 1.
+    let e = c.state.next_entry(other(1), Some(device_id(1)), T0);
+    let forged = pr_account::sign_entry(e, &[&pkey(0)]).unwrap();
+    assert_eq!(
+        c.state.extend(&[forged], &MOCK).unwrap_err().rule,
+        ChainRule::Signature
+    );
+    // Not between `rotation_begin` and `identity_rotate`.
+    let (id, k) = Chain::signer(0);
+    let begin = ChainPayload::RotationBegin(RotationBeginPayload {
+        epoch: 1,
+        remaining: vec![device_id(0), device_id(1)],
+        vault_heads: heads(1),
+    });
+    let b = pr_account::sign_entry(c.state.next_entry(begin, Some(id), T0), &[&k]).unwrap();
+    let mid = c.state.extend(&[b], &MOCK).unwrap();
+    let e = mid.next_entry(other(1), Some(device_id(1)), T0);
+    let r = pr_account::sign_entry(e, &[&pkey(1)]).unwrap();
+    assert_eq!(
+        mid.extend(&[r], &MOCK).unwrap_err().rule.spec_rule(),
+        Some("chain-rotation-order")
+    );
+}
+
 #[test]
 fn errors_display_and_classify() {
     let chain = AccountError::Chain(ChainError {
@@ -638,6 +747,7 @@ enum Op {
     Rotate(u8, Vec<u8>),
     End(u8),
     Pw(u8),
+    Rename(u8),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -648,6 +758,7 @@ fn op() -> impl Strategy<Value = Op> {
         (0u8..6, proptest::collection::vec(0u8..6, 1..4)).prop_map(|(a, r)| Op::Rotate(a, r)),
         (0u8..6).prop_map(Op::End),
         (0u8..6).prop_map(Op::Pw),
+        (0u8..6).prop_map(Op::Rename),
     ]
 }
 
@@ -666,6 +777,7 @@ fn random_chain(ops: &[Op]) -> Chain {
                 c.rotate(*a, &r)
             }
             Op::End(a) => c.end(*a),
+            Op::Rename(a) => c.rename(*a, &format!("n{}", c.entries.len())),
             Op::Pw(a) => c.other(
                 *a,
                 ChainPayload::PwEnvelopeHash(pr_format::PwEnvelopeHashPayload {

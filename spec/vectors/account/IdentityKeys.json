@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "placeholder",
- "provisional": [
-  "F-03b/F-03c (ADR 0302, 0303): private keys as seeds; ADR 0303 critique: ASK authenticated by the key envelope"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {

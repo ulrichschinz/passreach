@@ -47,7 +47,8 @@ SignedCommit = [#6.24(bstr .cbor Commit), signature]
 StateList = [* CommitOp]
 
 ; ------------------------------------------------------------- attachments --
-; PROVISIONAL (C-12): attachment stream (protocol.md 6.8). The padded file is cut
+; RESERVED, not part of the G0 freeze (SCR-12, C-12, ADR 0110):
+; attachment stream (protocol.md 6.8). The padded file is cut
 ; into 64 KiB chunks; chunk i is aead_seal(attachment_key, aad = this, chunk).
 ; The blob is the concatenation of commit || nonce || ct of all chunks.
 AttachmentChunkAad = [

@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "none",
- "provisional": [
-  "R-01: recovery code"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {

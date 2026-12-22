@@ -76,7 +76,7 @@ workspace lints (no `unwrap`/`expect`/`panic` outside tests, ADR 0002).
 | | |
 |---|---|
 | Purpose | Account chain, password/key/recovery envelopes, Account Secret Key, emergency kit, device add and revoke, rotation building blocks |
-| Entry points | `ChainState` (full and incremental verification, fork and head checks), `new_account`, `NewAccount::create_request`, `password_unlock`, `kit_login`, `unlock_identity`, `recovery_unlock`, `device_add`, `device_add_recovery`, `device_revoke`, `change_password`, `set_recovery`, `prepare_rekey`, `accept_rekey_grant`, `rotation_end`, `AccountSecretKey`, `EmergencyKit`, `Composite` (real signature check), `checks` (rules handed off by `pr-format`) |
+| Entry points | `ChainState` (full and incremental verification, fork and head checks), `new_account`, `NewAccount::create_request`, `password_unlock`, `kit_login`, `unlock_identity`, `recovery_unlock`, `device_add`, `device_add_recovery`, `device_rename`, `device_revoke`, `change_password`, `set_recovery`, `prepare_rekey`, `accept_rekey_grant`, `rotation_end`, `AccountSecretKey`, `EmergencyKit`, `Composite` (real signature check), `checks` (rules handed off by `pr-format`) |
 | Features | `placeholder-signatures` (tests and contract fixtures only, ADR 0663) |
 | Fuzzing | `fuzz/` exists (own lockfile) but is not wired into a `just` recipe or CI |
 | State | **alpha** (C-03; merged in the sprint without critique) |
@@ -258,7 +258,7 @@ test signature and are reported as skipped by the harness). Making
 | `labels.md` | label register (`passreach/v1/<purpose>`) |
 | `threat-model.md` | the English threat model; wins over docs/02 |
 | `cddl/` | CDDL schemas, eight files |
-| `vectors/` | 136 structures, 221 valid and 1065 invalid vectors |
+| `vectors/` | test vectors, one file per structure; counts in [protocol.md](protocol.md) |
 | `tools/` | Python validator, generator, label check and the reference strict CBOR decoder |
 
 State: **draft**, not yet frozen. Freezing is checkpoint G0. See

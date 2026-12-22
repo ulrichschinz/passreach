@@ -317,7 +317,21 @@ fn devices_and_revocation() {
     );
     assert!(block_on(c.devices().revoke(other.id.clone(), WasUnlocked::No, pw())).is_err());
     block_on(c.devices().rename_this_device("Work laptop")).unwrap();
+    assert!(
+        block_on(c.devices().list())
+            .unwrap()
+            .iter()
+            .any(|d| d.this_device && d.name == "Work laptop")
+    );
     assert!(block_on(c.devices().rename_this_device("  ")).is_err());
+    assert!(block_on(c.devices().rename_this_device(&"x".repeat(65))).is_err());
+    for bad in ["a\nb", "a\u{1b}[2K", "a\u{7f}", "a\u{85}b", "a\u{202e}b"] {
+        assert_eq!(
+            block_on(c.devices().rename_this_device(bad)).unwrap_err(),
+            ClientError::invalid("name", pr_client::InvalidReason::Malformed),
+            "{bad:?}"
+        );
+    }
     let log = block_on(c.account().security_log()).unwrap();
     assert!(
         log.iter()

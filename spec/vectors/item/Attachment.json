@@ -4,7 +4,7 @@
  "schema": "open",
  "crypto": "placeholder",
  "provisional": [
-  "C-12: attachment format"
+  "reserved, not part of the G0 freeze (SCR-12): attachments (C-12, ADR 0110)"
  ],
  "rules": [],
  "vectors": [

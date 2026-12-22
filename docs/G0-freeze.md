@@ -1,7 +1,23 @@
 # G0 freeze: what is frozen, and how it changes
 
-Status 2026-12-14 (package H6, ADR 0699). Prepares checkpoint G0 of
-[plan `05` §1](05-implementierungsplan.md); the owner declares G0 itself.
+Status 2026-12-22 (package H6, ADR 0699; brought up to date with SCR-12).
+Prepares checkpoint G0 of [plan `05` §1](05-implementierungsplan.md).
+**G0 is not declared.** The owner declares it.
+
+## Readiness
+
+| Point | State |
+|---|---|
+| Provisional items of `spec/protocol.md` §15 | settled by [SCR-12](scr/SCR-12-provisional-items-settled.md) |
+| Device rename | in the formats and implemented ([SCR-10](scr/SCR-10-device-rename.md)) |
+| Recovery code text form | in `spec/protocol.md` §4.4 with vectors ([SCR-11](scr/SCR-11-recovery-code-text.md)) |
+| AAD of the server backup and of the wrapped server seed | registered (`ServerSealHeader`, SCR-12) |
+| Owner decisions on unlock, save prompt, field mark and passkeys | recorded 2026-12-22 (SCR-12) |
+| Characters of a device name | rule `device-name-text` in the formats (SCR-10) |
+| **Open:** warning before a second passkey replaces the first | decided and written as a rule (`spec/protocol.md` §7.1), **not built**; no format change, so it does not block G0 |
+| **Open until SCR-16 is merged:** words of the safety number | list, extraction and vectors come with SCR-16; `spec/protocol.md` §9.1 is PROVISIONAL until then |
+| **Open:** SCR-08 and SCR-09 are applied, but their status still reads "proposed" | owner review |
+| **Open:** hashes of the freeze commit | the owner records them when declaring G0 (below) |
 
 ## What is frozen
 
@@ -15,13 +31,21 @@ The contracts between packages ([plan §2.1](05-implementierungsplan.md),
 | Public API of the client core | the public modules of `crates/pr-client/src` listed below; `fake/` and `real/` are implementations, not contract |
 | Design tokens | `design/tokens.json` |
 
+**Reserved, not part of the freeze** although the files are below `spec/`:
+attachments, the passkey PRF slot (`PrfSlot`) and sharing. Their vector files
+carry the reason in `"provisional"`. They still change only through an SCR,
+because the guard works on paths; the difference is that no compatibility is
+promised. Attachments are already usable, so a change to their format needs a
+migration of stored data.
+
 The machine-readable list is [`tools/ci/g0-frozen.txt`](../tools/ci/g0-frozen.txt).
 Changing that list is a contract change too: it needs an SCR.
 
-## Version hashes at the freeze base
+## Version hashes
 
-Git object ids at `main` = `1ec85c57` (a tree id covers every byte below a
-directory). Recompute with `just g0-freeze-hashes`; when G0 is declared, the
+**Outdated:** these are the git object ids at `main` = `1ec85c57` (2026-12-14),
+before SCR-09 to SCR-12 (a tree id covers every byte below a directory). They
+are kept until the owner replaces them. Recompute with `just g0-freeze-hashes`; when G0 is declared, the
 owner records the hashes of that commit here.
 
 | Path | Git object id |
@@ -65,4 +89,5 @@ migration (ADR 0699, CONTRIBUTING "Persisted formats"):
 | Server database (`passreachd.sqlite3`) | `PRAGMA user_version`, `application_id` "PRsv" | `MIGRATIONS` in `crates/pr-server/src/store.rs`, fixtures `passreachd-v0-alpha.sqlite3` and `passreachd-v1.sqlite3` |
 | Server state snapshot (row in `state`) | `SNAPSHOT_VERSION`, element 0 of the CBOR array (`tools/mock-server/src/persist.rs`) | none yet (version 1 only); an unknown version is refused, the server does not start |
 | Wire and record formats (`pr-format`, `spec/cddl`) | version fields per `spec/` | frozen; change only by SCR |
+| Server backup file (`passreachd`) | file magic with version (`PRDBAK1`, `crates/pr-server/src/backup.rs`) | none yet (version 1 only); AAD in `spec/protocol.md` §11.7 |
 | Local store in the browser (`pr-store`, IndexedDB) | IndexedDB database version (`SCHEMA_VERSION` in `crates/pr-store/src/idb.rs`); a newer one is refused | version 1 only; the first change adds its step to the upgrade handler and a browser test (ADR 0699) |
