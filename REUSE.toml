@@ -170,12 +170,26 @@ precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "MPL-2.0"
 
-# Minimised fuzz corpora: binary inputs that cannot carry a header (ADR 0525).
+# Minimised fuzz corpora, known findings and recorded fixtures: binary inputs that cannot carry a header (ADR 0525).
 [[annotations]]
-path = "crates/*/fuzz/corpus/**"
+path = [
+    "crates/*/fuzz/corpus/**",
+    "crates/*/fuzz/known/**",
+    "crates/*/fuzz/fixture/**",
+]
 precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = [
+    "crates/pr-server/fuzz/corpus/**",
+    "crates/pr-server/fuzz/known/**",
+    "crates/pr-server/fuzz/fixture/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 # The EFF large word list for passphrases (pr-gen, `07` §4.4), verbatim from
 # https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt

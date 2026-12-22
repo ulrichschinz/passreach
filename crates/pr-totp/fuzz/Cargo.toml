@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-fuzz targets of pr-totp (SEC-01, ADR 0760): one-time-code URIs and base32.
+# Not a workspace member: cargo-fuzz needs the dated nightly and its own
+# lockfile. Run with `crates/pr-totp/fuzz/run.sh SECONDS` or `just fuzz-long`.
+
+[package]
+name = "pr-totp-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pr-fuzz-support = { path = "../../../tools/fuzz/support" }
+pr-totp = { path = ".." }
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "otpauth"
+path = "fuzz_targets/otpauth.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-fuzz targets of pr-store (SEC-01, ADR 0760): the SQLite store against its model, and damaged files.
+# Not a workspace member: cargo-fuzz needs the dated nightly and its own
+# lockfile. Run with `crates/pr-store/fuzz/run.sh SECONDS` or `just fuzz-long`.
+
+[package]
+name = "pr-store-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pr-fuzz-support = { path = "../../../tools/fuzz/support" }
+pr-store = { path = ".." }
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "ops"
+path = "fuzz_targets/ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sqlite_file"
+path = "fuzz_targets/sqlite_file.rs"
+test = false
+doc = false
+bench = false

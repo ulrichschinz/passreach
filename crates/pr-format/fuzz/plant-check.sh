@@ -11,8 +11,8 @@
 # All targets run in parallel; on a loaded machine (several agents) 90 s
 # windows can miss a target that finds the plant in 10-20 s alone (critique
 # round 2: api), so 90 s is for one target (PR_FUZZ_TARGETS) only.
-# Usage: plant-check.sh [SECONDS] [w4|wide|all]   (PR_FUZZ_NIGHTLY as for
-#        run-long.sh; PR_FUZZ_TARGETS="session api" limits the targets)
+# Usage: plant-check.sh [SECONDS] [w4|wide|all]   (PR_FUZZ_NIGHTLY names
+#        the dated nightly; PR_FUZZ_TARGETS="session api" limits the targets)
 #   w4    (default) accept non-shortest heads only in the 4-byte width. The
 #         spec's encoding vectors among the seeds use the 1- and 2-byte
 #         widths only, so the fuzzer must build the input (cbor.dict helps).
@@ -50,8 +50,8 @@ targets=("common 8192" "account 65536" "vault 32768" "item 8192" "session 32768"
 for t in "${targets[@]}"; do
     set -- $t
     case " ${PR_FUZZ_TARGETS:-$1} " in *" $1 "*) ;; *) continue ;; esac
-    mkdir -p "$work/corpus-$1" "$work/art-$1"
-    cp -R "corpus/$1/." "$work/corpus-$1/"
+    mkdir -p "$work/art-$1"
+    python3 -I ../../../tools/fuzz/fuzz.py unpack "pr-format/$1" "$work/corpus-$1"
     (start=$(date +%s)
      code=0
      cargo "+$nightly" fuzz run -O --target "$host" "$1" "$work/corpus-$1" "seeds/$1" -- \

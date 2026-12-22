@@ -227,7 +227,7 @@ checks for what you touch and leave the full `just ci` for the end:
 | coverage-relevant code | `just coverage` |
 | `spec/` vectors or a format | `just vectors` |
 | `crates/pr-crypto`, `.cargo/` or pr-crypto's dependencies | also `just crypto-diff crypto-timing crypto-fuzz simd-gate crypto-feature-gate` |
-| `crates/pr-format` | also `just fuzz-short` |
+| a crate with targets in `crates/*/fuzz` (ADR 0760) | also `just fuzz-short`; one crate only: `PR_FUZZ_NIGHTLY=nightly-2026-12-10 tools/fuzz/fuzz.py run --seconds 300 --only pr-format`; after a change to a target, a fixture or a corpus `just fuzz-plants` |
 | new or changed tests | `just red-probe` after committing: lists tests that are green without your change (a report; ADR 0701) |
 | `apps/extension` | `just ext-build ext-lint ext-typecheck ext-test` |
 | licences, lint configuration or user texts | `just reuse lint-config i18n` |

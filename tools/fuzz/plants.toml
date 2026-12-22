@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Planted bugs (ADR 0760): each is one replacement in product code that the
+# named target must find. `tools/fuzz/fuzz.py plants` (just fuzz-plants) makes
+# them one by one in a copy of the tree. `old` must occur exactly once in
+# `file`: when the code moves on, the plant moves with it.
+
+[kit-login-any-secret]
+target = "pr-server/open_api"
+file = "tools/mock-server/src/domain.rs"
+old = "let ok = ct_eq(&computed, &stored.unwrap_or(DUMMY_VERIFIER)) && stored.is_some();"
+new = "let ok = stored.is_some() || ct_eq(&computed, &DUMMY_VERIFIER);"
+
+[device-login-any-signature]
+target = "pr-server/open_api"
+file = "crates/pr-server/src/verify.rs"
+old = "Composite.verify(&rec.cert.sig_pub, AUTH, &input, sig)"
+new = "Composite.verify(&rec.cert.sig_pub, AUTH, &input, sig) || !sig.is_empty()"
+
+[identity-login-any-signature]
+target = "pr-server/open_api"
+file = "crates/pr-server/src/verify.rs"
+old = "Composite.verify(chain.ik_sig_pub(), RECOVERY_LOGIN, &input, sig)"
+new = "Composite.verify(chain.ik_sig_pub(), RECOVERY_LOGIN, &input, sig) || !sig.is_empty()"
+
+[identity-login-any-secret]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/domain.rs"
+old = """
+        let ok = ct_eq(&computed, &stored.unwrap_or(DUMMY_VERIFIER))
+            && stored.is_some()
+"""
+new = """
+        let ok = (stored.is_some() || ct_eq(&computed, &DUMMY_VERIFIER))
+"""
+
+[foreign-vault]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/domain.rs"
+old = "if v.account != *account {"
+new = "if v.account != *account && v.commits.is_empty() {"
+
+[foreign-blob]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/domain.rs"
+old = "Some(b) if b.account == *account => Ok(b),"
+new = "Some(b) if b.account == *account || b.size > 0 => Ok(b),"
+
+[foreign-mailbox]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/domain.rs"
+old = "if p.creator != device || p.account != account {"
+new = "if p.creator != device && p.account == account {"
+
+[revoked-device]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/domain.rs"
+old = "if !dev.active {"
+new = "if !dev.active && dev.name.is_empty() {"
+
+[expired-session]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/domain.rs"
+old = "if expired(s.expires, ctx.now) {"
+new = "if expired(s.expires, ctx.now / 2) {"
+
+[enroll-token-as-session]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/domain.rs"
+old = """
+            return Ok(Caller::Enroll {
+                account: e.account,
+                token_hash: th,
+            });
+"""
+new = """
+            let account = e.account;
+            let device = self.accounts[&account].devices[0].0;
+            return Ok(Caller::Device { account, device });
+"""
+
+[outbox-dropped]
+target = "pr-client/local_state"
+file = "crates/pr-client/src/real/mod.rs"
+old = """
+            let page = pr_format::CommitsResponse::decode(bytes)
+                .map_err(|_| internal("stored outbox entry unreadable"))?;
+"""
+new = """
+            let Ok(page) = pr_format::CommitsResponse::decode(bytes) else {
+                storage.save_outbox(&vault_id, Vec::new(), None).await?;
+                return Ok(0);
+            };
+"""
+
+[regex-without-anchors]
+target = "pr-match/level"
+file = "crates/pr-match/src/level.rs"
+old = 'format!("^(?:{pattern})$")'
+new = 'format!("(?:{pattern})")'
+
+[argon2-memory-bound]
+target = "pr-import/bitwarden"
+file = "crates/pr-import/src/bitwarden.rs"
+old = "const ARGON_MEM_MIB: (u32, u32) = (16, 1024);"
+new = "const ARGON_MEM_MIB: (u32, u32) = (8, 1024);"
+
+[argon2-salt]
+target = "pr-import/bitwarden"
+file = "crates/pr-import/src/bitwarden.rs"
+old = "let salt_hash = Sha256::digest(salt.as_bytes());"
+new = "let salt_hash = Sha256::digest(b\"salt\");"

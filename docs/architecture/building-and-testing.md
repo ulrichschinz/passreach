@@ -260,8 +260,9 @@ sigils.
 
 | Recipe | What it does |
 |---|---|
-| `fuzz-short` | every `pr-format` fuzz target for five minutes (as in CI) |
-| `fuzz-long [seconds]` | every `pr-crypto` and `pr-format` target, one hour each by default |
+| `fuzz-short [seconds] [jobs]` | the known findings (each must still be open), then every fuzz target but those of `pr-crypto` for five minutes (as in CI) |
+| `fuzz-long [seconds] [jobs]` | every fuzz target of every crate (`tools/fuzz/targets.toml`, ADR 0760), one hour each by default; report in `target/fuzz/report.md` |
+| `fuzz-plants [seconds]` | plants the bugs of `tools/fuzz/plants.toml` in a copy of the tree; each must be found |
 | `soak`, `soak-short` | three real clients against a real `passreachd` for 24 hours (continues after an interruption) / the fixed scenarios and ten minutes of it, as in CI (`tools/soak/README.md`, ADR 0761) |
 
 ## Contract tests against a real server

@@ -500,57 +500,7 @@ impl MockServer {
         }
         let listener = TcpListener::bind(config.listen).await?;
         let addr = listener.local_addr()?;
-        let rng = match &config.rng_seed {
-            Some(s) => Rng::from_seed(s),
-            None => match &config.rng_external {
-                Some(x) => Rng::external(x.clone()),
-                None => Rng::from_entropy(),
-            },
-        };
-        let settings = Settings {
-            limits: config.limits.clone(),
-            quota_bytes: config.quota_bytes,
-            pairing_per_hour: config.pairing_per_hour,
-        };
-        let mut domain = Domain::new(settings, rng);
-        if let Some(v) = &config.client_verifier {
-            domain.set_verifier(v.clone());
-        }
-        if let Some(b) = &config.blob_store {
-            domain.set_blob_store(b.clone());
-        }
-        if let Some(snap) = &config.initial_snapshot {
-            domain.load_snapshot(snap).ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::InvalidData, "malformed state snapshot")
-            })?;
-        }
-        let signer: Arc<dyn ResponseSigner> = match &config.signer {
-            Some(s) => s.clone(),
-            None => Arc::new(MockSigner::from_seed(&config.identity_seed)),
-        };
-        let shared = Arc::new(Shared {
-            signer,
-            domain: Mutex::new(domain),
-            control: Mutex::new(Control::new(config.ping_interval)),
-            limiter: Mutex::new(Limiter::new(config.rate_limits.clone())),
-            subscribers: Mutex::new(Vec::new()),
-            // As loaded: a converted older snapshot differs and is stored.
-            saved: Mutex::new(config.initial_snapshot.as_deref().map(h)),
-            open_bodies: BodyPool {
-                used: AtomicUsize::new(0),
-                max: config.conn.open_bodies,
-            },
-            token_bodies: BodyPool {
-                used: AtomicUsize::new(0),
-                max: config.conn.token_bodies,
-            },
-            config,
-        });
-        // The start state is durable before the first request: a rollback
-        // needs one, and so do the verifiers made with its pepper.
-        shared
-            .persist(&mut lock(&shared.domain))
-            .map_err(std::io::Error::other)?;
+        let shared = build(config)?;
         let housekeeping = shared
             .config
             .retention_every
@@ -711,6 +661,130 @@ impl Drop for MockServer {
         if let Some(task) = self.task.take() {
             task.abort();
         }
+    }
+}
+
+/// The state of a server from its configuration (no listener yet).
+fn build(config: Config) -> std::io::Result<App> {
+    let rng = match &config.rng_seed {
+        Some(s) => Rng::from_seed(s),
+        None => match &config.rng_external {
+            Some(x) => Rng::external(x.clone()),
+            None => Rng::from_entropy(),
+        },
+    };
+    let settings = Settings {
+        limits: config.limits.clone(),
+        quota_bytes: config.quota_bytes,
+        pairing_per_hour: config.pairing_per_hour,
+    };
+    let mut domain = Domain::new(settings, rng);
+    if let Some(v) = &config.client_verifier {
+        domain.set_verifier(v.clone());
+    }
+    if let Some(b) = &config.blob_store {
+        domain.set_blob_store(b.clone());
+    }
+    if let Some(snap) = &config.initial_snapshot {
+        domain.load_snapshot(snap).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "malformed state snapshot")
+        })?;
+    }
+    let signer: Arc<dyn ResponseSigner> = match &config.signer {
+        Some(s) => s.clone(),
+        None => Arc::new(MockSigner::from_seed(&config.identity_seed)),
+    };
+    let shared = Arc::new(Shared {
+        signer,
+        domain: Mutex::new(domain),
+        control: Mutex::new(Control::new(config.ping_interval)),
+        limiter: Mutex::new(Limiter::new(config.rate_limits.clone())),
+        subscribers: Mutex::new(Vec::new()),
+        // As loaded: a converted older snapshot differs and is stored.
+        saved: Mutex::new(config.initial_snapshot.as_deref().map(h)),
+        open_bodies: BodyPool {
+            used: AtomicUsize::new(0),
+            max: config.conn.open_bodies,
+        },
+        token_bodies: BodyPool {
+            used: AtomicUsize::new(0),
+            max: config.conn.token_bodies,
+        },
+        config,
+    });
+    // The start state is durable before the first request: a rollback
+    // needs one, and so do the verifiers made with its pepper.
+    shared
+        .persist(&mut lock(&shared.domain))
+        .map_err(std::io::Error::other)?;
+    Ok(shared)
+}
+
+/// The server without a listener: the same router and request pipeline,
+/// called with requests in memory. Only for the fuzz targets (SEC-01,
+/// feature `in-process`, which no shipped crate enables). What the accept
+/// loop adds is left out: HTTP/1 parsing, the drop fault and the access log.
+#[cfg(feature = "in-process")]
+pub struct InProcess {
+    router: Router,
+    shared: App,
+}
+
+#[cfg(feature = "in-process")]
+impl InProcess {
+    /// A server with `config`; `listen` is ignored.
+    ///
+    /// # Errors
+    /// `InvalidData` if the initial snapshot is malformed.
+    pub fn new(config: Config) -> std::io::Result<InProcess> {
+        let shared = build(config)?;
+        Ok(InProcess {
+            router: router(shared.clone()),
+            shared,
+        })
+    }
+
+    /// Answers one request; `None` where the daemon closes the connection
+    /// without an answer.
+    pub async fn call(&self, mut req: http::Request<Body>) -> Option<Response> {
+        req.extensions_mut()
+            .insert(Peer(SocketAddr::from(([127, 0, 0, 1], 0))));
+        let svc = TowerToHyperService::new(self.router.clone());
+        let mut resp = match hyper::service::Service::call(&svc, req).await {
+            Ok(r) => r,
+            Err(e) => match e {},
+        };
+        security_headers(resp.headers_mut());
+        resp.extensions()
+            .get::<CloseNow>()
+            .is_none()
+            .then_some(resp)
+    }
+
+    /// The durable state, encoded.
+    pub fn snapshot(&self) -> Vec<u8> {
+        lock(&self.shared.domain).to_snapshot()
+    }
+
+    /// Whether the state survives a snapshot round trip.
+    pub fn snapshot_round_trips(&self) -> bool {
+        lock(&self.shared.domain).snapshot_round_trips()
+    }
+
+    /// The pinned server id.
+    pub fn server_id(&self) -> [u8; 32] {
+        self.shared.signer.server_id()
+    }
+
+    /// Registers an invitation token; a random one if `None`.
+    pub fn add_invite(&self, token: Option<[u8; 32]>) -> [u8; 32] {
+        lock(&self.shared.domain).add_invite(token, None)
+    }
+
+    /// Stops the clock at `unix_secs`, so that a run does not depend on
+    /// the time of day.
+    pub fn freeze_clock_at(&self, unix_secs: u64) {
+        lock(&self.shared.control).frozen_at = Some(unix_secs);
     }
 }
 
@@ -2758,6 +2832,40 @@ mod tests {
         assert_eq!(blob_size(0), 584);
         assert_eq!(blob_size(508), 584);
         assert_eq!(blob_size(509), 1024 + 72);
+    }
+
+    /// The seam of the fuzz targets answers like the listener: signed,
+    /// with the security headers, and with the clock it was given.
+    #[cfg(feature = "in-process")]
+    #[tokio::test]
+    async fn in_process_calls_run_the_whole_pipeline() {
+        let s = super::InProcess::new(Config::default()).unwrap();
+        s.freeze_clock_at(1_000);
+        let call = |auth: Option<&str>, target: &str| {
+            let mut b = http::Request::get(target)
+                .header("host", "127.0.0.1:1")
+                .header("passreach-nonce", "EREREREREREREREREREREQ");
+            if let Some(a) = auth {
+                b = b.header("authorization", a);
+            }
+            s.call(b.body(axum::body::Body::empty()).unwrap())
+        };
+        let before = s.snapshot();
+        let ok = call(None, "/v1/server").await.unwrap();
+        assert_eq!(ok.status(), 200);
+        assert!(ok.headers().contains_key("passreach-server-sig"));
+        assert_eq!(ok.headers()["x-content-type-options"], "nosniff");
+        let refused = call(Some("PassReach AAAA"), "/v1/devices").await.unwrap();
+        assert_eq!(refused.status(), 401);
+        assert_eq!(s.snapshot(), before);
+        s.add_invite(Some([7; 32]));
+        assert_ne!(s.snapshot(), before);
+        assert!(s.snapshot_round_trips());
+        let again = super::InProcess::new(Config {
+            initial_snapshot: Some(s.snapshot()),
+            ..Config::default()
+        });
+        assert_eq!(again.unwrap().snapshot(), s.snapshot());
     }
 
     #[test]

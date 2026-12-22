@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-fuzz targets of pr-match (SEC-01, ADR 0760): addresses, the Public Suffix List and match levels.
+# Not a workspace member: cargo-fuzz needs the dated nightly and its own
+# lockfile. Run with `crates/pr-match/fuzz/run.sh SECONDS` or `just fuzz-long`.
+
+[package]
+name = "pr-match-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pr-fuzz-support = { path = "../../../tools/fuzz/support" }
+pr-match = { path = ".." }
+regex = { version = "=1.13.2", default-features = false, features = ["std", "unicode-perl"] }
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "origin"
+path = "fuzz_targets/origin.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "level"
+path = "fuzz_targets/level.rs"
+test = false
+doc = false
+bench = false

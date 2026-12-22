@@ -187,8 +187,10 @@ audit:
 
 # Every third-party crate needs an audit or exemption in supply-chain/; the
 # pr-crypto and pr-format fuzz workspaces (own lockfiles, ADR 0525) each in
-# their own store at safe-to-run.
+# their own store at safe-to-run. The other fuzz workspaces may only lock
+# packages that one of these three has (ADR 0760).
 vet:
+    python3 -I tools/fuzz/fuzz.py check
     cargo vet --locked
     cargo vet --locked --manifest-path crates/pr-crypto/fuzz/Cargo.toml
     cargo vet --locked --manifest-path crates/pr-format/fuzz/Cargo.toml
@@ -544,19 +546,24 @@ soak-short: _soak-build
 _soak-build:
     cargo build --release --locked -p pr-soak -p pr-server -p pr-cli
 
-# Fuzz every target for a long time, one hour each by default: the pr-crypto
-# targets (crypto-fuzz), then the pr-format targets in parallel (ADR 0525).
-# Needs the dated nightly and cargo-fuzz (nightly_toolchain at the top); the
-# pr-format logs are in crates/pr-format/fuzz/logs/.
-fuzz-long seconds="3600":
-    just crypto-fuzz {{ seconds }}
-    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-format/fuzz/run-long.sh {{ seconds }}
+# Fuzz every target of every crate (tools/fuzz/targets.toml), one hour each by
+# default, `jobs` at a time (0: one per core); report in target/fuzz/report.md
+# (ADR 0760). Needs the dated nightly and cargo-fuzz (nightly_toolchain above).
+fuzz-long seconds="3600" jobs="0":
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} python3 -I tools/fuzz/fuzz.py run --seconds {{ seconds }} --jobs {{ jobs }}
 
-# Short fuzz run of the pr-format targets for CI (docs/05 §2.5: five minutes
-# per target). The pr-crypto targets get theirs from crypto-fuzz in the CI
-# crypto job and in `just ci`.
-fuzz-short:
-    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-format/fuzz/run-long.sh 300
+# Whether the fuzz oracles work: plants the bugs of tools/fuzz/plants.toml one
+# by one in a copy of the tree; its target must find each. After a change to an
+# oracle, a fixture or a corpus (ADR 0760).
+fuzz-plants seconds="120":
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} python3 -I tools/fuzz/fuzz.py plants --seconds {{ seconds }}
+
+# Short fuzz run for CI (docs/05 §2.5: five minutes per target), after the
+# known findings (crates/*/fuzz/known): each must still be open. The pr-crypto
+# targets get theirs from crypto-fuzz in the CI crypto job and in `just ci`.
+fuzz-short seconds="300" jobs="0":
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} python3 -I tools/fuzz/fuzz.py known
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} python3 -I tools/fuzz/fuzz.py run --seconds {{ seconds }} --jobs {{ jobs }} --skip pr-crypto
 
 # Reports new and changed tests that are green without the change since `base`
 # (committed changes, own worktree; a report, never a gate; ADR 0701).

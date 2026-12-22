@@ -22,6 +22,9 @@ default = ["control"]
 # The `/mock/*` control endpoints (ADR 0504). passreachd builds without them
 # unless its own feature `test-control` is on (ADR 0739).
 control = []
+# The server without a listener (`InProcess`), for the fuzz targets of
+# crates/pr-server/fuzz and crates/pr-client/fuzz only (SEC-01).
+in-process = []
 
 [dependencies]
 axum.workspace = true

@@ -14,7 +14,7 @@
 use libfuzzer_sys::{fuzz_mutator, fuzz_target};
 
 fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {
-    if seed % 4 == 0
+    if seed.is_multiple_of(4)
         && let Some(n) = pr_format_fuzz::mutate::reencode_head(data, size, max_size, seed >> 2)
     {
         return n;

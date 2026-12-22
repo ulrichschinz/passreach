@@ -1,0 +1,67 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# cargo-fuzz targets of pr-server (SEC-01, ADR 0760): the request endpoints, in process, and the state snapshot.
+# Not a workspace member: cargo-fuzz needs the dated nightly and its own
+# lockfile. Run with `crates/pr-server/fuzz/run.sh SECONDS` or `just fuzz-long`.
+
+[package]
+name = "pr-server-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pr-fuzz-support = { path = "../../../tools/fuzz/support" }
+pr-server = { path = ".." }
+pr-client = { path = "../../pr-client", features = ["real"] }
+pr-client-fuzz = { path = "../../pr-client/fuzz" }
+pr-crypto = { path = "../../pr-crypto" }
+pr-format = { path = "../../pr-format" }
+pr-mock-server = { path = "../../../tools/mock-server", features = ["in-process"] }
+pr-store = { path = "../../pr-store" }
+axum = { version = "=0.8.9", default-features = false }
+http = "=1.6.0"
+tokio = { version = "=1.54.2", default-features = false, features = ["rt", "rt-multi-thread", "time"] }
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "open_api"
+path = "fuzz_targets/open_api.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "auth_api"
+path = "fuzz_targets/auth_api.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "snapshot"
+path = "fuzz_targets/snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fixture"
+path = "src/bin/fixture.rs"
+test = false
+doc = false
+bench = false

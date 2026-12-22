@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Shared helpers of the fuzz targets (SEC-01, ADR 0760). Used only by the
+# crates/*/fuzz workspaces; not a member of the main workspace.
+
+[package]
+name = "pr-fuzz-support"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[workspace]
+members = ["."]
