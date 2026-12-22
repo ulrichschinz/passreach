@@ -1161,3 +1161,45 @@ async fn connection_check_refuses_a_non_passreach_answer() {
     );
     mock.stop().await;
 }
+
+/// ADR 0700: saves, explicit syncs and the live sync at the same time. No
+/// call fails, nothing is lost or doubled, nothing stays unsent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn syncs_at_the_same_time_do_not_disturb_each_other() {
+    let mock = mock().await;
+    let c = Arc::new(account(&mock, Arc::new(HyperHttp::new())).await);
+    c.sync().now().await.unwrap();
+    let live = {
+        let c = Arc::clone(&c);
+        tokio::spawn(async move {
+            loop {
+                c.watch_once().await.expect("live sync");
+            }
+        })
+    };
+    let mut writers = Vec::new();
+    for w in 0..3 {
+        let c = Arc::clone(&c);
+        writers.push(tokio::spawn(async move {
+            for i in 0..8 {
+                c.vault()
+                    .create(login(&format!("Site{w}x{i}"), "pw", &[]))
+                    .await
+                    .expect("create");
+                c.sync().now().await.expect("sync after the save");
+            }
+        }));
+    }
+    for w in writers {
+        w.await.unwrap();
+    }
+    assert!(!live.is_finished(), "the live sync failed");
+    live.abort();
+    c.sync().now().await.unwrap();
+    assert_eq!(c.status().pending_writes, 0);
+    assert_eq!(c.status().conflicts, 0);
+    let mut all = names(&c, ListView::All).await;
+    assert_eq!(all.len(), 24);
+    all.dedup();
+    assert_eq!(all.len(), 24, "an item was doubled");
+}

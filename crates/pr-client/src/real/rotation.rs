@@ -109,7 +109,9 @@ impl RealClient {
         drop(old_pw);
 
         // Current chain and vault heads (`HeadsStale` otherwise).
-        self.sync_impl().await?;
+        // The gate stays held: no other sync sees a half-done rotation.
+        let _pass = self.sync_gate.enter().await;
+        self.sync_in_gate().await?;
 
         if self.with_account(|a| Ok(a.chain.rotation().is_some()))? {
             // Resume: the keys are new already; re-encrypt what is left.
@@ -313,6 +315,7 @@ impl RealClient {
     /// §8.1 step 3). Refused while items are still sealed under an old
     /// epoch, or without an open rotation.
     pub(super) async fn confirm_rotation_kit_impl(&self) -> ClientResult<RotationProgress> {
+        let _pass = self.sync_gate.enter().await;
         let Some(progress) = self.rotation_state_now()? else {
             return Err(ClientError::InvalidState {
                 reason: "no key rotation waits for its new emergency kit".to_owned(),

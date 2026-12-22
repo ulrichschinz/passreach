@@ -39,6 +39,7 @@ mod attach;
 mod devices;
 mod diagnose;
 mod extras;
+mod gate;
 mod items;
 mod pairing;
 mod passkeys;
@@ -405,6 +406,8 @@ impl Default for Inner {
 pub struct RealClient {
     http: Arc<dyn Http>,
     inner: Mutex<Inner>,
+    /// Held while the vaults are pulled or pushed (ADR 0700).
+    sync_gate: gate::Gate,
     storage: Option<persist::Storage>,
     settings: Mutex<Settings>,
     /// Values the generator produced while unlocked, newest first; in
@@ -441,6 +444,7 @@ impl RealClient {
         Self {
             http,
             inner: Mutex::new(Inner::default()),
+            sync_gate: gate::Gate::default(),
             storage: None,
             settings: Mutex::new(extras::default_settings()),
             generated: Mutex::new(Vec::new()),
@@ -461,6 +465,7 @@ impl RealClient {
         Self {
             http,
             inner: Mutex::new(Inner::default()),
+            sync_gate: gate::Gate::default(),
             storage: Some(persist::Storage { store, platform }),
             settings: Mutex::new(extras::default_settings()),
             generated: Mutex::new(Vec::new()),
@@ -1008,6 +1013,9 @@ impl RealClient {
             }
         }
         let vk = vk_account(&urk)?;
+        // The live sync starts as soon as the vaults are there: not before
+        // the stored pages and the outbox are back in them.
+        let _pass = self.sync_gate.enter().await;
         self.with_account(|a| {
             a.chain = chain.clone();
             a.personal_vault_id = personal_id;
@@ -1428,6 +1436,12 @@ impl RealClient {
     /// Syncs; a session the server dropped is replaced once by logging in
     /// again (`spec/api.md` §1.6), not reported.
     async fn sync_impl(&self) -> ClientResult<SyncReport> {
+        let _pass = self.sync_gate.enter().await;
+        self.sync_in_gate().await
+    }
+
+    /// [`Self::sync_impl`] for a caller that already holds the gate.
+    async fn sync_in_gate(&self) -> ClientResult<SyncReport> {
         let r = self.sync_retry().await;
         let mut g = self.lock_inner();
         match &r {
