@@ -223,7 +223,7 @@ stop-gaps until these crates exist.
 | Tool | Purpose | State | Package |
 |---|---|---|---|
 | `mock-server` (`pr-mock-server`) | In-memory mock of every endpoint of `spec/api.md`, with fault switches (latency, drop, `HeadMoved`, `SnapshotRequired`) and a `/mock/*` control surface; also the library `passreachd` is built on. `just mock` runs it on `127.0.0.1:8787` | **done** | F-05 |
-| `evil-server` (`pr-evil-server`) | Malicious server to check that clients detect attacks | **skeleton** | T-01 |
+| `evil-server` (`pr-evil-server`) | Malicious proxy in front of a real `passreachd`; signs its changed answers with that server's key. `just attack-test` runs every attack of card T-01 against the real client, except the incomplete snapshot (checked with `pr_vault::verify_snapshot`, since the client loads no snapshots yet); bugs it found are ignored tests (`just attack-known-failures`) | **done** | T-01 |
 | `vectors` (`pr-vectors`) | The one checker for all registered vector suites, run natively and as wasm32-wasip1 in Node, Chromium and Firefox with byte-identical reports; external harness registry `external.json`; hand-off check `handed-off-rules.json` | **done** | F-06 |
 | `test-dit` (`pr-test-dit`) | Test-only: switches Arm DIT for the calling thread, for the timing control of `pr-crypto` | done (with C-01) | C-01 |
 | `ci/` | Shell and Node checks called by `just` (lint config, coverage thresholds, no fake in release WASM, libcrux portable-only, crypto feature gate, npm pins, contract skips, no held-back test pages) | done | F-01 |

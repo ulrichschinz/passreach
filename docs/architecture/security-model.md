@@ -151,9 +151,11 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
   extension and basic fill.
 - **`just ci` has not been run on `main` after the sprint merges.** Fuzzing
   and coverage of the sprint code were deferred.
-- **No attack-server tests:** the malicious server (`tools/evil-server`, T-01)
-  is a skeleton. Detection of a malicious server is covered only by unit and
-  vector tests of the verification code.
+- **Attack-server tests (T-01) cover the native client only.** `just
+  attack-test` runs a malicious server against the real client; the browser
+  transport is not covered. The client loads no snapshots yet, so an
+  incomplete snapshot is only checked with `pr_vault::verify_snapshot`. The bugs it found are the ignored tests in
+  `tools/evil-server/tests/attacks/known_failures.rs`.
 - **No soak test** (T-02, 24 hours with three clients).
 - **No phase critique** at checkpoint G0 or later; the spec is not frozen.
 - **No memory-residue test** of the real client after `lock()` (C-07

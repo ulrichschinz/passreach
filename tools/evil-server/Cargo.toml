@@ -10,9 +10,34 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "pr-evil-server"
 path = "src/main.rs"
+
+[dependencies]
+pr-crypto = { path = "../../crates/pr-crypto" }
+pr-format = { path = "../../crates/pr-format" }
+pr-sync = { path = "../../crates/pr-sync", features = ["native"] }
+# Its loose CBOR `Value`: pages that break a format rule cannot be written
+# with pr-format, which refuses to encode them.
+pr-mock-server = { path = "../mock-server" }
+bytes.workspace = true
+http.workspace = true
+hyper = { workspace = true, features = ["server", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+http-body-util.workspace = true
+# Reads the server's own signing seed out of passreachd's database.
+rusqlite.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+
+[dev-dependencies]
+pr-account = { path = "../../crates/pr-account" }
+pr-client = { path = "../../crates/pr-client", features = ["real"] }
+pr-store = { path = "../../crates/pr-store" }
+pr-vault = { path = "../../crates/pr-vault" }
 
 [lints]
 workspace = true

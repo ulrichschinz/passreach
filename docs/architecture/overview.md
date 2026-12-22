@@ -237,7 +237,7 @@ passreach/
 ├── design/         design tokens, fonts, icon sprite, generators (docs/09)
 ├── i18n/           Fluent texts, de and en, and the term list
 ├── tests/          api-contract (Rust), sites (test web pages for autofill)
-├── tools/          mock-server, evil-server (skeleton), vectors, test-dit, ci scripts, web-ext, reuse, fonts
+├── tools/          mock-server, evil-server, vectors, test-dit, ci scripts, web-ext, reuse, fonts
 ├── spikes/         throwaway research code of the F-03 spikes (not part of the product)
 ├── supply-chain/   cargo-vet audits and exemptions
 ├── deploy/         empty; the deployment kit is planned

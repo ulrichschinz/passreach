@@ -512,6 +512,17 @@ pair-e2e:
     cargo build --release -p pr-cli -p pr-server
     python3 -I tools/ci/pair-e2e.py target/release
 
+# Every attack of a malicious server (T-01) on the real client, with a real
+# passreachd behind tools/evil-server. `just test` runs these tests too.
+attack-test:
+    cargo build --locked -p pr-server --bin passreachd
+    cargo nextest run --locked -p pr-evil-server
+
+# The attack tests that show open bugs (they fail; not part of CI).
+attack-known-failures:
+    cargo build --locked -p pr-server --bin passreachd
+    cargo nextest run --locked -p pr-evil-server --run-ignored only --no-fail-fast
+
 # End-to-end recovery code (R-01) of CLI instances against a real passreachd.
 recovery-e2e:
     cargo build --release -p pr-cli -p pr-server
