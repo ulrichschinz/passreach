@@ -11,6 +11,7 @@ import type { ClientError, UserMessage } from "../shared/core";
 import { allowed, isKind, parseRequest, type Failure, type Reply } from "../shared/protocol";
 import type { MessageSender } from "../shared/webext";
 import type { Handlers } from "./handlers";
+import { PageChanged } from "./page";
 import { classify, type Self } from "./senders";
 
 export type Route = (message: unknown, sender: MessageSender) => Promise<Reply<unknown>>;
@@ -53,6 +54,8 @@ export function createRouter(handlers: Handlers, self: Self): Route {
       }
       // A handler's own parameter check (handlers.ts `invalid`).
       if (e instanceof Error && (e as Error & { code?: unknown }).code === "invalid") return refuse("invalid");
+      // The tab went to another page since the popup named it (page.ts).
+      if (e instanceof PageChanged) return { ok: false, failure: { code: "pageChanged" } };
       return { ok: false, failure: { code: "internal" } };
     }
   };

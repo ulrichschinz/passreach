@@ -899,6 +899,26 @@ impl RealClient {
             Ok(crate::health::build(logins, now_secs(), pr_gen::is_weak))
         })
     }
+
+    /// The items, trashed ones left out, that hold `password` in a password
+    /// field: the reuse warning for a submitted login (`spec/protocol.md`
+    /// §13, "Reuse warning"). The caller already has the password; it learns
+    /// only where it is stored. Nothing is revealed, so nothing is logged,
+    /// and items that ask again before they are shown count too.
+    pub fn items_with_password(&self, password: &str) -> ClientResult<Vec<ItemSummary>> {
+        self.read_items(|r| {
+            Ok(r.visible()
+                .filter(|(_, b)| !password.is_empty() && b.trashed_at.flatten().is_none())
+                .filter(|(_, b)| {
+                    b.fields.as_deref().unwrap_or_default().iter().any(|f| {
+                        is_kind(f, KnownKind::Password)
+                            && matches!(&f.value, pr_format::FieldValue::Text(s) if s.expose() == password)
+                    })
+                })
+                .map(|(id, b)| summary(id, b))
+                .collect())
+        })
+    }
 }
 
 /// The revisions of an item, newest first (`08` §4.5): the opened revisions

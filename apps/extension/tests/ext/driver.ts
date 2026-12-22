@@ -67,6 +67,8 @@ export interface LaunchOptions {
    * keeps its storage and UUID across that (prefs below).
    */
   profile?: string;
+  /** Host names that resolve to 127.0.0.1 in this browser, whose certificates it accepts (sites.ts). */
+  sites?: readonly string[];
 }
 
 /** Sends one request from the current page, as the page itself would. */
@@ -178,7 +180,7 @@ async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
     locale: o.locale,
     colorScheme: o.scheme,
     viewport: { width: 1280, height: 800 },
-    args: [`--disable-extensions-except=${CHROMIUM_BUILD}`, `--load-extension=${CHROMIUM_BUILD}`, `--lang=${o.locale}`],
+    args: [`--disable-extensions-except=${CHROMIUM_BUILD}`, `--load-extension=${CHROMIUM_BUILD}`, `--lang=${o.locale}`, ...(o.sites === undefined ? [] : [`--host-resolver-rules=${o.sites.map((h) => `MAP ${h} 127.0.0.1`).join(", ")}`, "--ignore-certificate-errors"])],
     // On Linux Chromium asks the desktop's org.freedesktop.ScreenSaver on the
     // session bus whether the screen is locked; on a machine whose desktop is
     // locked (the build machine) chrome.idle says "locked" and the extension
@@ -285,6 +287,7 @@ function firefoxPrefs(o: LaunchOptions): Record<string, string | number | boolea
     "toolkit.telemetry.reportingpolicy.firstRun": false,
     "app.update.enabled": false,
     "extensions.autoDisableScopes": 0,
+    ...(o.sites === undefined ? {} : { "network.dns.localDomains": o.sites.join(",") }),
     // A browser restart in the tests reinstalls the temporary add-on: keep
     // its storage.local and IndexedDB (same moz-extension UUID) as a
     // permanently installed add-on keeps them across a restart.
@@ -317,6 +320,7 @@ async function launchFirefox(o: LaunchOptions): Promise<ExtDriver> {
   let m: Marionette;
   try {
     m = await Marionette.connect(o.port, Date.now() + 30000);
+    if (o.sites !== undefined) await m.acceptTestCertificates();
     await m.command("Addon:Install", { path: FIREFOX_BUILD, temporary: true });
     // The extension opens its setup page on install (07 §4.1); that tab is
     // the way into the moz-extension origin, which Marionette may not navigate to directly.

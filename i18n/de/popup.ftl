@@ -104,6 +104,23 @@ popup-fill-not-yet = Ausfüllen kann diese Vorabversion noch nicht. Du kannst st
 popup-fill-action = Ausfüllen
 popup-fill-no-form = Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt.
 popup-fill-refused = Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).
+# Das Formular sendet an eine andere Website, oder das Dokument hat keine eigene Herkunft (Sandbox).
+popup-fill-blocked = Nicht ausgefüllt: Dieses Formular gibt deine Daten nicht sicher an die Website weiter, die du geöffnet hast.
+# Das Formular löscht oder schließt etwas (Konto löschen); es wird nur aus einem seiner Felder heraus gefüllt.
+popup-fill-destructive = Nicht ausgefüllt: Dieses Formular löscht oder beendet etwas. Klick zuerst in sein Passwortfeld, wenn du es füllen willst.
+# Der Tab zeigt inzwischen eine andere Seite als die, zu der gefragt wurde.
+popup-page-changed = Der Tab zeigt inzwischen eine andere Seite. Es wurde nichts getan. Prüf die Liste und wähl neu.
+# Vor dem Füllen auf einer Seite ohne Verschlüsselung (http).
+popup-insecure-title = Diese Seite ist unverschlüsselt.
+popup-insecure-body = Wer im selben Netz ist, kann mitlesen, was du hier eingibst. Füll dein Passwort nur, wenn du das in Kauf nimmst.
+# Ein Formular mit einem Feld für ein neues Passwort, das auch eine Anmeldung sein kann.
+popup-newform-title = Ist das eine Anmeldung?
+popup-newform-body = Dieses Formular fragt vielleicht nach einem neuen Passwort, etwa für ein neues Konto. Füll dein gespeichertes Passwort nur, wenn du dich hier anmelden willst.
+popup-newform-fill = Als Anmeldung füllen
+# Das Passwort, das gerade gespeichert werden soll, gehört schon zu einer anderen Seite.
+popup-reuse-title = Dieses Passwort gehört zu einer anderen Seite.
+popup-reuse-body = Du hast es auf einer Seite eingegeben, die nicht zu diesen Einträgen gehört. Die Seite kann eine Nachahmung sein. Speichere nur, wenn du der Seite vertraust.
+popup-reuse-item = Gespeichert in { $name } für
 popup-no-address = Bei diesem Login ist keine Adresse gespeichert. Deshalb kann { -brand-name } es auf keiner Seite ausfüllen.
 # $seconds – seconds until the clipboard is cleared.
 popup-copied-clears = Kopiert. Wird in { $seconds } Sekunden aus der Zwischenablage gelöscht.

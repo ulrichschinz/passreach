@@ -104,6 +104,23 @@ popup-fill-not-yet = This pre-release build cannot fill yet. You can copy instea
 popup-fill-action = Fill in
 popup-fill-no-form = No login field found on this page. Nothing was filled.
 popup-fill-refused = Not filled: this page does not safely match the item, or it is not encrypted (http).
+# The form submits to another site, or the document has no origin of its own (sandbox).
+popup-fill-blocked = Not filled: this form does not safely send your data to the site you opened.
+# The form deletes or closes something (delete account); it is filled only from one of its own fields.
+popup-fill-destructive = Not filled: this form deletes or ends something. Click its password field first if you want to fill it.
+# The tab now shows another page than the one the question was about.
+popup-page-changed = The tab now shows a different page. Nothing was done. Check the list and choose again.
+# Before filling on a page without encryption (http).
+popup-insecure-title = This page is not encrypted.
+popup-insecure-body = Anyone on the same network can read what you enter here. Fill your password only if you accept that.
+# A form with a field for a new password that may also be a login.
+popup-newform-title = Is this a login?
+popup-newform-body = This form may be asking for a new password, for example for a new account. Fill your saved password only if you want to log in here.
+popup-newform-fill = Fill as login
+# The password about to be saved already belongs to another site.
+popup-reuse-title = This password belongs to another site.
+popup-reuse-body = You entered it on a page that does not belong to these items. The page may be a copy. Save only if you trust it.
+popup-reuse-item = Saved in { $name } for
 popup-no-address = This login has no saved address, so { -brand-name } cannot fill it on any page.
 popup-copied-uncleared = Copied. Clearing the clipboard is turned off in the settings.
 # $seconds – seconds until the clipboard is cleared.

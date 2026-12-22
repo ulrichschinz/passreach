@@ -32,13 +32,23 @@ test("decide without a username: by the password; update only by a change form's
 test("fill record: exactly the filled values raise no badge", async () => {
   const r = new FillRecords(1000);
   await r.note(7, "https://a.test", "mara", "pw", 0);
-  expect(await r.filled(7, "https://a.test", "mara", "pw", 10)).toBe(true);
-  expect(await r.filled(7, "https://a.test", undefined, "pw", 10)).toBe(true);
   expect(await r.filled(7, "https://a.test", "other", "pw", 10)).toBe(false);
   expect(await r.filled(7, "https://a.test", "mara", "changed", 10)).toBe(false);
   expect(await r.filled(7, "https://b.test", "mara", "pw", 10)).toBe(false);
   expect(await r.filled(8, "https://a.test", "mara", "pw", 10)).toBe(false);
   expect(await r.filled(7, "https://a.test", "mara", "pw", 2000)).toBe(false);
+  await r.note(7, "https://a.test", "mara", "pw", 0);
+  expect(await r.filled(7, "https://a.test", undefined, "pw", 10)).toBe(true);
+});
+
+test("fill record: the first submission it covers uses it up (protocol 13, 2a)", async () => {
+  const r = new FillRecords(1000);
+  await r.note(7, "https://a.test", "mara", "pw", 0);
+  expect(await r.filled(7, "https://a.test", "mara", "other", 10)).toBe(false);
+  // Two at once: only one of them is covered.
+  const both = await Promise.all([r.filled(7, "https://a.test", "mara", "pw", 10), r.filled(7, "https://a.test", "mara", "pw", 10)]);
+  expect(both.sort()).toEqual([false, true]);
+  expect(await r.filled(7, "https://a.test", "mara", "pw", 10)).toBe(false);
 });
 
 test("drafts: a new login for the origin; an update changes only the password", () => {

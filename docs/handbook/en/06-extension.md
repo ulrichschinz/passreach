@@ -281,15 +281,21 @@ of their own.
   equivalent domains (for example `amazon.com` and `amazon.de`,
   `microsoft.com` and `live.com`) also counts as related, never as a match.
 - The same host on **another port** and every **plain `http://` page** for
-  an `https://` item count as unrelated and need your confirmation.
+  an `https://` item count as unrelated and need your confirmation. On an
+  unencrypted `http://` page PassReach always asks, even if the item is
+  saved for it.
+- A confirmation holds only for the page it names. If the tab shows another
+  one by then, nothing happens and the popup loads again.
 - Login forms inside **Shadow DOM** (web components; closed shadow roots
   through the browser's extension interface) and inside a visible **iframe
   of the same origin** (also `srcdoc` frames) are filled like any other
   form. Sandboxed iframes are never entered.
 - A login form in a **frame of another site** (for example a sign-in
   widget from `id.example.net` on `example.com`) is never filled silently:
-  the popup shows "Login form from another site", names that host, and
-  fills only after you choose **Fill into id.example.net**. Escape cancels.
+  the popup shows "Login form from another site", names that host
+  and the item's, and fills only after you choose **Fill into
+  id.example.net**. If the item does not belong to that host, it warns, and
+  the button says **Fill anyway**. Escape cancels.
 - **Keyboard:** Alt+Shift+L (on a Mac Control+Shift+L) fills the first
   Match for the page without opening the popup; Related and Unrelated items
   always need the popup. Change the key in the browser's extension
@@ -305,7 +311,12 @@ of their own.
   says the fill was refused. Posting to another `https://` address on the
   same site (for example `accounts.example.com` from `login.example.com`)
   is allowed. A confirmation that names the receiver comes later
-  (ADR 0692).
+  (ADR 0692, ADR 0716). The same holds for one-time codes and for filling a
+  single field.
+- **Unclear forms:** if a form may be a login, but also a registration or a
+  request for a new password, the popup asks "Is this a login?". Clear
+  registration forms get no stored password. Forms that delete an account are filled
+  only if you clicked into their password field first.
 
 If nothing was filled, the popup says "No login field found on this page.
 Nothing was filled." or "Not filled: this page does not safely match the
@@ -337,6 +348,9 @@ cannot find out what your vault holds. Open the popup to answer:
   for this site (also a change-password form, identified by the current
   password).
 - "This login is already saved.": the values equal those of an item for this site.
+- "This password belongs to another site.": an item for another address
+  already holds this password. The open page may be a copy; compare the
+  addresses before you save.
 - **Not now** drops the offer; **Never for this site** adds the site to
   "Never ask to save on".
 
@@ -400,6 +414,10 @@ PassReach steps in (work package E-09):
    page's dialog), the window closes by itself. When you sign in and
    PassReach holds no passkey for the site, no window opens: the browser's
    dialog appears directly.
+
+If a page asks for a passkey without a click or key press, it always gets the
+browser's dialog, so it cannot find out whether your vault holds a passkey
+for it.
 
 Rules the bridge keeps: only HTTPS pages and only the top frame (a page in a
 frame gets the browser's dialog); the origin always comes from the browser,

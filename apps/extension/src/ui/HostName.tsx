@@ -234,6 +234,36 @@ export function HostCompared({ host, other }: { host: string; other: string }) {
   );
 }
 
+const SITE = /^(https?:\/\/)?(\[[0-9a-f:.]*\]|[^/:?#@]+)(:\d+)?([/?#].*)?$/i;
+
+/**
+ * Two sites that a warning compares: hosts, `host:port` or addresses with
+ * their scheme, as the client's matching gives them (spec/protocol.md §13).
+ * The host is compared like in `HostCompared`; a scheme, port or path that
+ * differs is marked as a whole.
+ */
+export function SiteCompared({ site, other }: { site: string; other: string }) {
+  const a = SITE.exec(site);
+  const b = SITE.exec(other);
+  // No address (the pattern of a `regex` entry): shown as it is, escaped.
+  if (a === null || b === null) return <HostCompared host={site} other={other} />;
+  const part = (i: 1 | 3 | 4) => {
+    // Addresses are ASCII; anything else in a stored one is not shown as text.
+    const text = (a[i] ?? "").replace(/[^\x21-\x7e]/gu, "\ufffd");
+    if (text === "") return null;
+    return a[i] === b[i] ? text : <mark class="pr-hostname__diff">{text}</mark>;
+  };
+  if (a[1] === undefined && a[3] === undefined && a[4] === undefined) return <HostCompared host={a[2] ?? ""} other={b[2] ?? ""} />;
+  return (
+    <span class="pr-hostname pr-hostname--site">
+      {part(1)}
+      <HostCompared host={a[2] ?? ""} other={b[2] ?? ""} />
+      {part(3)}
+      {part(4)}
+    </span>
+  );
+}
+
 /**
  * What `HostCompared` shows: the A-label line as runs per label (a label
  * after the first carries its dot), and for an IDN host shown readable the

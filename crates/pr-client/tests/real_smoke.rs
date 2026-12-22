@@ -135,6 +135,17 @@ async fn two_devices_sync() {
         a.vault().reveal(pw_handle).await.unwrap().expose(),
         "s3cret-2"
     );
+    // The reuse warning asks where a submitted password is stored; that
+    // reveals nothing and leaves no trace in the security log.
+    let logged = a.account().security_log().await.unwrap().len();
+    let holds = |pw: &str| -> Vec<String> {
+        let found = a.items_with_password(pw).unwrap();
+        found.into_iter().map(|s| s.name).collect()
+    };
+    assert_eq!(holds("s3cret-2"), ["Bank"]);
+    assert!(holds("s3cret-").is_empty());
+    assert!(holds("").is_empty());
+    assert_eq!(a.account().security_log().await.unwrap().len(), logged);
     let report = a.sync().now().await.expect("sync A");
     assert!(report.pushed >= 1, "{report:?}");
 

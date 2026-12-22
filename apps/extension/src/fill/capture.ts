@@ -60,7 +60,9 @@ function isSubmitControl(el: Element): boolean {
   return attr(el, "role") === "button";
 }
 
-if (runtime !== undefined && g.__passreachCapture !== true && window === window.top) {
+// A sandboxed document has the host's address but not its origin: nothing
+// submitted there is a login of that host.
+if (runtime !== undefined && g.__passreachCapture !== true && window === window.top && window.origin === location.origin) {
   g.__passreachCapture = true;
   // Capture phase on the window: the page cannot stop it before us.
   window.addEventListener(

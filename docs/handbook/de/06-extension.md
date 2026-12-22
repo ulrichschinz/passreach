@@ -321,7 +321,10 @@ jeweils als eigene Website.
   Treffer.
 - Derselbe Host auf **einem anderen Port** und jede **einfache
   `http://`-Seite** für einen `https://`-Eintrag gelten als fremd und
-  brauchen deine Bestätigung.
+  brauchen deine Bestätigung. Auf einer unverschlüsselten `http://`-Seite
+  fragt PassReach immer, auch wenn der Eintrag für sie gespeichert ist.
+- Eine Bestätigung gilt nur für die Seite, die sie nennt. Zeigt der Tab
+  inzwischen eine andere, geschieht nichts, und das Popup lädt neu.
 - Anmeldeformulare im **Shadow DOM** (Web-Komponenten; geschlossene Shadow
   Roots über die Erweiterungs-Schnittstelle des Browsers) und in einem
   sichtbaren **iframe derselben Herkunft** (auch `srcdoc`-Rahmen) werden wie
@@ -329,7 +332,9 @@ jeweils als eigene Website.
 - Ein Anmeldeformular in einem **Rahmen einer anderen Seite** (etwa ein
   Anmelde-Widget von `id.example.net` auf `example.com`) wird nie still
   gefüllt: Das Popup zeigt „Anmeldeformular einer anderen Seite“, nennt
-  diesen Host und füllt erst, wenn du **In id.example.net ausfüllen** wählst.
+  diesen Host und den des Eintrags und füllt erst, wenn du **In
+  id.example.net ausfüllen** wählst. Gehört der Eintrag nicht zu diesem Host,
+  warnt es, und der Knopf heißt **Trotzdem füllen**.
   Escape bricht ab.
 - **Tastatur:** Alt+Umschalt+L (auf dem Mac Control+Umschalt+L) füllt den
   ersten Treffer der Seite, ohne das Popup zu öffnen; verwandte und fremde
@@ -348,7 +353,13 @@ jeweils als eigene Website.
   füllt PassReach nichts, und das Popup meldet, dass das Ausfüllen abgelehnt
   wurde. Erlaubt ist eine andere `https://`-Adresse derselben Website (etwa
   `accounts.example.com` von `login.example.com` aus). Eine Bestätigung, die
-  den Empfänger nennt, kommt später (ADR 0692).
+  den Empfänger nennt, kommt später (ADR 0692, ADR 0716). Das gilt auch für
+  Einmal-Codes und das Füllen einzelner Felder.
+- **Unklare Formulare:** Kann ein Formular eine Anmeldung, aber auch eine
+  Registrierung oder ein neues Passwort sein, fragt das Popup „Ist das eine
+  Anmeldung?“. Klare Registrierungen bekommen kein gespeichertes Passwort.
+  Formulare, die ein Konto löschen, füllt PassReach nur, wenn du vorher in ihr
+  Passwortfeld geklickt hast.
 
 Wurde nichts gefüllt, sagt das Popup „Auf dieser Seite wurde kein
 Anmeldefeld gefunden. Nichts wurde ausgefüllt.“ oder „Nicht ausgefüllt: Diese
@@ -381,6 +392,9 @@ dein Tresor enthält. Öffne das Popup, um zu antworten:
   einem Eintrag dieser Seite (auch ein Formular zum Passwortwechsel, erkannt
   am aktuellen Passwort).
 - „Dieses Login ist schon gespeichert.“: Die Werte gleichen denen eines Eintrags dieser Seite.
+- „Dieses Passwort gehört zu einer anderen Seite.“: Das Passwort steckt schon in
+  einem Eintrag für eine andere Adresse. Die geöffnete Seite kann eine
+  Nachahmung sein; vergleiche die Adressen, bevor du speicherst.
 - **Nicht jetzt** verwirft das Angebot; **Nie für diese Seite** trägt die
   Seite in „Nie zum Speichern fragen auf“ ein.
 
@@ -448,6 +462,10 @@ springt PassReach ein (Arbeitspaket E-09):
    verlässt ihren Dialog), schließt sich das Fenster von selbst. Meldest du
    dich an und PassReach hat keinen Passkey für die Seite, öffnet sich kein
    Fenster: der Dialog des Browsers erscheint direkt.
+
+Ruft eine Seite ihre Passkey-Abfrage ohne Klick oder Tastendruck auf, bekommt
+sie immer den Dialog des Browsers. So erfährt sie nicht, ob dein Tresor einen
+Passkey für sie hat.
 
 Regeln der Brücke: nur HTTPS-Seiten und nur der oberste Frame (eine Seite in
 einem Frame bekommt den Dialog des Browsers); der Origin kommt immer vom

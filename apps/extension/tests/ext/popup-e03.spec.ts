@@ -76,14 +76,16 @@ test("fill.remember adds the page to a Related item only, and only from the popu
   const related = data.related[0];
   expect(related, "the demo vault has a Related item for www.shop.test").toBeDefined();
   if (related === undefined) return;
-  const r = await send(d, "fill.remember", { id: related.id });
+  // An answer given for another page changes nothing (ADR 0715).
+  expect(await send(d, "fill.remember", { id: related.id, page: { origin: "https://login.shop.test", tabId: null } })).toMatchObject({ ok: false, failure: { code: "pageChanged" } });
+  const r = await send(d, "fill.remember", { id: related.id, page: { origin: "https://www.shop.test", tabId: null } });
   expect(r).toMatchObject({ ok: true, value: { host: "www.shop.test" } });
   const after = (await send(d, "popup.open", {})).value as { hits: { id: string }[] };
   expect(after.hits.map((h) => h.id)).toContain(related.id);
   // Now a hit: remembering again is refused; the vault page may not ask at all.
-  expect((await send(d, "fill.remember", { id: related.id })).ok).toBe(false);
+  expect((await send(d, "fill.remember", { id: related.id, page: { origin: "https://www.shop.test", tabId: null } })).ok).toBe(false);
   await d.open("vault.html");
-  expect((await send(d, "fill.remember", { id: related.id })).ok).toBe(false);
+  expect((await send(d, "fill.remember", { id: related.id, page: { origin: "https://www.shop.test", tabId: null } })).ok).toBe(false);
 });
 
 test("totp.add stores a checked otpauth URI in the item; a bad one is refused", async ({ driver: d }) => {
@@ -111,10 +113,11 @@ test("gen.save stores a new login for the active page, only from the popup", asy
   await d.open("vault.html");
   expect(await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 })).toMatchObject({ ok: true });
   expect(await send(d, "demo.page", { url: "https://signup.newsite.test/register" })).toMatchObject({ ok: true });
-  expect((await send(d, "gen.save", { password: "Gen-Pass-123456" })).ok).toBe(false);
+  expect((await send(d, "gen.save", { password: "Gen-Pass-123456", page: { origin: "https://signup.newsite.test", tabId: null } })).ok).toBe(false);
   await d.open("popup.html");
   await waitReady(d);
-  const r = await send(d, "gen.save", { password: "Gen-Pass-123456" });
+  expect(await send(d, "gen.save", { password: "Gen-Pass-123456", page: { origin: "https://signup.other.test", tabId: null } })).toMatchObject({ ok: false, failure: { code: "pageChanged" } });
+  const r = await send(d, "gen.save", { password: "Gen-Pass-123456", page: { origin: "https://signup.newsite.test", tabId: null } });
   expect(r.ok).toBe(true);
   const created = (r.value as { item: { summary: { id: string; name: string } } }).item.summary;
   expect(created.name).toBe("signup.newsite.test");

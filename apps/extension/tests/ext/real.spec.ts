@@ -262,12 +262,13 @@ test("real client: fill a T-03 login page in a web tab (F-ext-core)", async ({ d
       }
       return t.id;
     }, pageUrl);
+    const page = { origin: new URL(pageUrl).origin, tabId };
 
     // A plain http page on another host: the item is unrelated there, so
     // filling needs the explicit confirmation; without it nothing is filled.
-    const plain = await send(d, "fill.item", { id, confirm: "none" });
+    const plain = await send(d, "fill.item", { id, confirm: "none", page });
     expect(plain, JSON.stringify(plain)).toMatchObject({ ok: true, value: { outcome: "needsConfirm" } });
-    expect(await send(d, "fill.item", { id, confirm: "unrelated" })).toMatchObject({ ok: true, value: { outcome: "filled", username: true, password: true } });
+    expect(await send(d, "fill.item", { id, confirm: "unrelated", page })).toMatchObject({ ok: true, value: { outcome: "filled", username: true, password: true } });
     const values = await d.evaluate(async (tab) => {
       const g = globalThis as unknown as { browser?: unknown; chrome?: unknown };
       const api = (g.browser ?? g.chrome) as { scripting: { executeScript(p: unknown): Promise<{ result?: unknown }[]> } };

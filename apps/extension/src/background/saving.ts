@@ -125,7 +125,7 @@ export class FillRecords {
     this.#records.set(tabId, { origin, username, digest: await this.#digest(password), until: now + this.#ttl });
   }
 
-  /** Whether this submission is exactly what PassReach filled (no badge). */
+  /** Whether this submission is exactly what PassReach filled (no badge); true only once per fill. */
   async filled(tabId: number, origin: string, username: string | undefined, password: string, now = Date.now()): Promise<boolean> {
     const r = this.#records.get(tabId);
     if (r === undefined) return false;
@@ -135,7 +135,10 @@ export class FillRecords {
     }
     if (r.origin !== origin) return false;
     if (username !== undefined && r.username !== undefined && username.trim() !== r.username.trim()) return false;
-    return (await this.#digest(password)) === r.digest;
+    if ((await this.#digest(password)) !== r.digest) return false;
+    // The first submission it covers uses the record up (spec/protocol.md
+    // §13, 2 (a)); one that came in meanwhile has taken it.
+    return this.#records.get(tabId) === r && this.#records.delete(tabId);
   }
 
   forget(tabId: number): void {

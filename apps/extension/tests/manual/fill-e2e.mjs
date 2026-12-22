@@ -84,13 +84,18 @@ try {
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   const base = /^chrome-extension:\/\/[a-p]{32}/.exec(worker.url())[0];
   const send = (page, kind, params) => page.evaluate(([k, p]) => chrome.runtime.sendMessage({ v: 1, kind: k, params: p }), [kind, params]);
+  /** The page the popup shows, as every request about it must name it (ADR 0715). */
+  const pageOf = async (page) => {
+    const { origin, tabId } = (await send(page, "popup.open", {})).value.page;
+    return { origin, tabId };
+  };
 
   const vault = await context.newPage();
   await vault.goto(`${base}/vault.html`);
   console.log("demo.reset", JSON.stringify(await send(vault, "demo.reset", { scenario: "unlocked", extraItems: 0 })).slice(0, 80));
   const popup = await context.newPage();
   await popup.goto(`${base}/popup.html`);
-  const found = await send(popup, "vault.search", { query: "Forum" });
+  const found = await send(popup, "vault.search", { query: "Forum", filter: null });
   const bank = found.value.find((x) => x.name === "Forum");
   const detail = await send(popup, "vault.get", { id: bank.id });
   const field = (k) => detail.value.item.fields.find((f) => f.kind === k);
@@ -106,8 +111,8 @@ try {
       continue;
     }
     await site.bringToFront();
-    const plain = await send(popup, "fill.item", { id: bank.id, confirm: "none" });
-    const confirmed = await send(popup, "fill.item", { id: bank.id, confirm: "unrelated" });
+    const plain = await send(popup, "fill.item", { id: bank.id, confirm: "none", page: await pageOf(popup) });
+    const confirmed = await send(popup, "fill.item", { id: bank.id, confirm: "unrelated", page: await pageOf(popup) });
     let right = true;
     for (const f of fields) {
       const v = await site.locator(f.css).first().inputValue().catch(() => "");
@@ -126,7 +131,7 @@ try {
     }
     await site.waitForTimeout(300);
     await site.bringToFront();
-    const confirmed = await send(popup, "fill.item", { id: bank.id, confirm: "unrelated" });
+    const confirmed = await send(popup, "fill.item", { id: bank.id, confirm: "unrelated", page: await pageOf(popup) });
     let clean = true;
     for (const f of fields) {
       let scope = site;
@@ -150,7 +155,7 @@ try {
       return route.fulfill({ status: 404, body: "" });
     }
   });
-  const byName = async (n) => (await send(popup, "vault.search", { query: n })).value.find((x) => x.name === n).id;
+  const byName = async (n) => (await send(popup, "vault.search", { query: n, filter: null })).value.find((x) => x.name === n).id;
   const shop = await byName("Shop");
   const LEVELS = [
     // url, item, confirm, expected outcome
@@ -167,7 +172,7 @@ try {
   for (const [url, id, confirm, want] of LEVELS) {
     await site.goto(url);
     await site.bringToFront();
-    const r = await send(popup, "fill.item", { id, confirm });
+    const r = await send(popup, "fill.item", { id, confirm, page: await pageOf(popup) });
     const got = r.value?.outcome ?? JSON.stringify(r);
     const pw = await site.locator('input[type="password"]').first().inputValue().catch(() => "");
     const ok = got === want && (want === "filled") === (pw !== "");
@@ -200,7 +205,7 @@ try {
   await popup2.reload();
   await popup2.waitForTimeout(800);
   await popup2.keyboard.press("Shift+Enter");
-  await popup2.getByRole("button", { name: "Ausfüllen" }).click({ timeout: 3000 }).catch((e) => console.log(`no Ausfüllen button: ${String(e).slice(0, 120)}`));
+  await popup2.getByRole("button", { name: /^(Ausfüllen|Fill in)$/ }).click({ timeout: 3000 }).catch((e) => console.log(`no Ausfüllen button: ${String(e).slice(0, 120)}`));
   await site.waitForTimeout(1200);
   const qvPw = await site.locator('input[type="password"]').first().inputValue().catch(() => "");
   if (qvPw !== password) failures += 1;
