@@ -155,6 +155,10 @@ jobs:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-fuzz@0.13.2
       - run: just simd-gate
       - run: just crypto-feature-gate
+      # Branches and addresses that depend on a secret (ADR 0702).
+      - name: Install Valgrind
+        run: sudo apt-get update -q && sudo apt-get install -yq valgrind
+      - run: just crypto-secret-flow
       # "!= 'false'": anything unexpected runs the gates.
       - run: just crypto-diff
         if: steps.crypto.outputs.long != 'false'

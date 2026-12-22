@@ -19,6 +19,8 @@
 
 #![deny(unsafe_code)]
 
+pub mod memcheck;
+
 /// Whether this CPU implements FEAT_DIT.
 #[must_use]
 pub fn supported() -> bool {

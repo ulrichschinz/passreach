@@ -311,3 +311,32 @@ Apple M4) was seen.
    second candidate is the per-class `times` vector written after each
    measurement. To check: put class 1 first in memory while keeping the
    class labels, or interleave the two classes' entries.
+   **Closed 2026-12-22**, see the correction below.
+
+## Correction 2026-12-22: one address for both classes
+The timing step failed on GitHub in 4 of 9 runs of the same pr-crypto code. Ten
+runners at once showed the pattern: all four with an AMD EPYC 9V74 failed,
+one of the six others did, there in the null control. Open item 5 had the
+cause: each class had its own addresses for the inputs and for the list of
+times. Now the selected input is swapped into one buffer before the timer
+(with a memory fence), the inputs lie in random places that change with every
+seed, the order of the classes is drawn before the run, and all times go to
+one list. The decision rule is unchanged. Old and new harness one after the
+other on the same 16 runners, two rounds each: tag and commitment tests,
+harness control A and null control crossed 15 times with the old harness and
+never with the new one. `planted_delay_is_found` is new: the harness has to
+find a planted delay of 14 to 24 ns.
+
+Left over on AMD Zen 3 (EPYC 7763) and Zen 4 (9V74) only: a repeated key
+against changing keys, 0.2 to 11 ns of 3 400 ns, in `aead_open` with a sign
+changing from process to process; random against random keys never crossed
+(96 runs). The cause is not known. ADR 0702 shows that it is no branch and no
+address in the code, sets a floor for these two tests on these CPUs and names
+what that gives up.
+
+Harness control B compares two random pools since this correction, no longer
+copies of one key with random keys: on Zen 3 and Zen 4 the residual crossed
+there. This makes B weaker: the amendment of 2026-12-14 chose copies against
+random because an earlier bias showed only between two different pools, and
+its measured sensitivity (2 of 12 runs) belongs to the old B. The run numbers
+are in ADR 0702.

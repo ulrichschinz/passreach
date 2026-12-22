@@ -16,7 +16,8 @@ set -euo pipefail
 
 # Crates allowed to use `deny` instead of `forbid` (works with bash 3.2).
 #   pr-wasm: generated wasm-bindgen code may need item-level allows (ADR 0002).
-#   pr-test-dit: test-only, sets ARM DIT with one msr instruction (ADR 0547);
+#   pr-test-dit: test-only, sets ARM DIT with one msr instruction (ADR 0547)
+#     and speaks to Valgrind (ADR 0702);
 #     `just crypto-feature-gate` checks that no shipped crate depends on it.
 uses_deny() {
     case "$1" in

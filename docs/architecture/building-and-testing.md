@@ -218,6 +218,7 @@ Recipes with parameters take the next word as their argument.
 | `crypto-feature-gate` | no production crate enables `pr-crypto`'s test-only feature |
 | `crypto-diff` | 10 000-case differential tests and exhaustive byte-change tests, optimised |
 | `crypto-timing [n]` | timing tests, single-threaded, Arm DIT off: four seeds per test; a finding is ≥ 3 seeds with \|t\| > 3 of one sign; a crossing of the harness control fails the run (ADR 0545) |
+| `crypto-secret-flow` | no branch and no address depends on a secret: optimised code under Valgrind (x86_64 Linux with Valgrind; in CI always, not part of `just ci`) (ADR 0702) |
 | `crypto-timing-dit [n]` | control run with Arm DIT on (aarch64 with FEAT_DIT only) (ADR 0547) |
 | `crypto-fuzz [seconds]` | every `pr-crypto` fuzz target for the given time (default 300 s), dated nightly; fails if a target does not build, does not run or finds something |
 
@@ -287,7 +288,7 @@ tools by exact version, permissions are read-only and no job uses secrets.
 | Rust | `lint-config`, `no-heldback`, `i18n`, `fmt-check`, `lint`, `test`, `contract-selfcheck`, `coverage`, `store-feature-gate`, `store-load` |
 | Supply chain | `deny`, `audit`, `vet` |
 | WASM | `wasm`, `wasm-smoke`, `wasm-example`, `vectors`, `store-browser` |
-| pr-crypto gates | `simd-gate`, `crypto-feature-gate`, `crypto-diff`, `crypto-timing`, `crypto-fuzz 300` |
+| pr-crypto gates | `simd-gate`, `crypto-feature-gate`, `crypto-secret-flow`, `crypto-diff`, `crypto-timing`, `crypto-fuzz 300` |
 | Fuzz | `fuzz-short` (findings are uploaded as an artefact) |
 | Extension | `npm-pins`, `design-check`, `design-lint`, `ext-build`, `ext-lint`, `ext-typecheck`, `ext-audit`, `webext-audit`, `ext-test` |
 | REUSE | `reuse` |

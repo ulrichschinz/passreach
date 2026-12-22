@@ -24,6 +24,7 @@ open points are in [docs/STATUS.md](docs/STATUS.md) ("H round 2026-12-14").
 - Extension: changes are sent to the server right after saving, with retries while offline, and a sync button in the status line (ADR 0700).
 - Extension: a login without an address says so in the popup and the editor and can take over the current page's address.
 - Extension: login forms whose password field is marked `new-password` are filled.
+- Tests: a check under Valgrind that no branch and no address in the key derivation, `aead_open` and ML-KEM decapsulation depends on a secret (ADR 0702); the timing tests no longer mistake memory addresses for a leak (ADR 0545).
 - Client: two syncs at the same time no longer cause a false "server not trusted".
 
 Product push 2026-12-14 night, second round (w2; details and open points in docs/STATUS.md):

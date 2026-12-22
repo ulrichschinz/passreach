@@ -312,6 +312,11 @@ crypto-timing n="100000":
     PR_CRYPTO_TIMING_N={{ n }} cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture
     uptime
 
+# No branch and no address depends on a secret (ADR 0702): the optimised code
+# under Valgrind's memcheck with the secrets marked as undefined memory.
+crypto-secret-flow:
+    CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="valgrind -q --error-limit=no" cargo test --release -p pr-crypto --all-features --locked --test secret_flow -- --ignored --test-threads=1 --nocapture
+
 # Control run: every timing test with Arm DIT on (aarch64 with FEAT_DIT
 # only; elsewhere each test fails, a control not measured is no pass;
 # ADR 0547).
