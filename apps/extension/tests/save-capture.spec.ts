@@ -29,6 +29,8 @@ const captureJs = transpile("../src/fill/capture.ts").replace(/^import .*$/gm, "
 // A stand-in runtime records the messages; navigation is stopped after our listener ran.
 const bundle = `(() => {
   window.__sent = [];
+  window.__clicks = 0;
+  window.addEventListener("click", () => { window.__clicks += 1; }, true);
   window.chrome = { runtime: { sendMessage(m) { window.__sent.push(m); return Promise.resolve(null); } } };
   ${detectJs}
   window.__prFill = { fillDocument };
@@ -94,12 +96,31 @@ test("at least 40 T-03 submit cases are played", () => {
 
 interface Sent { kind: string; params: { username: string | null; password: string; current: string | null } }
 
+/**
+ * A click that the page has seen. Playwright's Firefox loses the mousedown
+ * about once in 1700 clicks on GitHub (the page gets only the mouseup), and
+ * then there is no submission to capture: click again, but only then. A
+ * click that arrives without a capture still fails the test.
+ */
+async function click(page: Page, css: string): Promise<void> {
+  const seen = (): Promise<number> => page.evaluate(() => (window as unknown as { __clicks: number }).__clicks);
+  const before = await seen();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.locator(css).first().click();
+    for (let i = 0; i < 10; i++) {
+      if ((await seen()) > before) return;
+      await page.waitForTimeout(50);
+    }
+  }
+  throw new Error(`the page never saw the click on ${css}`);
+}
+
 async function play(page: Page, c: Case, fills: FillRecords): Promise<void> {
   const css = (field: string | undefined): string => c.fields.find((f) => f.id === field)?.css ?? `#${field ?? ""}`;
   for (const st of c.submit.steps) {
     if (st.do === "type") await page.locator(css(st.field)).first().fill(st.text ?? "");
     else if (st.do === "press") await page.locator(css(st.field)).first().press(st.key ?? "Enter");
-    else if (st.do === "click") await page.locator(st.css ?? "").first().click();
+    else if (st.do === "click") await click(page, st.css ?? "");
     else if (st.do === "wait") await page.waitForTimeout(50);
     else if (st.do === "fill") {
       const item = fixtures.logins[st.item ?? ""];
@@ -136,13 +157,7 @@ for (const c of all) {
     await page.addScriptTag({ content: bundle });
     const fills = new FillRecords(60_000);
     await play(page, c, fills);
-    const captures = async (): Promise<Sent[]> =>
-      (await page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent)).filter((m) => m.kind === "save.capture" && m.params.password !== "");
-    // The click returns before a busy browser has run the page's listeners (seen once in Firefox on GitHub).
-    if (c.submit.prompt.type !== "none" && gap === undefined) {
-      await expect.poll(async () => (await captures()).length, { message: "a capture is reported", timeout: 5000 }).toBeGreaterThan(0);
-    }
-    const sent = await captures();
+    const sent = (await page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent)).filter((m) => m.kind === "save.capture" && m.params.password !== "");
     const last = sent.at(-1);
     // The background (handlers.ts "save.capture"): the fill record decides the badge.
     // A username step on an earlier page is carried by the background (save.capture with an empty password).
