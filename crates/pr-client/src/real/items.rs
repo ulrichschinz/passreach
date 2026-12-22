@@ -160,7 +160,14 @@ pub(super) fn view(id: &[u8; 16], revision: u64, b: &ItemBody) -> ItemView {
                 label: f.label.expose().to_owned(),
                 section: f.section.clone().flatten().map(|s| s.expose().to_owned()),
                 sensitive: f.sensitive,
-                value: if f.sensitive {
+                value: if is_kind(f, KnownKind::Linked) {
+                    let target = f.linked_target();
+                    FieldValue::Linked {
+                        broken: !target
+                            .is_some_and(|t| b.fields.iter().flatten().any(|x| x.field_id == t)),
+                        target: target.map(FieldId::from_bytes),
+                    }
+                } else if f.sensitive {
                     FieldValue::Hidden {
                         handle: SecretHandle {
                             item_id: item_id.clone(),

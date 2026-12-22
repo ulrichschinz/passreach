@@ -17,11 +17,12 @@
 //!
 //! Pairing (`Devices::{start_pairing, pairing_status, confirm_pairing}`,
 //! `Onboarding::{pair_as_new_device, confirm_pairing}`, module `pairing`)
-//! works too.
+//! works too, and so do import and the encrypted export (`Transfer`, module
+//! `transfer`, ADR 0745).
 //!
 //! Left out in this sprint (each call gives `Unsupported`): PIN
 //! and passkey unlock, autofill, passkeys, TOTP, devices, sharing,
-//! import/export, generator, diagnostics, health, conflicts UI,
+//! generator, diagnostics, health, conflicts UI,
 //! templates, settings, attachments, history, recovery, rotation.
 //!
 //! Known limits of the sprint version:
@@ -48,6 +49,7 @@ mod recovery;
 mod rotation;
 mod seclog;
 mod stubs;
+mod transfer;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -356,6 +358,8 @@ struct Vaults {
     account_keys: Keyring,
     personal: Replica,
     personal_keys: Keyring,
+    /// Planned imports; they hold file values and go with the vaults at lock.
+    imports: Vec<transfer::Plan>,
 }
 
 struct AccountState {
@@ -1024,6 +1028,7 @@ impl RealClient {
                 account_keys: keyring(chain.epoch(), &vk),
                 personal: Replica::new(a.device_id, personal_id),
                 personal_keys: Keyring::new(),
+                imports: Vec::new(),
                 urk,
             });
             Ok(())
@@ -1235,6 +1240,7 @@ impl RealClient {
                 account_keys: acct_keys,
                 personal: pers_replica,
                 personal_keys: pers_keys,
+                imports: Vec::new(),
             }),
             last_sync: Some(now),
             conflicts: 0,

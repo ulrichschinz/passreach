@@ -11,6 +11,7 @@
 
 use zeroize::Zeroizing;
 
+use crate::bitwarden_items::printable;
 use crate::{
     FieldRole, Import, ImportError, ImportReport, ImportedField, ImportedItem, ImportedKind,
 };
@@ -114,7 +115,77 @@ fn unescape(t: &str, out: &mut String) -> Result<(), ImportError> {
 struct Entry {
     strings: Vec<(String, Zeroizing<String>, bool)>,
     binaries: usize,
+    versions: usize,
+    expires: bool,
     tags: String,
+    /// Lines about elements that are not taken over.
+    lost: Vec<String>,
+}
+
+/// A group while its element is open.
+#[derive(Default)]
+struct Group {
+    name: String,
+    uuid: String,
+    lost: Vec<String>,
+}
+
+/// Settings of an entry or group that the closing line of the report covers
+/// for the whole file (paths below the element).
+fn is_setting(path: &str) -> bool {
+    path.starts_with("Times/")
+        || matches!(
+            path,
+            "UUID"
+                | "IconID"
+                | "CustomIconUUID"
+                | "ForegroundColor"
+                | "BackgroundColor"
+                | "QualityCheck"
+                | "PreviousParentGroup"
+                | "AutoType/Enabled"
+                | "AutoType/DataTransferObfuscation"
+                | "IsExpanded"
+                | "EnableAutoType"
+                | "EnableSearching"
+                | "LastTopVisibleEntry"
+        )
+}
+
+/// A line for a filled element nothing else reads, or `None` if another line
+/// covers it. Of plugin data the key is a name; of everything else only the
+/// element is named, never its text.
+fn leftover(path: &str, text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() || is_setting(path) {
+        return None;
+    }
+    match path {
+        "CustomData/Item/Key" => Some(format!(
+            "plugin data \"{}\" is not imported",
+            printable(text)
+        )),
+        // Counted as an attachment.
+        "Binary/Key" | "Binary/Value" => None,
+        // Named by the key.
+        "CustomData/Item/Value" | "CustomData/Item/LastModificationTime" => None,
+        _ => Some(format!("\"{}\" is not imported", printable(path))),
+    }
+}
+
+fn push_once(lines: &mut Vec<String>, line: String) {
+    if !lines.contains(&line) {
+        lines.push(line);
+    }
+}
+
+impl Entry {
+    fn title(&self) -> Option<&str> {
+        self.strings
+            .iter()
+            .find(|(k, v, _)| k == "Title" && !v.is_empty())
+            .map(|(_, v, _)| v.as_str())
+    }
 }
 
 /// Imports a KeePass 2.x XML export.
@@ -148,9 +219,8 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
         ));
     }
     let mut stack: Vec<&str> = Vec::new();
-    let mut groups: Vec<String> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
     let mut recycle_uuid = String::new();
-    let mut group_uuids: Vec<String> = Vec::new();
     let mut entry: Option<Entry> = None;
     let mut key = String::new();
     let mut val = Zeroizing::new(String::new());
@@ -163,10 +233,12 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
             Tok::Open { name, attrs, empty } => {
                 text.clear();
                 if *name == "Group" && !*empty {
-                    groups.push(String::new());
-                    group_uuids.push(String::new());
+                    groups.push(Group::default());
                 }
                 let in_history = stack.contains(&"History");
+                if let (true, Some(e)) = (*name == "Entry" && in_history, entry.as_mut()) {
+                    e.versions += 1;
+                }
                 if *name == "Entry" && !*empty && !in_history {
                     entry = Some(Entry::default());
                 }
@@ -209,12 +281,12 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
                     ("RecycleBinUUID", Some("Meta")) => recycle_uuid = text.trim().to_owned(),
                     ("Name", Some("Group")) => {
                         if let Some(g) = groups.last_mut() {
-                            *g = text.trim().to_owned();
+                            g.name = text.trim().to_owned();
                         }
                     }
                     ("UUID", Some("Group")) => {
-                        if let Some(g) = group_uuids.last_mut() {
-                            *g = text.trim().to_owned();
+                        if let Some(g) = groups.last_mut() {
+                            g.uuid = text.trim().to_owned();
                         }
                     }
                     ("Key", Some("String")) => key = text.to_string(),
@@ -232,6 +304,11 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
                         }
                         protected = false;
                     }
+                    ("Expires", Some("Times")) if !in_history => {
+                        if let Some(e) = entry.as_mut() {
+                            e.expires = text.trim().eq_ignore_ascii_case("true");
+                        }
+                    }
                     ("Tags", Some("Entry")) if !in_history => {
                         if let Some(e) = entry.as_mut() {
                             e.tags = text.trim().to_owned();
@@ -241,21 +318,67 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
                         if let Some(e) = entry.take() {
                             let in_bin = !recycle_uuid.is_empty()
                                 && recycle_uuid != "AAAAAAAAAAAAAAAAAAAAAA=="
-                                && group_uuids.contains(&recycle_uuid);
+                                && groups.iter().any(|g| g.uuid == recycle_uuid);
                             let path: Vec<&str> =
-                                groups.iter().skip(1).map(String::as_str).collect();
+                                groups.iter().skip(1).map(|g| g.name.as_str()).collect();
                             if in_bin {
+                                let title = e.title().unwrap_or("an entry").to_owned();
                                 report
                                     .skipped
-                                    .push("an entry in the recycle bin was skipped".into());
+                                    .push(format!("{title}: is in the recycle bin; skipped"));
                             } else {
                                 items.push(to_item(e, &path, &mut report));
                             }
                         }
                     }
                     ("Group", _) => {
-                        groups.pop();
-                        group_uuids.pop();
+                        if let Some(g) = groups.pop() {
+                            let lines = g.lost.iter().map(|l| format!("group {}: {l}", g.name));
+                            report.skipped.extend(lines);
+                        }
+                    }
+                    _ if !in_history => {
+                        let owner = stack
+                            .iter()
+                            .rposition(|n| matches!(*n, "Entry" | "Group" | "Meta"));
+                        if let Some(at) = owner {
+                            let mut path = stack[at + 1..].join("/");
+                            if !path.is_empty() {
+                                path.push('/');
+                            }
+                            path.push_str(name);
+                            match stack[at] {
+                                "Entry" => {
+                                    if let (Some(e), Some(l)) =
+                                        (entry.as_mut(), leftover(&path, &text))
+                                    {
+                                        push_once(&mut e.lost, l);
+                                    }
+                                }
+                                "Group" => {
+                                    if let (Some(g), Some(l)) =
+                                        (groups.last_mut(), leftover(&path, &text))
+                                    {
+                                        push_once(&mut g.lost, l);
+                                    }
+                                }
+                                // Of the database itself only what a user
+                                // or a plugin wrote; the rest are settings.
+                                _ if matches!(
+                                    path.as_str(),
+                                    "DatabaseName"
+                                        | "DatabaseDescription"
+                                        | "DefaultUserName"
+                                        | "CustomData/Item/Key"
+                                ) =>
+                                {
+                                    if let Some(l) = leftover(&path, &text) {
+                                        report.skipped.push(format!("database: {l}"));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
                     }
                     _ => {}
                 }
@@ -266,6 +389,11 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
     if !stack.is_empty() {
         return Err(ImportError::Format("KeePass XML: unclosed elements".into()));
     }
+    if !items.is_empty() {
+        report.skipped.push(
+            "times, icons, colours and the display, search and auto-type switches of KeePass are not imported".into(),
+        );
+    }
     report.imported = items.len();
     Ok(Import { items, report })
 }
@@ -275,7 +403,11 @@ fn to_item(e: Entry, path: &[&str], report: &mut ImportReport) -> ImportedItem {
     let mut notes = None;
     let mut fields = Vec::new();
     for (k, v, protected) in e.strings {
-        if v.is_empty() {
+        let builtin = matches!(
+            k.as_str(),
+            "Title" | "Notes" | "UserName" | "Password" | "URL"
+        );
+        if v.is_empty() && (builtin || k.is_empty()) {
             continue;
         }
         let (name, secret, role) = match k.as_str() {
@@ -310,6 +442,20 @@ fn to_item(e: Entry, path: &[&str], report: &mut ImportReport) -> ImportedItem {
             e.binaries
         ));
     }
+    if e.versions > 0 {
+        report.skipped.push(format!(
+            "{title}: {} older version(s) of the entry not imported",
+            e.versions
+        ));
+    }
+    if e.expires {
+        report
+            .skipped
+            .push(format!("{title}: its expiry date is not imported"));
+    }
+    report
+        .skipped
+        .extend(e.lost.iter().map(|l| format!("{title}: {l}")));
     let mut tags = Vec::new();
     if !path.is_empty() {
         tags.push(path.join("/"));
@@ -348,7 +494,7 @@ mod tests {
     <Group>
       <UUID>ROOT=</UUID><Name>Database</Name>
       <Entry>
-        <UUID>E1=</UUID><Tags>web; shop</Tags>
+        <UUID>E1=</UUID><Times><Expires>True</Expires></Times><Tags>web; shop</Tags>
         <String><Key>Title</Key><Value>Mail &amp; Co</Value></String>
         <String><Key>UserName</Key><Value>dora</Value></String>
         <String><Key>Password</Key><Value ProtectInMemory="True">p&lt;w&#33;</Value></String>
@@ -393,7 +539,11 @@ line2</Value></String>
         assert!(pw.secret);
         let pin = a.fields.iter().find(|f| f.name == "PIN").unwrap();
         assert!(pin.secret && pin.role == FieldRole::Custom);
-        assert!(!a.fields.iter().any(|f| f.name == "Empty"));
+        assert!(
+            a.fields
+                .iter()
+                .any(|f| f.name == "Empty" && f.value.is_empty())
+        );
         assert_eq!(a.notes.as_deref().map(String::as_str), Some("line1\nline2"));
         assert_eq!(a.tags, vec!["web".to_owned(), "shop".to_owned()]);
         let m = &r.items[1];
@@ -402,7 +552,11 @@ line2</Value></String>
         assert_eq!(m.notes.as_deref().map(String::as_str), Some("a <b> c"));
         let rep = r.report.skipped.join("\n");
         assert!(
-            rep.contains("attachment") && rep.contains("recycle bin"),
+            rep.contains("attachment")
+                && rep.contains("Gone: is in the recycle bin")
+                && rep.contains("Mail & Co: 1 older version")
+                && rep.contains("expiry date")
+                && rep.contains("icons"),
             "{rep}"
         );
         assert!(!rep.contains("OLDPW") && !rep.contains("p<w"));

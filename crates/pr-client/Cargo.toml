@@ -18,7 +18,7 @@ fake = ["dep:pr-match"]
 # (pr-wasm, ADR 0575). Native clients never need it.
 wasm = ["dep:serde", "dep:tsify", "dep:wasm-bindgen"]
 # The real client (C-07, sprint cut): pr-account, pr-vault and pr-sync.
-real = ["dep:pr-match", "dep:pr-account", "dep:pr-vault", "dep:pr-sync", "dep:pr-crypto", "dep:pr-format", "dep:pr-store", "dep:pr-gen", "dep:pr-totp", "dep:sha2"]
+real = ["dep:pr-match", "dep:pr-account", "dep:pr-vault", "dep:pr-sync", "dep:pr-crypto", "dep:pr-format", "dep:pr-store", "dep:pr-gen", "dep:pr-totp", "dep:pr-import", "dep:sha2"]
 
 [dependencies]
 pr-sigil = { path = "../pr-sigil" }
@@ -38,6 +38,8 @@ pr-store = { path = "../pr-store", optional = true }
 pr-gen = { path = "../pr-gen", optional = true }
 # TOTP/HOTP/Steam codes and otpauth parsing for the real client.
 pr-totp = { path = "../pr-totp", optional = true }
+# Import files and the encrypted export PRX1 (ADR 0745).
+pr-import = { path = "../pr-import", optional = true }
 # Full SHA-512 of a blob for `POST /v1/blobs/{id}/complete` (C-12).
 sha2 = { workspace = true, optional = true }
 
@@ -64,6 +66,11 @@ required-features = ["real"]
 [[test]]
 name = "real_api"
 path = "tests/real_api.rs"
+required-features = ["real"]
+
+[[test]]
+name = "real_transfer"
+path = "tests/real_transfer.rs"
 required-features = ["real"]
 
 [[test]]

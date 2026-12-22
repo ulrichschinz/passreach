@@ -44,5 +44,9 @@ serde_json.workspace = true
 # already uses, so nothing new enters the lockfile.
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time"] }
 
+[dev-dependencies]
+# Import and export against the real client (ADR 0745).
+pr-mock-server = { path = "../../tools/mock-server" }
+
 [lints]
 workspace = true

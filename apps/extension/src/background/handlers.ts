@@ -459,13 +459,10 @@ export function createHandlers(ctx: Context): Handlers {
       }
       return status(s);
     },
-    "transfer.import": async ({ kind, text, password }) =>
-      c().importFile(kind, new TextEncoder().encode(text), password === "" ? undefined : password, undefined),
-    "transfer.export": async ({ password }) => {
-      const file = await c().exportFile(password);
-      let bin = "";
-      for (const b of file) bin += String.fromCharCode(b);
-      return btoa(bin);
+    "transfer.import": async ({ kind, data, password }) => c().importFile(kind, fromBase64(data), password === "" ? undefined : password),
+    "transfer.export": async ({ master, password }) => {
+      const { file, items, leftOut } = await c().exportFile(master, password);
+      return { file: toBase64(file), items, leftOut };
     },
     "settings.get": async () => orUnsupported(() => c().settingsGet(), { ...DEFAULT_SETTINGS, serverUrls: c().status().account?.serverUrls ?? [] }),
     "settings.set": async ({ settings }) => {

@@ -101,7 +101,7 @@ fn recover_keys(f: &Fetched, code: &RecoveryCode) -> ClientResult<pr_account::Ac
 impl RealClient {
     /// ADR 0126: the master password opens the anchored password envelope;
     /// any other proof is refused before anything changes.
-    async fn open_with_password(&self, proof: AccessProof) -> ClientResult<Unlocked> {
+    pub(super) async fn open_with_password(&self, proof: AccessProof) -> ClientResult<Unlocked> {
         let AccessProof::Password(pw) = proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
         };

@@ -162,28 +162,6 @@ impl Sharing for RealClient {
     }
 }
 
-impl Transfer for RealClient {
-    fn export(&self, request: ExportRequest) -> ApiFuture<'_, ExportFile> {
-        unsup("Transfer::export")
-    }
-    fn detect(&self, content: SecretBytes) -> ApiFuture<'_, Vec<FormatGuess>> {
-        unsup("Transfer::detect")
-    }
-    fn plan_import(&self, request: ImportRequest) -> ApiFuture<'_, ImportPlan> {
-        unsup("Transfer::plan_import")
-    }
-    fn apply_import(
-        &self,
-        plan: ImportPlanId,
-        choice: ImportChoice,
-    ) -> ApiFuture<'_, ImportReport> {
-        unsup("Transfer::apply_import")
-    }
-    fn discard_import(&self, plan: ImportPlanId) -> ApiFuture<'_, ()> {
-        unsup("Transfer::discard_import")
-    }
-}
-
 impl Generator for RealClient {
     fn password(&self, options: PasswordOptions) -> ApiFuture<'_, SecretString> {
         let r = super::extras::password(&options);

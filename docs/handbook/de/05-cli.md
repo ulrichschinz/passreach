@@ -153,7 +153,11 @@ Items
   import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
-  export --out <file>             encrypted export of all items (PRX1, export password)
+                                  every import leaves out what the vault already has and
+                                  says so (--include-duplicates imports it anyway), and
+                                  names everything it could not take over
+  export --out <file>             encrypted export of all items with history, passkeys and
+                                  trash (PRX1); asks for master and export password
   export --format bitwarden --out <file>
                                   password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
@@ -973,17 +977,31 @@ Bitwarden-*Kontoschlüssel* verschlüsselter Export ist außerhalb von
 Bitwarden nicht lesbar; exportiere dann passwortgeschützt oder
 unverschlüsselt.
 
-Übernommen werden: Logins (Benutzername, Passwort, TOTP, alle URIs mit
-ihrer Abgleichsregel), sichere Notizen, Notizen, eigene Felder (versteckte
-bleiben versteckt), der Ordner als Tag, die Favoriten-Markierung und die
-erneute Abfrage des Master-Passworts. Karten und Identitäten werden zu
-typisierten Karten- und Identitätseinträgen (Kartennummer, Prüfnummer,
-Ablauf als Monat/Jahr, Adresse in einem Feld), sodass die Erweiterung sie
-wie hier angelegte Einträge ausfüllt. Nicht übernommen und im Bericht am Ende aufgeführt (nur Titel und
-Feldnamen, nie Werte): verknüpfte Felder, Passwortverlauf,
-Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
-unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im
-Klartext.
+Übernommen werden alle Eintragsarten: Logins (Benutzername, Passwort, TOTP,
+alle URIs mit ihrer Abgleichsregel, Passkeys), sichere Notizen, Karten,
+Identitäten und SSH-Schlüssel, dazu eigene Felder jeder Art (versteckte
+bleiben versteckt, verknüpfte bleiben verknüpft), der Passwortverlauf mit
+Datum, Anlage- und Änderungsdatum, Ordner und Sammlungen als Tags, die
+Favoriten-Markierung, die erneute Abfrage des Master-Passworts, Archiv und
+Papierkorb. Karten und Identitäten werden zu typisierten Einträgen
+(Kartennummer, Prüfnummer, Ablauf als Monat/Jahr, Adresse in einem Feld),
+sodass die Erweiterung sie wie hier angelegte Einträge ausfüllt. Nennt der
+Bericht Einträge mit erneuter Abfrage, deren Geheimnisse diese Version noch
+nicht öffnen kann, behalte deren Bitwarden-Kopie, bis sie sich hier öffnen
+lassen.
+
+Was PassReach nicht übernehmen kann, steht im Bericht am Ende (nur Titel und
+Namen, nie Werte), zum Beispiel Dateianhänge, die Bitwarden nur aufzählt,
+oder Angaben, die PassReach nicht kennt. Lies den Bericht, bevor du
+Bitwarden aufgibst. Lösche die unverschlüsselte Exportdatei danach; sie
+enthält alle Passwörter im Klartext.
+
+Derselbe Import ein zweites Mal legt nichts doppelt an: Einträge, die mit
+gleichem Inhalt schon im Tresor sind, zählt der Bericht als „already in the
+vault“. Mit `--include-duplicates` werden sie trotzdem importiert. Gibt es
+einen Eintrag mit gleichem Namen, Benutzernamen und Adressen, aber anderem
+Inhalt (etwa einem anderen Passwort), bleiben beide, und der Bericht nennt
+sie. Bricht ein Import ab, ist kein Eintrag angelegt.
 
 ```
 passreach import --csv <datei> [--map title=Name,url=URL,username=User,password=Pass]
@@ -1002,8 +1020,14 @@ Website. Nicht zugeordnete Spalten nennt der Bericht mit Namen.
 KeePass XML (2.x)*). Gruppen werden zu einem Tag (`Arbeit/Shop`),
 KeePass-Tags bleiben Tags, Titel, Benutzername, Passwort, URL, Notizen und
 TOTP (`otp`) landen in ihren Feldern, weitere Einträge werden eigene Felder
-(geschützte bleiben versteckt). Papierkorb und Eintragsverlauf werden
-übersprungen; Anhänge nennt der Bericht.
+(geschützte bleiben versteckt). Einträge im Papierkorb, ältere Fassungen,
+Ablaufdaten, Anhänge, URL-Überschreibungen, Auto-Type-Sequenzen,
+Plugin-Daten und Notizen von Gruppen werden nicht übernommen; der Bericht
+nennt sie je Eintrag oder Gruppe.
+
+Eine Bitwarden-CSV trennt mehrere Adressen mit Kommas und kennzeichnet ein
+Komma innerhalb einer Adresse nicht. Ist nicht klar, welches gemeint ist,
+nennt der Bericht den Eintrag; der JSON-Export hat dieses Problem nicht.
 
 CSV- und KeePass-XML-Dateien enthalten alle Passwörter im Klartext; die CLI
 erinnert daran, die Datei nach dem Import zu löschen.
@@ -1015,23 +1039,25 @@ passreach export --out <datei>
 passreach import --passreach <datei>
 ```
 
-`export` schreibt alle Einträge außerhalb des Papierkorbs (Felder mit
-Werten, Adressen mit Abgleichsregel, Tags, Notizen, Favorit, erneute
-Abfrage, Archiv-Status, den Passwortverlauf sowie Namen und Größen der
-Anhänge) in eine verschlüsselte Datei. Die CLI fragt zweimal nach einem
-Exportpasswort (mindestens 8 Zeichen) und, falls ein Eintrag das
-Master-Passwort erneut verlangt, einmal nach dem Master-Passwort. Die Datei
-wird mit Argon2id (256 MiB) und XChaCha20-Poly1305 versiegelt (Format PRX1,
-`spec/cddl/50-local.cddl`), immer neu angelegt (nie überschrieben) und ist
-nur für dich lesbar. Bewahre das Exportpasswort auf: ohne es lässt sich die
-Datei nicht öffnen.
+`export` schreibt alle Einträge samt Archiv und Papierkorb in eine
+verschlüsselte Datei: Felder mit Werten, Adressen mit Abgleichsregel, Tags,
+Notizen, Markierungen, Datumsangaben, Passwortverlauf und Passkeys. Von
+Anhängen stehen nur Name und Größe darin; das und alles andere, was fehlt,
+nennt die CLI am Ende. Sie fragt immer nach dem Master-Passwort, auch in
+einem entsperrten Tresor, und zweimal nach einem Exportpasswort (mindestens
+8 Zeichen). Die Datei wird mit Argon2id (256 MiB) und XChaCha20-Poly1305
+versiegelt (Format PRX1, `spec/cddl/50-local.cddl`), vor dem Schreiben einmal
+zur Probe geöffnet, immer neu angelegt (nie überschrieben) und ist nur für
+dich lesbar. Bewahre das Exportpasswort auf: ohne es lässt sich die Datei
+nicht öffnen.
 
-`import --passreach` liest eine solche Datei in den geöffneten Tresor und
-gibt einen Bericht aus. Ein falsches Passwort oder jede Änderung an der
-Datei bricht den Import ab, bevor etwas geschrieben wird. Nicht
-wiederhergestellt und im Bericht genannt: der Passwortverlauf (bleibt in der
-Datei), Inhalte von Anhängen (nur die Namen stehen in der Datei),
-verknüpfte Felder. Ein zweiter Import legt die Einträge doppelt an.
+`import --passreach` liest eine solche Datei in den geöffneten Tresor, auch
+in den eines anderen, leeren Kontos, und stellt jeden Eintrag vollständig
+wieder her. Ein falsches Passwort oder jede Änderung an der Datei bricht den
+Import ab, bevor etwas geschrieben wird. Einträge, die schon da sind, werden
+wie oben übersprungen. Anhänge musst du von Hand neu anlegen. Dateien aus
+älteren Versionen bleiben lesbar. Dieselbe Datei liest und schreibt auch die
+Erweiterung (*Einstellungen → Daten*).
 
 ### export --format bitwarden
 
@@ -1044,11 +1070,15 @@ schreibt dies Bitwardens **passwortgeschützten** JSON-Export: Argon2id
 (3 Durchläufe, 64 MiB, 4 Spuren) mit zufälligem Salt, AES-256-CBC mit
 HMAC-SHA256. In einer Bitwarden-App *Daten importieren* wählen, Format
 *Bitwarden (json)*, und das Export-Passwort eingeben. Logins behalten
-Benutzername, Passwort, Einmal-Code und Adressen; alle anderen Einträge werden
-sichere Notizen; weitere Felder werden benutzerdefinierte Felder (verborgene
-bleiben verborgen); Tags stehen als letzte Zeile `Tags: …` in den Notizen.
-Anhänge und der Passwortverlauf sind nicht enthalten. Einen unverschlüsselten
-Export gibt es nicht.
+Benutzername, Passwort, Einmal-Code, Adressen mit Abgleichsregel und
+Passwortverlauf, Karten bleiben Karten; alle anderen Einträge werden sichere
+Notizen. Weitere Felder werden benutzerdefinierte Felder (verborgene bleiben
+verborgen). Der erste Tag wird der Ordner, weitere stehen als letzte Zeile
+`Tags: …` in den Notizen. Passkeys, Anhänge und der Papierkorb sind nicht
+enthalten. Eintragsarten, Abschnittstitel, eigene Namen für Benutzername,
+Passwort oder Code, Feldarten wie Datum oder E-Mail und Abgleichsregeln
+außerhalb von Logins gibt es in Bitwarden nicht. Die CLI nennt das bei jedem
+Eintrag, den es betrifft. Einen unverschlüsselten Export gibt es nicht.
 
 ### generate (Alias: gen)
 

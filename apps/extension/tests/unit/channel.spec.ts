@@ -253,11 +253,14 @@ test.describe("transfer (f-export)", () => {
     expect(allowed("popup", "transfer.import")).toBe(false);
     expect(allowed("vault", "transfer.export")).toBe(true);
     expect(allowed("popup", "transfer.export")).toBe(false);
-    const ok = { v: PROTOCOL_VERSION, kind: "transfer.import", params: { kind: "csv", text: "name,password\na,b\n", password: "" } };
+    const ok = { v: PROTOCOL_VERSION, kind: "transfer.import", params: { kind: "passreach", data: "UFJYMQ==", password: "" } };
     expect(parseRequest(ok)?.params).toEqual(ok.params);
     expect(parseRequest({ ...ok, params: { ...ok.params, kind: "lastpass" } })).toBeUndefined();
-    expect(parseRequest({ ...ok, params: { ...ok.params, text: 7 } })).toBeUndefined();
-    expect(parseRequest({ v: PROTOCOL_VERSION, kind: "transfer.export", params: { password: "long enough" } })?.params).toEqual({ password: "long enough" });
+    expect(parseRequest({ ...ok, params: { ...ok.params, data: 7 } })).toBeUndefined();
+    const out = { v: PROTOCOL_VERSION, kind: "transfer.export", params: { master: "my master", password: "long enough" } };
+    expect(parseRequest(out)?.params).toEqual(out.params);
+    // Without the master password there is no export.
+    expect(parseRequest({ ...out, params: { password: "long enough" } })).toBeUndefined();
   });
 });
 

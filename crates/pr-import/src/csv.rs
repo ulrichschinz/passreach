@@ -209,6 +209,23 @@ fn field(name: &str, value: &str, secret: bool, role: FieldRole) -> ImportedFiel
     }
 }
 
+/// Names the rows with more filled cells than the header has columns: a
+/// broken export must not lose them quietly.
+fn long_rows(
+    header: &[Zeroizing<String>],
+    body: &[Vec<Zeroizing<String>>],
+    report: &mut ImportReport,
+) {
+    for (n, row) in body.iter().enumerate() {
+        if row.iter().skip(header.len()).any(|c| !c.trim().is_empty()) {
+            report.skipped.push(format!(
+                "row {}: has more cells than the header; the extra ones are not imported",
+                n + 2
+            ));
+        }
+    }
+}
+
 /// Imports a CSV with an explicit column mapping. Columns of the header that
 /// are not mapped are reported (by name only) and not imported.
 ///
@@ -256,6 +273,7 @@ pub fn import_generic(bytes: &[u8], map: &ColumnMap) -> Result<Import, ImportErr
             .skipped
             .push(format!("columns not imported: {}", unmapped.join(", ")));
     }
+    long_rows(header, body, &mut report);
     let mut items = Vec::new();
     for (n, row) in body.iter().enumerate() {
         let get =
@@ -317,9 +335,81 @@ pub fn import_generic(bytes: &[u8], map: &ColumnMap) -> Result<Import, ImportErr
     Ok(Import { items, report })
 }
 
+/// Whether `s` starts like an address with a scheme (`https://`, ...).
+fn has_scheme(s: &str) -> bool {
+    s.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
+}
+
+/// Whether `s` starts with a host name (`example.com/x`, `localhost:80`).
+fn has_host(s: &str) -> bool {
+    let host = s.split(['/', '?', '#', ':']).next().unwrap_or_default();
+    if host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::Ipv4Addr>().is_ok() {
+        return true;
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    labels.len() > 1
+        && labels.iter().all(|l| {
+            !l.is_empty()
+                && l.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+        })
+        && labels.last().is_some_and(|l| {
+            l.chars().count() > 1 && l.chars().all(|c| c.is_alphabetic()) || l.starts_with("xn--")
+        })
+}
+
+/// The addresses of a `login_uri` cell. Bitwarden joins them with commas and
+/// does not escape a comma inside one, so a comma separates only if a new
+/// address (scheme or host name) follows. The second value is a line for the
+/// report if that was a guess.
+fn addresses(cell: &str) -> (Vec<String>, Option<&'static str>) {
+    let mut out: Vec<String> = Vec::new();
+    let mut note = None;
+    for (n, part) in cell.split(',').enumerate() {
+        let next = part.trim();
+        let starts = next.is_empty() || has_scheme(next) || has_host(next);
+        match out.last_mut() {
+            Some(last) if !starts => {
+                last.push(',');
+                last.push_str(part.trim_end());
+                note = Some(
+                    "an address contains a comma and was kept as one address; please check it",
+                );
+            }
+            _ if next.is_empty() => {
+                // `a,,b` or a trailing comma: maybe part of the address.
+                if n > 0 && !cell.trim().is_empty() {
+                    note = Some(
+                        "a comma at the end of an address was left out; please check its addresses",
+                    );
+                }
+            }
+            last => {
+                // A comma in a path or query may be followed by a host name.
+                let inside = last.is_some_and(|l| {
+                    let rest = l.split_once("://").map_or(l.as_str(), |(_, r)| r);
+                    rest.contains(['/', '?', '#'])
+                });
+                if inside && !has_scheme(next) {
+                    note = Some(
+                        "an address with a comma was split into two addresses; please check them",
+                    );
+                }
+                out.push(next.to_owned());
+            }
+        }
+    }
+    (out, note)
+}
+
 /// Bitwarden CSV: `folder,favorite,type,name,notes,fields,reprompt,
 /// login_uri,login_username,login_password,login_totp`. `login_uri` may hold
-/// several URIs separated by commas; `fields` holds `name: value` lines
+/// several URIs separated by commas (see [`addresses`]); `fields` holds `name: value` lines
 /// (imported as custom fields marked secret: the CSV does not say which were
 /// hidden, so all are treated as hidden to fail closed).
 fn import_bitwarden(bytes: &[u8]) -> Result<Import, ImportError> {
@@ -329,6 +419,31 @@ fn import_bitwarden(bytes: &[u8]) -> Result<Import, ImportError> {
         .ok_or_else(|| ImportError::Format("empty CSV".into()))?;
     let ix = |n: &str| header_index(header, n);
     let mut report = ImportReport::default();
+    const KNOWN: [&str; 12] = [
+        "folder",
+        "collections",
+        "favorite",
+        "type",
+        "name",
+        "notes",
+        "fields",
+        "reprompt",
+        "login_uri",
+        "login_username",
+        "login_password",
+        "login_totp",
+    ];
+    let unknown: Vec<&str> = header
+        .iter()
+        .map(|h| h.trim())
+        .filter(|h| !h.is_empty() && !KNOWN.iter().any(|k| k.eq_ignore_ascii_case(h)))
+        .collect();
+    if !unknown.is_empty() {
+        report
+            .skipped
+            .push(format!("columns not imported: {}", unknown.join(", ")));
+    }
+    long_rows(header, body, &mut report);
     let mut items = Vec::new();
     for (n, row) in body.iter().enumerate() {
         let get =
@@ -362,12 +477,12 @@ fn import_bitwarden(bytes: &[u8]) -> Result<Import, ImportError> {
         if !totp.is_empty() {
             fields.push(field("totp", totp, true, FieldRole::Totp));
         }
-        for uri in get("login_uri")
-            .split(',')
-            .map(str::trim)
-            .filter(|u| !u.is_empty())
-        {
+        let (uris, note) = addresses(get("login_uri"));
+        for uri in &uris {
             fields.push(field("uri", uri, false, FieldRole::Uri));
+        }
+        if let Some(note) = note {
+            report.skipped.push(format!("{title}: {note}"));
         }
         for line in get("fields").lines().filter(|l| !l.trim().is_empty()) {
             match line.split_once(": ") {
@@ -378,7 +493,11 @@ fn import_bitwarden(bytes: &[u8]) -> Result<Import, ImportError> {
             }
         }
         let notes = get("notes");
-        let folder = get("folder").trim();
+        // The export of an organisation has `collections` instead.
+        let mut folder = get("folder").trim();
+        if folder.is_empty() {
+            folder = get("collections").trim();
+        }
         items.push(ImportedItem {
             kind,
             title,
@@ -472,6 +591,60 @@ mod tests {
         assert_eq!(f(b, FieldRole::Totp), Some("otpauth://totp/x?secret=AAAA"));
         assert_eq!(r.items[1].kind, ImportedKind::Note);
         assert!(r.report.skipped[0].contains("Visa"));
+    }
+
+    #[test]
+    fn a_comma_in_an_address_is_kept_or_named() {
+        let uris = |cell: &str| {
+            let csv = format!(
+                "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,Shop,,,,\"{cell}\",u,p,\n"
+            );
+            let r = import(csv.as_bytes()).unwrap();
+            let uris: Vec<String> = r.items[0]
+                .fields
+                .iter()
+                .filter(|f| f.role == FieldRole::Uri)
+                .map(|f| f.value.to_string())
+                .collect();
+            (uris, r.report.skipped)
+        };
+        for (cell, want, line) in [
+            (
+                "https://a.test/x?a=1,2",
+                &["https://a.test/x?a=1,2"][..],
+                Some("kept as one"),
+            ),
+            (
+                "https://a.test/x?a=1,2,https://b.test",
+                &["https://a.test/x?a=1,2", "https://b.test"],
+                Some("kept as one"),
+            ),
+            (
+                "https://a.test/x, androidapp://b.app",
+                &["https://a.test/x", "androidapp://b.app"],
+                None,
+            ),
+            (
+                "a.test,localhost:81,192.0.2.1",
+                &["a.test", "localhost:81", "192.0.2.1"],
+                None,
+            ),
+            (
+                "https://a.test/x?h=1,b.test",
+                &["https://a.test/x?h=1", "b.test"],
+                Some("was split"),
+            ),
+            ("https://a.test/x,", &["https://a.test/x"], Some("left out")),
+            ("", &[], None),
+        ] {
+            let (got, report) = uris(cell);
+            assert_eq!(got, want, "{cell}");
+            assert_eq!(report.len(), usize::from(line.is_some()), "{report:?}");
+            if let Some(line) = line {
+                assert!(report[0].starts_with("Shop: ") && report[0].contains(line));
+                assert!(!report[0].contains("a.test"), "{report:?}");
+            }
+        }
     }
 
     #[test]

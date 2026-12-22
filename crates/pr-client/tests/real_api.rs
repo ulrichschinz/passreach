@@ -395,8 +395,8 @@ async fn sigils_and_home_seal() {
 async fn unsupported_calls_fail_closed() {
     use pr_client::{
         CapturedLogin, ConflictId, ExportFormat, ExportRequest, FillMode, FillRequest, FillTarget,
-        ImportChoice, ImportPlanId, ImportRequest, PairingId, PendingSaveId, PlatformKeyAssertion,
-        Resolution, SecretBytes,
+        ImportFormat, ImportRequest, PairingId, PendingSaveId, PlatformKeyAssertion, Resolution,
+        SecretBytes,
     };
     let mock = mock().await;
     let c = account(&mock, Arc::new(HyperHttp::new())).await;
@@ -479,7 +479,6 @@ async fn unsupported_calls_fail_closed() {
         ExportFormat::BitwardenJson,
         ExportFormat::BitwardenCsv,
         ExportFormat::Cxf,
-        ExportFormat::PassReachEncrypted,
     ] {
         unsupported(
             t.export(ExportRequest {
@@ -492,35 +491,17 @@ async fn unsupported_calls_fail_closed() {
             "export",
         );
     }
-    unsupported(
-        t.detect(SecretBytes::new(b"name,password\n".to_vec()))
-            .await
-            .map(drop),
-        "detect",
-    );
+    // PRX1, Bitwarden JSON and CSV work (tests/real_transfer.rs).
     unsupported(
         t.plan_import(ImportRequest {
-            content: SecretBytes::new(b"{}".to_vec()),
-            format: None,
+            content: SecretBytes::new(b"PK".to_vec()),
+            format: Some(ImportFormat::OnePux),
             password: None,
         })
         .await
         .map(drop),
         "plan_import",
     );
-    let plan = ImportPlanId::from_bytes([2; 8]);
-    unsupported(
-        t.apply_import(
-            plan.clone(),
-            ImportChoice {
-                include_duplicates: false,
-            },
-        )
-        .await
-        .map(drop),
-        "apply_import",
-    );
-    unsupported(t.discard_import(plan).await, "discard_import");
     unsupported(c.conflicts().list().await.map(drop), "conflicts list");
     unsupported(
         c.conflicts()

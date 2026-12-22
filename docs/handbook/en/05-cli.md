@@ -150,7 +150,11 @@ Items
   import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
-  export --out <file>             encrypted export of all items (PRX1, export password)
+                                  every import leaves out what the vault already has and
+                                  says so (--include-duplicates imports it anyway), and
+                                  names everything it could not take over
+  export --out <file>             encrypted export of all items with history, passkeys and
+                                  trash (PRX1); asks for master and export password
   export --format bitwarden --out <file>
                                   password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
@@ -915,16 +919,28 @@ password or a damaged file stops the import before anything is written.
 An export encrypted with the Bitwarden *account* key cannot be read outside
 Bitwarden; export again as password-protected or unencrypted.
 
-Taken over: logins (username, password, TOTP, all URIs with their match
-rule), secure notes, notes, custom fields (hidden fields stay hidden), the
-folder as a tag, the favourite mark and the master-password re-prompt. Cards
-and identities become typed card and identity items (card number, security
-code, expiry as month/year, address joined into one field), so the extension
-fills them like items created here. Not taken over, and listed in the
-report printed at the end (titles and field names only, never values):
-linked custom fields, password history, passkeys, SSH
-keys, organisation collections. Delete the unencrypted export file
-afterwards; it holds every password in clear text.
+All item types are taken over: logins (username, password, TOTP, all URIs
+with their match rule, passkeys), secure notes, cards, identities and SSH
+keys, with custom fields of every kind (hidden fields stay hidden, linked
+ones stay linked), the password history with its dates, creation and change
+dates, folders and collections as tags, the favourite mark, the
+master-password re-prompt, archive and trash. Cards and identities become
+typed items (card number, security code, expiry as month/year, address
+joined into one field), so the extension fills them like items created here.
+If the report names items with the re-prompt whose secrets this version
+cannot open yet, keep their Bitwarden copy until they open here.
+
+What PassReach cannot take over is listed in the report at the end (titles
+and names only, never values), for example attachments, which Bitwarden only
+lists, or data PassReach does not know. Read the report before you give up
+Bitwarden. Delete the unencrypted export file afterwards; it holds every
+password in clear text.
+
+The same import a second time creates nothing twice: entries that are in the
+vault with the same content are counted as "already in the vault".
+`--include-duplicates` imports them anyway. If there is an item with the same
+name, user name and addresses but other content (another password, say), both
+are kept and the report names them. If an import fails, no item is created.
 
 ```
 passreach import --csv <file> [--map title=Name,url=URL,username=User,password=Pass]
@@ -942,8 +958,14 @@ the report by name.
 `--keepass` reads a KeePass 2.x XML export (*File → Export → KeePass XML
 (2.x)*). Groups become a tag (`Work/Shop`), KeePass tags stay tags, title,
 user name, password, URL, notes and TOTP (`otp`) map to their fields, other
-strings become custom fields (protected ones stay hidden). The recycle bin
-and entry history are skipped; attachments are listed in the report.
+strings become custom fields (protected ones stay hidden). Entries in the
+recycle bin, older versions, expiry dates, attachments, URL overrides,
+auto-type sequences, plugin data and the notes of groups are not taken over;
+the report lists them by entry or group.
+
+A Bitwarden CSV separates several addresses with commas and does not mark a
+comma inside an address. If it is not clear which one is meant, the report
+names the entry; the JSON export does not have this problem.
 
 CSV and KeePass XML files hold every password in clear text; the CLI reminds
 you to delete the file after the import.
@@ -955,21 +977,23 @@ passreach export --out <file>
 passreach import --passreach <file>
 ```
 
-`export` writes every item outside the trash (fields with their values,
-addresses with their match rule, tags, notes, favourite, re-prompt and
-archive state, the password history, and the names and sizes of
-attachments) into one encrypted file. It asks for an export password twice
-(at least 8 characters) and, if any item asks for the master password again,
-for the master password once. The file is sealed with Argon2id (256 MiB) and
-XChaCha20-Poly1305 (format PRX1, `spec/cddl/50-local.cddl`), created new
-(never overwritten) and readable only by you. Keep the export password: the
-file cannot be opened without it.
+`export` writes every item, archive and trash included, into one encrypted
+file: fields with their values, addresses with their match rule, tags, notes,
+marks, dates, the password history and passkeys. Of attachments it holds only
+name and size; the CLI names this and anything else that is missing at the
+end. It always asks for the master password, even if the vault is unlocked,
+and twice for an export password (at least 8 characters). The file is sealed
+with Argon2id (256 MiB) and XChaCha20-Poly1305 (format PRX1,
+`spec/cddl/50-local.cddl`), opened once as a check before it is written,
+created new (never overwritten) and readable only by you. Keep the export
+password: the file cannot be opened without it.
 
-`import --passreach` reads such a file back into the open vault and prints a
-report. A wrong password or any change to the file stops the import before
-anything is written. Not restored, and listed in the report: the password
-history (kept in the file), attachment content (only the names are in the
-file), linked fields. Importing twice creates the items twice.
+`import --passreach` reads such a file into the open vault, also into that of
+another, empty account, and restores every item completely. A wrong password
+or any change to the file stops the import before anything is written. Items
+that are already there are skipped as described above. Attachments have to be
+added again by hand. Files of older versions can still be read. The extension
+reads and writes the same file (*Settings → Data*).
 
 ### export --format bitwarden
 
@@ -981,10 +1005,14 @@ For using Bitwarden apps in parallel (for example on the phone), this writes
 Bitwarden's **password-protected** JSON export: Argon2id (3 passes, 64 MiB,
 4 lanes) with a random salt, AES-256-CBC with HMAC-SHA256. In a Bitwarden
 app, choose *Import data*, format *Bitwarden (json)*, and enter the export
-password. Logins keep username, password, one-time code and addresses; all
-other items become secure notes; further fields become custom fields
-(hidden ones stay hidden); tags are added as a last line `Tags: …` to the
-notes. Attachments and the password history are not included. An
+password. Logins keep username, password, one-time code, addresses with their
+match rule and password history, and cards stay cards; all other items become
+secure notes. Further fields become custom fields (hidden ones stay hidden).
+The first tag becomes the folder, further ones a last line `Tags: …` of the
+notes. Passkeys, attachments and the trash are not included. Item types,
+section headings, your own names for user name, password or code, field types
+such as date or email, and match rules outside logins do not exist in
+Bitwarden. The CLI names each of these for every item it concerns. An
 unencrypted export is not offered.
 
 ### generate (alias: gen)

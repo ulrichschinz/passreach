@@ -5,19 +5,26 @@
 //! password-protected export, ADR 0684) and the encrypted PassReach export
 //! PRX1 (ADR 0685, SCR-09), CSV (Bitwarden CSV, Chrome/Edge and Firefox
 //! password CSV, generic CSV with a column mapping) and the KeePass 2.x XML
-//! export. KeePass KDBX, CXF and 1Password 1PUX arrive with their work
+//! export. Every importer yields [`Records`]: the entries as export items
+//! ([`passreach::ExportItem`]) plus a note for everything that is not taken
+//! over; [`body`] turns them into vault items and back. KeePass KDBX, CXF and 1Password 1PUX arrive with their work
 //! packages.
 
 #![forbid(unsafe_code)]
 
 pub mod bitwarden;
+mod bitwarden_items;
+pub mod body;
 pub mod csv;
 pub mod keepass;
 pub mod passreach;
+mod record;
+
+pub use record::{Entry, Note, Records};
 
 use zeroize::Zeroizing;
 
-/// One field of an imported item. Secret values (passwords, card numbers,
+/// One field of an item of the CSV and KeePass importers. Secret values (passwords, card numbers,
 /// hidden custom fields, TOTP seeds) are marked so the caller seals them like
 /// every other secret field and never logs them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,8 +56,6 @@ pub enum FieldRole {
     Totp,
     /// A website URI (autofill origin).
     Uri,
-    /// Another built-in field (card or identity data).
-    Builtin,
     /// A user-defined custom field.
     Custom,
 }
@@ -62,10 +67,6 @@ pub enum ImportedKind {
     Login,
     /// Secure note (template `note`).
     Note,
-    /// Payment card (template `card`).
-    Card,
-    /// Identity (template `identity`).
-    Identity,
 }
 
 /// One item read from a foreign export, before it is sealed into a vault.

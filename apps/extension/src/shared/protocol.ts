@@ -151,8 +151,19 @@ export interface ShownHealth {
 export interface ImportOutcome {
   imported: number;
   total: number;
+  /** Entries the vault already has; not imported again. */
+  duplicates: number;
   skipped: string[];
-  stoppedAt?: string | null;
+}
+
+/** Which file the user imports. */
+export type ImportKind = "bitwarden" | "csv" | "passreach";
+
+/** An encrypted export (PRX1): the file (base64), how many items are in it, and what it does not carry. */
+export interface ExportOutcome {
+  file: string;
+  items: number;
+  leftOut: string[];
 }
 
 /** The revoke outcome with the logins to change shown as list rows (07 §4.6). */
@@ -380,8 +391,9 @@ export interface Api {
   "account.securityLog": [Empty, SecurityEvent[]];
   /** Forgotten master password (R-01): `kit` null on a locked device, else the kit link of a new device. */
   "recovery.login": [{ code: string; newPassword: string; kit: string | null }, Status];
-  "transfer.import": [{ kind: "bitwarden" | "csv"; text: string; password: string }, ImportOutcome];
-  "transfer.export": [{ password: string }, string];
+  "transfer.import": [{ kind: ImportKind; data: string; password: string }, ImportOutcome];
+  /** `master` proves that the user asks; `password` seals the file. */
+  "transfer.export": [{ master: string; password: string }, ExportOutcome];
   "settings.get": [Empty, Settings];
   "settings.set": [{ settings: Settings }, Settings];
   "health.report": [Empty, ShownHealth];
@@ -487,8 +499,9 @@ export type Push = { kind: "status"; status: Status } | { kind: "items" };
 type Parser<T> = (raw: Record<string, unknown>) => T | undefined;
 
 const MAX_TEXT = 4096;
-/** Largest import file accepted over the channel (text, 32 MiB). */
-const MAX_IMPORT = 32 * 1024 * 1024;
+/** Largest import file; it travels as base64 like an attachment (below). */
+export const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
+const MAX_IMPORT_B64 = Math.ceil(MAX_IMPORT_BYTES / 3) * 4;
 
 /**
  * The largest attachment the extension sends through runtime messages
@@ -722,15 +735,22 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: PAGES,
   },
   "transfer.import": {
-    parse: fields(["kind", "text", "password"], (r) => {
-      const kind = oneOf(r["kind"], ["bitwarden", "csv"] as const);
-      const body = text(r["text"], MAX_IMPORT);
+    parse: fields(["kind", "data", "password"], (r) => {
+      const kind = oneOf(r["kind"], ["bitwarden", "csv", "passreach"] as const);
+      const data = text(r["data"], MAX_IMPORT_B64);
       const pw = text(r["password"]);
-      return kind === undefined || body === undefined || pw === undefined ? undefined : { kind, text: body, password: pw };
+      return kind === undefined || data === undefined || pw === undefined ? undefined : { kind, data, password: pw };
     }),
     from: ["vault"],
   },
-  "transfer.export": { parse: password, from: ["vault"] },
+  "transfer.export": {
+    parse: fields(["master", "password"], (r) => {
+      const master = text(r["master"]);
+      const pw = text(r["password"]);
+      return master === undefined || pw === undefined ? undefined : { master, password: pw };
+    }),
+    from: ["vault"],
+  },
   "settings.get": { parse: none, from: ["vault"] },
   "settings.set": { parse: struct("settings"), from: ["vault"] },
   "health.report": { parse: none, from: ["vault"] },
