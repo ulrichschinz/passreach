@@ -41,6 +41,8 @@ export const APP_IDS = [
   "passwd-changed-action",
   "passwd-changed-by",
   "passwd-changed-help",
+  "passwd-renewed-by",
+  "passwd-renewed-help",
   "passwd-current",
   "passwd-new",
   "passwd-new-again",

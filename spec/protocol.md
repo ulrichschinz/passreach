@@ -661,8 +661,9 @@ user's hand and is not suspect, however it joined. By default the list leaves ou
   only `IK_sig` signs that entry, and the suspect device holds it.
 
 The signing device always stays. The list of an open rotation is fixed: a client resumes it
-for a new choice only if it keeps exactly the confirmed devices, and otherwise begins a new
-rotation, which replaces the open one (§5.3 rule 5). It
+for a new choice only if it keeps exactly the confirmed devices **and no device has left the
+chain after its `rotation_begin`** (one that did has the keys of that rotation, ADR 0809), and
+otherwise begins a new rotation, which replaces the open one (§5.3 rule 5). It
 never reports success while a device the user removed holds the new keys. The choice is valid
 only while the set of active devices is the one the user saw; otherwise nothing is written and
 the client shows the new list.
@@ -677,6 +678,21 @@ recovery code on it) it can enrol a helper through the identity login even of an
 server. The UI says so before it offers “revoke only”, and offers `recovery_revoke` plus a
 new recovery code together with it.
 
+**A password envelope nobody here has opened (ADR 0805, 0808).** Every active device can
+anchor a password envelope under a password only it knows, with a `pw_envelope_hash` entry or
+with a rotation. The envelope hash in the chain does not show that, and the others cannot
+check it. So the anchored envelope counts for the account, but **on a device that has a store
+it counts only once it was opened there** with a typed password, or made there. Until then:
+- The device MUST keep the password envelope that counted there before, its ASK and what opens
+  the current keys with it. That password still unlocks the device, also after a restart and
+  without a server, and is proof enough to read, to export, to set the master password again
+  and to remove the device that anchored the new envelope. It is not enough for the kit, for a
+  recovery code, for the removal of another device, or for a rotation that keeps that device.
+- The device MUST name the device that anchored the envelope, and the time.
+- After an honest change the old password therefore still opens each device that knew it, until
+  the new one was typed there once. At the server and for a new device only the anchored
+  envelope counts from the start.
+
 **What no revocation cures (ADR 0801).** An active device can rotate the keys itself. Two such
 rotations leave the other devices without a way back into the account:
 1. It lists only itself as remaining. Then it is the only active device, and nobody can
@@ -685,7 +701,9 @@ rotations leave the other devices without a way back into the account:
    `device_revoke` is still possible but no cure: that device chose the `k_auth`, ASK and
    `IK_sig` in force and comes back with a kit login.
 In both cases the others keep, read and export everything they have. The way out is export, a
-new account and import, and the client **MUST** say so. False old roots in the envelope are not
+new account and import, and the client **MUST** say so. This also holds if the rotation
+anchors a foreign password envelope as well: the known password keeps opening the device. A
+foreign password envelope alone is cured by a removal with new keys. False old roots in the envelope are not
 such a case: they are noticed and left out (§4.3).
 
 ---

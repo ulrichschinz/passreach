@@ -28,7 +28,8 @@ device holds a root of an epoch that another rotation has made anew.
   roots harm at most a device that never had the right one, until a device that has it
   rotates or re-encrypts.
 - What stays possible for an active device that rotates by itself: list only itself, or
-  anchor an envelope and grants that nobody opens. The others keep and export their data and
+  anchor a key envelope and grants that nobody opens (a foreign *password* envelope is no
+  such case, ADR 0808). The others keep and export their data and
   need a new account. The client says so. Who may rotate is left open (SCR-22).
 - The commitment is a hash of a 256-bit value and gives nothing away.
 - Rejected: refusing a grant whose URK equals the one already held. A hostile device can make

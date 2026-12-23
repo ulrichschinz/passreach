@@ -160,7 +160,7 @@ recovery-done = The new master password is set. Your recovery code still works.
 
 # Account: change master password, emergency kit again (settings)
 passwd-title = Master password
-passwd-intro = Change the master password. Your other devices unlock with the new one after their next sync; the emergency kit and the recovery code stay valid.
+passwd-intro = Change the master password. Your other devices unlock with the new one after their next sync, and each also with the old one until the new one was entered there once; the emergency kit and the recovery code stay valid.
 passwd-change = Change master password
 passwd-current = Current master password
 passwd-new = New master password
@@ -175,6 +175,13 @@ passwd-changed-by = The master password was changed on { $date } on the device �
 passwd-changed-help = If that was you, lock this device and unlock it with the new master password; then this notice goes away. If not, set it again under Settings, Security, and enter the one you used until now as the current master password. Then revoke “{ $name }”.
 # $name (text) – name of the device.
 passwd-changed-help-cli = If that was you, enter the new master password at the next unlock; then this notice goes away. If not, set it again with “passreach change-password”, and enter the one you used until now as the current master password. Then revoke “{ $name }”.
+# Another device renewed the keys, and nobody has unlocked here since (docs/adr/0808).
+# $date (text) – date, already formatted. $name (text) – name of the device.
+passwd-renewed-by = The keys of your account were renewed on { $date } on the device “{ $name }”. It may have set another master password with them.
+# $name (text) – name of the device.
+passwd-renewed-help = If that was you, lock this device and unlock it with your current master password; then this notice goes away. If not, revoke “{ $name }”, enter the master password you used until now, and let the keys be renewed again. Then save the new emergency kit.
+# $name (text) – name of the device.
+passwd-renewed-help-cli = If that was you, enter your current master password at the next unlock; then this notice goes away. If not, remove “{ $name }” with “passreach devices revoke”, enter the master password you used until now, and let the keys be renewed again. Then save the new emergency kit.
 passwd-changed-action = Check the master password
 kit-title = Emergency kit
 kit-intro = Show your emergency kit again to print it or save it. It holds your Account Secret Key: keep it away from this computer.

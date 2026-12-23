@@ -71,6 +71,8 @@ enum Hold {
     Push,
     /// The next request for new keys.
     Rekey,
+    /// The next request for the chain and the envelopes.
+    Bootstrap,
     Every,
 }
 
@@ -104,6 +106,7 @@ impl Net {
             }
             Hold::Push => is_push(req),
             Hold::Rekey => req.url.ends_with("/account/rekey"),
+            Hold::Bootstrap => req.url.contains("/account/bootstrap"),
             Hold::Every => return true,
         };
         if hit {
@@ -1001,9 +1004,11 @@ async fn a_second_process_unlocks_again_after_a_rotation_of_the_first() {
     all_have(&[&da], vec![a], 0, &items(&["one", "two"])).await;
 }
 
-/// Once a device has the new keys, only the current password exports.
+/// The password known on a device exports until the current one was typed
+/// there once: another device may have set one the user does not know (ADR
+/// 0808). Then only the current one does.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_old_password_exports_nothing_after_the_take_over() {
+async fn the_old_password_exports_nothing_once_the_new_one_was_typed() {
     const NEW: &str = "another password 1";
     let (_mock, link) = server().await;
     let (da, db) = (Dev::new("a"), Dev::new("b"));
@@ -1036,14 +1041,79 @@ async fn the_old_password_exports_nothing_after_the_take_over() {
         .unwrap();
     a.account().confirm_rotation_kit().await.unwrap();
     b.sync().now().await.unwrap();
+    only_changed.unwrap();
+    export(b.clone(), PW).await.unwrap();
+    let wrong = export(b.clone(), "neither of them").await;
+    assert!(matches!(wrong, Err(ClientError::WrongPassword { .. })));
+    export(b.clone(), NEW).await.unwrap();
     let old = export(b.clone(), PW).await;
-    let new = export(b.clone(), NEW).await;
-    assert!(matches!(
-        only_changed,
-        Err(ClientError::WrongPassword { .. })
-    ));
     assert!(matches!(old, Err(ClientError::WrongPassword { .. })));
-    new.unwrap();
+}
+
+/// ADR 0803 no. 5: a chain with a rotation goes to the disk only together
+/// with this device's grant. A device that starts, or one that is locked and
+/// looks for a new password, has no session to get it with: the disk stays as
+/// it is, and the next unlock stores both.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_session_no_chain_is_stored_whose_grant_is_missing() {
+    for restarted in [true, false] {
+        let (_mock, link) = server().await;
+        let (da, db) = (Dev::new("a"), Dev::new("b"));
+        let (a, kit) = da.create(&link).await;
+        add(&a, "one").await;
+        a.sync().now().await.unwrap();
+        let mut b = db.join(&kit).await;
+        a.sync().now().await.unwrap();
+        b.sync().now().await.unwrap();
+        b.lock().await.unwrap();
+        rotate(&a).await.unwrap();
+        let disk = || async { db.store.scan(Table::Meta, &[]).await.unwrap() };
+        let before = disk().await;
+        if restarted {
+            b = db.client();
+            b.load().await.unwrap();
+        } else {
+            let r = b.unlock_with_password("not the password".into()).await;
+            assert!(matches!(r, Err(ClientError::WrongPassword { .. })), "{r:?}");
+        }
+        assert!(disk().await == before, "restarted: {restarted}");
+        b.unlock_with_password(PW.into()).await.unwrap();
+        let grant = db.store.get(Table::Meta, b"rekey-grant").await.unwrap();
+        assert!(grant.is_some(), "restarted: {restarted}");
+        all_have(&[&da, &db], vec![a, b], 0, &items(&["one"])).await;
+    }
+}
+
+/// A rotation lands after the hand-over and before the
+/// new device goes on (`spec/protocol.md` §9.1 step 5): it takes its grant.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rotation_between_the_hand_over_and_the_new_device() {
+    let (_mock, link) = server().await;
+    let (da, dd) = (Dev::new("a"), Dev::new("d"));
+    let (a, _kit) = da.create(&link).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let d = dd.client();
+    let offer = a.devices().start_pairing().await.unwrap();
+    let s = d
+        .onboarding()
+        .pair_as_new_device(offer.link.clone(), dd.info())
+        .await
+        .unwrap();
+    let d2 = d.clone();
+    dd.net.hold(Hold::Bootstrap);
+    let joining = tokio::spawn(async move { d2.onboarding().confirm_pairing(s.id, true).await });
+    soon(a.devices().confirm_pairing(offer.id.clone(), true, proof()))
+        .await
+        .unwrap();
+    dd.settled(&joining).await;
+    assert!(dd.net.waiting() && !joining.is_finished());
+    rotate(&a).await.unwrap();
+    dd.net.release(Fate::Arrives);
+    soon(joining).await.unwrap().unwrap();
+    let all = items(&["one"]);
+    assert_eq!(content(&d).await, all);
+    all_have(&[&da, &dd], vec![a, d], 0, &all).await;
 }
 
 // ------------------------------------------------------------ at random --

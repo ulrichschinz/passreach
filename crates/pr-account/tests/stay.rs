@@ -168,6 +168,7 @@ fn an_open_rotation_matches_only_its_own_list() {
     // It kept 2, which was revoked later: 2 has the new keys.
     let open = revoke(&rotate(&[0, 1, 2]), 2);
     assert!(!open_rotation_matches(&open, seen, &ids(&[0, 1])));
-    // The user saw that state: nothing left to remove.
-    assert!(open_rotation_matches(&open, open.head_seq(), &ids(&[0, 1])));
+    // The user saw it leave, but it still has them.
+    let head = open.head_seq();
+    assert!(!open_rotation_matches(&open, head, &ids(&[0, 1])));
 }

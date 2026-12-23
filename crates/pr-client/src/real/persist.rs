@@ -67,12 +67,17 @@ const META_LAST_SYNC: &[u8] = b"last-sync";
 /// Not secret (sealed under the password and the ASK), and never trusted
 /// beyond that.
 const META_LOCAL_PW_ENV: &[u8] = b"local-pw-envelope";
-/// The last password envelope that counts here, with its epoch, in the form
-/// of the row above: the one this device was set up with, made, took over
-/// with new keys, or opened with a password typed here. Another device of the
-/// account can put one in its place that the user's password does not open;
-/// until someone opens that one here, this one still does (ADR 0805).
-const META_KNOWN_PW_ENV: &[u8] = b"known-pw-envelope";
+/// The [`KeySet`] of the last password envelope that counts here: the one
+/// this device was set up with, made itself, or opened with a password typed
+/// here. Another device of the account can put one in its place that the
+/// user's password does not open, alone or with new keys; until someone opens
+/// that one here, this set still opens the device (ADR 0805, 0808). The ASK
+/// that belongs to it is in a slot of its own ([`known_slot`]).
+const META_KNOWN_KEYS: &[u8] = b"known-keys";
+/// The newest URK this device has taken over with a password envelope nobody
+/// has opened here yet, and its epoch, under the device keys: the set above
+/// opens an older one (ADR 0808). Gone once that envelope was opened.
+pub(super) const META_HELD_URK: &[u8] = b"held-urk";
 /// `rekey-pending/‖H(request)`: the write-ahead record of a key rotation
 /// ([`PendingRekey`], ADR 0121). One per request, never overwritten (ADR
 /// 0803).
@@ -168,6 +173,7 @@ fn epoch_entry(chain: &ChainState) -> Option<Hash32> {
 }
 
 /// What turns one ASK and the master password into this device's keys.
+#[derive(Clone)]
 pub(super) struct KeySet {
     pub epoch: u32,
     /// The password envelope: opens the URK.
@@ -187,8 +193,30 @@ impl KeySet {
         })
     }
 
+    /// The writes that make this the set that counts here.
+    fn known_ops(&self) -> ClientResult<[StoreOp; 2]> {
+        let StoreOp::Put { value, .. } = self.row()? else {
+            return Err(internal("a key set is a row"));
+        };
+        Ok([
+            StoreOp::Put {
+                table: Table::Meta,
+                key: META_KNOWN_KEYS.to_vec(),
+                value: [&self.epoch.to_be_bytes()[..], &value].concat(),
+            },
+            StoreOp::Delete {
+                table: Table::Meta,
+                key: META_HELD_URK.to_vec(),
+            },
+        ])
+    }
+
     fn from_row(key: &[u8], value: &[u8]) -> Option<Self> {
-        let epoch = key.strip_prefix(META_KEY_SET)?.try_into().ok()?;
+        Self::of(key.strip_prefix(META_KEY_SET)?, value)
+    }
+
+    fn of(epoch: &[u8], value: &[u8]) -> Option<Self> {
+        let epoch = epoch.try_into().ok()?;
         let (len, rest) = value.strip_prefix(&[VERSION])?.split_first_chunk::<4>()?;
         let len = usize::try_from(u32::from_be_bytes(*len)).ok()?;
         let (envelope, device) = rest.split_at_checked(len)?;
@@ -253,6 +281,14 @@ impl Saved {
 
 fn ask_slot(account_id: &Id16) -> String {
     format!("passreach-ask-{}", pr_sync::hex(account_id))
+}
+
+/// The slot of the ASK that belongs to the set that counts here
+/// ([`META_KNOWN_KEYS`]). Always written before that row: whoever writes it
+/// has just opened or made the envelope of the new set, so the old one is not
+/// needed any more.
+fn known_slot(account_id: &Id16) -> String {
+    format!("passreach-known-ask-{}", pr_sync::hex(account_id))
 }
 
 fn device_key(urk: &Urk) -> ClientResult<SymmetricKey> {
@@ -422,24 +458,12 @@ fn next_local_envelope(
     old.filter(|o| o.0 == own && o.1.envelope_version > kept_version)
 }
 
-fn local_envelope_op(env: (u32, PwEnvelope)) -> ClientResult<StoreOp> {
-    envelope_op(META_LOCAL_PW_ENV, &env)
-}
-
-/// Both rows: the envelope is the newest one and counts here.
-fn known_envelope_ops(env: (u32, PwEnvelope)) -> ClientResult<[StoreOp; 2]> {
-    Ok([
-        envelope_op(META_KNOWN_PW_ENV, &env)?,
-        local_envelope_op(env)?,
-    ])
-}
-
-fn envelope_op(key: &[u8], (epoch, env): &(u32, PwEnvelope)) -> ClientResult<StoreOp> {
+fn local_envelope_op((epoch, env): (u32, PwEnvelope)) -> ClientResult<StoreOp> {
     let mut value = epoch.to_be_bytes().to_vec();
     value.extend_from_slice(&env.encode().map_err(internal)?);
     Ok(StoreOp::Put {
         table: Table::Meta,
-        key: key.to_vec(),
+        key: META_LOCAL_PW_ENV.to_vec(),
         value,
     })
 }
@@ -459,7 +483,7 @@ impl Storage {
             StoreOp::Put {
                 table: Table::Meta,
                 key: META_DEVICE_KEYS.to_vec(),
-                value: sealed_device,
+                value: sealed_device.clone(),
             },
             StoreOp::Put {
                 table: Table::Meta,
@@ -470,13 +494,20 @@ impl Storage {
         if !boot.is_empty() {
             ops.extend(self.boot_ops(boot).await?);
         }
-        if let Some(env) = envelope_at(boot) {
-            ops.extend(known_envelope_ops(env)?);
+        if let Some((epoch, envelope)) = envelope_at(boot) {
+            let set = KeySet {
+                epoch,
+                envelope: envelope.clone(),
+                device: sealed_device,
+            };
+            ops.extend(set.known_ops()?);
+            ops.push(local_envelope_op((epoch, envelope))?);
         }
-        self.save_first(&saved.account_id, ask, ops).await
+        self.save_first(&saved.account_id, ask, ask, ops).await
     }
 
-    /// Stores a device where there is none: the ASK, then `ops` in one
+    /// Stores a device where there is none: the ASK and the one of the set
+    /// that counts (`known`), then `ops` in one
     /// transaction, which is refused if another process has set a device up
     /// meanwhile. An existing one is never replaced: its keys are the only
     /// ones that open its unsent changes (ADR 0727).
@@ -484,18 +515,14 @@ impl Storage {
         &self,
         account_id: &Id16,
         ask: &[u8; 32],
+        known: &[u8; 32],
         ops: Vec<StoreOp>,
     ) -> ClientResult<()> {
         if self.has_device().await? {
             return Err(ClientError::AccountExists);
         }
-        self.platform
-            .secure_slot_put(
-                &ask_slot(account_id),
-                crate::SecretBytes::from(ask.to_vec()),
-            )
-            .await
-            .map_err(internal)?;
+        self.put_ask(&ask_slot(account_id), ask).await?;
+        self.put_ask(&known_slot(account_id), known).await?;
         if self.commit_meta(META_ACCOUNT, None, ops).await? {
             Ok(())
         } else {
@@ -521,6 +548,9 @@ impl Storage {
     /// envelope of the old epoch stays with the old keys. Empty `boot`: a
     /// cut-off switch is finished, the stored chain stays. `more` goes with
     /// the new chain and the new set in one transaction.
+    ///
+    /// `known`: this device has made the envelope of the set. Otherwise the
+    /// set that counted before still does ([`META_KNOWN_KEYS`]).
     pub async fn switch_keys(
         &self,
         saved: &Saved,
@@ -528,6 +558,7 @@ impl Storage {
         ask: &[u8; 32],
         boot: &[Vec<u8>],
         more: Vec<StoreOp>,
+        known: bool,
     ) -> ClientResult<()> {
         for _ in 0..MAX_ROUNDS {
             let current = self.meta(META_DEVICE_KEYS).await?;
@@ -537,23 +568,26 @@ impl Storage {
                 ops = self.chain_ops(account.as_deref(), saved, boot).await?;
             }
             ops.push(set.row()?);
+            if !known && let Some(before) = self.count_current(&saved.account_id).await? {
+                ops.extend(before);
+            }
             ops.extend(more.iter().cloned());
             if !self.commit_meta(META_ACCOUNT, account, ops).await? {
                 continue;
             }
-            self.platform
-                .secure_slot_put(
-                    &ask_slot(&saved.account_id),
-                    crate::SecretBytes::from(ask.to_vec()),
-                )
-                .await
-                .map_err(internal)?;
-            let mut ops = vec![StoreOp::Put {
-                table: Table::Meta,
-                key: META_DEVICE_KEYS.to_vec(),
-                value: set.device.clone(),
-            }];
-            ops.extend(known_envelope_ops((set.epoch, set.envelope.clone()))?);
+            self.put_ask(&ask_slot(&saved.account_id), ask).await?;
+            let mut ops = vec![
+                StoreOp::Put {
+                    table: Table::Meta,
+                    key: META_DEVICE_KEYS.to_vec(),
+                    value: set.device.clone(),
+                },
+                local_envelope_op((set.epoch, set.envelope.clone()))?,
+            ];
+            if known {
+                self.put_ask(&known_slot(&saved.account_id), ask).await?;
+                ops.extend(set.known_ops()?);
+            }
             ops.extend(self.drop_key_sets().await?);
             // Another process that switched meanwhile may have removed the
             // set the slot needs now: then once more from the start.
@@ -562,6 +596,28 @@ impl Storage {
             }
         }
         Err(internal("the local store is busy"))
+    }
+
+    /// A store from before [`META_KNOWN_KEYS`]: the current set is the one
+    /// that counts. `None`: the row is there.
+    async fn count_current(&self, account_id: &Id16) -> ClientResult<Option<[StoreOp; 2]>> {
+        if self.meta(META_KNOWN_KEYS).await?.is_some() {
+            return Ok(None);
+        }
+        let slot = self.platform.secure_slot_get(&ask_slot(account_id)).await;
+        let ask = slot.map_err(internal)?;
+        let ask = ask.and_then(|s| Some(zeroize::Zeroizing::new(s.expose().try_into().ok()?)));
+        let (Some(ask), Some(set)) = (ask, self.key_sets().await?.into_iter().next()) else {
+            return Ok(None);
+        };
+        self.put_ask(&known_slot(account_id), &ask).await?;
+        set.known_ops().map(Some)
+    }
+
+    async fn put_ask(&self, slot: &str, ask: &[u8; 32]) -> ClientResult<()> {
+        let value = crate::SecretBytes::from(ask.to_vec());
+        let put = self.platform.secure_slot_put(slot, value).await;
+        put.map_err(internal)
     }
 
     async fn meta(&self, key: &[u8]) -> ClientResult<Option<Vec<u8>>> {
@@ -673,35 +729,48 @@ impl Storage {
         }))
     }
 
-    /// Stores the password envelope this device opened with `ask`, with its
-    /// epoch, unless another process has switched to another ASK meanwhile.
-    pub async fn save_local_envelope(
+    /// From now on `set` counts here: this device has opened its envelope with
+    /// `ask` and a password typed here, or made it. Nothing happens if another
+    /// process has switched to another ASK meanwhile.
+    pub async fn save_known(
         &self,
         account_id: &Id16,
         ask: &[u8; 32],
-        epoch: u32,
-        env: PwEnvelope,
+        set: &KeySet,
     ) -> ClientResult<()> {
         let slot = self.platform.secure_slot_get(&ask_slot(account_id)).await;
         if slot.map_err(internal)?.is_none_or(|s| s.expose() != ask) {
             return Ok(());
         }
-        let ops = known_envelope_ops((epoch, env))?;
-        self.store.commit(ops.into()).await.map_err(internal)
+        self.put_ask(&known_slot(account_id), ask).await?;
+        let mut ops = vec![local_envelope_op((set.epoch, set.envelope.clone()))?];
+        ops.extend(set.known_ops()?);
+        // Only next to the device keys that fit: if they are others by now,
+        // the next unlock does this.
+        let device = Some(set.device.clone());
+        self.commit_meta(META_DEVICE_KEYS, device, ops).await?;
+        Ok(())
+    }
+
+    /// The set that counts here ([`META_KNOWN_KEYS`]).
+    pub async fn known_set(&self) -> ClientResult<Option<KeySet>> {
+        let row = self.meta(META_KNOWN_KEYS).await?;
+        Ok(row.and_then(|b| {
+            let (epoch, value) = b.split_at_checked(4)?;
+            KeySet::of(epoch, value)
+        }))
+    }
+
+    /// The ASK of [`Self::known_set`].
+    pub async fn known_ask(&self, account_id: &Id16) -> ClientResult<Option<[u8; 32]>> {
+        let slot = self.platform.secure_slot_get(&known_slot(account_id)).await;
+        let slot = slot.map_err(internal)?;
+        Ok(slot.and_then(|s| s.expose().try_into().ok()))
     }
 
     /// The stored local password envelope and its epoch, if any.
     pub async fn load_local_envelope(&self) -> ClientResult<Option<(u32, PwEnvelope)>> {
-        self.load_envelope(META_LOCAL_PW_ENV).await
-    }
-
-    /// The stored envelope that counts here ([`META_KNOWN_PW_ENV`]).
-    pub async fn load_known_envelope(&self) -> ClientResult<Option<(u32, PwEnvelope)>> {
-        self.load_envelope(META_KNOWN_PW_ENV).await
-    }
-
-    async fn load_envelope(&self, key: &[u8]) -> ClientResult<Option<(u32, PwEnvelope)>> {
-        let v = self.meta(key).await?;
+        let v = self.meta(META_LOCAL_PW_ENV).await?;
         Ok(v.and_then(|b| {
             let (e, rest) = b.split_first_chunk::<4>()?;
             Some((u32::from_be_bytes(*e), PwEnvelope::decode(rest).ok()?))
@@ -826,10 +895,6 @@ impl Storage {
         branch: &[u8],
     ) -> ClientResult<Vec<StoreOp>> {
         let mut ops = self.chain_ops(None, saved, pages).await?;
-        // The password for this was checked with that branch's envelope.
-        if let Some(env) = envelope_at(pages) {
-            ops.push(envelope_op(META_KNOWN_PW_ENV, &env)?);
-        }
         ops.push(StoreOp::Put {
             table: Table::Meta,
             key: META_BRANCH.to_vec(),
@@ -1142,5 +1207,60 @@ mod tests {
         assert_eq!(storage.load_boot().await.unwrap(), page(1, 3));
         let (stored, ..) = storage.load().await.unwrap().unwrap();
         assert_eq!(stored.head_seq, 3);
+    }
+
+    /// ADR 0803 no. 5: a kept grant counts only next to the rotation it was
+    /// stored with, not next to another one of the same epoch.
+    #[tokio::test]
+    async fn a_kept_grant_belongs_to_one_rotation() {
+        let kdf = pr_crypto::KdfParams::DEFAULT;
+        let key = SymmetricKey::generate().unwrap();
+        let password = pr_account::DerivedPassword::new([1; 32], &kdf, key);
+        let a = pr_account::new_account(pr_account::NewAccountInput {
+            device: DeviceKeys::generate().unwrap(),
+            device_name: "a".into(),
+            platform: "cli".into(),
+            password: &password,
+            kdf,
+            time: 1,
+        })
+        .unwrap();
+        let b = DeviceKeys::generate().unwrap();
+        let cert = b.cert("b", "cli").unwrap();
+        let sig = &pr_account::Composite;
+        let (_, chain) =
+            pr_account::device_add_recovery(&a.state, &a.identity_sig, cert, 2, sig).unwrap();
+        let rotation = || {
+            let input = pr_account::RekeyInput {
+                state: &chain,
+                signer: a.device.signer(),
+                current_ik: &a.identity_sig,
+                old_ask: &a.ask,
+                roots: &a.roots,
+                remaining: chain.active_devices(),
+                vault_heads: pr_format::VaultHeads::default(),
+                password: &password,
+                kdf,
+                envelope_version: 2,
+                time: 3,
+            };
+            pr_account::prepare_rekey(input, sig).unwrap()
+        };
+        let (mine, other) = (rotation(), rotation());
+        assert_eq!(mine.state.epoch(), other.state.epoch());
+        let grant = StoredGrant {
+            epoch: mine.epoch,
+            sealed: mine.request.grants[0].sealed.clone(),
+        };
+        let storage = Storage {
+            store: Arc::new(pr_store::MemoryStore::new()),
+            platform: Arc::new(crate::platform::FixedPlatform::new(1_000, 1)),
+        };
+        let op = Storage::grant_op(&mine.state, &grant).unwrap().unwrap();
+        storage.store.commit(vec![op]).await.unwrap();
+        let kept = async |chain| storage.load_grant(chain).await.unwrap().is_some();
+        assert!(kept(&mine.state).await);
+        assert!(!kept(&other.state).await);
+        assert!(!kept(&chain).await);
     }
 }

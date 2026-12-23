@@ -252,4 +252,10 @@ signed against a pinned key (protocol §10.2, Z6).
     rotating the keys itself it can shut the other devices out of the account, by listing only
     itself or by making envelopes and grants nobody can open (`protocol.md` §5.6). The others
     keep, read and export their data and need a new account; the client says so. Old roots it
-    leaves out or falsifies are noticed and never handed on.
+    leaves out or falsifies are noticed and never handed on. It can also anchor a password
+    envelope under a password only it knows, alone or with new keys. Every device with a store
+    then still opens with the password known there, names the device that did it, and can
+    remove it (`protocol.md` §5.6, ADR 0808). The price: **after an honest change the old
+    password opens each device, or a copy of its disk, until the new one was typed there
+    once.** Not helped are a client without a store after its lock, and a new device or a kit
+    login until the password was set again.

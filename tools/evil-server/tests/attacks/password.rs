@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! A device of the account anchors a password envelope that the user's
-//! password does not open (ADR 0805).
+//! password does not open, alone or with new keys (ADR 0805, 0808).
 
-use pr_client::{Client, ClientError, DeviceId, SecretString, WasUnlocked};
+use pr_client::{
+    AccessProof, Client, ClientError, DeviceId, ExportFormat, ExportRequest, SecretString,
+    SecurityEventKind, WasUnlocked,
+};
 
 use crate::commits::throw_out;
 use crate::rogue::Rogue;
@@ -108,7 +111,7 @@ async fn an_honest_change_ends_with_the_new_password() {
     // Nothing but a new password or the removal goes with the old one.
     let devices = w.victim.client.devices();
     let stay = devices.stay_preview(None).await.unwrap().suggested();
-    let old = pr_client::AccessProof::Password(PW.into());
+    let old = AccessProof::Password(PW.into());
     let r = w.victim.client.account().rotate_keys(stay, old).await;
     assert!(matches!(r, Err(ClientError::WrongPassword { .. })), "{r:?}");
     w.victim.restart();
@@ -119,4 +122,207 @@ async fn an_honest_change_ends_with_the_new_password() {
     w.victim.client.lock().await.unwrap();
     let r = unlock(PW).await;
     assert!(matches!(r, Err(ClientError::WrongPassword { .. })), "{r:?}");
+}
+
+/// How the hostile device puts its envelope in place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum By {
+    Password,
+    Rotation,
+    TwoRotations,
+    PasswordAndRotation,
+}
+
+const EVERY: [By; 4] = [
+    By::Password,
+    By::Rotation,
+    By::TwoRotations,
+    By::PasswordAndRotation,
+];
+
+async fn replace(w: &World, r: &mut Rogue, by: By, followed: bool) {
+    let follow = || async {
+        if followed {
+            w.victim.sync().await.expect("follows");
+        }
+    };
+    if matches!(by, By::Password | By::PasswordAndRotation) {
+        r.exchange_password().await;
+        follow().await;
+    }
+    if by != By::Password {
+        r.rotate_under_its_own_password().await;
+        follow().await;
+    }
+    if by == By::TwoRotations {
+        r.rotate_under_its_own_password().await;
+        follow().await;
+    }
+}
+
+async fn export(w: &World, pw: &str) -> Result<(), ClientError> {
+    let request = ExportRequest {
+        format: ExportFormat::PassReachEncrypted,
+        proof: AccessProof::Password(pw.into()),
+        export_password: Some("export password 1".into()),
+    };
+    let r = w.victim.client.transfer().export(request).await;
+    r.map(drop)
+}
+
+/// The user's password still opens the device, after every restart, also if
+/// the server is away: to read, to export, and with a change that was not
+/// sent. The device that did it is named, and removing it ends it.
+async fn opens_reads_exports_and_removes(by: By) {
+    for unlocked in [true, false] {
+        let what = format!("{by:?}, unlocked: {unlocked}");
+        let mut w = World::new().await;
+        let mut r = w.rogue().await;
+        if !unlocked {
+            w.victim.client.lock().await.unwrap();
+        }
+        replace(&w, &mut r, by, unlocked).await;
+        for n in 0..3 {
+            w.victim.restart();
+            w.victim.load().await.unwrap();
+            w.victim
+                .unlock()
+                .await
+                .unwrap_or_else(|e| panic!("{what}, start {n}: {e:?}"));
+            assert_eq!(names(&w.victim).await, ["Bank", "Mail"], "{what}");
+            let notice = w.victim.client.password_changed_by().await.unwrap();
+            let notice = notice.expect("it is named");
+            assert_eq!(notice.device_id, id(&r), "{what}");
+            let kind = match by {
+                By::Password => SecurityEventKind::PasswordChanged,
+                _ => SecurityEventKind::KeysRotated,
+            };
+            assert_eq!(notice.kind, kind, "{what}");
+            export(&w, PW).await.expect("export");
+            let wrong = export(&w, "not the password").await;
+            assert!(matches!(wrong, Err(ClientError::WrongPassword { .. })));
+        }
+        w.victim.client.vault().create(login("New")).await.unwrap();
+        restart(&mut w.victim).await;
+        assert_eq!(names(&w.victim).await, ["Bank", "Mail", "New"], "{what}");
+        throw_out(&w, &r, WasUnlocked::Yes).await.expect("removed");
+        assert_eq!(doubt(&w).await, None, "{what}");
+        new_kit(&mut w).await;
+        end(&w).await;
+        restart(&mut w.victim).await;
+        assert_eq!(names(&w.victim).await, ["Bank", "Mail", "New"], "{what}");
+        let (new, joined) = w.kit_login().await;
+        joined.expect("the password opens the account again");
+        assert_eq!(names(&new).await, ["Bank", "Mail", "New"], "{what}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_known_password_opens_after_a_change() {
+    opens_reads_exports_and_removes(By::Password).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_known_password_opens_after_a_rotation() {
+    opens_reads_exports_and_removes(By::Rotation).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_known_password_opens_after_two_rotations() {
+    opens_reads_exports_and_removes(By::TwoRotations).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_known_password_opens_after_a_change_and_a_rotation() {
+    opens_reads_exports_and_removes(By::PasswordAndRotation).await;
+}
+
+/// "Revoke only" and a new password after a rotation under another password.
+#[tokio::test(flavor = "multi_thread")]
+async fn revoked_only_after_a_rotation_under_its_own_password() {
+    for restarted in [false, true] {
+        let mut w = World::new().await;
+        let mut r = w.rogue().await;
+        replace(&w, &mut r, By::Rotation, true).await;
+        if restarted {
+            restart(&mut w.victim).await;
+        }
+        throw_out(&w, &r, WasUnlocked::No).await.expect("revoked");
+        change(&w, PW, PW).await.expect("set again");
+        assert_eq!(doubt(&w).await, None);
+        restart(&mut w.victim).await;
+        new_kit(&mut w).await;
+        let (new, joined) = w.kit_login().await;
+        joined.expect("a new device can join");
+        assert_eq!(names(&new).await, ["Bank", "Mail"]);
+    }
+}
+
+/// The whole time without a server.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_known_password_opens_without_the_server() {
+    for by in EVERY {
+        let mut w = World::new().await;
+        let mut r = w.rogue().await;
+        replace(&w, &mut r, by, true).await;
+        w.victim.client.vault().create(login("New")).await.unwrap();
+        w.attack("signature-missing");
+        restart(&mut w.victim).await;
+        assert_eq!(names(&w.victim).await, ["Bank", "Mail", "New"], "{by:?}");
+        export(&w, PW).await.expect("export");
+        w.evil.honest();
+        restart(&mut w.victim).await;
+        w.victim.sync().await.expect("sent");
+        assert_eq!(w.victim.client.status().pending_writes, 0);
+        r.pull().await;
+        r.find("New");
+    }
+}
+
+/// An honest rotation on another device: under the same password it raises no
+/// doubt after the next unlock; under a new one, the old one opens nothing
+/// any more once the new one was typed.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_honest_rotation_ends_with_the_current_password() {
+    for (changed, locked) in [(false, true), (false, false), (true, true), (true, false)] {
+        let mut w = World::new().await;
+        let (other, joined) = w.kit_login().await;
+        joined.unwrap();
+        w.victim.sync().await.unwrap();
+        if locked {
+            w.victim.client.lock().await.unwrap();
+        }
+        let account = other.client.account();
+        let mut current = PW;
+        if changed {
+            current = NEW;
+            let r = account.change_password(PW.into(), NEW.into()).await;
+            r.unwrap();
+        }
+        let stay = other.client.devices().stay_preview(None).await.unwrap();
+        let proof = AccessProof::Password(current.into());
+        account.rotate_keys(stay.suggested(), proof).await.unwrap();
+        if !locked {
+            w.victim.sync().await.unwrap();
+            assert!(doubt(&w).await.is_some());
+        }
+        w.victim.restart();
+        w.victim.load().await.unwrap();
+        let unlock = |pw: &str| w.victim.client.unlock_with_password(SecretString::from(pw));
+        unlock(PW).await.expect("the password known here");
+        assert_eq!(doubt(&w).await.is_some(), changed);
+        w.victim.client.lock().await.unwrap();
+        unlock(current).await.expect("the current password");
+        assert_eq!(doubt(&w).await, None);
+        assert_eq!(names(&w.victim).await, ["Bank", "Mail"]);
+        w.victim.restart();
+        w.victim.load().await.unwrap();
+        if changed {
+            let unlock = w.victim.client.unlock_with_password(PW.into());
+            let r = unlock.await;
+            assert!(matches!(r, Err(ClientError::WrongPassword { .. })), "{r:?}");
+        } else {
+            w.victim.unlock().await.unwrap();
+        }
+    }
 }

@@ -80,15 +80,18 @@ fn recover_keys(b: &Bootstrap, code: &RecoveryCode) -> ClientResult<pr_account::
 }
 
 /// The entry that put the current password envelope in place, if one of the
-/// account's devices has changed the password.
-fn password_change(chain: &ChainState) -> Option<pr_account::ChainEvent> {
+/// account's devices has changed the password or renewed the keys.
+pub(super) fn password_change(chain: &ChainState) -> Option<pr_account::ChainEvent> {
     let mut events = chain.events().iter().rev();
-    events.find(|e| e.kind == "pw_envelope_hash").cloned()
+    events
+        .find(|e| matches!(e.kind, "pw_envelope_hash" | "identity_rotate"))
+        .cloned()
 }
 
 impl RealClient {
     /// ADR 0126: the master password opens the anchored password envelope;
-    /// any other proof is refused before anything changes.
+    /// any other proof is refused before anything changes. That envelope
+    /// counts on this device from now on (ADR 0808).
     pub(super) async fn open_with_password(&self, proof: AccessProof) -> ClientResult<Unlocked> {
         let AccessProof::Password(pw) = proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
@@ -99,10 +102,15 @@ impl RealClient {
             Ok((a.pw_envelope.salt, kdf))
         })?;
         let pw = super::derive_password(self.platform(), &pw, salt, &kdf).await?;
-        self.with_account(|a| {
-            pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
-                .map_err(password_err)
-        })
+        let (unlocked, opened) = self.with_account(|a| {
+            let u = pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
+                .map_err(password_err)?;
+            Ok((u, a.pw_envelope.clone()))
+        })?;
+        if self.replaced().await?.is_some() {
+            self.save_known(&opened).await;
+        }
+        Ok(unlocked)
     }
 
     /// [`Self::open_with_password`] for a password that another device may
@@ -131,7 +139,8 @@ impl RealClient {
 
     /// [`Self::prove`] for what this device does without the server, such as
     /// an export. A device that cannot take a key rotation over still opens
-    /// with the password it knew (ADR 0726). The same password must be
+    /// with the password it knew (ADR 0726), and so does one whose password
+    /// another device has replaced (ADR 0808). The same password must be
     /// enough to get the unsent changes out of it (ADR 0771).
     pub(super) async fn prove_here(&self, proof: AccessProof) -> ClientResult<()> {
         let AccessProof::Password(password) = &proof else {
@@ -139,7 +148,9 @@ impl RealClient {
         };
         let password = password.clone();
         match self.prove(proof, false).await {
-            Err(ClientError::WrongPassword { .. }) if self.opens_kept_keys(&password).await? => {
+            Err(ClientError::WrongPassword { .. })
+                if self.open_kept(&password).await?.is_some() =>
+            {
                 Ok(())
             }
             r => r.map(drop),
@@ -237,63 +248,73 @@ impl RealClient {
         self.take_own(next, None, &pages).await
     }
 
-    /// The last envelope that counts on this device, if it is one of the
-    /// chain's epoch and another device has put another in its place.
-    async fn replaced_envelope(&self) -> ClientResult<Option<PwEnvelope>> {
+    /// The keys that count on this device, if another envelope is in place on
+    /// the chain than theirs.
+    async fn replaced(&self) -> ClientResult<Option<persist::KeySet>> {
         let Some(storage) = &self.storage else {
             return Ok(None);
         };
-        let known = storage.load_known_envelope().await?;
-        self.with_account(|a| {
-            let current = a.pw_envelope.encode().map_err(internal)?;
-            Ok(match known {
-                Some((epoch, env))
-                    if epoch == a.chain.epoch() && env.encode().map_err(internal)? != current =>
-                {
-                    Some(env)
-                }
-                _ => None,
-            })
-        })
+        let Some(known) = storage.known_set().await? else {
+            return Ok(None);
+        };
+        let envelope = known.envelope.encode().map_err(internal)?;
+        let current = self.with_account(|a| a.pw_envelope.encode().map_err(internal))?;
+        Ok((envelope != current).then_some(known))
     }
 
-    /// The change of the master password by another device that nobody has
-    /// confirmed here yet by typing the new password: it may be a password
-    /// the user does not know (ADR 0805). Only the user can tell. Not part of
+    /// The change of the master password by another device, alone or with new
+    /// keys (`KeysRotated`), that nobody has confirmed here yet by typing the
+    /// password that counts now: it may be one the user does not know (ADR
+    /// 0805, 0808). Only the user can tell. Not part of
     /// the client API (frozen); the interfaces show it as a question.
     ///
     /// # Errors
     /// `NoAccount`, or the local store cannot be read.
     pub async fn password_changed_by(&self) -> ClientResult<Option<SecurityEvent>> {
-        if self.replaced_envelope().await?.is_none() {
+        if self.replaced().await?.is_none() {
             return Ok(None);
         }
         let (by, own) = self.with_account(|a| Ok((password_change(&a.chain), a.device_id)))?;
-        Ok(by
-            .filter(|e| e.signer != Some(own))
-            .and_then(|e| super::seclog::of_chain(&e)))
+        Ok(by.filter(|e| e.signer != Some(own)).and_then(|mut e| {
+            if e.kind == "identity_rotate" {
+                // The log shows a rotation by its end only.
+                e.kind = "rotation_end";
+            }
+            super::seclog::of_chain(&e)
+        }))
     }
 
-    /// Opens the account's keys with the envelope another device has
-    /// replaced ([`Self::replaced_envelope`]). `None`: there is none, or
-    /// `password` does not open it.
+    /// The account's keys for a password whose envelope another device has
+    /// replaced ([`Self::replaced`]). `None`: there is none, `password` does
+    /// not open it, or this device lacks the keys the chain names.
     async fn open_replaced(&self, password: &SecretString) -> ClientResult<Option<Unlocked>> {
-        let Some(env) = self.replaced_envelope().await? else {
+        let (Some(storage), Some(known)) = (&self.storage, self.replaced().await?) else {
             return Ok(None);
         };
-        let kdf = pr_account::envelope_kdf(&env).map_err(account_err)?;
-        let pw = derive_password(self.platform(), password, env.salt, &kdf).await?;
-        self.with_account(|a| {
-            match pr_account::open_local_pw_envelope(&env, &pw, &a.ask, a.chain.account_id()) {
-                Ok(u) => {
-                    // The very keys the chain names, or nobody gets in again.
-                    pr_account::open_key_envelope(&a.chain, &a.key_envelope, &u.urk)
-                        .map_err(internal)?;
-                    Ok(Some(u))
-                }
-                Err(pr_account::AccountError::Decrypt) => Ok(None),
-                Err(e) => Err(account_err(e)),
-            }
+        let (account_id, ask) = self.with_account(|a| {
+            Ok((
+                *a.chain.account_id(),
+                zeroize::Zeroizing::new(*a.ask.expose()),
+            ))
+        })?;
+        let ask = storage.known_ask(&account_id).await?.unwrap_or(*ask);
+        let ask = pr_account::AccountSecretKey::from_bytes(&ask);
+        let kdf = pr_account::envelope_kdf(&known.envelope).map_err(account_err)?;
+        let pw = derive_password(self.platform(), password, known.envelope.salt, &kdf).await?;
+        let mut unlocked =
+            match pr_account::open_local_pw_envelope(&known.envelope, &pw, &ask, &account_id) {
+                Ok(u) => u,
+                Err(pr_account::AccountError::Decrypt) => return Ok(None),
+                Err(e) => return Err(account_err(e)),
+            };
+        self.with_vaults(|v, a| {
+            // The password is the proof. The keys are those of the chain,
+            // which are newer if the other device has renewed them; with
+            // others nobody would get in again.
+            unlocked.urk = pr_account::Urk::from_bytes(v.urk.as_bytes());
+            let fits =
+                pr_account::open_key_envelope(&a.chain, &a.key_envelope, &unlocked.urk).is_ok();
+            Ok(fits.then_some(unlocked))
         })
     }
 
@@ -375,7 +396,8 @@ impl RealClient {
             }
             Err(e) => return Err(e),
         }
-        self.save_local_envelope().await;
+        let set = self.with_account(|a| Ok(a.pw_envelope.clone()))?;
+        self.save_known(&set).await;
         Ok(())
     }
 
@@ -637,8 +659,9 @@ impl RealClient {
             a.device = Some(device);
             Ok(())
         })?;
+        let envelope = req.pw_envelope.clone();
         self.take_own(next, Some(req.pw_envelope), &pages).await?;
-        self.save_local_envelope().await;
+        self.save_known(&envelope).await;
         self.open_vaults(keys.urk).await?;
         Ok(self.status_now())
     }

@@ -1,6 +1,6 @@
 # 0805 — A password envelope from another device counts once it was opened here
 
-- Status: accepted
+- Status: accepted; decisions 1 and 2 are replaced by ADR 0808
 - Date: 2026-12-23
 - Work package: client
 - Extends ADR 0726 and 0728
@@ -30,9 +30,8 @@ nobody could remove the device that had done it.
   one was entered there once. Before, it stopped with the next sync. Whoever changes the
   password because somebody else knows it should enter the new one on every device.
 - A device that joins after the change knows only the new envelope and cannot help.
-- Not covered: a device that starts a *rotation* with another password. It decides which
-  devices stay and has every key; the remaining devices take its envelope over with the
-  new keys.
+- A device that starts a *rotation* with another password was not covered here; ADR 0808
+  does that.
 - Rejected: refusing `pw_changed` from other devices. The change would then have to be made
   on each device, and the server's copy could never be the current one.
 - Tests: `tools/evil-server/tests/attacks/password.rs`, and

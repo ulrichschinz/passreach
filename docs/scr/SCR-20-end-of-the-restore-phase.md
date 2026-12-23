@@ -30,9 +30,10 @@
 7. A device keeps its own verified branch if the server's chain cuts off commits it
    holds. After its own removal it closes only if the removal names exactly its own vault
    heads and no change waits; otherwise it stays readable (ADR 0796).
-8. §6.9: re-anchoring keeps every personal vault key read on the old branch and writes
-   an item again that only this device can still read. During the phase a client neither
-   repairs records nor calls any damaged (ADR 0795, with SCR-21).
+8. §6.9: re-anchoring writes an item again that only this device can still read. The vault
+   keys are those of the URK and the key envelope, which are the same on both branches
+   (SCR-22, ADR 0800). During the phase a client neither repairs records nor calls any
+   damaged (ADR 0795, with SCR-21).
 9. `POST /v1/vaults/{id}/commits` keeps a commit aside that needs a chain entry the server
    does not have yet, and answers `503 Restoring` (before: `BadSignature`). The endpoint
    takes an `enroll_token` as well, for such commits only. `/restore` takes entries and

@@ -461,6 +461,7 @@ impl RealClient {
             .await?;
         // Also the proof that the user wants this (never automatic).
         let unlocked = self.open_server_envelope(&server, &password).await?;
+        let opened = server.1.clone();
         server = self.be_known(&api, server, &unlocked).await?;
         let own_chain = self.with_account(|a| Ok(a.chain.clone()))?;
         let carried_over = if server.0.require_at_least(&own_chain.head()).is_ok() {
@@ -477,6 +478,8 @@ impl RealClient {
             self.join(&api, server, unlocked, &own_chain, generation)
                 .await?
         };
+        // The password was typed here for this very envelope (ADR 0808).
+        self.save_known(&opened).await;
         self.log_local(SecurityEventKind::Reanchored, None);
         let _ = self.flush_security_log().await;
         // Sends what was brought along. If that fails, it waits like every

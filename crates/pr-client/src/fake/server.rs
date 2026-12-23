@@ -108,6 +108,8 @@ struct Kits {
     /// A rotation whose new kit the user has not confirmed yet (§8.1:
     /// the old ASK is kept until then).
     open: bool,
+    /// How many devices had been revoked when the latest rotation began.
+    revoked: usize,
 }
 
 /// Identity logins (`auth/identity-challenge`, `auth/identity`) are
@@ -370,11 +372,21 @@ impl FakeServer {
     pub(crate) fn rotate(&self, account: &str, old: &str, new: String, now: u64) {
         let mut s = self.lock();
         s.recovery.insert(account.to_owned(), None);
+        let revoked = s.revoked.len();
         let k = s.kits.entry(account.to_owned()).or_default();
         k.retired.push(normalise(old));
         k.current = new;
         k.created_at = now;
         k.open = true;
+        k.revoked = revoked;
+    }
+
+    /// Whether a device was revoked after the latest rotation of `account`
+    /// began: it has the keys of that rotation.
+    pub(crate) fn revoked_since_rotation(&self, account: &str) -> bool {
+        let s = self.lock();
+        let before = s.kits.get(account).map_or(0, |k| k.revoked);
+        s.revoked.len() > before
     }
 
     /// How many key rotations `account` has had on this server.

@@ -7,36 +7,27 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 
 ## Current state (2026-12-23): getting ready for real passwords
 
-All lanes of the round of 2026-12-22 are joined on `integ/live-1` (three groups:
-server, client, edge). Nothing is released. Before real passwords: the final
-review, the 24-hour soak (`just soak`) and long fuzzing (`just fuzz-long`).
+All lanes are joined on `integ/live-5`. Nothing is released. Before real
+passwords: the final review, the 24-hour soak (`just soak`) and long fuzzing
+(`just fuzz-long`). Clients and server must be updated together.
 
 - **Client storage and sync:** an acknowledged change is on disk before it is reported, and survives a lost answer, a key rotation elsewhere, a second process and a cut at any point (ADR 0720 to 0722). The device opens its own copy whatever the server does (ADR 0725, 0726). A new login never replaces a stored device (ADR 0727); password proofs are checked after a sync (ADR 0728).
 - **Restore phase** (spec §6.9, SCR-18, ADR 0765): server and client are done. After `passreachd restore` an account waits until every active device has stated its heads and the server holds them all. The restored server ends the sessions of the backup, so that every device signs in and states its heads.
+- **End of the restore phase** (SCR-20): a person can end it, and a late device brings its changes over (ADR 0776, 0777). A removed device closes only with proof (ADR 0796); a removal comes back with its commits (ADR 0797).
+- **Vault keys** (SCR-22, replaces SCR-19): they come from the URK, earlier roots travel in the key envelope (ADR 0800 to 0804). ADR 0770, 0785, 0790 and 0795 are superseded in the parts their status lines name.
+- **A hostile device of the account** (ADR 0805, 0808, 0809): the password known on a device opens it until the new one was entered there once, also after a rotation by another device, and is enough to remove the device that did it. An open rotation is resumed only if no device has left since it began. What remains is in `spec/protocol.md` §5.6: any active device may rotate the keys, and with useless grants or a list of its own it can shut the others out of the account, not out of their data.
 - **Locking, settings, "ask again", conflicts:** ADR 0710 to 0714, 0730, 0731. Open: the never-save list and the equivalent domains need a sealed place on disk (an SCR).
 - **Account:** SCR-14, SCR-15, SCR-16, ADR 0740 to 0744.
 - **Server:** durable answers, backups of any size, limits before sign-in (SCR-13, ADR 0735 to 0739). Deleting old history stays off until the client can load a snapshot.
 - **Edge:** SCR-10, SCR-11, SCR-12, SCR-17; import and export (ADR 0745), filling (ADR 0715 to 0719), crash tests (ADR 0750).
-- **T-01** (`just attack-test`): 86 tests pass. Eleven more are ignored; each shows an open bug of the client:
-  - A repeated page makes the kit login, the start, the recovery login and the chain sync ask without end (4 tests). The bug is about availability; nothing wrong is taken over.
-  - The native client reads an answer of any size into memory.
-  - Unsigned errors of the event stream are believed; the sync state still calls the identity right after a mismatch.
-  - An exchanged password envelope is reported as an internal error, an exchanged recovery envelope as a wrong recovery code.
-  - An enrolment that the server stored but denied leaves a device in the chain that nobody uses.
-  - An item whose newest revision cannot be read is missing from the list.
+- **T-01** (`just attack-test`): @@T01@@
 - **T-02** (ADR 0761): the ten scenarios pass, T02-1 to T02-7 are fixed, and the random run has no known exceptions any more.
 - **SEC-01** (ADR 0760): the five product bugs found by fuzzing are fixed, no exemption is left.
 
-**Checked on the joined tree (2026-12-23):** all Rust tests, clippy, WASM, the
-extension suite in Chromium and Firefox and its specs on the real client, the
-short soak (three rounds, 600 s) and a short fuzz run. `crypto-diff`,
-`crypto-timing`, `crypto-fuzz` and `crypto-secret-flow` were not run: in
-`pr-crypto` only the list of AAD names changed (one entry).
-`tools/ci/crypto-changed.py` asks for them because `ci.yml` changed, so CI will
-run them.
+@@CHECKED@@
 
-**For the owner to accept:** SCR-13, SCR-14, SCR-15, SCR-16 and SCR-18; the status
-of SCR-08 and SCR-09 still reads "proposed". `unicode-normalization` and `tinyvec`
+**For the owner to accept:** SCR-13 to SCR-16, SCR-18 and
+SCR-20 to SCR-22 (SCR-19 is replaced by SCR-22); the status of SCR-08 and SCR-09 still reads "proposed". `unicode-normalization` and `tinyvec`
 are cargo-vet exemptions, not audited. G0 is not declared.
 
 **Open besides the above**

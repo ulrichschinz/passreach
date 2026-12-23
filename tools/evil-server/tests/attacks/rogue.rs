@@ -533,6 +533,17 @@ impl Rogue {
         self.chain = chain;
     }
 
+    /// New keys for every device, with good grants and every earlier root, but
+    /// a password envelope that only this device opens.
+    pub async fn rotate_under_its_own_password(&mut self) {
+        let p = self.prepared("nobody else knows this", &self.secrets.roots);
+        self.api.rekey(&p.request).await.unwrap();
+        let keys = pr_account::unlock_identity(&p.state, &p.request.key_envelope, p.urk);
+        (self.chain, self.secrets) = (p.state, keys.unwrap());
+        self.account_keys = ring(&self.secrets.roots, self.chain.account_vault_id());
+        self.keys = ring(&self.secrets.roots, self.chain.personal_vault_id());
+    }
+
     /// Signs in again after the server was restored.
     pub async fn sign_in_again(&mut self, w: &World) {
         self.api.clear_token();

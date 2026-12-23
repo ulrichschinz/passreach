@@ -189,8 +189,9 @@ fn was_removed(ctx: &Ctx<'_>, s: &pr_client::Status) -> bool {
             .is_ok_and(|p| p.block == Some(ReanchorBlock::DeviceRemoved))
 }
 
-/// Another device changed the master password, and nobody has entered the
-/// new one here yet (ADR 0805): who, and what to do if it was not the user.
+/// Another device changed the master password, alone or with new keys, and
+/// nobody has entered the one that counts now here yet (ADR 0805, 0808): who,
+/// and what to do if it was not the user.
 fn password_changed(ctx: &Ctx<'_>) -> Option<String> {
     let live = crate::backend::live()?;
     let e = block_on(live.password_changed_by()).ok()??;
@@ -200,7 +201,11 @@ fn password_changed(ctx: &Ctx<'_>) -> Option<String> {
     args.set("name", shown(&name));
     let date = crate::extra::utc_minutes(e.time);
     args.set("date", format!("{date} UTC"));
-    let (by, help) = ("passwd-changed-by", "passwd-changed-help-cli");
+    let (by, help) = if e.kind == pr_client::SecurityEventKind::KeysRotated {
+        ("passwd-renewed-by", "passwd-renewed-help-cli")
+    } else {
+        ("passwd-changed-by", "passwd-changed-help-cli")
+    };
     Some(format!("{} {}", tr_args(by, &args), tr_args(help, &args)))
 }
 
@@ -2383,11 +2388,13 @@ pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         }
         Some(_) => Err(USAGE.to_owned()),
         None => {
-            // After a sync, so that a rotation of another device counts.
+            // After a sync, so that a rotation of another device counts. An
+            // open one whose keys a removed device has is replaced (ADR 0809).
             api(ctx.client.sync().now())?;
             let other_devices = !args.all("keep").is_empty() || !args.all("drop").is_empty();
             if let Some(p) = api(ctx.client.account().rotation_state())?
                 && !other_devices
+                && !crate::backend::live().is_some_and(|c| c.open_rotation_is_outdated())
             {
                 // Its list of devices is fixed; confirming its kit also
                 // re-encrypts what is left. For other devices a new rotation

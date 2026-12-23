@@ -114,7 +114,9 @@ impl RealClient {
                     value,
                 }));
             }
-            to.save_first(&account_id, &ask, rows).await?;
+            let known = from.known_ask(&account_id).await?.map(Zeroizing::new);
+            let known = known.as_ref().unwrap_or(&ask);
+            to.save_first(&account_id, &ask, known, rows).await?;
         }
         let (account, stored_head) = {
             let mut s = stage.lock_inner();

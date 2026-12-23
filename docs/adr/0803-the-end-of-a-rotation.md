@@ -1,6 +1,6 @@
 # 0803 — The end of a rotation, replacing an open one, and write-ahead records
 
-- Status: accepted
+- Status: accepted; decision 3 is restricted by ADR 0809
 - Date: 2026-12-23
 - Work package: `spec/protocol.md` §5.3, §8.1; C-03, C-07, S-01 (SCR-22)
 - Extends ADR 0118, 0121 and 0722

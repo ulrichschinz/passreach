@@ -13,7 +13,7 @@
 //! | Writing the chain | [`new_account`], [`device_add`], [`device_add_recovery`], [`device_rename`], [`device_revoke`], [`change_password`], [`set_recovery`], … | §5.2, §9 |
 //! | Create and unlock (client path) | [`new_account`], [`NewAccount::create_request`], [`password_unlock`], [`kit_login`], [`unlock_identity`], [`recovery_unlock`] | §4, §5.1, §9.2 |
 //! | Rotation | [`prepare_rekey`], [`accept_rekey_grant`], [`rotation_end`] | §8 |
-//! | Devices that stay | [`stay_candidates`], [`devices_unchanged_since`], [`open_rotation_matches`] | §5.6 |
+//! | Devices that stay | [`stay_candidates`], [`devices_unchanged_since`], [`open_rotation_matches`], [`left_open_rotation`] | §5.6 |
 //! | Safety number of a pairing | [`safety_number`] | §9.1 |
 //! | Recovery on an enrolled device | [`recovery_path`] | ADR 0125 |
 //!
@@ -117,5 +117,6 @@ pub use sig::{Composite, EntrySigner, SignatureCheck};
 #[cfg(feature = "placeholder-signatures")]
 pub use sig::{PlaceholderKey, PlaceholderSignatures};
 pub use stay::{
-    StayCandidate, StayDoubt, devices_unchanged_since, open_rotation_matches, stay_candidates,
+    StayCandidate, StayDoubt, devices_unchanged_since, left_open_rotation, open_rotation_matches,
+    stay_candidates,
 };

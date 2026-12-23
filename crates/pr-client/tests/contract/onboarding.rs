@@ -910,6 +910,36 @@ fn another_list_of_devices_replaces_the_open_rotation() {
     assert_eq!(active, 1);
 }
 
+/// A device that was only revoked while a rotation was open has its keys: the
+/// next key change makes new ones instead of going on with it (ADR 0809).
+#[test]
+fn a_device_that_left_an_open_rotation_makes_the_next_one_new() {
+    let f = fixture();
+    let a = f.sample();
+    block_on(a.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let proof = || AccessProof::Password(SecretString::from(f.password()));
+    let kit = || {
+        let kit = block_on(a.account().emergency_kit(proof())).unwrap();
+        key_of(kit.secret_key.expose())
+    };
+    let rotate = || block_on(a.account().rotate_keys(stay(&*a, None), proof())).unwrap();
+    rotate();
+    let first = kit();
+    let me = a.status().account.unwrap().device_id;
+    let list = block_on(a.devices().list()).unwrap();
+    let other = list.into_iter().find(|d| !d.revoked && d.id != me);
+    let other = other.unwrap().id;
+    let choice = stay(&*a, Some(&other));
+    let revoke = a.devices().revoke(other, WasUnlocked::No, choice, proof());
+    assert!(!block_on(revoke).unwrap().rotation_started);
+    assert_eq!(kit(), first);
+    rotate();
+    let second = kit();
+    assert_ne!(first, second);
+    rotate();
+    assert_eq!(kit(), second, "nobody has left this one");
+}
+
 #[test]
 fn a_key_rotation_replaces_the_emergency_kit() {
     let f = fixture();

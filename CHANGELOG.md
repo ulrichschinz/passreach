@@ -23,9 +23,13 @@ open points are in [docs/STATUS.md](docs/STATUS.md).
 Merged, not released. The final review, the 24-hour soak test and long fuzzing
 are still to come. Update the server and PassReach on all devices together:
 older versions refuse to sync after a device was renamed, show other words when
-pairing, and cannot read new exports.
+pairing, and cannot read new exports. Accounts and stores of earlier test versions
+cannot be used any more: the client says so and changes nothing. Export with the
+old version, create a new account and import (ADR 0804).
 
 Added
+- If another device changes the master password or renews the keys, your unlocked devices show which one it was and when. If it was not you, the password you used until now still opens this device, also after a restart: you can read, export, set the password again and remove that device (ADR 0805, 0808).
+- A person can end the restore phase, and a device that comes back late can bring its changes over to the restored account (SCR-20, ADR 0776).
 - After `passreachd restore` an account takes no new changes until each of its devices has connected and sent back what the backup lacks. The devices do this by themselves and say so meanwhile. `passreach-admin accounts reopen ID|all --yes` ends the phase by hand, for example when a device is lost (SCR-18, ADR 0765).
 - Conflicts can be viewed and resolved in the extension and with `passreach conflicts`; the status shows the number of items with open conflicts (ADR 0731).
 - Rename this device: `passreach devices rename <name>`, or on the extension's Devices page (SCR-10).
@@ -34,6 +38,9 @@ Added
 - Tests: an attack server between the real client and a real server (`just attack-test`), a soak test with random changes, network trouble and kills (`just soak`, `just soak-short`), fuzz targets for importers, matching, one-time codes, stored state and server requests (`just fuzz-long`).
 
 Changed
+- Vault keys come from the root key of the account; earlier ones travel in the key envelope, and the account chain vouches for them. The separate item with vault keys and its repair are gone (SCR-22, ADR 0800 to 0804).
+- A new key rotation replaces an open one, also one that another device never finished. It goes on with an open one only if no device was removed since that began (ADR 0803, 0809).
+- After you changed the master password, each other device also takes the old one until the new one was entered there once. Enter it on every device soon if somebody else knows the old one (ADR 0808).
 - An unlocked device keeps working whatever the server does: an answer that is not genuine, or missing, changes nothing on the device and is shown in the status (ADR 0726).
 - Before revoking a device or rotating the keys you see every device that stays, with date and origin, and confirm the list. CLI: `--revoke-only`, `--keep`, `--drop`; `--yes` now means revocation with key rotation (SCR-15).
 - Locking takes effect at once, also when the server does not answer. The idle lock counts only what you do and notices when the computer slept. Lock time, clipboard time, timeout action and default match mode survive restarts.
@@ -45,6 +52,8 @@ Changed
 - The server keeps old record versions and commits for now; deleting them is implemented but off.
 
 Security
+- After "revoke only" while a key rotation was open, the next key rotation went on with the open one, whose keys the removed device knew. It now makes new ones (ADR 0809).
+- A device of the account could lock the others out of their own data by changing the master password or renewing the keys under a password only it knew (ADR 0808).
 - A revoked device can no longer add a helper through the restore endpoint (SCR-14).
 - The safety number for pairing has 66 bits instead of 36, with the same English words in every language (SCR-16).
 - The master password is normalised (NFKC), so non-ASCII passwords work on every system. A test account whose password was not in that form no longer opens and must be created again.
@@ -53,6 +62,9 @@ Security
 - Device names can no longer contain control or text-direction characters. An address pattern can no longer match foreign pages by closing its own group. A page can no longer find out without a click whether the vault holds a passkey for it.
 
 Fixed
+- A device that was removed while it still held changes of its own always stays readable, so they can be exported. A lost device removal comes back only together with the changes it refers to; an interrupted connection can no longer leave an account no new device can sign in to (SCR-20, ADR 0796, 0797).
+- One item that has reached its last possible revision no longer stops sync or a key rotation; the security log names the device that wrote it (ADR 0806).
+- A device that was removed, or that did not get the new keys, says so instead of blaming the server (ADR 0807).
 - A saved change could be lost by a lost server answer, a key rotation or revocation elsewhere, a second PassReach process, or a slow write (ADR 0720, 0721).
 - Saving an edit form that was open while a newer change arrived overwrote that change (ADR 0730).
 - A device could be locked out for good if it was cut off during a key rotation or was closed while the keys were rotated elsewhere (ADR 0722).

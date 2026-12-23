@@ -55,6 +55,14 @@ latter are made again (ADR 0760); the reference model of pr-account knows the ne
 **Public client API.** `ClientError::AccountFormatOld` is new and `ClientError::GrantRejected`
 gets a message of its own (`crates/pr-client/src/error.rs`).
 
+**Added after the review of the whole version** (ADR
+[0808](../adr/0808-the-known-password-opens-the-device-until-the-new-one-does.md),
+[0809](../adr/0809-an-open-rotation-is-resumed-only-if-nobody-left.md)): `spec/protocol.md`
+§5.6 and `spec/threat-model.md` §7 no. 20. A device goes on opening with the password known
+there until the password of the anchored envelope was typed there once, also after a rotation
+by another device. An open rotation is resumed only if no device has left since it began. No
+format changes.
+
 ## Accounts made before
 There is no installation with real data, so nothing is converted. Such an account is refused
 with a message that names the way out, and nothing is changed (ADR 0804).

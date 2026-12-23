@@ -255,13 +255,20 @@ exportieren. Brauchst du davon nichts, lösche dort die Daten von PassReach.
 
 Ein entsperrtes Gerät zeigt, **auf welchem Gerät und wann** das Master-Passwort
 geändert wurde, bis hier jemand das neue eingegeben hat. So lange öffnet auch das
-bisherige diesen Tresor.
+bisherige diesen Tresor, auch nach einem Neustart und ohne Server: zum Lesen und
+Exportieren, um das Master-Passwort neu zu setzen und um das genannte Gerät zu
+entfernen. Alles andere verlangt das neue. Denselben Hinweis gibt es, wenn ein
+anderes Gerät die **Schlüssel erneuert** hat, denn es kann dabei ein anderes
+Master-Passwort gesetzt haben.
 
-- **Das warst du:** Sperre das Gerät und entsperre es mit dem neuen Passwort.
+- **Das warst du:** Sperre das Gerät und entsperre es mit dem neuen Passwort. Hast du
+  es geändert, weil jemand das alte kennt, tu das bald auf jedem Gerät: Ein Gerät nimmt
+  das alte an, bis dort einmal das neue eingegeben wurde.
 - **Das warst du nicht:** Setze das Master-Passwort hier neu (**Einstellungen →
   Sicherheit → Master-Passwort ändern** oder `passreach change-password`) und gib
   dein bisheriges als aktuelles ein. Entferne danach das genannte Gerät mit neuen
-  Schlüsseln, denn es war entsperrt.
+  Schlüsseln, denn es war entsperrt. Du kannst es auch sofort entfernen: Dafür genügt
+  dein bisheriges Passwort, und danach ist es wieder das Master-Passwort.
 
 ## Konflikte
 

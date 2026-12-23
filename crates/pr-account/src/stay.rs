@@ -109,19 +109,27 @@ pub fn devices_unchanged_since(state: &ChainState, seq: u64) -> bool {
             .all(|d| d.added_seq <= seq && d.inactive_from().is_none_or(|s| s <= seq))
 }
 
+/// Whether a device has left since the open rotation began: it has the keys of
+/// that rotation, so only a new one helps (ADR 0809). `false` if none is open.
+#[must_use]
+pub fn left_open_rotation(state: &ChainState) -> bool {
+    state.rotation().is_some_and(|rotation| {
+        let mut left = state.devices().filter_map(DeviceRecord::inactive_from);
+        left.any(|s| s > rotation.begin_seq)
+    })
+}
+
 /// Whether the open rotation already does what a list confirmed at `seq`
-/// asks for: exactly the devices in `remaining` are active, and every device
-/// that left since `seq` was left out by this rotation, so it did not get
-/// the new keys. Only then may a client resume the rotation for that list.
+/// asks for: exactly the devices in `remaining` are active, and no device has
+/// left since the rotation began. One that has left later has its keys,
+/// whether the user saw it leave or not (ADR 0809). Only then may a client
+/// resume the rotation for that list; otherwise a new one replaces it.
 #[must_use]
 pub fn open_rotation_matches(state: &ChainState, seq: u64, remaining: &[Id16]) -> bool {
-    let Some(rotation) = state.rotation() else {
-        return false;
-    };
-    seq <= state.head_seq()
-        && state.devices().all(|d| {
-            remaining.contains(&d.cert.device_id) == d.is_active()
-                && d.inactive_from()
-                    .is_none_or(|s| s <= seq || s == rotation.begin_seq)
-        })
+    state.rotation().is_some()
+        && seq <= state.head_seq()
+        && !left_open_rotation(state)
+        && state
+            .devices()
+            .all(|d| remaining.contains(&d.cert.device_id) == d.is_active())
 }

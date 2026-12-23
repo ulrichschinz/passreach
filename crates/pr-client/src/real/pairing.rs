@@ -875,6 +875,43 @@ mod tests {
         Ok(())
     }
 
+    /// §9.1 step 5: the URK of a hand-over must give the root the chain has
+    /// committed to; otherwise the new device would write what nobody reads.
+    #[tokio::test]
+    async fn a_urk_that_is_not_the_one_of_the_chain_is_refused() {
+        let kdf = pr_crypto::KdfParams::DEFAULT;
+        let key = SymmetricKey::generate().unwrap();
+        let a = pr_account::new_account(pr_account::NewAccountInput {
+            device: DeviceKeys::generate().unwrap(),
+            device_name: "laptop".to_owned(),
+            platform: "cli".to_owned(),
+            password: &pr_account::DerivedPassword::new([1; 32], &kdf, key),
+            kdf,
+            time: 1,
+        })
+        .unwrap();
+        let http = Arc::new(pr_sync::native::HyperHttp::new());
+        // Nobody listens there: this is decided without the server.
+        let api = Api::new("http://127.0.0.1:9", http, [0; 32]);
+        let new = DeviceKeys::generate().unwrap();
+        let handed = async |urk: &[u8; 32]| {
+            let payload = PairingPayload {
+                account_id: *a.state.account_id(),
+                urk: pr_format::Secret::new(*urk),
+                ask: pr_format::Secret::new(*a.ask.expose()),
+                chain_head: a.state.head(),
+                vault_heads: pr_format::VaultHeads::default(),
+                existing_device_id: a.device.device_id,
+            };
+            let envelope = &a.key_envelope;
+            RealClient::keys_handed_over(&api, &new, &a.state, envelope, &payload).await
+        };
+        let (urk, _) = handed(a.urk.as_bytes()).await.unwrap();
+        assert_eq!(urk.as_bytes(), a.urk.as_bytes());
+        let r = handed(&[7; 32]).await;
+        assert_eq!(r.err(), Some(ClientError::PairingMismatch));
+    }
+
     /// The client's check of a device name and the format's rule agree.
     #[test]
     fn device_name_characters_match_the_format() {

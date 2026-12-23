@@ -1186,12 +1186,16 @@ impl Account for FakeClient {
             let total = count(s.items.len());
             if s.server.rotation_open(&account_of(s)) {
                 // Goes on with the open rotation if it keeps exactly the
-                // confirmed devices: its new kit still waits for the
-                // user's confirmation; no new keys. Else a new one replaces
-                // it (SCR-22).
+                // confirmed devices and none has left since it began, with
+                // its keys: the new kit still waits for the user's
+                // confirmation; no new keys. Else a new one replaces it
+                // (SCR-22).
                 sync_devices(s);
                 let same = |d: &Device| d.revoked != stay.remaining.contains(&d.id);
-                if stay.head_seq == devices_seq(s) && s.devices.iter().all(same) {
+                if stay.head_seq == devices_seq(s)
+                    && s.devices.iter().all(same)
+                    && !s.server.revoked_since_rotation(&account_of(s))
+                {
                     return Ok(RotationProgress {
                         done: total,
                         total,

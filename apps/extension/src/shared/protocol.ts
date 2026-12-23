@@ -123,8 +123,8 @@ export interface PageRelation {
 export interface Concerns {
   /** This device was removed from the account and only stays readable (ADR 0796); the server is not at fault. */
   removed: boolean;
-  /** Another device changed the master password (Unix seconds), and nobody has entered the new one here yet. */
-  passwordBy: { name: string; time: number } | null;
+  /** Another device changed the master password (Unix seconds), `keys`: by renewing the keys, and nobody has entered the one that counts now here yet. */
+  passwordBy: { name: string; time: number; keys: boolean } | null;
 }
 
 /**

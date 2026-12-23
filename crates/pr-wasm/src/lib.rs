@@ -486,8 +486,9 @@ impl WasmClient {
 #[wasm_bindgen]
 impl WasmClient {
     /// The `SecurityEvent` of the change of the master password by another
-    /// device that nobody has confirmed here yet by entering the new one
-    /// (ADR 0805), else `undefined`. Not part of the client API (frozen).
+    /// device, alone or with new keys (`KeysRotated`), that nobody has
+    /// confirmed here yet by entering the one that counts now (ADR 0805,
+    /// 0808), else `undefined`. Not part of the client API (frozen).
     #[wasm_bindgen(js_name = passwordChangedBy, unchecked_return_type = "Promise<SecurityEvent | undefined>")]
     pub fn password_changed_by(&self) -> Promise {
         #[cfg(all(feature = "real", target_arch = "wasm32"))]
@@ -500,6 +501,17 @@ impl WasmClient {
             }
             Ok(JsValue::UNDEFINED)
         })
+    }
+
+    /// Whether a device has left since the open rotation began: then only a
+    /// new one keeps it out (ADR 0809). Not part of the client API (frozen).
+    #[wasm_bindgen(js_name = rotationOutdated)]
+    pub fn rotation_outdated(&self) -> bool {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        if let Some(live) = &self.live {
+            return live.open_rotation_is_outdated();
+        }
+        false
     }
 
     /// The items that hold `password` in a password field, for the reuse

@@ -486,7 +486,8 @@ export function createHandlers(ctx: Context): Handlers {
       const outcome = await c().devicesRevoke(id, wasUnlocked, stay, { kind: "password", value: password });
       return { ...outcome, changePasswords: outcome.changePasswords.map(shown) };
     },
-    "devices.rotation": async () => (await c().rotationState()) ?? null,
+    // One whose keys a removed device has counts as none: the page offers a new one, which replaces it (ADR 0809).
+    "devices.rotation": async () => (c().rotationOutdated() ? null : ((await c().rotationState()) ?? null)),
     "devices.startPairing": async () => c().devicesStartPairing(),
     "devices.pairingStatus": async ({ id }) => c().devicesPairingStatus(id),
     // Fails closed: the client checks the password (platform KDF) before it hands over any key.
@@ -572,7 +573,7 @@ export function createHandlers(ctx: Context): Handlers {
       const device = by === undefined ? undefined : (await c().devicesList()).find((d) => d.id === by.deviceId);
       return {
         removed: late?.block?.kind === "deviceRemoved",
-        passwordBy: by === undefined || device === undefined ? null : { name: device.name, time: by.time },
+        passwordBy: by === undefined || device === undefined ? null : { name: device.name, time: by.time, keys: by.kind === "keysRotated" },
       };
     },
     "clipboard.copied": async () => {

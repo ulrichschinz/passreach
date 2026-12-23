@@ -241,13 +241,19 @@ need nothing from it, delete PassReach's data there.
 
 An unlocked device shows **on which device and when** the master password was
 changed, until somebody has entered the new one here. Until then the one used so far
-opens this vault too.
+opens this vault too, also after a restart and without the server: to read and to
+export, to set the master password again, and to remove the named device. Everything
+else needs the new one. The same notice appears when another device **renewed the
+keys**, because it may have set another master password with them.
 
-- **It was you:** lock the device and unlock it with the new password.
+- **It was you:** lock the device and unlock it with the new password. Do this on every
+  device soon if you changed the password because somebody else knows the old one: a
+  device takes the old one until the new one was entered there once.
 - **It was not you:** set the master password again here (**Settings → Security →
   Change master password** or `passreach change-password`) and enter the one you used
   so far as the current one. Then remove the named device with new keys, because it
-  was unlocked.
+  was unlocked. You can also remove it at once: that takes the password you used so
+  far, and it is the master password again afterwards.
 
 ## Conflicts
 

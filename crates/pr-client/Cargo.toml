@@ -99,6 +99,11 @@ path = "tests/real_rotation.rs"
 required-features = ["real"]
 
 [[test]]
+name = "real_known_password"
+path = "tests/real_known_password.rs"
+required-features = ["real"]
+
+[[test]]
 name = "real_rotation_order"
 path = "tests/real_rotation_order.rs"
 required-features = ["real"]

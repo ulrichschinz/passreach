@@ -1387,6 +1387,7 @@ impl RealClient {
             created_at: now,
         };
         let forms = edits::Forms::new()?;
+        let envelope = na.pw_envelope.clone();
         {
             let mut g = self.lock_inner();
             if g.account.is_some() {
@@ -1421,7 +1422,7 @@ impl RealClient {
                 branch: None,
             });
         }
-        self.save_local_envelope().await;
+        self.save_known(&envelope).await;
         // The account exists: whatever the login says, the user gets the kit
         // now, and the next sync signs in again.
         let login = self.login().await;
@@ -1551,9 +1552,10 @@ impl RealClient {
             }
             pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(account_err)?;
             let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(account_err)?;
-            Ok(Some((a.pw_envelope.salt, kdf)))
+            let ask = AccountSecretKey::from_bytes(a.ask.expose());
+            Ok(Some((a.pw_envelope.salt, kdf, ask)))
         })?;
-        let Some((salt, kdf)) = params else {
+        let Some((salt, kdf, ask)) = params else {
             return Ok(());
         };
         let pw = derive_password(self.platform(), password, salt, &kdf).await?;
@@ -1579,7 +1581,7 @@ impl RealClient {
         let (urk, epoch, k_auth) = match opened {
             // The keys were rotated while this device was locked (R-02).
             Err(e @ ClientError::WrongPassword { .. }) => {
-                let old = self.unlock_after_rotation(password, generation).await?;
+                let old = self.unlock_kept(password, generation).await?;
                 let (urk, epoch) = old.ok_or(e)?;
                 (urk, epoch, None)
             }
@@ -1597,9 +1599,17 @@ impl RealClient {
         if k_auth.is_some() {
             // Before the server is asked: only the envelope that was
             // opened may be kept, not one that arrives meanwhile.
-            self.save_local_envelope().await;
+            let opened = self.with_account(|a| Ok(a.pw_envelope.clone()))?;
+            self.save_known(&opened).await;
         }
         self.open_vaults_at(urk, epoch, generation).await?;
+        let tried = |a: &mut AccountState| Ok(a.pw_envelope.salt == salt && a.ask.ct_eq(&ask));
+        if !self.with_account(tried)? {
+            // The keys were renewed, usually under the same password. Then
+            // this envelope counts here from now on.
+            let proof = AccessProof::Password(password.clone());
+            let _ = self.open_with_password(proof).await;
+        }
         if let Some((k_auth, envelope)) = k_auth {
             self.restore_with_kit_login(password, &k_auth).await;
             self.renew_k_auth(&k_auth, &envelope).await;
@@ -2400,6 +2410,35 @@ mod key_order_tests {
         c.sync().now().await.expect("sync");
         let list = c.vault().list(ListFilter::default()).await.expect("list");
         assert!(list[0].favorite && list[0].damaged_by.is_none());
+    }
+
+    /// ADR 0803 no. 4: a write-ahead record stays while this device lacks the
+    /// keys of the chain's epoch, whatever the chain says about its request.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_write_ahead_record_stays_while_the_device_cannot_follow() {
+        let store = Arc::new(pr_store::MemoryStore::new());
+        let platform = Arc::new(crate::platform::FixedPlatform::new(1_000, 1));
+        let stored = store.clone();
+        let (_mock, _net, c) =
+            client_with(|net| RealClient::with_storage(net, stored, platform)).await;
+        let d = second(&c).await;
+        let records = async || {
+            let storage = c.storage.as_ref().expect("storage");
+            storage.load_rekey_pending().await.expect("rows").len()
+        };
+        rotate(&c).await.expect("rotated");
+        assert_eq!(records().await, 1, "its rotation is open");
+        d.sync().now().await.expect("follows");
+        let ended = d.account().confirm_rotation_kit().await;
+        ended.expect("so the record is settled");
+        rotate(&d).await.expect("the next one");
+        let chain = c.with_account(|a| Ok(a.chain.clone())).expect("chain");
+        c.fetch_chain(&chain).await.expect("only the chain");
+        assert_eq!(c.with_vaults(|v, a| Ok(v.follows(&a.chain))), Ok(false));
+        c.drop_settled_requests().await.expect("nothing to do");
+        assert_eq!(records().await, 1);
+        c.sync().now().await.expect("follows");
+        assert_eq!(records().await, 0);
     }
 
     /// ADR 0800: no root ever goes, and a device that starts anew gets all of

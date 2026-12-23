@@ -27,6 +27,7 @@ mod identity;
 mod last_revision;
 mod local_copy;
 mod lost_answers;
+mod open_rotation;
 mod pairing;
 mod password;
 mod restored;

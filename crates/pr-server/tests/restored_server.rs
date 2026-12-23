@@ -1537,6 +1537,9 @@ async fn a_synced_password_change_and_then_a_rotation() {
     let b = db.reopen_with(PW).await.unwrap();
     assert_eq!(content(&b).await, items(&["mail", "unsent"]));
     drop(b);
+    // Nobody has typed the new password here yet (ADR 0808).
+    drop(db.reopen_with(PW).await.unwrap());
+    drop(db.reopen_with(PW2).await.unwrap());
     let old = db.reopen_with(PW).await.err();
     assert!(matches!(old, Some(ClientError::WrongPassword { .. })));
     let b = db.reopen_with(PW2).await.unwrap();
@@ -1579,7 +1582,8 @@ async fn a_second_rotation_after_one_taken_over_while_running() {
 
 /// Password changed and keys rotated, both while B was closed. B can only
 /// know the old password: that one opens the local vault, the sync takes the
-/// new keys over, and from then on only the new password works.
+/// new keys over, and once the new one was typed only that one works (ADR
+/// 0808), all without the server.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_password_change_and_a_rotation_while_closed() {
     let s = Server::start("both");
@@ -1598,10 +1602,12 @@ async fn a_password_change_and_a_rotation_while_closed() {
     assert_eq!(content(&a).await, items(&["unsent"]));
     drop(b);
     db.net.set(Fault::Offline);
+    for pw in [PW, PW2] {
+        let b = db.reopen_with(pw).await.unwrap();
+        assert_eq!(content(&b).await, items(&["unsent"]));
+    }
     let old = db.reopen_with(PW).await.err();
     assert!(matches!(old, Some(ClientError::WrongPassword { .. })));
-    let b = db.reopen_with(PW2).await.unwrap();
-    assert_eq!(content(&b).await, items(&["unsent"]));
 }
 
 /// A rotation whose grants were lost with the restored server: the devices
@@ -3542,6 +3548,7 @@ async fn a_locked_second_process_opens_with_the_password_of_the_new_branch() {
     p2.load().await.unwrap();
     let p3 = db.reopen_with(PW2).await.unwrap();
     b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    assert_eq!(b.password_changed_by().await.unwrap(), None);
     let want = content(&b).await;
     assert_eq!(want, items(&["one", "from-a", "from-b"]));
     // An open one follows with its next sync, before it compares its chain
@@ -3752,5 +3759,48 @@ async fn a_removal_after_ordinary_work_never_hides_commits_this_device_holds() {
         sync_all(&[&b, &a]).await;
         assert!(content(&a).await.is_superset(&want), "{n}");
         assert_eq!(content(&a).await, content(&b).await);
+    }
+}
+
+/// The backup is from before two rotations, and the
+/// second one replaced the first, which was never ended. A device that has
+/// followed brings both back; one that is behind goes on from its kept grant.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_rotation_comes_back_after_a_restore() {
+    for confirmed in [false, true] {
+        let mut s = Server::start("replaced");
+        let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        add(&a, "mail").await;
+        a.sync().now().await.unwrap();
+        let b = join(&db, &kit, "b").await;
+        let c = join(&dc, &kit, "c").await;
+        a.sync().now().await.unwrap();
+        s.copy_backup();
+        rotate_keys(&a, pw_proof(PW)).await.unwrap();
+        for d in [&b, &c] {
+            d.sync().now().await.unwrap();
+        }
+        let list = a.devices().list().await.unwrap();
+        let gone = list.into_iter().find(|d| d.name == "c").unwrap().id;
+        let stay = everyone(&a, Some(&gone)).await.unwrap();
+        a.account().rotate_keys(stay, pw_proof(PW)).await.unwrap();
+        if confirmed {
+            a.account().confirm_rotation_kit().await.unwrap();
+        }
+        add(&a, "later").await;
+        a.sync().now().await.unwrap();
+        b.sync().now().await.unwrap();
+        s.copy_restore();
+        add(&b, "from b").await;
+        for _ in 0..3 {
+            let _ = a.sync().now().await;
+            let _ = b.sync().now().await;
+        }
+        sync_all(&[&a, &b]).await;
+        let want = items(&["mail", "later", "from b"]);
+        assert_eq!(content(&a).await, want);
+        assert_eq!(content(&b).await, want);
+        assert!(c.sync().now().await.is_err());
     }
 }
