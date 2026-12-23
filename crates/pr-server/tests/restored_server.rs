@@ -1514,7 +1514,9 @@ async fn a_rotation_right_after_joining_does_not_lock_the_device_out() {
 }
 
 /// B took a password change over in a sync and was closed; then the keys were
-/// rotated elsewhere. The new password opens it, the old one does not.
+/// rotated elsewhere. The new password opens it. The one typed there last does
+/// so too until B has the new keys (ADR 0805): somebody else may have made the
+/// change.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_synced_password_change_and_then_a_rotation() {
     let s = Server::start("pwrot");
@@ -1532,6 +1534,9 @@ async fn a_synced_password_change_and_then_a_rotation() {
     drop(b);
     rotate_keys(&a, pw_proof(PW2)).await.unwrap();
     db.net.set(Fault::None);
+    let b = db.reopen_with(PW).await.unwrap();
+    assert_eq!(content(&b).await, items(&["mail", "unsent"]));
+    drop(b);
     let old = db.reopen_with(PW).await.err();
     assert!(matches!(old, Some(ClientError::WrongPassword { .. })));
     let b = db.reopen_with(PW2).await.unwrap();
