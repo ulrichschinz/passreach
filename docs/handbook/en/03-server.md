@@ -495,8 +495,10 @@ What else changes:
 - A device that was revoked after the backup has access again until a device that
   knows about it has connected. Check `passreach devices` afterwards.
 - Attachments uploaded after the backup do not come back by themselves.
-- A device that had not taken over a key rotation made after the backup may have
-  to sign in again with the new emergency kit.
+- A device that had not taken over a key rotation made after the backup may not
+  be able to follow. Its status then says that new keys were not accepted, and
+  its unsent changes are only on this device: **export first**, then sign in
+  again with the new emergency kit and import the file (steps 1 to 5 below).
 
 **Always use `passreachd restore`.** Copying the data directory or going back to
 a snapshot of the machine starts no such phase. If a device that lacks the newest

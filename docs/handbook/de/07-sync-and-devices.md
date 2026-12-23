@@ -214,6 +214,12 @@ während ein Gerät geschlossen war, entsperre dieses Gerät einmal mit dem
 letzten Passwort, das es kannte; ab dem nächsten Sync gilt dort das neue. Das
 widerrufene Gerät weist der Server ab der Rotation ab.
 
+Ist das Gerät, das die Rotation begonnen hat, verloren oder meldet es sich nicht
+mehr, bevor sie fertig war, schließe sie auf einem anderen ab: Drucke dort das
+neue Kit und bestätige es (`passreach kit`, dann `passreach rotate
+confirm-kit`). Bis dahin können neue Änderungen auf deinen Geräten als
+„ausstehend“ warten. Danach kannst du das verlorene Gerät entfernen.
+
 ## Konflikte
 
 Ein Konflikt entsteht, wenn zwei Geräte denselben Eintrag ändern, bevor eines

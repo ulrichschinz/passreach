@@ -11,14 +11,18 @@
 //!    keys, new password and key envelopes, one grant per remaining
 //!    device);
 //! 3. takes the new keys over locally (new `VK_account[epoch]` from the new
-//!    URK, a new random `VK_personal[epoch]` in the account vault's
-//!    `vault-keys` item), re-seals its device keys under the new URK and
+//!    URK, a new random `VK_personal[epoch]` next to the older ones in the
+//!    account vault's `vault-keys` item, which only ever gains keys, ADR
+//!    0770), re-seals its device keys under the new URK and
 //!    stores the new ASK;
 //! 4. re-encrypts every item of both vaults under the new epoch and pushes
 //!    the commits (`spec/protocol.md` §8.1 step 2);
 //! 5. keeps the rotation open until the user confirms the new emergency kit
 //!    ([`RealClient::confirm_rotation_kit_impl`]), which appends
 //!    `rotation_end` (step 3).
+//!
+//! If the rotating device is lost after step 2, any other one finishes steps
+//! 3 to 5 (ADR 0770).
 //!
 //! Another device of the account that is unlocked takes the new keys over
 //! at its next sync ([`RealClient::adopt_rotation`]): it fetches its grant
@@ -36,6 +40,8 @@
 //! the request applied, and it deletes the record after the kit
 //! confirmation. Not yet: re-sending a request the server never applied
 //! (the old keys stay valid then, and a new rotation starts afresh).
+
+use std::collections::btree_map::Entry;
 
 use pr_account::{AccountSecretKey, Composite, RekeyInput};
 use pr_crypto::{SigningKey, SymmetricKey};
@@ -55,24 +61,27 @@ fn count_items(v: &super::Vaults) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// Items of both vaults still sealed below `epoch`, those this device
-/// cannot open included.
-fn count_below(v: &super::Vaults, epoch: u32) -> u32 {
-    let n = [&v.personal, &v.account]
-        .iter()
-        .map(|r| {
-            r.items()
-                .values()
-                .filter(|i| {
-                    i.record().epoch < epoch
-                        && !matches!(
-                            i.status(),
-                            pr_vault::ItemStatus::Open(pr_vault::RecordContent::Tombstone)
-                        )
-                })
-                .count()
-        })
-        .sum::<usize>();
+/// Items still sealed below `epoch` that have to be re-encrypted before the
+/// rotation may end. In the account vault that includes those this device
+/// has no key for: its old key is deleted afterwards. The old personal keys
+/// stay (ADR 0770), so an item of the personal vault that cannot be read
+/// here loses nothing. A damaged record cannot be re-encrypted by anyone.
+pub(super) fn count_below(v: &super::Vaults, epoch: u32) -> u32 {
+    use pr_vault::{ItemStatus as S, RecordContent};
+    let left = |r: &pr_vault::Replica, locked_counts: bool| {
+        r.items()
+            .values()
+            .filter(|i| {
+                i.record().epoch < epoch
+                    && match i.status() {
+                        S::Open(c) => matches!(c, RecordContent::Item(_)),
+                        S::Locked { .. } => locked_counts,
+                        S::Damaged { .. } => false,
+                    }
+            })
+            .count()
+    };
+    let n = left(&v.personal, false) + left(&v.account, true);
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
@@ -340,35 +349,26 @@ impl RealClient {
                 // In the same step for a client without storage: a lock
                 // leaves it only the key of the new epoch. If this fails,
                 // `reseal_all` reports it.
-                let _ = Self::add_personal_key(v, &a.chain, a.device_id, &a.personal_vault_id);
+                let _ = Self::add_personal_key(v, &a.chain, &a.personal_vault_id);
             }
         }
         Ok(())
     }
 
-    /// The new epoch needs a new personal vault key in the account vault;
-    /// the device that rotated makes it, once. Without the item (this
-    /// device cannot open it) the rotation must not go on: the item would
-    /// be replaced and the personal vault's old key lost.
-    fn make_personal_key(&self) -> ClientResult<()> {
-        self.with_vaults(|v, a| {
-            Self::add_personal_key(v, &a.chain, a.device_id, &a.personal_vault_id)
-        })
-    }
-
+    /// Makes sure that the account vault has a personal vault key of the
+    /// chain's epoch, and every older one this device knows: a key is never
+    /// taken out of the item (ADR 0770). Any device may do this at any time.
+    /// The new key counts once the server has it; if two devices make one,
+    /// the first upload wins, and nobody has used the other.
+    ///
+    /// Without the item (this device cannot open it) nothing is written: it
+    /// would be replaced and the personal vault's old keys lost.
     fn add_personal_key(
         v: &mut super::Vaults,
         chain: &pr_account::ChainState,
-        device_id: Id16,
         personal_vault_id: &Id16,
     ) -> ClientResult<()> {
-        let epoch = chain.epoch();
         let _ = Self::load_personal_keys(v, personal_vault_id);
-        if v.personal_keys.key(epoch).is_some()
-            || chain.rotation().is_none_or(|r| r.signer != device_id)
-        {
-            return Ok(());
-        }
         let (id, mut vkb) = v
             .account
             .visible()
@@ -376,14 +376,49 @@ impl RealClient {
             .ok_or_else(|| ClientError::InvalidState {
                 reason: "the personal vault key is not readable on this device".to_owned(),
             })?;
-        let fresh = SymmetricKey::generate().map_err(internal)?;
-        vkb.keys
-            .insert(u64::from(epoch), Secret::new(*fresh.as_bytes()));
+        let before = vkb.keys.len();
+        for e in v.personal_keys.epochs() {
+            if let Some(k) = v.personal_keys.key(e) {
+                vkb.keys
+                    .entry(u64::from(e))
+                    .or_insert_with(|| Secret::new(*k.as_bytes()));
+            }
+        }
+        if let Entry::Vacant(new) = vkb.keys.entry(u64::from(chain.epoch())) {
+            let fresh = SymmetricKey::generate().map_err(internal)?;
+            new.insert(Secret::new(*fresh.as_bytes()));
+        }
+        if vkb.keys.len() == before {
+            return Ok(());
+        }
         vkb.modified_at = now_secs();
         let body = ItemBody::decode(&vkb.encode().map_err(internal)?).map_err(internal)?;
-        v.account.edit(&id, body).map_err(internal)?;
-        v.personal_keys.insert(epoch, fresh);
-        Ok(())
+        v.account.edit(&id, body).map_err(internal)
+    }
+
+    /// Part of every sync, before the uploads (ADR 0770): puts back a
+    /// personal vault key that is missing in the account vault, makes the
+    /// one of a rotation if this device or no active one has started it, and
+    /// re-encrypts what came in under an old key after the rotation ended.
+    /// While another active device is rotating, the user decides
+    /// ([`Self::rotate_impl`], [`Self::confirm_rotation_kit_impl`]).
+    pub(super) fn tend_vault_keys(&self) -> ClientResult<()> {
+        self.with_vaults(|v, a| {
+            let theirs = a
+                .chain
+                .rotation()
+                .is_some_and(|r| r.signer != a.device_id && a.chain.is_active(&r.signer));
+            if !theirs {
+                // A device that joined during the rotation cannot; the
+                // others can.
+                let _ = Self::add_personal_key(v, &a.chain, &a.personal_vault_id);
+            }
+            if a.chain.rotation().is_none() {
+                v.account.queue_reseal(a.chain.epoch());
+                v.personal.queue_reseal(a.chain.epoch());
+            }
+            Ok(())
+        })
     }
 
     /// Finishes a key switch that was cut off after the Account Secret Key
@@ -520,25 +555,30 @@ impl RealClient {
         })
     }
 
-    /// Deletes the kept account vault keys once the rotation is over and no
-    /// record of the account vault needs them.
+    /// Forgets the old account vault keys, in memory and on the disk, once
+    /// the rotation is over and no record of the account vault needs them.
+    /// None can come any more: it would have to follow a record of the new
+    /// epoch, and whoever has read that seals under the new key (ADR 0770).
     pub(super) async fn drop_epoch_keys(&self) -> ClientResult<()> {
+        let needed = self.with_vaults(|v, a| {
+            let epoch = a.chain.epoch();
+            let needed = a.chain.rotation().is_some()
+                || v.account_keys.key(epoch).is_none()
+                || v.account.items().values().any(|i| i.record().epoch < epoch);
+            if !needed {
+                let old: Vec<u32> = v.account_keys.epochs().filter(|e| *e < epoch).collect();
+                for e in old {
+                    v.account_keys.remove(e);
+                }
+            }
+            Ok(needed)
+        })?;
         let Some(storage) = &self.storage else {
             return Ok(());
         };
         let key = persist::META_EPOCH_KEYS;
         let stored = storage.store.get(Table::Meta, key).await;
-        if stored.map_err(internal)?.is_none() {
-            return Ok(());
-        }
-        let needed = self.with_vaults(|v, a| {
-            Ok(a.chain.rotation().is_some()
-                || v.account
-                    .items()
-                    .values()
-                    .any(|i| i.record().epoch < a.chain.epoch()))
-        })?;
-        if needed {
+        if needed || stored.map_err(internal)?.is_none() {
             return Ok(());
         }
         // The write-ahead record too: a lock may have cut the confirmation
@@ -551,11 +591,12 @@ impl RealClient {
         storage.store.commit(ops).await.map_err(internal)
     }
 
-    /// Queues every item below the current epoch for re-encryption and
-    /// pushes both vaults (`spec/protocol.md` §8.1 step 2).
+    /// Makes the new personal vault key if nobody has, queues every item
+    /// below the current epoch for re-encryption and pushes both vaults
+    /// (`spec/protocol.md` §8.1 step 2).
     async fn reseal_all(&self) -> ClientResult<RotationProgress> {
         let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
-        self.make_personal_key()?;
+        self.with_vaults(|v, a| Self::add_personal_key(v, &a.chain, &a.personal_vault_id))?;
         let total = self.with_vaults(|v, _| {
             v.account.queue_reseal(epoch);
             v.personal.queue_reseal(epoch);
@@ -565,7 +606,11 @@ impl RealClient {
         self.flush(true).await?;
         self.push_vault(false).await?;
         self.push_vault(true).await?;
-        let left = self.with_vaults(|v, _| Ok(count_below(v, epoch)))?;
+        let left = self.with_vaults(|v, _| {
+            // Without the new key nothing can be written any more.
+            let keyless = v.personal_keys.key(epoch).is_none();
+            Ok(count_below(v, epoch).max(u32::from(keyless)))
+        })?;
         Ok(RotationProgress {
             done: total.saturating_sub(left),
             total,
@@ -578,19 +623,18 @@ impl RealClient {
     /// epoch, or without an open rotation.
     pub(super) async fn confirm_rotation_kit_impl(&self) -> ClientResult<RotationProgress> {
         let _pass = self.sync_gate.enter().await;
-        let Some(progress) = self.rotation_state_now()? else {
-            return Err(ClientError::InvalidState {
-                reason: "no key rotation waits for its new emergency kit".to_owned(),
-            });
+        let none = || ClientError::InvalidState {
+            reason: "no key rotation waits for its new emergency kit".to_owned(),
         };
+        self.rotation_state_now()?.ok_or_else(none)?;
+        // What other devices have sent meanwhile is re-encrypted as well.
+        self.sync_in_gate().await?;
+        self.rotation_state_now()?.ok_or_else(none)?;
+        let progress = self.reseal_all().await?;
         if progress.done < progress.total {
-            // Re-encryption left over (an interrupted rotation): finish it.
-            let p = self.reseal_all().await?;
-            if p.done < p.total {
-                return Err(ClientError::InvalidState {
-                    reason: "items are still sealed under the old keys".to_owned(),
-                });
-            }
+            return Err(ClientError::InvalidState {
+                reason: "items are still sealed under the old keys".to_owned(),
+            });
         }
         let api = self.own_ready().await?;
         let (chain, device) = self.with_account(|a| {
@@ -609,11 +653,8 @@ impl RealClient {
         if let Some(storage) = &self.storage {
             storage.put_rekey_pending(None).await?;
         }
-        // Old epoch keys are deleted after `rotation_end` (§8.1 step 3):
-        // from the account vault's `vault-keys` item and from the keyrings.
-        self.drop_old_epoch_keys()?;
-        self.flush(false).await?;
-        self.push_vault(false).await?;
+        // The old personal vault keys stay in the account vault: an upload
+        // may still be on its way (ADR 0770).
         Ok(RotationProgress {
             done: progress.total,
             total: progress.total,
@@ -790,7 +831,10 @@ impl RealClient {
         own_epoch: u32,
         old_urk: &SymmetricKey,
     ) -> ClientResult<(SymmetricKey, AccountSecretKey, bool)> {
-        if let Some(grant) = api.grants().await.map_err(sync_err)?.grant {
+        // One of an earlier rotation is as good as none: a server restored
+        // from a backup has only that (ADR 0771).
+        let grant = api.grants().await.map_err(sync_err)?.grant;
+        if let Some(grant) = grant.filter(|g| g.epoch >= fresh.epoch()) {
             let g = pr_account::accept_rekey_grant(
                 fresh,
                 &device.device_id,
@@ -799,15 +843,24 @@ impl RealClient {
                 &grant,
                 key_env,
             )
-            .map_err(|e| ClientError::InvalidState {
-                reason: format!("rotation grant refused: {e}"),
+            .map_err(|e| {
+                self.set_trust(TrustState::GrantRejected);
+                ClientError::InvalidState {
+                    reason: format!("rotation grant refused: {e}"),
+                }
             })?;
             return Ok((g.urk, g.ask, false));
         }
-        let no_grant = || ClientError::InvalidState {
-            reason: "the account's keys were rotated without a grant for this device; \
-                     sign in again with the new emergency kit"
-                .to_owned(),
+        let no_grant = || {
+            // The status says so until a sync succeeds, also after a restart.
+            self.set_trust(TrustState::GrantRejected);
+            ClientError::InvalidState {
+                reason: "the account's keys were rotated without a grant for this device; \
+                         export your vault first, because changes that were not sent are only \
+                         on this device, then sign in again with the new emergency kit and \
+                         import the file"
+                    .to_owned(),
+            }
         };
         let Some(storage) = &self.storage else {
             return Err(no_grant());
@@ -834,42 +887,5 @@ impl RealClient {
             return Err(no_grant());
         }
         Ok((urk, ask, true))
-    }
-
-    /// Removes every vault key below the chain's epoch: the personal vault
-    /// keys from the `vault-keys` item (a new revision under the new epoch)
-    /// and both keyrings. Called only after `rotation_end`, when no item is
-    /// sealed under an old epoch any more.
-    fn drop_old_epoch_keys(&self) -> ClientResult<()> {
-        self.with_vaults(|v, a| {
-            let epoch = a.chain.epoch();
-            let personal_id = a.personal_vault_id;
-            let found = v
-                .account
-                .visible()
-                .find_map(|(id, b)| Some((*id, vault_keys_of(b, &personal_id)?)));
-            if let Some((id, mut vkb)) = found {
-                // Only if the new epoch's key is there: never leave the
-                // vault without a key.
-                if vkb.keys.contains_key(&u64::from(epoch))
-                    && vkb.keys.keys().any(|e| *e < u64::from(epoch))
-                {
-                    vkb.keys.retain(|e, _| *e >= u64::from(epoch));
-                    vkb.modified_at = now_secs();
-                    let body =
-                        ItemBody::decode(&vkb.encode().map_err(internal)?).map_err(internal)?;
-                    v.account.edit(&id, body).map_err(internal)?;
-                }
-            }
-            for ring in [&mut v.account_keys, &mut v.personal_keys] {
-                if ring.key(epoch).is_some() {
-                    let old: Vec<u32> = ring.epochs().filter(|e| *e < epoch).collect();
-                    for e in old {
-                        ring.remove(e);
-                    }
-                }
-            }
-            Ok(())
-        })
     }
 }

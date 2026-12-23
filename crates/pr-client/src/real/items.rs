@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use pr_format::{Field, ItemBody, KnownKind, PasswordHistoryEntry, Uri, UriMatch};
-use pr_vault::Replica;
+use pr_vault::{ItemStatus, Replica};
 
 use super::{RealClient, internal, now_secs};
 use crate::*;
@@ -392,12 +392,33 @@ fn search_doc(s: &ItemSummary, b: &ItemBody) -> crate::search::SearchDoc {
     d
 }
 
+/// An item whose newest revision is sealed under a vault key this device
+/// does not have, and that has no change waiting here (ADR 0770): the last
+/// readable revision, or an empty body, named as damaged, and the device
+/// that wrote the unreadable one. It is shown, never left out.
+pub(super) fn sealed_away(r: &Replica, key: &[u8; 16]) -> Option<(ItemBody, DeviceId)> {
+    let item = r.item(key)?;
+    if r.current(key).is_some() || !matches!(item.status(), ItemStatus::Locked { .. }) {
+        return None;
+    }
+    let mut body = item.history().last().map_or_else(
+        || {
+            let at = item.since();
+            ItemBody::new("login".to_owned(), PSecret::from("Unreadable item"), at, at)
+        },
+        |(_, b)| b.clone(),
+    );
+    body.name = PSecret::from(format!("{} (damaged)", body.name.expose()).as_str());
+    Some((body, DeviceId::from_bytes(*item.author_device())))
+}
+
 pub(super) fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
     let key = id.to_bytes();
     let body = r
         .current(&key)
         .and_then(pr_vault::RecordContent::body)
         .cloned()
+        .or_else(|| sealed_away(r, &key).map(|(b, _)| b))
         .ok_or(ClientError::NotFound {
             what: NotFoundKind::Item,
         })?;
@@ -522,6 +543,12 @@ impl crate::Vault for RealClient {
                 .filter(|(s, b)| matches_view(s, b, &filter))
                 .map(|(s, _)| s)
                 .collect();
+            out.extend(r.items().keys().filter_map(|id| {
+                let (b, by) = sealed_away(r, id)?;
+                let mut s = summary(id, &b);
+                s.damaged_by = Some(by);
+                matches_view(&s, &b, &filter).then_some(s)
+            }));
             match filter.sort {
                 SortOrder::Name | SortOrder::LastUsed => {
                     out.sort_by_key(|s| s.name.to_lowercase());

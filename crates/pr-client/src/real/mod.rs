@@ -856,6 +856,7 @@ impl RealClient {
         let (mut cuts, mut chain_loads) = (reupload::Cuts::new(), 0u32);
         // Rounds of a re-upload in which the server's head did not move.
         let (mut server_at, mut stuck) = (None, 0u32);
+        let mut asked_for_keys = false;
         loop {
             let (api, vault_id, after, authors) = self.with_account(|a| {
                 let v = a.vaults.as_ref().ok_or(ClientError::Locked)?;
@@ -868,6 +869,20 @@ impl RealClient {
                 .await
                 .map_err(sync_err)?;
             let empty = page.commits.is_empty();
+            // A key was uploaded after this device had read the account
+            // vault: first the key, then what needs it, so that no item is
+            // unreadable in between, even if the connection ends here.
+            if personal && !asked_for_keys {
+                let missing = self.with_vaults(|v, _| {
+                    let mut records = page.records.iter();
+                    Ok(records.any(|r| v.personal_keys.key(r.epoch).is_none()))
+                })?;
+                if missing {
+                    asked_for_keys = true;
+                    Box::pin(self.pull_vault(false)).await?;
+                    self.with_vaults(|v, a| Self::load_personal_keys(v, &a.personal_vault_id))?;
+                }
+            }
             // Another process may have sent a commit since the last look.
             // It was on disk before it was sent, so whatever this page holds
             // of it is known now.
@@ -937,6 +952,13 @@ impl RealClient {
     async fn push_vault(&self, personal: bool) -> ClientResult<u32> {
         let mut pushed = 0u32;
         let mut retries = 0;
+        if personal {
+            // The push of the account vault before may have brought a key.
+            self.with_vaults(|v, a| {
+                let _ = Self::load_personal_keys(v, &a.personal_vault_id);
+                v.personal.reopen(&v.personal_keys).map_err(internal)
+            })?;
+        }
         loop {
             if !self.next_commit(personal)? {
                 return Ok(pushed);
@@ -1002,6 +1024,11 @@ impl RealClient {
             };
             let (r, k, _) = v.side(personal);
             let epoch = k.current_epoch().unwrap_or(EPOCH);
+            if epoch < a.chain.epoch() {
+                // The account has newer keys, and a removed device may know
+                // this one. The changes wait for the new key (ADR 0770).
+                return Ok(false);
+            }
             if let Some(f) = r.in_flight() {
                 if f.epoch() == epoch {
                     return Ok(true);
@@ -1076,23 +1103,34 @@ impl RealClient {
         })
     }
 
-    /// Reads the personal vault key from the account vault.
+    /// Reads the personal vault keys from the account vault: from what the
+    /// server has, never from a change that waits here, so nothing is opened
+    /// or sealed with a key another device may yet replace (ADR 0770). A key
+    /// this device has read once stays, and one that only an earlier
+    /// revision of the item holds is taken from there.
     fn load_personal_keys(v: &mut Vaults, personal_id: &Id16) -> ClientResult<()> {
-        for (_, body) in v.account.visible() {
-            let Some(vk) = vault_keys_of(body, personal_id) else {
-                continue;
-            };
-            let mut ring = Keyring::new();
-            for (epoch, key) in &vk.keys {
-                let Ok(e) = u32::try_from(*epoch) else {
-                    continue;
-                };
-                ring.insert(e, SymmetricKey::from_bytes(key.expose()));
+        let mut found = false;
+        for item in v.account.items().values().rev() {
+            // Oldest first: the current revision counts. Of two items it is
+            // the one with the smaller id (`spec/protocol.md` §6.1).
+            for vk in item
+                .history()
+                .filter_map(|(_, b)| vault_keys_of(b, personal_id))
+            {
+                found = true;
+                for (epoch, key) in &vk.keys {
+                    if let Ok(e) = u32::try_from(*epoch) {
+                        v.personal_keys
+                            .insert(e, SymmetricKey::from_bytes(key.expose()));
+                    }
+                }
             }
-            v.personal_keys = ring;
-            return Ok(());
         }
-        Err(internal("no vault-keys item for the personal vault"))
+        if found {
+            Ok(())
+        } else {
+            Err(internal("no vault-keys item for the personal vault"))
+        }
     }
 
     /// After the URK is known: opens the vaults and brings them up to date.
@@ -1764,6 +1802,7 @@ impl RealClient {
             self.flush(true).await?;
             return Err(chainstate::restoring());
         }
+        self.tend_vault_keys()?;
         let mut pushed = self.push_vault(false).await?;
         pushed += self.push_vault(true).await?;
         // Whatever a write above could not store: now, or the user hears.
@@ -2366,35 +2405,99 @@ mod key_order_tests {
         assert_eq!(c.push_vault(true).await, Ok(1));
         assert_eq!(pending(), Ok(0));
     }
-    /// ADR 0722, decision 5: a record this device cannot open is not
-    /// re-encrypted, whatever the count of visible items says. The rotation
-    /// must not end over it, or its key would be deleted.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_rotation_does_not_end_over_a_locked_record() {
-        let (_mock, net, c) = client().await;
-        // The account vault gets through, the personal vault does not.
-        net.allowed.store(1, SeqCst);
-        assert!(rotate(&c).await.is_err());
-        net.allowed.store(usize::MAX, SeqCst);
-        // The personal vault again, without the key of the old epoch.
+    fn epochs(c: &RealClient) -> Vec<u64> {
         c.with_vaults(|v, a| {
-            v.personal = Replica::new(a.device_id, *v.personal.state().vault_id());
-            v.personal_keys.remove(0);
+            let mut bodies = v.account.visible();
+            let keys = bodies.find_map(|(_, b)| vault_keys_of(b, &a.personal_vault_id));
+            Ok(keys.expect("the item").keys.into_keys().collect())
+        })
+        .expect("unlocked")
+    }
+
+    /// ADR 0770: no key leaves the account vault, and one that a program of
+    /// an older version has taken out at the end of its rotation comes back
+    /// with the next sync of a device that has read it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_personal_key_never_goes_away() {
+        let (_mock, _net, c) = client().await;
+        for n in 1..=2 {
+            rotate(&c).await.expect("rotated");
+            c.account().confirm_rotation_kit().await.expect("confirmed");
+            assert_eq!(epochs(&c), (0..=n).collect::<Vec<_>>());
+        }
+        c.with_vaults(|v, a| {
+            let mut bodies = v.account.visible();
+            let (id, mut keys) = bodies
+                .find_map(|(id, b)| Some((*id, vault_keys_of(b, &a.personal_vault_id)?)))
+                .expect("the item");
+            drop(bodies);
+            keys.keys.retain(|e, _| *e == 2);
+            let body = ItemBody::decode(&keys.encode().expect("encodes")).expect("decodes");
+            v.account.edit(&id, body).map_err(internal)
+        })
+        .expect("changed");
+        c.push_vault(false).await.expect("pushed");
+        assert_eq!(epochs(&c), [2]);
+        // As after a restart: only what the stored revisions tell.
+        c.with_vaults(|v, _| {
+            v.personal_keys = Keyring::new();
             Ok(())
         })
         .expect("unlocked");
-        c.pull_vault(true).await.expect("pull");
-        let locked = c.with_vaults(|v, _| {
-            let mut items = v.personal.items().values();
-            Ok(items.all(|i| matches!(i.status(), pr_vault::ItemStatus::Locked { epoch: 0 })))
-        });
-        assert_eq!(locked, Ok(true));
-        let end = c.account().confirm_rotation_kit().await;
-        assert!(
-            matches!(end, Err(ClientError::InvalidState { .. })),
-            "{end:?}"
-        );
-        let open = c.with_account(|a| Ok(a.chain.rotation().is_some()));
-        assert_eq!(open, Ok(true), "the rotation goes on");
+        c.sync().now().await.expect("sync");
+        assert_eq!(epochs(&c), [0, 1, 2]);
+    }
+
+    /// ADR 0770: a record under a key nobody has any more is shown as
+    /// damaged, with its last readable content, and does not keep a rotation
+    /// open for good. The old account vault key is not deleted over a record
+    /// of the account vault (ADR 0722, decision 5).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_record_under_an_unknown_key_is_shown() {
+        let (_mock, _net, c) = client().await;
+        let list = || async { c.vault().list(ListFilter::default()).await.expect("list") };
+        let id = list().await[0].id.clone();
+        c.with_vaults(|v, a| {
+            // Another program seals under a key it has not shared.
+            let mut other = v.personal.clone();
+            let body = other.visible().next().expect("item").1.clone();
+            let mut second = body.clone();
+            second.name = "New".into();
+            other.edit(&id.to_bytes(), body).map_err(internal)?;
+            other.create(second).map_err(internal)?;
+            let key = SymmetricKey::generate().map_err(internal)?;
+            let dev = a.device.clone().expect("device");
+            let author = Author {
+                account_id: *a.chain.account_id(),
+                device_id: dev.device_id,
+                chain_seq: a.chain.head_seq(),
+                key: &dev.sig,
+            };
+            let built = other
+                .prepare_commit(&author, &keyring(7, &key), 7, now_secs())
+                .map_err(internal)?
+                .expect("a commit");
+            v.personal
+                .commit_accepted(&built, &v.personal_keys)
+                .map_err(internal)
+        })
+        .expect("unlocked");
+        let mut names: Vec<_> = list().await;
+        names.sort_by(|a, b| a.name.cmp(&b.name));
+        assert!(names.iter().all(|i| i.damaged_by.is_some()));
+        let names: Vec<_> = names.into_iter().map(|i| i.name).collect();
+        assert_eq!(names, ["Mail (damaged)", "Unreadable item (damaged)"]);
+        let view = c.vault().get(id.clone()).await.expect("shown");
+        assert!(view.summary.damaged_by.is_some());
+        assert!(c.vault().set_favorite(id, true).await.is_err());
+
+        let left = |c: &RealClient| c.rotation_state_now().expect("state");
+        assert!(left(&c).is_none());
+        c.with_vaults(|v, _| {
+            let epoch_8 = rotation::count_below(v, 8);
+            assert_eq!(epoch_8, 1, "only the item with the vault keys");
+            Ok(())
+        })
+        .expect("unlocked");
     }
 }

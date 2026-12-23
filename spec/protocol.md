@@ -995,10 +995,27 @@ survive.
 2. Per vault: new `VK[epoch+1]` in the account vault; all items re-encrypted with new item
    keys as their next revision, in commits of at most 500 records. Records of both epochs
    may coexist meanwhile; clients hold both epoch keys.
-3. Chain entry `rotation_end`; then old epoch keys are deleted. Devices may be added
-   between steps 1 and 3.
+3. Chain entry `rotation_end`. Devices may be added between steps 1 and 3.
 Other devices fetch their grant on next sync. If the flow stops, any unlocked device of the
 account resumes it (the state is in the chain and the account vault).
+
+**Vault keys during and after a rotation (SCR-19, ADR 0770).**
+- The `keys` map of a `VaultKeysBody` only grows. No client removes an epoch or replaces the
+  key of one, also not after `rotation_end`: an upload sealed under an older key may arrive at
+  any later time. A client that finds an epoch missing that it has read before puts it back.
+- A client uses a key only once the account vault **as the server has it** contains it. If two
+  devices add a key for the same epoch, the first commit wins (§7.2: R wins).
+- A client that knows an `identity_rotate` with a newer epoch seals nothing new under an older
+  vault key; its changes wait until the key of that epoch is there.
+- The account vault's old key (derived from the old URK) is deleted on a device after
+  `rotation_end`, once every record of the account vault it has verified up to the server's
+  head is of the new epoch.
+- Records found below the account epoch after `rotation_end` are re-encrypted by any device.
+- Any active device may add the key of the open epoch: on its own if the signer of
+  `rotation_begin` is no longer active, else when the user resumes or confirms the rotation
+  there.
+- An item whose record needs a key the device does not have is shown as damaged, never left
+  out.
 
 **Write-ahead and idempotent retry (ADR 0121).** Before sending `PUT /v1/account/rekey` the
 client durably stores `URK_new`, `ASK_new`, the new identity keys and the exact request

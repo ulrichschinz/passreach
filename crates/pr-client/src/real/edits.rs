@@ -251,6 +251,7 @@ fn full_view(v: &mut Vaults, a: &AccountState, id: &ItemId) -> ClientResult<Item
     let (_, body) = get_body(&v.personal, id)?;
     let revision = v.forms.revision(&v.personal, &key, &body);
     let mut out = view(&key, revision, &body);
+    out.summary.damaged_by = super::items::sealed_away(&v.personal, &key).map(|(_, by)| by);
     if out.summary.has_conflict {
         out.conflicts = conflict_views(id, &body, &v.forms.salt, &device_names(a))?;
     }
