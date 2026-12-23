@@ -545,6 +545,8 @@ seclog-RecoveryCodeUsed = Signed in with the recovery code
 seclog-SecretRevealed = Secret revealed
 seclog-AttachmentOpened = Attachment opened
 seclog-EmergencyKitShown = Emergency kit shown
+# The entry's device wrote the unreadable data; this device repaired it.
+seclog-AccountDataRepaired = Repaired unreadable account data from
 
 confirm-access = Your master password, please
     .action = Confirm

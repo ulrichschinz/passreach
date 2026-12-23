@@ -17,7 +17,7 @@ import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { request, subscribe } from "../shared/channel";
 import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shared/core";
-import { rowText } from "../shared/damaged";
+import { neverRead, rowText } from "../shared/damaged";
 import type { ItemDetail, ShownItem } from "../shared/protocol";
 import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
 import { l10n } from "../app/boot";
@@ -692,6 +692,7 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
   if (editing) return <Editor detail={detail} {...(address === undefined ? {} : { address })} onClose={onCloseEditor} />;
   const item = detail.item;
   const s = item.summary;
+  const unread = neverRead(s);
   const copied = (v: string) => {
     void copyText(v).then((until) => {
       say(copiedText(t, until), "copied");
@@ -773,11 +774,11 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
       </header>
       {s.damagedBy === undefined ? null : (
         <p class="pr-note">
-          <Icon name="warning" size="sm" /> {t(s.name === "" ? "item-unreadable" : "item-damaged-by", { device: writer ?? t("vault-history-entry.unknown-device") })}
+          <Icon name="warning" size="sm" /> {t(unread ? "item-unreadable" : "item-damaged-by", { device: writer ?? t("vault-history-entry.unknown-device") })}
         </p>
       )}
       <div class="pr-actions">
-        {s.trashedAt === undefined ? (
+        {s.trashedAt === undefined && !unread ? (
           <Button
             variant="ruled"
             onClick={() => {
@@ -787,18 +788,20 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
             {t("vault-edit")}
           </Button>
         ) : null}
-        <Button
-          variant="quiet"
-          onClick={() => {
-            void request("vault.favorite", { id: s.id, favorite: !s.favorite }).then(() => {
-              setTick((x) => x + 1);
-              onChanged();
-            });
-          }}
-        >
-          {s.favorite ? t("vault-favorite-remove") : t("vault-favorite-add")}
-        </Button>
-        {s.trashedAt === undefined ? (
+        {unread ? null : (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              void request("vault.favorite", { id: s.id, favorite: !s.favorite }).then(() => {
+                setTick((x) => x + 1);
+                onChanged();
+              });
+            }}
+          >
+            {s.favorite ? t("vault-favorite-remove") : t("vault-favorite-add")}
+          </Button>
+        )}
+        {s.trashedAt === undefined && !unread ? (
           <>
             <Button variant="quiet" onClick={() => { void archive(); }}>
               {s.archived ? t("vault-archive-remove") : t("vault-archive-add")}
@@ -808,7 +811,11 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
             </Button>
           </>
         ) : null}
-        {s.trashedAt === undefined ? (
+        {unread ? (
+          <Button variant="ruled" tone="danger" onClick={() => { setConfirm("delete"); }}>
+            {t("vault-edit.delete-forever")}
+          </Button>
+        ) : s.trashedAt === undefined ? (
           <Button variant="quiet" tone="danger" onClick={() => { setConfirm("trash"); }}>
             {t("vault-edit.trash")}
           </Button>
@@ -937,7 +944,7 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
           <p class="pr-item__notes">{item.notes}</p>
         </>
       )}
-      {s.trashedAt !== undefined && item.attachments.length === 0 ? null : (
+      {(s.trashedAt !== undefined || unread) && item.attachments.length === 0 ? null : (
         <Attachments
           itemId={s.id}
           attachments={item.attachments}

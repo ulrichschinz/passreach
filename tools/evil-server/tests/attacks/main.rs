@@ -20,10 +20,12 @@
 
 mod chain;
 mod commits;
+mod damaged;
 mod encoding;
 mod envelopes;
 mod identity;
 mod local_copy;
+mod lost_answers;
 mod pairing;
 mod rogue;
 mod snapshot;

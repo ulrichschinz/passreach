@@ -15,7 +15,7 @@ use pr_format::{EnvelopeUpdateRequest, PwEnvelope};
 use pr_sync::{Api, Bootstrap, SyncError, fetch_bootstrap};
 
 use super::chainstate::{Boot, anchored, boot_of, untrusted, with_own_page};
-use super::enrol::{Token, append, arrived};
+use super::enrol::{Token, append, arrived, look_for, unsure};
 use super::{
     AccountState, RealClient, account_err, derive_password, internal, now_secs, parse_kit,
     password_err, persist, platform_name, sync_err,
@@ -25,20 +25,35 @@ use crate::*;
 /// How long "confirm again" holds (`Account::confirm_access`: 5 minutes).
 const CONFIRM_WINDOW_SECS: u64 = 300;
 
-/// The request for a new password envelope was sent and no answer came: the
-/// server may have taken it or not.
+/// The request for a new password envelope was sent and nothing says whether
+/// the server took it.
 fn outcome_unknown() -> ClientError {
     ClientError::InvalidState {
         reason: "no answer to the password change; it may have taken effect".to_owned(),
     }
 }
 
-/// `PUT /v1/account/envelope`. Without an answer the outcome is unknown.
-async fn put_envelope(api: &Api, req: &EnvelopeUpdateRequest) -> ClientResult<()> {
-    api.put_envelope(req).await.map(drop).map_err(|e| match e {
-        SyncError::Cancelled | SyncError::Offline | SyncError::Transport(_) => outcome_unknown(),
-        e => sync_err(e),
-    })
+/// `PUT /v1/account/envelope`, built on `base`. If it fails, the chain says
+/// whether the server took the entry all the same (`spec/api.md` §1.9). Only
+/// an answer of the server itself then counts as a refusal: behind the error
+/// of a proxy the request may still be under way.
+async fn put_envelope(
+    api: &Api,
+    base: &ChainState,
+    req: &EnvelopeUpdateRequest,
+) -> ClientResult<()> {
+    let e = match api.put_envelope(req).await {
+        Ok(_) => return Ok(()),
+        // Locked: nothing more can be asked.
+        Err(SyncError::Cancelled) => return Err(outcome_unknown()),
+        Err(e) if !unsure(&e) => return Err(sync_err(e)),
+        Err(e) => e,
+    };
+    match look_for(api, base, &req.entry).await {
+        Some(true) => Ok(()),
+        Some(false) if matches!(e, SyncError::Api { .. }) => Err(sync_err(e)),
+        _ => Err(outcome_unknown()),
+    }
 }
 
 /// Opens the recovery envelope of the server's answer with `code`. Only if
@@ -228,7 +243,7 @@ impl RealClient {
             })
             .await?;
         let generation = self.cut.generation();
-        match put_envelope(&api, &req).await {
+        match put_envelope(&api, &chain, &req).await {
             Ok(()) => self.take_own(next, Some(req.pw_envelope), &pages).await,
             // Look whether it took effect, unless a lock cut it.
             Err(e) if e == outcome_unknown() && self.cut.generation() == generation => {
@@ -484,7 +499,7 @@ impl RealClient {
             }
             None => Vec::new(),
         };
-        put_envelope(api, &req).await?;
+        put_envelope(api, &chain, &req).await?;
         self.with_account(|a| {
             a.key_envelope = key_envelope;
             a.device = Some(device);

@@ -44,6 +44,7 @@ mod extras;
 mod gate;
 mod items;
 mod local_seal;
+mod mend;
 mod outbox;
 mod pairing;
 mod passkeys;
@@ -1088,21 +1089,17 @@ impl RealClient {
     fn load_personal_keys(v: &mut Vaults, personal_id: &Id16) -> ClientResult<()> {
         // Of a damaged item the last readable revision: one unreadable record
         // must not close the vault.
-        for (_, body) in v.account.usable() {
-            let Some(vk) = vault_keys_of(body, personal_id) else {
+        let vk = mend::vault_keys(&v.account, personal_id)
+            .ok_or_else(|| internal("no vault-keys item for the personal vault"))?;
+        let mut ring = Keyring::new();
+        for (epoch, key) in &vk.keys {
+            let Ok(e) = u32::try_from(*epoch) else {
                 continue;
             };
-            let mut ring = Keyring::new();
-            for (epoch, key) in &vk.keys {
-                let Ok(e) = u32::try_from(*epoch) else {
-                    continue;
-                };
-                ring.insert(e, SymmetricKey::from_bytes(key.expose()));
-            }
-            v.personal_keys = ring;
-            return Ok(());
+            ring.insert(e, SymmetricKey::from_bytes(key.expose()));
         }
-        Err(internal("no vault-keys item for the personal vault"))
+        v.personal_keys = ring;
+        Ok(())
     }
 
     /// After the URK is known: opens the vaults and brings them up to date.
@@ -1689,6 +1686,14 @@ impl RealClient {
         self.sync_in_gate().await
     }
 
+    /// [`Self::sync_impl`] for the user: "synced" is never the answer while
+    /// changes are left behind that no later sync would send either.
+    async fn sync_told(&self) -> ClientResult<SyncReport> {
+        let report = self.sync_impl().await?;
+        self.none_left_behind()?;
+        Ok(report)
+    }
+
     /// [`Self::sync_impl`] for a caller that already holds the gate.
     async fn sync_in_gate(&self) -> ClientResult<SyncReport> {
         let r = self.sync_retry().await;
@@ -1713,7 +1718,7 @@ impl RealClient {
             self.sync_impl().await?;
         }
         match api.wait_change().await {
-            Ok(Some(_)) => self.sync_impl().await.map(Some),
+            Ok(Some(_)) => self.sync_told().await.map(Some),
             Ok(None) => Ok(None),
             Err(e) => {
                 let r = Err(sync_err(e));
@@ -1755,6 +1760,7 @@ impl RealClient {
         // (R-02, `spec/protocol.md` §8.2).
         self.adopt_rotation().await?;
         let (mut pulled, _) = self.pull_vault(false).await?;
+        self.mend_account_vault().await?;
         let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
         self.with_vaults(|v, _| {
             Self::load_personal_keys(v, &pid)?;
@@ -1765,6 +1771,7 @@ impl RealClient {
         })?;
         let (p, split) = self.pull_vault(true).await?;
         pulled += p;
+        self.with_vaults(|v, a| Ok(v.personal.damage_above(a.chain.epoch())))?;
         let new_conflicts = self.with_vaults(|v, _| {
             let now = edits::open_conflicts(&v.personal);
             let new = now
@@ -1956,7 +1963,7 @@ impl Onboarding for RealClient {
 
 impl SyncApi for RealClient {
     fn now(&self) -> ApiFuture<'_, SyncReport> {
-        Box::pin(self.sync_impl())
+        Box::pin(self.sync_told())
     }
 
     fn state(&self) -> ApiFuture<'_, SyncState> {
@@ -2290,7 +2297,7 @@ mod key_order_tests {
     }
 
     /// Notes the commit uploads and lets only so many more through.
-    struct Net {
+    pub(super) struct Net {
         inner: pr_sync::native::HyperHttp,
         allowed: AtomicUsize,
         uploads: Mutex<Vec<String>>,
@@ -2317,17 +2324,17 @@ mod key_order_tests {
         }
     }
 
-    fn pw() -> AccessProof {
+    pub(super) fn pw() -> AccessProof {
         AccessProof::Password(SecretString::from(PW))
     }
 
-    async fn rotate(c: &RealClient) -> ClientResult<RotationProgress> {
+    pub(super) async fn rotate(c: &RealClient) -> ClientResult<RotationProgress> {
         let stay = c.devices().stay_preview(None).await?.suggested();
         c.account().rotate_keys(stay, pw()).await
     }
 
     /// A client with one uploaded item.
-    async fn client() -> (MockServer, Arc<Net>, RealClient) {
+    pub(super) async fn client() -> (MockServer, Arc<Net>, RealClient) {
         let key = pr_crypto::SigningKey::generate().expect("key");
         let public = key.verifying_key().as_bytes().to_vec();
         let mock = MockServer::start(Config {

@@ -3,7 +3,7 @@
 
 //! Attacks on the commit chains and the records of the vaults.
 
-use pr_client::{AccessProof, Client, DeviceId, StayChoice, TrustState, WasUnlocked};
+use pr_client::{AccessProof, Client, ClientResult, DeviceId, StayChoice, TrustState, WasUnlocked};
 use pr_evil_server::attacks;
 use pr_format::{CommitsResponse, Embedded, Signature, Signed, VaultHead};
 use pr_vault::{BuiltCommit, Untrusted, VerifyError};
@@ -90,18 +90,20 @@ async fn serve(w: &World, r: &Rogue, built: &[&BuiltCommit], want: Untrusted) {
 
 /// The victim revokes the rogue ("revoke only").
 pub async fn revoke(w: &World, r: &Rogue) {
+    throw_out(w, r, WasUnlocked::No).await.unwrap();
+}
+
+/// The victim removes the rogue, with new keys unless it was locked.
+pub async fn throw_out(w: &World, r: &Rogue, was: WasUnlocked) -> ClientResult<()> {
     let id = DeviceId::from_bytes(r.device.device_id);
     let devices = w.victim.client.devices();
-    let preview = devices.stay_preview(Some(id.clone())).await.unwrap();
+    let preview = devices.stay_preview(Some(id.clone())).await?;
     let stay = StayChoice {
         head_seq: preview.head_seq,
         remaining: preview.devices.into_iter().map(|d| d.device.id).collect(),
     };
     let proof = AccessProof::Password(PW.into());
-    devices
-        .revoke(id, WasUnlocked::No, stay, proof)
-        .await
-        .unwrap();
+    devices.revoke(id, was, stay, proof).await.map(drop)
 }
 
 /// Two commits with the same counter, both validly signed by a colluding
@@ -383,4 +385,31 @@ async fn attachment_altered() {
     w.attack("blob-error-unsigned");
     Refusal::Identity.check(vault.attachment(item, id).await);
     assert!(w.evil.fired() > 0);
+}
+
+/// The stored content of an attachment comes without a signature, so its
+/// length has a limit of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn endless_attachment() {
+    const FLOOD: u64 = 256 * 1024 * 1024;
+    let w = World::new().await;
+    let vault = w.victim.client.vault();
+    let list = vault.list(pr_client::ListFilter::default()).await.unwrap();
+    let item = list[0].id.clone();
+    let file = pr_client::SecretBytes::from(b"scan of a passport".to_vec());
+    let added = vault.add_attachment(item.clone(), "scan.txt", file).await;
+    let id = added.unwrap().id;
+    w.evil.attack(attacks::after(|req, r, _| {
+        let mut r = r.clone();
+        r.flood = FLOOD;
+        req.is("GET", "/v1/blobs/", "").then_some(r)
+    }));
+    let r = vault.attachment(item.clone(), id.clone()).await;
+    assert!(w.evil.fired() > 0);
+    assert!(r.is_err());
+    let taken = w.evil.flooded();
+    assert!(taken < FLOOD / 4, "the client took {taken} bytes");
+    w.evil.honest();
+    let genuine = vault.attachment(item, id).await.unwrap();
+    assert_eq!(genuine.expose(), b"scan of a passport");
 }

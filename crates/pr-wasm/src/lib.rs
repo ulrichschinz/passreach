@@ -225,6 +225,12 @@ impl WasmClient {
         Ok(())
     }
 
+    /// Fake switch: adds an item of which no version can be read.
+    #[wasm_bindgen(js_name = fakeAddUnreadable)]
+    pub fn fake_add_unreadable(&self) {
+        self.fake.seed(pr_client::fake::Scenario::Unreadable);
+    }
+
     /// Fake switch: the connection (`Connection`).
     #[wasm_bindgen(js_name = fakeSetConnection)]
     pub fn fake_set_connection(

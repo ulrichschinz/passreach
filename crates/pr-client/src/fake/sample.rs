@@ -709,6 +709,23 @@ pub(crate) fn seed(s: &mut crate::fake::State, scenario: crate::fake::Scenario) 
                 }
             }
         }
+        Scenario::Unreadable => {
+            let id = ItemId::from_bytes(s.rng.bytes());
+            let r = ItemRecord {
+                id: id.clone(),
+                data: ItemData {
+                    created_at: now,
+                    modified_at: now,
+                    ..ItemData::default()
+                },
+                revisions: Vec::new(),
+                pending: false,
+                damaged_by: Some(other),
+                last_used: None,
+            };
+            s.items.insert(id.clone(), r);
+            s.items_changed(vec![id]);
+        }
         Scenario::TrashNearlyExpired => {
             if let Some(r) = find(s, "Atlas").and_then(|id| s.items.get_mut(&id)) {
                 r.data.trashed_at = Some(now - 30 * DAY + 3600);

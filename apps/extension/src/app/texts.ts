@@ -238,6 +238,7 @@ export const APP_IDS = [
   "seclog-SecretRevealed",
   "seclog-AttachmentOpened",
   "seclog-EmergencyKitShown",
+  "seclog-AccountDataRepaired",
   "settings-search",
   "settings-seconds",
   "settings-security",

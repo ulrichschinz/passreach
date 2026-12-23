@@ -92,6 +92,18 @@ async fn recovery_envelope_altered() {
     recovery_is_refused(&w, code).await;
 }
 
+/// The recovery login needs the other two envelopes as well: for the
+/// parameters of the new password and for the kit.
+#[tokio::test(flavor = "multi_thread")]
+async fn other_envelopes_altered_at_the_recovery_login() {
+    let w = World::new().await;
+    let code = w.recovery_code().await;
+    for name in ["pw-envelope-altered", "key-envelope-altered"] {
+        w.attack(name);
+        recovery_is_refused(&w, code.clone()).await;
+    }
+}
+
 /// The envelope of a replaced or removed code is still well-formed and opens
 /// with that code: only the hash in the chain says that it no longer counts.
 #[tokio::test(flavor = "multi_thread")]

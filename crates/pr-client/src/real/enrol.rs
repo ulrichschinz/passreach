@@ -50,7 +50,7 @@ impl Token<'_> {
 
 /// Whether the server may have stored an entry although the append failed.
 /// The `401` is the spent enrolment token of an append that worked.
-fn unsure(e: &SyncError) -> bool {
+pub(super) fn unsure(e: &SyncError) -> bool {
     match e {
         SyncError::Api { status, .. } => matches!(status, 401 | 408 | 409 | 429 | 500..),
         SyncError::Cancelled | SyncError::Encode(_) | SyncError::NoSession => false,
@@ -70,6 +70,17 @@ fn holds(chain: &ChainState, e: &SignedChainEntry) -> bool {
 /// The server's chain after `base`, which it must continue.
 async fn chain_after(api: &Api, base: &ChainState) -> Result<pr_sync::Bootstrap, SyncError> {
     pr_sync::fetch_bootstrap(api, base.account_id(), base.genesis_hash(), Some(base)).await
+}
+
+/// Whether the server's chain holds `entry`, built on `base`; `None` if it
+/// does not tell.
+pub(super) async fn look_for(
+    api: &Api,
+    base: &ChainState,
+    entry: &SignedChainEntry,
+) -> Option<bool> {
+    let found = chain_after(api, base).await.ok()?;
+    Some(holds(&found.chain, entry))
 }
 
 /// `POST /v1/account/chain` with `entry`, built on `base`. Success also if
@@ -92,8 +103,8 @@ pub(super) async fn arrived(
     r: Result<(), SyncError>,
 ) -> Result<(), SyncError> {
     match r {
-        Err(e) if unsure(&e) => match chain_after(api, base).await {
-            Ok(b) if holds(&b.chain, entry) => Ok(()),
+        Err(e) if unsure(&e) => match look_for(api, base, entry).await {
+            Some(true) => Ok(()),
             _ => Err(e),
         },
         r => r,

@@ -391,6 +391,109 @@ fn damaged_records_mark_only_the_item_and_can_be_restored() {
     );
 }
 
+/// `d` writes a record over the item that no other device can open.
+fn write_badly(fx: &Fixture, server: &mut Server, d: &mut Device, now: u64) {
+    let (id, mut body) = d.replica.items().iter().next().map_or_else(
+        || panic!("no item"),
+        |(id, i)| (*id, i.history().last().unwrap().1.clone()),
+    );
+    // Before the pull: a change here goes over a deletion there.
+    body.name = text(&format!("Written at {now}"));
+    d.replica.edit(&id, body).unwrap();
+    d.pull(fx, server);
+    let mut bad = Keyring::new();
+    bad.insert(d.epoch, SymmetricKey::from_bytes(&[0xee; 32]));
+    let good = std::mem::replace(&mut d.keys, bad);
+    d.sync(fx, server, now);
+    d.keys = good;
+}
+
+/// The repair of a damaged record holds nothing new: a revision another
+/// device wrote meanwhile wins as a whole, without a conflict.
+#[test]
+fn a_repair_gives_way_to_a_newer_revision() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    write_badly(&fx, &mut server, &mut b, T0 + 1);
+    a.pull(&fx, &server);
+    a.replica.restore_damaged(&id).unwrap();
+    assert_eq!(
+        a.replica.restore_damaged(&id),
+        Err(ReplicaError::NotEditable),
+        "queued already"
+    );
+    let newer = login("Newer", "pw-2", T0 + 2);
+    b.replica.edit(&id, newer).unwrap();
+    b.sync(&fx, &mut server, T0 + 2);
+    a.sync(&fx, &mut server, T0 + 3);
+    let body = a.body(&id).unwrap();
+    assert_eq!(body.name.expose(), "Newer");
+    assert!(body.conflicts.is_none());
+}
+
+/// A rotation re-encrypts what is readable of a damaged item.
+#[test]
+fn a_damaged_item_is_resealed() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    write_badly(&fx, &mut server, &mut b, T0 + 1);
+    a.pull(&fx, &server);
+    a.keys.insert(1, vault_key(1));
+    a.epoch = 1;
+    assert_eq!(a.replica.queue_reseal(1), 1);
+    a.sync(&fx, &mut server, T0 + 2);
+    assert_eq!(a.body(&id).unwrap().name.expose(), "Mail");
+    assert_eq!(a.replica.item(&id).unwrap().record().epoch, 1);
+}
+
+/// What was deleted before the unreadable record stays deleted: its old
+/// content is not offered again.
+#[test]
+fn damage_does_not_bring_a_deleted_item_back() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    a.replica.delete(&id).unwrap();
+    a.sync(&fx, &mut server, T0 + 1);
+    write_badly(&fx, &mut server, &mut b, T0 + 2);
+    a.pull(&fx, &server);
+    assert_eq!(a.replica.unreadable_by(&id), Some(&device(1)));
+    assert_eq!(a.replica.usable_body(&id), None);
+    assert_eq!(a.replica.usable().count(), 0);
+    assert_eq!(
+        a.replica.restore_damaged(&id),
+        Err(ReplicaError::NotEditable)
+    );
+    a.keys.insert(1, vault_key(1));
+    assert_eq!(a.replica.queue_reseal(1), 0);
+    // A second unreadable record changes nothing about that.
+    write_badly(&fx, &mut server, &mut b, T0 + 3);
+    a.pull(&fx, &server);
+    assert_eq!(a.replica.usable_body(&id), None);
+}
+
+/// A record under an epoch the account does not have waits for no key.
+#[test]
+fn an_impossible_epoch_is_damage() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    b.keys.insert(7, vault_key(7));
+    b.epoch = 7;
+    b.replica.edit(&id, login("Later", "pw", T0 + 1)).unwrap();
+    b.sync(&fx, &mut server, T0 + 1);
+    a.replica.edit(&id, login("Mine", "pw", T0 + 1)).unwrap();
+    a.pull(&fx, &server);
+    assert_eq!(a.replica.held_back(), 1, "waits for the key of epoch 7");
+    assert_eq!(a.replica.damage_above(7), 0);
+    assert_eq!(a.replica.damage_above(6), 1);
+    assert_eq!(a.replica.held_back(), 0);
+    a.sync(&fx, &mut server, T0 + 2);
+    assert_eq!(a.body(&id).unwrap().name.expose(), "Mine");
+}
+
 #[test]
 fn a_local_change_replaces_a_damaged_remote_revision() {
     let (fx, mut server, mut a, mut b) = setup();

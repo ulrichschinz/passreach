@@ -526,6 +526,8 @@ export interface Api {
   "save.edit": [{ id: string; username: string | null }, null];
   "demo.reset": [{ scenario: DemoScenario; extraItems: number }, Status];
   "demo.trust": [{ trust: TrustState }, Status];
+  /** Demo switch: adds an item of which no version can be read. */
+  "demo.unreadable": [Record<string, never>, null];
   "demo.connection": [{ connection: Connection }, Status];
   "demo.page": [{ url: string | null }, null];
   /** Demo switch: a login submitted on `url`, as E-05's content script will report it. */
@@ -1013,6 +1015,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "demo.trust": { parse: struct("trust"), from: ["vault"] },
+  "demo.unreadable": { parse: none, from: ["vault"] },
   "demo.connection": {
     parse: fields(["connection"], (r) => {
       const c = oneOf(r["connection"], ["online", "offline", "syncing"] as const);

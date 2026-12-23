@@ -978,6 +978,7 @@ pub fn event_label(k: pr_client::SecurityEventKind) -> &'static str {
         K::SecretRevealed => "Secret revealed",
         K::AttachmentOpened => "Attachment opened",
         K::EmergencyKitShown => "Emergency kit shown",
+        K::AccountDataRepaired => "Repaired account data written by",
     }
 }
 

@@ -904,6 +904,8 @@ Moves the item to the trash:
 With `--forever` it asks `Delete "Mail" for good? [y/N]` and deletes the
 item for good (also an item already in the trash); `--yes` skips the
 question. `passreach restore <item>` brings it back (see "More item commands").
+An item that `ls` shows as `(damaged)` without a name has no version this
+device can read. It cannot go to the trash; `rm <id> --forever` deletes it.
 
 ### attach (alias: attachment)
 
@@ -1121,7 +1123,7 @@ Print it and delete the file.
 | `recovery-code [status]` | Says whether a recovery code is set (`--json`: `{"recovery_code": true}`). |
 | `recovery-code create` | After the master password, creates a recovery code and shows it **once**. Write it down and keep it apart from the emergency kit. |
 | `recovery-code remove` | After the master password, removes the recovery code. |
-| `log` (alias `security-log`) | The security log, newest first: devices added and revoked, master password changed, recovery code created, used or removed, keys rotated (these come from the verified account chain, so every device shows the same), and on this device emergency kit shown, secrets revealed and attachments opened. Each line shows the time (UTC), the event and the device by name; `--limit N` shows the newest N, `--json` adds `kind`, `label`, `time`, `device_id`, `device_name`, `item_id`. |
+| `log` (alias `security-log`) | The security log, newest first: devices added and revoked, master password changed, recovery code created, used or removed, keys rotated (these come from the verified account chain, so every device shows the same), and on this device emergency kit shown, secrets revealed, attachments opened and unreadable account data repaired (with the device that wrote it). Each line shows the time (UTC), the event and the device by name; `--limit N` shows the newest N, `--json` adds `kind`, `label`, `time`, `device_id`, `device_name`, `item_id`. |
 | `conflicts [--show]` | Items changed in two places: each conflict with its number, the value the item has now, the other value, its device and time. Hidden values only with `--show`. `--json` gives `number`, `label`, `current`, `other`, `device_name` and `time`. |
 | `conflicts resolve <item> [--number N] --keep\|--use-other` | Resolves every conflict of the item, or only number `N`: `--keep` keeps the values the item has now, `--use-other` takes the other ones (a replaced password goes to the password history) and prints each visible value it replaced. If one value has several other values, `--use-other` needs `--number`. |
 | `doctor [<server-url>]` | Checks the connection to a server step by step and prints each step: name, connection, secure connection, server identity (against the fingerprint your account trusts; for a server no account uses, only that it signs its answers consistently), sign-in (when unlocked) and the local vault copy (when unlocked). Then this device: local store, changes not yet synced, conflicts. Every failed step has a `fix:` line; the exit status is non-zero if a step fails. The clock is not checked (the protocol carries no server time). Without a URL it uses the account's server, else `config server`. `--json` gives `steps` (`step`, `outcome` `ok`/`failed`/`skipped`/`not_checked`, `error`, `remedy`) and `problems`. |

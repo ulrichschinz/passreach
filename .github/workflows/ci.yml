@@ -114,6 +114,8 @@ jobs:
       # Release build without the fake; fails if fake markers are found.
       - run: just wasm
       - run: just wasm-smoke
+      # The browser transport cuts an endless answer off.
+      - run: just wasm-real-endless
       # The browser targets use the extension's pinned Playwright (ADR 0010).
       - run: just ext-install
       - name: Install the system libraries headless Chromium and Firefox need

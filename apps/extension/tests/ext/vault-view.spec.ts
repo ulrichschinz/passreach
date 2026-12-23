@@ -171,3 +171,30 @@ test("a damaged item is marked in the list and in its detail", async ({ driver: 
   expect(shown.note).toMatch(/Damaged|Beschädigt/);
   expect(shown.note).not.toMatch(/unknown device|unbekanntes Gerät/);
 });
+
+test("an item nobody can read offers to be deleted for good, and nothing else", async ({ driver: d }) => {
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  await send(d, "demo.unreadable", {});
+  const unread = async () => ((await listOf(d, "all")) as (Summary & { damagedBy?: string | null })[]).filter((x) => x.name === "" && typeof x.damagedBy === "string");
+  const [item] = await unread();
+  expect(item).toBeDefined();
+  await d.open(`vault.html#item=${item?.id ?? ""}`);
+  const shown = await d.evaluate(async () => {
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 50));
+    };
+    await until(() => document.querySelector(".pr-item .pr-actions button") !== null);
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>(".pr-item .pr-actions button")];
+    const texts = buttons.map((b) => b.innerText);
+    buttons[0]?.click();
+    await until(() => document.querySelector("dialog[open] button") !== null);
+    document.querySelector<HTMLButtonElement>("dialog[open] .pr-button--danger, dialog[open] [data-tone=danger]")?.click();
+    await until(() => document.querySelector(".pr-item") === null);
+    return { texts, open: document.querySelector(".pr-item") !== null };
+  }, null);
+  expect(shown.texts).toHaveLength(1);
+  expect(shown.texts[0]).toMatch(/Delete for good|Endgültig löschen/i);
+  expect(shown.open).toBe(false);
+  expect(await unread()).toHaveLength(0);
+});
