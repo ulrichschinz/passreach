@@ -325,7 +325,7 @@ test("a password changed on another device is shown until the new one is entered
     expect((await send(d, "app.concerns", {})).value).toEqual({ passwordBy: null });
 
     // New keys may bring another password as well (ADR 0808): the next unlock tells.
-    w.cli("first", ["rotate", "--yes"], `${next}\n`);
+    w.cli("first", ["rotate", "--yes"], `${next}\n`, next);
     expect((await send(d, "sync.now", {})).ok).toBe(true);
     await d.open("vault.html");
     await waitFor(d, () => document.querySelector('[data-concern="password"]') !== null, null, 30_000);
