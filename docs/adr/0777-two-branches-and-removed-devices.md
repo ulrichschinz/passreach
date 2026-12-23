@@ -1,6 +1,6 @@
 # 0777 — Two branches of an account and removed devices
 
-- Status: accepted
+- Status: accepted; decision 1 changed by ADR 0796, decision 2 by ADR 0797
 - Date: 2026-12-23
 - Work package: client, server, `spec/protocol.md` §6.9 (SCR-20)
 

@@ -7,14 +7,14 @@
 //!
 //! - [`RealClient::cuts_off`]: a chain that would make this device refuse
 //!   its own stored commits is not taken over.
-//! - [`RealClient::holds_more`]: a removed device that has something of its
-//!   own stays readable.
+//! - [`RealClient::holds_more`]: a removed device that may have something of
+//!   its own stays readable ([`nothing_left_behind`], ADR 0796).
 //! - [`RealClient::follow_branch`]: another process that shares the store
 //!   has joined the other branch. What this one holds in memory belongs to
 //!   the old one and never reaches the disk as it is.
 
 use pr_account::{ChainState, DeviceRecord};
-use pr_format::{CommitsResponse, Id16, Wire};
+use pr_format::{CommitsResponse, Id16, VaultHead, Wire};
 use pr_vault::{OutboxEntry, Replica, commit_hash};
 
 use super::{RealClient, Vaults, chainstate, internal, keys, mend, outbox};
@@ -61,11 +61,22 @@ pub(super) fn lay_on(new: &mut Replica, old: &Replica, has: impl Fn(&Id16, u64) 
     let _ = new.absorb(entries, flight);
 }
 
+/// The one rule for a device that was removed (ADR 0796): it closes only if
+/// `gone`, its record in the server's chain, proves that the others have
+/// everything it holds. That is so if the removal names exactly its own vault
+/// heads (`heads`). A higher counter there proves nothing: after a restore the
+/// vaults may have gone on without the commits of this device, and it cannot
+/// ask any more.
+fn nothing_left_behind(gone: &DeviceRecord, heads: &[(Id16, VaultHead)]) -> bool {
+    gone.cutoff()
+        .is_some_and(|cut| heads.iter().all(|(vault, h)| cut.0.get(vault) == Some(h)))
+}
+
 impl RealClient {
     /// Whether `next`, which continues `local`, ends the signing power of a
     /// device before commits of it that this device has verified and stored.
     /// Only a server that lost those commits can have such a chain. For the
-    /// removal of this device itself every commit counts that lies after it.
+    /// removal of this device itself see [`nothing_left_behind`].
     pub(super) async fn cuts_off(
         &self,
         local: &ChainState,
@@ -82,56 +93,64 @@ impl RealClient {
         if ended.is_empty() {
             return Ok(false);
         }
+        let mut heads: Vec<(Id16, VaultHead)> = Vec::new();
         for vault in [local.account_vault_id(), local.personal_vault_id()] {
+            let mut last: Option<VaultHead> = None;
             for bytes in storage.load_pages(vault).await? {
                 let Ok(page) = CommitsResponse::decode(&bytes) else {
                     continue;
                 };
                 for signed in &page.commits {
                     let c = signed.content.value();
+                    let hash = commit_hash(signed);
                     let beyond = ended.iter().any(|d| {
-                        let id = &d.cert.device_id;
-                        let concerned = *id == c.author_device_id || id == own;
+                        let author = d.cert.device_id == c.author_device_id;
                         match d.cutoff().and_then(|h| h.0.get(vault)) {
-                            None => concerned,
-                            Some(h) if h.counter == c.counter => {
-                                h.commit_hash != commit_hash(signed)
-                            }
-                            Some(h) => concerned && c.counter > h.counter,
+                            None => author,
+                            Some(h) if h.counter == c.counter => h.commit_hash != hash,
+                            Some(h) => author && c.counter > h.counter,
                         }
                     });
                     if beyond {
                         return Ok(true);
                     }
+                    if last.as_ref().is_none_or(|h| h.counter < c.counter) {
+                        last = Some(VaultHead {
+                            counter: c.counter,
+                            commit_hash: hash,
+                        });
+                    }
                 }
             }
+            heads.extend(last.map(|h| (*vault, h)));
         }
-        Ok(false)
+        let gone = ended.iter().find(|d| d.cert.device_id == *own);
+        Ok(gone.is_some_and(|d| !nothing_left_behind(d, &heads)))
     }
 
-    /// The server says that this device was removed: whether it has
-    /// something the server does not, or cannot tell.
+    /// The server says that this device was removed: whether it may hold
+    /// something the server does not.
     pub(super) async fn holds_more(&self) -> bool {
-        let Ok((api, own, id, pending)) = self.with_vaults(|v, a| {
-            Ok((
-                a.api.clone(),
-                a.chain.clone(),
-                a.device_id,
-                v.account.pending_count() + v.personal.pending_count(),
-            ))
+        let Ok((api, own, id, heads)) = self.with_vaults(|v, a| {
+            let mut heads = Some(Vec::new());
+            for personal in [false, true] {
+                let (r, _, d) = v.side(personal);
+                let known = d.known_head(r).filter(|_| r.pending_count() == 0);
+                match (known, &mut heads) {
+                    (Some(h), Some(all)) => all.extend(h.map(|h| (*r.state().vault_id(), h))),
+                    _ => heads = None,
+                }
+            }
+            Ok((a.api.clone(), a.chain.head(), a.device_id, heads))
         }) else {
             return false;
         };
-        if pending > 0 {
+        let (Some(heads), Ok((server, ..))) = (heads, self.server_chain(&api).await) else {
             return true;
-        }
-        match self.server_chain(&api).await {
-            Ok((server, ..)) => {
-                server.require_at_least(&own.head()).is_err()
-                    || self.cuts_off(&own, &server, &id).await.unwrap_or(true)
-            }
-            Err(_) => true,
-        }
+        };
+        let gone = server.device(&id);
+        server.require_at_least(&own).is_err()
+            || gone.is_none_or(|d| !nothing_left_behind(d, &heads))
     }
 
     /// Takes over the branch another process has joined, if it did.

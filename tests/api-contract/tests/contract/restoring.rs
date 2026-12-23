@@ -276,3 +276,123 @@ async fn the_phase_ends_only_without_the_devices_a_person_names() {
     assert!(!reconcile(&third, &own).await);
     acc.personal.push_new_items(&third, 1, 2).await;
 }
+
+/// Commits a lost removal names, one of them by a device that was added after
+/// the backup: they are kept until the entries come, and both count from the
+/// same moment on (protocol.md §6.9, ADR 0797).
+#[tokio::test]
+async fn a_lost_removal_comes_back_together_with_the_commits_it_names() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, first) = Account::create(&env).await;
+    let me = acc.device;
+    let d2 = acc.add_device(&first).await;
+    let backup = env.backup().await;
+    let before = acc.clone();
+    let d3 = acc.add_device(&first).await;
+    acc.personal.push_new_items(&first, 1, 1).await;
+    (acc.personal.device, acc.personal.chain_seq) = (d3, 2);
+    acc.personal.push_new_items(&first, 1, 2).await;
+    acc.personal.push_new_items(&first, 1, 3).await;
+    let removal = acc.entry(
+        "device_revoke",
+        Value::map([(1, b(&d2)), (2, acc.vault_heads())]),
+        Some(&me),
+    );
+    let lost = Value::map([(1, Value::Array(vec![acc.chain[2].clone(), removal]))]);
+    let path = "/v1/account/restore";
+    let head = async || {
+        let v = first.get("/v1/account").await.ok("AccountResponse");
+        let vaults = v.get(3).and_then(Value::as_array).unwrap();
+        let personal = vaults[1].get(3).cloned().unwrap();
+        (v.get(2).and_then(|h| h.at(0)?.as_uint()), personal)
+    };
+
+    // With a session, and with the token of a kit login.
+    for enrolls in [false, true] {
+        env.restore(backup).await;
+        let client = if enrolls {
+            let kit = Value::map([(1, b(&acc.id)), (2, b(&acc.k_auth))]);
+            let r = env
+                .client()
+                .post_v("/v1/auth/emergency-kit", &kit)
+                .await
+                .ok("AuthEmergencyKitResponse");
+            let token = r.get(1).and_then(Value::as_bytes).unwrap().to_vec();
+            env.client().with_token(&token)
+        } else {
+            env.client().with_token(&login(&env, &me).await)
+        };
+        env.client().post_v(path, &lost).await.err("HeadsStale");
+        // Commit 2 follows nothing yet.
+        upload(&client, &acc, 2).await.err("HeadMoved");
+        if enrolls {
+            upload(&client, &acc, 1).await.err("Restoring");
+            // What is here already says where to go on.
+            let v = upload(&client, &acc, 0).await.ok("CommitPushResponse");
+            assert_eq!(v.get(1), Some(&personal_at(&acc, 0)));
+        } else {
+            upload(&client, &acc, 1).await.ok("CommitPushResponse");
+        }
+        upload(&client, &acc, 2).await.err("Restoring");
+        // The entries before the last commit is here, and that one twice.
+        env.client().post_v(path, &lost).await.err("HeadsStale");
+        upload(&client, &acc, 3).await.err("Restoring");
+        upload(&client, &acc, 3).await.err("Restoring");
+        let there = if enrolls { 0 } else { 1 };
+        assert_eq!(head().await, (Some(1), personal_at(&acc, there)));
+        client.post_v(path, &lost).await.ok("ChainAppendResponse");
+        assert_eq!(head().await, (Some(3), personal_at(&acc, 3)));
+    }
+
+    // Kept commits do not outlive a restart or an hour, and none stands in the
+    // way of what another device writes.
+    env.restore(backup).await;
+    let client = env.client().with_token(&login(&env, &me).await);
+    upload(&client, &acc, 1).await.ok("CommitPushResponse");
+    upload(&client, &acc, 2).await.err("Restoring");
+    let mut other = before.personal.clone();
+    other.apply(
+        acc.personal.commits[1].clone(),
+        acc.personal.records[1].clone(),
+    );
+    other.push_new_items(&client, 1, 9).await;
+    upload(&client, &acc, 3).await.err("HeadMoved");
+    env.client().post_v(path, &lost).await.err("HeadsStale");
+}
+
+/// A kept commit that the entries do not make valid brings nothing back.
+#[tokio::test]
+async fn a_kept_commit_is_checked_before_it_counts() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, _) = Account::create(&env).await;
+    let me = acc.device;
+    let client = env.client().with_token(&login(&env, &me).await);
+    let d2 = acc.add_device(&client).await;
+    // By a device nobody has added, after an entry the server lacks.
+    let mut ahead = acc.clone();
+    ahead.chain.push(ahead.entry(
+        "device_add",
+        crate::fixtures::cert(&[8; 16], "x"),
+        Some(&me),
+    ));
+    ahead.personal.device = [9; 16];
+    ahead.personal.chain_seq = 2;
+    let r = crate::fixtures::record(&ahead.personal.id, &[5; 16], 1, None, 0, 1);
+    let c = ahead.personal.next(std::slice::from_ref(&r), &[]);
+    ahead.personal.apply(c, vec![r]);
+    upload(&client, &ahead, 1).await.err("Restoring");
+    let removal = ahead.entry(
+        "device_revoke",
+        Value::map([(1, b(&d2)), (2, ahead.vault_heads())]),
+        Some(&me),
+    );
+    let lost = Value::map([(1, Value::Array(vec![ahead.chain[2].clone(), removal]))]);
+    client
+        .post_v("/v1/account/restore", &lost)
+        .await
+        .err("HeadsStale");
+    assert_eq!(crate::rekey_restore::head_seq(&client).await, 1);
+    acc.personal.push_new_items(&client, 1, 2).await;
+}

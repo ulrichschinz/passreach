@@ -53,9 +53,9 @@ async fn author_must_be_active_at_its_chain_seq_and_may_differ_from_the_uploader
     let (mut acc, client) = Account::create(&env).await;
     let me = acc.device;
     let mut pv = acc.personal.clone();
-    // Beyond the chain head (seq 0).
+    // Beyond the chain head (seq 0): only kept, until entry 1 is here.
     let (r, _) = push_as(&client, &mut pv, me, 1, 1).await;
-    r.err("BadSignature");
+    r.err("Restoring");
     let d2 = acc.add_device(&client).await;
     // Device 2 was added at seq 1: not active at seq 0.
     let (r, _) = push_as(&client, &mut pv, d2, 0, 2).await;
@@ -170,26 +170,14 @@ async fn revoked_author_writes_only_up_to_its_cut_off() {
     let mut av = acc.account_vault.clone();
     let (r, _) = push_as(&client, &mut av, d2, 1, 4).await;
     r.err("BadSignature");
-    // Server restored to before commit 1: the chain is re-uploaded first,
-    // then commit 1 itself (at the cut-off, recorded hash) is accepted
-    // from device 1; another commit 1 of device 2 is not.
+    // Server restored to before commit 1: the removal is refused until
+    // commit 1 (the cut-off, with the recorded hash) is back from device 1.
     env.restore(backup).await;
+    let body = Value::map([(1, Value::Array(vec![revoke]))]);
     client
-        .post_v(
-            "/v1/account/restore",
-            &Value::map([(1, Value::Array(vec![revoke]))]),
-        )
+        .post_v("/v1/account/restore", &body)
         .await
-        .ok("ChainAppendResponse");
-    let mut old = acc.personal.clone();
-    old.counter = 0;
-    old.hash = content_hash(&old.commits[0]);
-    old.state.clear();
-    old.commits.truncate(1);
-    old.records.truncate(1);
-    let (r, other) = push_as(&client, &mut old.clone(), d2, 1, 9).await;
-    r.err("BadSignature");
-    assert_ne!(content_hash(&other), content_hash(&c1));
+        .err("HeadsStale");
     let recs = acc.personal.records[1].clone();
     client
         .post_v(
@@ -198,6 +186,25 @@ async fn revoked_author_writes_only_up_to_its_cut_off() {
         )
         .await
         .ok("CommitPushResponse");
+    client
+        .post_v("/v1/account/restore", &body)
+        .await
+        .ok("ChainAppendResponse");
+    // With another commit 1 of device 2 the same removal is refused.
+    env.restore(backup).await;
+    let mut old = acc.personal.clone();
+    old.counter = 0;
+    old.hash = content_hash(&old.commits[0]);
+    old.state.clear();
+    old.commits.truncate(1);
+    old.records.truncate(1);
+    let (r, other) = push_as(&client, &mut old, d2, 1, 9).await;
+    r.ok("CommitPushResponse");
+    assert_ne!(content_hash(&other), content_hash(&c1));
+    client
+        .post_v("/v1/account/restore", &body)
+        .await
+        .err("HeadsStale");
 }
 
 /// An entry that ends a device is put back only if its vault heads lie in the
@@ -227,9 +234,10 @@ async fn a_lost_removal_is_refused_once_the_vaults_went_on() {
     let path = "/v1/account/restore";
     let (before, after) = (removal(acc.vault_heads()), removal(lost.vault_heads()));
     env.restore(backup).await;
-    // The server has not reached the heads: it cannot tell. Only a device
-    // with a session, which has compared them itself, may say so.
+    // The server has not reached the heads: nobody may put the entry back
+    // without the commits, a device with a session neither (ADR 0797).
     env.client().post_v(path, &after).await.err("HeadsStale");
+    client.post_v(path, &after).await.err("HeadsStale");
     // Another commit there.
     let mut pv = acc.personal.clone();
     push_as(&second, &mut pv, d2, 1, 2)

@@ -591,8 +591,10 @@ a signing rule → `422 BadSignature`; more
 than key 8 entries → `413 TooLarge`. `vault_heads` are historic here and need not be the
 current heads, but the vaults must not have gone on without the entry (ADR 0777): a
 `device_revoke` or `rotation_begin` one of whose heads is not in the vault's history, or
-after whose heads a device it ends has a commit → `409 HeadsStale`. A head beyond the
-server's is taken in the restore phase or with a session token, otherwise `HeadsStale`. **Verifiers after a restore (ADR 0122):** when the server accepts an
+after whose heads a device it ends has a commit → `409 HeadsStale`, for every caller. Before
+such an entry the server adds the commits it keeps aside (§2.7) up to the named heads, as
+far as they pass all checks; entries and commits take effect together or not at all
+(ADR 0797). If those commits exceed the quota → `QuotaExceeded`. **Verifiers after a restore (ADR 0122):** when the server accepts an
 upload that contains a `pw_envelope_hash` or `identity_rotate` entry it deletes the
 `k_auth` verifier, and when it contains a `recovery_set`, `recovery_revoke` or
 `identity_rotate` entry it deletes the `recovery_auth` verifier, and the stored recovery
@@ -601,7 +603,7 @@ latest of those entries is a `recovery_revoke` or `identity_rotate` (`protocol.m
 An upload without these entry types leaves envelope and verifier unchanged. Until `PUT /v1/account/verifiers` sets a new one,
 the matching login answers `BadCredentials`. Rotation grants are not restored (SCR-01 B1).
 Errors: `ChainConflict`, `BadSignature`, `HeadsStale`, `NotFound`, `BadRequest`, `TooLarge`,
-`RateLimited`.
+`QuotaExceeded`, `RateLimited`.
 
 **`PUT /v1/account/verifiers`** — auth: Token (a device active after the restore). ADR 0122.
 `VerifierUpdateRequest {1?: k_auth (fresh, after a password prompt), 2?: recovery_auth
@@ -715,7 +717,7 @@ at least 89 days old by its own clock (else `SnapshotRequired` is ServerUntruste
 `SnapshotUnexpected`); the head commit's counter must be above its known head
 (`protocol.md` §6.7, SCR-03 fix round 3). Errors: `Forbidden`, `NotFound`.
 
-**`POST /v1/vaults/{vault_id}/commits`** — auth: Token
+**`POST /v1/vaults/{vault_id}/commits`** — auth: Token or Enroll
 `CommitPushRequest {1: commit (SignedCommit), 2: records ([Record] ≤ 500, exactly the ops)}`
 → `CommitPushResponse {1: head (VaultHead)}`. Also accepts re-uploaded commits
 (`protocol.md` §6.9); the author need not be the uploading device. **Server checks, in this
@@ -728,7 +730,15 @@ active at `author_chain_seq` ≤ the server's chain head seq, revoke and rotatio
 `(item_id, revision)` (`protocol.md` §6.7) → `BadRequest`; `state_root` →
 `StateRootMismatch`; more than 100 000 items in the vault after the commit → `TooLarge`
 (SCR-08); quota → `QuotaExceeded`. Errors: `HeadMoved` (409), `BadSignature`, `Forbidden`,
-`StateRootMismatch`, `TooLarge`, `QuotaExceeded`, `BadRequest`, `NotFound`.
+`StateRootMismatch`, `TooLarge`, `QuotaExceeded`, `Restoring`, `BadRequest`, `NotFound`.
+**Commits kept aside (SCR-20, ADR 0797, `protocol.md` §6.9):** a commit whose
+`author_chain_seq` is beyond the server's chain head, or that follows a commit kept aside,
+is not checked beyond its account and the quota but kept → `503 Restoring`; the
+compare-and-swap then counts the last commit kept as the head. It becomes part of the vault
+only with a later `POST /v1/account/restore`. The server keeps such commits for one hour
+after the last one at most, and drops them when the head of the vault moves elsewhere. With
+an `enroll_token` every commit is only kept; one the vault already has is answered with the
+vault's head and changes nothing. The token is not spent.
 
 **`GET /v1/vaults/{vault_id}/records/{item_id}/{revision}`** — auth: Token
 → `RecordResponse {1: record}` (base fetch). The server returns a record while it is current
@@ -840,7 +850,7 @@ request before Phase 4.
 | `PUT /v1/account/envelope` | Token | `EnvelopeUpdateRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/rekey` | Token | `RekeyRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/recovery` | Token | `RecoveryUpdateRequest` → `{}` | `ChainConflict`, `BadSignature` |
-| `POST /v1/account/restore` | — (rate-limited; Token or Enroll for `device_add_recovery`) | `RestoreUploadRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `Forbidden`, `NotFound`, `TooLarge`, `RateLimited` |
+| `POST /v1/account/restore` | — (rate-limited; Token or Enroll for `device_add_recovery`) | `RestoreUploadRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `HeadsStale`, `Forbidden`, `NotFound`, `TooLarge`, `QuotaExceeded`, `RateLimited` |
 | `PUT /v1/account/verifiers` | Token | `VerifierUpdateRequest` → `{}` | `BadRequest`, `Forbidden` |
 | `POST /v1/account/reconcile` | Token | `ReconcileRequest` → `ReconcileResponse` | `ChainConflict`, `HeadMoved`, `Forbidden` |
 | `GET /v1/account/grants` | Token | → `GrantsResponse` | — |
@@ -848,7 +858,7 @@ request before Phase 4.
 | `POST /v1/vaults` | Token | `CreateVaultRequest` → `{}` | `QuotaExceeded`, `BadSignature`, `TooLarge`, `HeadMoved` |
 | `GET /v1/vaults/{id}/commits` | Token | → `CommitsResponse` | `SnapshotRequired` |
 | `GET /v1/vaults/{id}/snapshot?after=` | Token | → `SnapshotResponse` | — |
-| `POST /v1/vaults/{id}/commits` | Token | `CommitPushRequest` → `CommitPushResponse` | `HeadMoved`, `BadSignature`, `Forbidden`, `StateRootMismatch`, `TooLarge`, `QuotaExceeded` |
+| `POST /v1/vaults/{id}/commits` | Token/Enroll | `CommitPushRequest` → `CommitPushResponse` | `HeadMoved`, `BadSignature`, `Forbidden`, `StateRootMismatch`, `TooLarge`, `QuotaExceeded`, `Restoring` |
 | `GET /v1/vaults/{id}/records/{item}/{rev}` | Token | → `RecordResponse` | `Gone`, `NotFound` |
 | `POST /v1/blobs` | Token | `BlobCreateRequest` → `BlobCreateResponse` | `TooLarge`, `QuotaExceeded` |
 | `PUT /v1/blobs/{id}/chunks/{n}` | Token | bytes → `{}` | `TooLarge`, `AlreadySet`, `NotFound`, `Forbidden` |

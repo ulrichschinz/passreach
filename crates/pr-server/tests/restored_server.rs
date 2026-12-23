@@ -226,6 +226,9 @@ struct Net {
     /// The connection is gone once a request whose URL contains this has
     /// been answered.
     cut_after: Mutex<Option<&'static str>>,
+    /// The connection is gone after this many more uploads of commits or
+    /// chain entries.
+    cut_in: Mutex<Option<usize>>,
     /// Method and URL of every request.
     log: Mutex<Vec<String>>,
 }
@@ -271,6 +274,7 @@ impl pr_sync::Http for Net {
                 Fault::None => {
                     let url = req.url.clone();
                     let push = req.method == "POST" && url.ends_with("/commits");
+                    let upload = push || url.ends_with("/account/restore");
                     let r = self.inner.send(req).await;
                     if push && self.lose_push_answer.load(SeqCst) {
                         return Err(SyncError::Offline);
@@ -279,6 +283,14 @@ impl pr_sync::Http for Net {
                     if cut.is_some_and(|c| url.contains(c)) {
                         *cut = None;
                         self.set(Fault::Offline);
+                    }
+                    let mut left = self.cut_in.lock().unwrap();
+                    if let Some(n) = left.as_mut().filter(|_| upload) {
+                        *n = n.saturating_sub(1);
+                        if *n == 0 {
+                            *left = None;
+                            self.set(Fault::Offline);
+                        }
                     }
                     r
                 }
@@ -330,6 +342,15 @@ impl Dev {
         c.load().await?;
         c.unlock_with_password(SecretString::from(pw)).await?;
         Ok(c)
+    }
+    /// As [`Self::reopen`], with `store` before the one of this device.
+    async fn reopen_on(&self, store: Arc<dyn Store>) -> Arc<RealClient> {
+        let c = RealClient::with_storage(self.net.clone(), store, self.slots.clone());
+        c.load().await.unwrap();
+        c.unlock_with_password(SecretString::from(PW))
+            .await
+            .unwrap();
+        Arc::new(c)
     }
     async fn drop_rows(&self, table: Table, prefix: &[u8]) {
         let ops = self
@@ -2455,13 +2476,15 @@ async fn a_lost_removal_is_repeated_on_the_new_branch() {
     }
 }
 
-/// The user went on without B and removed it. B turns up with something only
-/// it has: commits, or a change that never left it. It stays readable, online
-/// and offline, says why it cannot join, and its items can be exported.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_late_device_that_was_removed_can_still_export() {
+/// The user went on without B, saved `saves` items as anybody would, and
+/// removed it. B turns up with something only it has: commits, or a change
+/// that never left it. It stays readable, online and offline, says why it
+/// cannot join, and its items can be exported. However many commits the server
+/// has got since, they prove nothing about those of B (ADR 0796).
+async fn removed_after(saves: usize) {
     for sent in [true, false] {
-        let mut s = Server::start(if sent { "rmlate1" } else { "rmlate0" });
+        let name = format!("rmlate{saves}{}", u8::from(sent));
+        let mut s = Server::start(&name);
         let (da, db) = (Dev::new(), Dev::new());
         let (a, kit) = account(&da, &s).await;
         add(&a, "one").await;
@@ -2478,12 +2501,17 @@ async fn a_late_device_that_was_removed_can_still_export() {
         s.own_restore();
         waits(&a).await;
         finish(&a, &["b"]).await.unwrap();
+        for i in 0..saves {
+            add(&a, &format!("a{i}")).await;
+            a.sync().now().await.unwrap();
+        }
         revoke(&a, "b").await;
         let want = items(&["one", "only-b"]);
         for fault in [Fault::None, Fault::Offline, Fault::None] {
             db.net.set(fault);
-            let b = db.reopen().await;
-            assert_eq!(content(&b).await, want, "{sent} {fault:?}");
+            let b = db.reopen_with(PW).await;
+            let b = b.unwrap_or_else(|e| panic!("{saves} {sent} {fault:?}: {e:?}"));
+            assert_eq!(content(&b).await, want, "{saves} {sent} {fault:?}");
         }
         let b = db.reopen().await;
         assert_eq!(b.sync().now().await, Err(ClientError::DeviceRevoked));
@@ -2502,6 +2530,63 @@ async fn a_late_device_that_was_removed_can_still_export() {
             password: Some("export pass".into()),
         });
         assert_eq!(plan.await.unwrap().entries.len(), 2);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_device_that_was_removed_can_still_export() {
+    removed_after(0).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_device_removed_after_one_save_can_still_export() {
+    removed_after(1).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_device_removed_after_two_saves_can_still_export() {
+    removed_after(2).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_device_removed_after_three_saves_can_still_export() {
+    removed_after(3).await;
+}
+
+/// Without any restore: a removed device closes if the removal names exactly
+/// what it holds. One that is behind, or has a change of its own, cannot tell
+/// whether that got lost, and stays readable (ADR 0796).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_device_closes_only_if_the_others_have_all_it_holds() {
+    for (behind, own) in [(false, false), (true, false), (false, true)] {
+        let s = Server::start(&format!("rmplain{}{}", u8::from(behind), u8::from(own)));
+        let (da, db) = (Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        add(&a, "one").await;
+        let b = join(&db, &kit, "b").await;
+        sync_all(&[&a, &b]).await;
+        db.net.set(Fault::Offline);
+        if behind {
+            add(&a, "two").await;
+            a.sync().now().await.unwrap();
+        }
+        let mut want = items(&["one"]);
+        if own {
+            add(&b, "only-b").await;
+            want.extend(items(&["only-b"]));
+        }
+        drop(b);
+        revoke(&a, "b").await;
+        db.net.set(Fault::None);
+        for _ in 0..2 {
+            match db.reopen_with(PW).await {
+                Ok(b) => {
+                    assert!(behind || own);
+                    assert_eq!(content(&b).await, want);
+                }
+                Err(e) => {
+                    assert!(!behind && !own, "{e:?}");
+                    assert_eq!(e, ClientError::DeviceRevoked);
+                }
+            }
+        }
     }
 }
 
@@ -2842,6 +2927,72 @@ async fn different_fields_changed_on_both_sides_are_no_conflict() {
 struct Slow {
     inner: Arc<MemoryStore>,
     pause: Mutex<Option<Pause>>,
+    /// The next look at this table waits as well.
+    scan: Mutex<Option<(Table, Pause)>>,
+    /// Another process that writes in between.
+    other: Mutex<Option<Other>>,
+}
+
+/// Another process writes to a vault as soon as this one has read its pages
+/// and goes on to those of the other vault, so many times.
+struct Other {
+    left: usize,
+    /// The generation of each vault when its pages were read last.
+    read: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+    /// Vaults that had changed since when another branch was joined.
+    unseen: Vec<Vec<u8>>,
+}
+
+fn generation_key(vault: &[u8]) -> Vec<u8> {
+    [b"outbox-generation/", vault].concat()
+}
+
+impl Slow {
+    fn new(inner: &Arc<MemoryStore>) -> Self {
+        Slow {
+            inner: inner.clone(),
+            pause: Mutex::new(None),
+            scan: Mutex::new(None),
+            other: Mutex::new(None),
+        }
+    }
+    async fn other_writes(&self, reading: &[u8]) {
+        let (known, write) = {
+            let mut g = self.other.lock().unwrap();
+            let Some(o) = g.as_mut() else { return };
+            let known: Vec<_> = o.read.keys().filter(|v| *v != reading).cloned().collect();
+            let write = o.left > 0 && !known.is_empty();
+            o.left -= usize::from(write);
+            (known, write)
+        };
+        if write {
+            let mut value = vec![0; 16];
+            pr_crypto::random_bytes(&mut value).unwrap();
+            let put = |v: &Vec<u8>| StoreOp::Put {
+                table: Table::Meta,
+                key: generation_key(v),
+                value: value.clone(),
+            };
+            let ops = known.iter().map(put).collect();
+            self.inner.commit(ops).await.unwrap();
+        }
+        let now = self.inner.get(Table::Meta, &generation_key(reading)).await;
+        if let Some(o) = self.other.lock().unwrap().as_mut() {
+            o.read.insert(reading.to_vec(), now.unwrap());
+        }
+    }
+    /// Waits at the next look at `table`: until it has got there, and what
+    /// lets it go on.
+    fn pause_scan(&self, table: Table) -> (Arc<Notify>, Arc<Notify>) {
+        let (reached, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let pause = Pause {
+            what: "",
+            reached: reached.clone(),
+            go: go.clone(),
+        };
+        *self.scan.lock().unwrap() = Some((table, pause));
+        (reached, go)
+    }
 }
 
 impl Store for Slow {
@@ -2857,7 +3008,25 @@ impl Store for Slow {
         table: Table,
         prefix: &[u8],
     ) -> BoxFuture<'_, Result<pr_store::Entries, pr_store::StoreError>> {
-        self.inner.scan(table, prefix)
+        let pause = {
+            let mut g = self.scan.lock().unwrap();
+            if g.as_ref().is_some_and(|(t, _)| *t == table) {
+                g.take()
+            } else {
+                None
+            }
+        };
+        let prefix = prefix.to_vec();
+        Box::pin(async move {
+            if let Some((_, p)) = pause {
+                p.reached.notify_one();
+                p.go.notified().await;
+            }
+            if table == Table::Commits && prefix.len() == 16 {
+                self.other_writes(&prefix).await;
+            }
+            self.inner.scan(table, &prefix).await
+        })
     }
     fn commit(&self, ops: Vec<StoreOp>) -> BoxFuture<'_, Result<(), pr_store::StoreError>> {
         self.inner.commit(ops)
@@ -2868,7 +3037,8 @@ impl Store for Slow {
         ops: Vec<StoreOp>,
     ) -> BoxFuture<'_, Result<bool, pr_store::StoreError>> {
         let joins = |op: &StoreOp| matches!(op, StoreOp::Put { key, .. } if key == b"branch");
-        let pause = if ops.iter().any(joins) {
+        let joining = ops.iter().any(joins);
+        let pause = if joining {
             self.pause.lock().unwrap().take()
         } else {
             None
@@ -2877,6 +3047,15 @@ impl Store for Slow {
             if let Some(p) = pause {
                 p.reached.notify_one();
                 p.go.notified().await;
+            }
+            let read = self.other.lock().unwrap().as_ref().map(|o| o.read.clone());
+            for (vault, then) in read.into_iter().flatten().filter(|_| joining) {
+                let now = self.inner.get(Table::Meta, &generation_key(&vault)).await?;
+                if now != then
+                    && let Some(o) = self.other.lock().unwrap().as_mut()
+                {
+                    o.unseen.push(vault);
+                }
             }
             self.inner.commit_if(guard, ops).await
         })
@@ -2912,20 +3091,13 @@ async fn a_change_or_a_lock_while_changes_are_brought_over() {
     for lock in [false, true] {
         let (_s, _da, db, a, mine) = late_device(if lock { "during1" } else { "during0" }).await;
         let (reached, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-        let store = Arc::new(Slow {
-            inner: db.store.clone(),
-            pause: Mutex::new(Some(Pause {
-                what: "",
-                reached: reached.clone(),
-                go: go.clone(),
-            })),
+        let store = Arc::new(Slow::new(&db.store));
+        *store.pause.lock().unwrap() = Some(Pause {
+            what: "",
+            reached: reached.clone(),
+            go: go.clone(),
         });
-        let b = RealClient::with_storage(db.net.clone(), store, db.slots.clone());
-        let b = Arc::new(b);
-        b.load().await.unwrap();
-        b.unlock_with_password(SecretString::from(PW))
-            .await
-            .unwrap();
+        let b = db.reopen_on(store).await;
         let b2 = b.clone();
         let over = tokio::spawn(async move { b2.sync().reanchor(SecretString::from(PW)).await });
         reached.notified().await;
@@ -3077,5 +3249,503 @@ async fn a_second_process_follows_to_a_branch_with_new_keys() {
     for c in [&a, &b, &p2, &da.reopen().await, &db.reopen().await] {
         assert_eq!(content(c).await, want);
         assert_eq!(c.status().conflicts, 0);
+    }
+}
+
+// ------------------------------- a lost removal and its commits (ADR 0797) --
+
+/// What B did after the backup, before the server lost it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lost {
+    /// A save, and the removal of the old phone.
+    Removal,
+    /// Before both a password change, after them another one: the entries can
+    /// only go together, and the save needs the first of them.
+    Between,
+}
+
+/// The connection of the late device B goes after `cut` uploads, while it
+/// brings back a removal and the commits its heads name. The others do not
+/// wait for it. Whatever has reached the server: nobody is locked out, a new
+/// device can sign in, and once B is back nothing is lost. Returns whether B
+/// was done before.
+async fn removal_cut_after(cut: usize, lost: Lost, in_phase: bool) -> bool {
+    let what = format!("cut {cut}, {}", lost as u8);
+    let mut s = Server::start(&format!("rmcut{cut}{}{}", lost as u8, u8::from(in_phase)));
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    let old = join(&dc, &kit, "old-phone").await;
+    add(&old, "one").await;
+    sync_all(&[&old, &a, &b]).await;
+    s.own_backup();
+    if lost == Lost::Between {
+        change_password(&b, PW, PW2).await;
+        change_password(&b, PW2, PW).await;
+    }
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    revoke(&b, "old-phone").await;
+    if lost == Lost::Between {
+        change_password(&b, PW, PW2).await;
+        change_password(&b, PW2, PW).await;
+    }
+    s.own_restore();
+    waits(&a).await;
+    if !in_phase {
+        finish(&a, &["b", "old-phone"]).await.unwrap();
+    }
+    *db.net.cut_in.lock().unwrap() = Some(cut);
+    let _ = b.sync().now().await;
+    let done = db.net.cut_in.lock().unwrap().take().is_some();
+    db.net.set(Fault::Offline);
+    let _ = a.sync().now().await;
+    if in_phase {
+        let p = phase(&a).await;
+        let ids = p.devices.iter().filter(|d| d.missing);
+        let ids = ids.map(|d| d.device.id.clone()).collect();
+        a.sync().finish_restore(p.head_seq, ids).await.unwrap();
+    }
+    add(&a, "from-a").await;
+    a.sync().now().await.unwrap();
+    let mut want = content(&a).await;
+    assert!(want.is_superset(&items(&["one", "from-a"])), "{what}");
+    if done {
+        // Both came back: the removal, and what B had saved before it.
+        assert!(want.is_superset(&items(&["from-b"])), "{what}");
+        let list = a.devices().list().await.unwrap();
+        let gone = |d: &Device| d.name != "old-phone" || d.revoked;
+        assert!(list.iter().all(gone), "{what}");
+    }
+    // Every device that verifies the account from the start.
+    let _ = da.reopen().await.sync().now().await;
+    let new = try_join(&Dev::new(), &kit, "new", PW).await;
+    let new = new.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+    for c in [&new, &da.reopen().await] {
+        c.sync().now().await.unwrap();
+        assert_eq!(content(c).await, want, "{what}");
+    }
+
+    // B is back.
+    want.extend(items(&["from-b"]));
+    db.net.set(Fault::None);
+    let b = db.reopen().await;
+    if b.sync().now().await.is_err() {
+        assert!(content(&b).await.is_superset(&items(&["one", "from-b"])));
+        let mut p = b.sync().reanchor_preview().await.unwrap();
+        if let Some(ReanchorBlock::RemovedDevices { names }) = &p.block {
+            assert_eq!(names, &["old-phone"]);
+            revoke(&a, "old-phone").await;
+            p = b.sync().reanchor_preview().await.unwrap();
+        }
+        assert!(p.needed && p.block.is_none(), "{what}: {p:?}");
+        b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    }
+    sync_all(&[&b, &a, &new]).await;
+    for c in [&a, &b, &new] {
+        assert_eq!(content(c).await, want, "{what}");
+    }
+    done
+}
+
+async fn removal_cut_everywhere(lost: Lost, in_phase: bool) {
+    let mut cut = 1;
+    while !removal_cut_after(cut, lost, in_phase).await {
+        cut += 1;
+    }
+    // At least the commit and the entry.
+    assert!(cut > 2, "{cut}");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_removal_can_be_cut_at_every_upload_in_the_phase() {
+    removal_cut_everywhere(Lost::Removal, true).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_removal_can_be_cut_at_every_upload_after_the_phase() {
+    removal_cut_everywhere(Lost::Removal, false).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_removal_between_new_passwords_can_be_cut_in_the_phase() {
+    removal_cut_everywhere(Lost::Between, true).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_removal_between_new_passwords_can_be_cut_after_the_phase() {
+    removal_cut_everywhere(Lost::Between, false).await;
+}
+
+/// A knows of the removal, but not the commits its heads name, and B, which
+/// has them, does not come back. A does not put the removal back alone. The
+/// user ends the phase without B on A; then A joins what the server has, and
+/// everybody can sign in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_whose_commits_nobody_has_blocks_nobody() {
+    let mut s = Server::start("nocommits");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    let old = join(&dc, &kit, "old-phone").await;
+    add(&old, "one").await;
+    sync_all(&[&old, &a, &b]).await;
+    s.own_backup();
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    revoke(&b, "old-phone").await;
+    // A gets the chain and the account vault, and is cut off then.
+    *da.net.cut_after.lock().unwrap() = Some("/commits");
+    assert!(a.sync().now().await.is_err());
+    assert_eq!(content(&a).await, items(&["one"]));
+    da.net.set(Fault::None);
+    s.own_restore();
+    add(&a, "from-a").await;
+    waits(&a).await;
+    // It knows the old phone as removed and does not ask for it.
+    assert_eq!(missing(&phase(&a).await), ["b"]);
+    finish(&a, &["b"]).await.unwrap();
+    let p = a.sync().reanchor_preview().await.unwrap();
+    let block = ReanchorBlock::RemovedDevices {
+        names: vec!["old-phone".to_owned()],
+    };
+    assert_eq!((p.needed, p.block), (true, Some(block)));
+    assert_eq!(
+        content(&*da.reopen().await).await,
+        items(&["one", "from-a"])
+    );
+    let n = join(&Dev::new(), &kit, "new").await;
+    revoke(&n, "old-phone").await;
+    a.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    sync_all(&[&a, &n]).await;
+    assert_eq!(content(&n).await, items(&["one", "from-a"]));
+}
+
+// ------------------------- processes that meet on the way to a new branch --
+
+/// While a second process reads the disk again, the first one joins the
+/// others. What the second one has read belongs to neither branch alone; it
+/// looks at the branch once more, and its save becomes a change on the new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_that_reads_while_another_joins_starts_over() {
+    for table in [Table::Outbox, Table::Commits] {
+        let (_s, _da, db, a, mine) = late_device(&format!("reread{table:?}")).await;
+        let v = a.vault().get(mine.clone()).await.unwrap();
+        let mut d = login("renamed", "mine");
+        d.fields[0].field_id = Some(v.fields[0].field_id.clone());
+        a.vault().update(mine.clone(), v.revision, d).await.unwrap();
+        a.sync().now().await.unwrap();
+        let store = Arc::new(Slow::new(&db.store));
+        let p2 = db.reopen_on(store.clone()).await;
+        let b = db.reopen().await;
+        // The disk is newer than what p2 has: its save reads it first.
+        db.net.set(Fault::Offline);
+        add(&b, "from-b2").await;
+        db.net.set(Fault::None);
+        let (reached, go) = store.pause_scan(table);
+        let (p, id) = (p2.clone(), mine.clone());
+        let save = tokio::spawn(async move { set_password(&p, &id, "p2").await });
+        reached.notified().await;
+        b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+        go.notify_one();
+        save.await.unwrap();
+        let mut want = items(&["from-a", "from-b", "from-b2"]);
+        want.insert(("renamed".into(), "p2".into()));
+        assert_eq!(content(&p2).await, want, "{table:?}");
+        drop(p2);
+        let n = db.reopen().await;
+        assert_eq!(content(&n).await, want, "{table:?}");
+        sync_all(&[&n, &b, &a]).await;
+        assert_eq!(content(&a).await, want, "{table:?}");
+    }
+}
+
+/// Another process writes to a vault while this one goes over both to join
+/// the others. This one looks again, at the account vault as at the other:
+/// nothing the disk holds is replaced unseen.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_another_process_wrote_is_replaced_unseen() {
+    let (_s, _da, db, a, _mine) = late_device("unseen").await;
+    let store = Arc::new(Slow::new(&db.store));
+    let b = db.reopen_on(store.clone()).await;
+    *store.other.lock().unwrap() = Some(Other {
+        left: 6,
+        read: BTreeMap::new(),
+        unseen: Vec::new(),
+    });
+    b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    let other = store.other.lock().unwrap().take().unwrap();
+    assert_eq!((other.left, other.unseen), (0, vec![]));
+    let mut want = items(&["from-a", "from-b"]);
+    want.insert(("mine".into(), "b".into()));
+    assert_eq!(content(&b).await, want);
+    sync_all(&[&b, &a]).await;
+    assert_eq!(content(&a).await, want);
+}
+
+/// Two processes bring the changes over. The second one has everything ready
+/// when the first one is done and has sent it: it follows and replaces
+/// nothing once more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_that_comes_second_does_not_join_again() {
+    let (_s, _da, db, a, _mine) = late_device("second").await;
+    let store = Arc::new(Slow::new(&db.store));
+    let p2 = db.reopen_on(store.clone()).await;
+    let b = db.reopen().await;
+    let (reached, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    *store.pause.lock().unwrap() = Some(Pause {
+        what: "",
+        reached: reached.clone(),
+        go: go.clone(),
+    });
+    let p = p2.clone();
+    let over = tokio::spawn(async move { p.sync().reanchor(SecretString::from(PW)).await });
+    reached.notified().await;
+    b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    let branch = async || db.store.get(Table::Meta, b"branch").await.unwrap();
+    let first = branch().await;
+    assert!(first.is_some());
+    go.notify_one();
+    assert_eq!(over.await.unwrap().unwrap().carried_over, 0);
+    assert_eq!(branch().await, first);
+    let mut want = items(&["from-a", "from-b"]);
+    want.insert(("mine".into(), "b".into()));
+    sync_all(&[&p2, &b, &a]).await;
+    assert_eq!(content(&p2).await, want);
+    assert_eq!(a.status().conflicts, 0);
+}
+
+/// The late device had changed its password, and the server lost that. Once
+/// the first process has joined the others, a locked second one opens with
+/// the password of the new branch, also without a connection, and no longer
+/// with the one of the old branch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_second_process_opens_with_the_password_of_the_new_branch() {
+    let mut s = Server::start("lockedpw");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    s.own_backup();
+    change_password(&b, PW, PW2).await;
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b"]).await.unwrap();
+    a.devices().rename_this_device("first").await.unwrap();
+    add(&a, "from-a").await;
+    a.sync().now().await.unwrap();
+    let p2 = db.client();
+    p2.load().await.unwrap();
+    let p3 = db.reopen_with(PW2).await.unwrap();
+    b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    let want = content(&b).await;
+    assert_eq!(want, items(&["one", "from-a", "from-b"]));
+    // An open one follows with its next sync, before it compares its chain
+    // with the server's.
+    p3.sync().now().await.unwrap();
+    assert_eq!(content(&p3).await, want);
+    db.net.set(Fault::Offline);
+    assert!(
+        p2.unlock_with_password(SecretString::from(PW2))
+            .await
+            .is_err()
+    );
+    p2.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    assert_eq!(content(&p2).await, want);
+}
+
+/// The late, removed device after a password change or a rotation as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_device_removed_after_new_keys_stays_readable() {
+    for way in 0..4u8 {
+        let mut s = Server::start(&format!("rmkeys{way}"));
+        let (da, db) = (Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        add(&a, "one").await;
+        let b = join(&db, &kit, "b").await;
+        sync_all(&[&a, &b]).await;
+        s.own_backup();
+        add(&b, "only-b").await;
+        b.sync().now().await.unwrap();
+        s.own_restore();
+        waits(&a).await;
+        finish(&a, &["b"]).await.unwrap();
+        add(&a, "from-a").await;
+        a.sync().now().await.unwrap();
+        let mut pw = PW;
+        if way & 1 == 0 {
+            change_password(&a, PW, PW2).await;
+            pw = PW2;
+        } else {
+            rotate_keys(&a, pw_proof(PW)).await.unwrap();
+            a.account().confirm_rotation_kit().await.unwrap();
+        }
+        if way & 2 != 0 {
+            // B comes once before it is removed.
+            let _ = b.sync().now().await;
+        }
+        drop(b);
+        let list = a.devices().list().await.unwrap();
+        let id = list.into_iter().find(|d| d.name == "b").unwrap().id;
+        let stay = everyone(&a, Some(&id)).await.unwrap();
+        a.devices()
+            .revoke(id, WasUnlocked::No, stay, pw_proof(pw))
+            .await
+            .unwrap();
+        let want = items(&["one", "only-b"]);
+        for fault in [Fault::None, Fault::Offline, Fault::None] {
+            db.net.set(fault);
+            let mut ok = Vec::new();
+            for p in [PW, PW2] {
+                match db.reopen_with(p).await {
+                    Ok(c) => ok.push(content(&c).await == want),
+                    Err(e) => assert!(matches!(e, ClientError::WrongPassword { .. }), "{e:?}"),
+                }
+            }
+            assert!(ok.contains(&true), "way {way} {fault:?}: {ok:?}");
+        }
+    }
+}
+
+/// Three processes of the late device: two join at the same time, the third
+/// follows with a save, also after the keys were changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn three_processes_follow_to_the_new_branch() {
+    for rotate in [false, true] {
+        let (_s, _da, db, a, mine) = late_device(if rotate { "three1" } else { "three0" }).await;
+        let (b, p2, p3) = (db.reopen().await, db.reopen().await, db.reopen().await);
+        let (x, y) = tokio::join!(
+            b.sync().reanchor(SecretString::from(PW)),
+            p2.sync().reanchor(SecretString::from(PW))
+        );
+        for r in [x, y] {
+            r.unwrap();
+        }
+        a.sync().now().await.unwrap();
+        if rotate {
+            rotate_keys(&a, pw_proof(PW)).await.unwrap();
+            a.account().confirm_rotation_kit().await.unwrap();
+            b.sync().now().await.unwrap();
+        }
+        add(&p3, "from-p3").await;
+        if rotate {
+            // It needs the new keys to change what is there.
+            p3.sync().now().await.unwrap();
+        }
+        set_password(&p3, &mine, "p3").await;
+        let mut want = items(&["from-a", "from-b", "from-p3"]);
+        want.insert(("mine".into(), "p3".into()));
+        assert_eq!(content(&p3).await, want);
+        drop(p3);
+        let n = db.reopen().await;
+        assert_eq!(content(&n).await, want);
+        sync_all(&[&n, &a, &b, &p2]).await;
+        for c in [&a, &b, &p2, &n] {
+            assert_eq!(content(c).await, want);
+        }
+    }
+}
+
+/// The removed device let one in, that one another, and only the last one is
+/// still active; the late device names the whole chain. A lone friend that
+/// wrote commits is no exception.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_device_names_everyone_a_removed_one_let_in() {
+    let mut s = Server::start("friends");
+    let (da, db, dc, de, df) = (Dev::new(), Dev::new(), Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    let stolen = join(&dc, &kit, "stolen").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &b, &stolen]).await;
+    s.own_backup();
+    revoke(&b, "stolen").await;
+    s.own_restore();
+    waits(&a).await;
+    let _ = stolen.sync().now().await;
+    finish(&a, &["b"]).await.unwrap();
+    stolen.sync().now().await.unwrap();
+    let e1 = pair(&stolen, &de, "evil1").await;
+    e1.sync().now().await.unwrap();
+    let e2 = pair(&e1, &df, "evil2").await;
+    add(&e2, "bait").await;
+    e2.sync().now().await.unwrap();
+    a.sync().now().await.unwrap();
+    revoke(&a, "stolen").await;
+    revoke(&a, "evil1").await;
+    assert!(b.sync().now().await.is_err());
+    let p = b.sync().reanchor_preview().await.unwrap();
+    let block = ReanchorBlock::WrittenByRemoved {
+        names: vec!["stolen".to_owned()],
+        let_in: vec!["evil1".to_owned(), "evil2".to_owned()],
+    };
+    assert_eq!(p.block, Some(block));
+    assert!(b.sync().reanchor(SecretString::from(PW)).await.is_err());
+    assert_eq!(content(&*db.reopen().await).await, items(&["one"]));
+}
+
+/// A session that is open when it learns of its removal, then locked.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_late_device_that_was_removed_opens_again() {
+    let (_s, _da, db, a, _mine) = late_device("openrm").await;
+    add(&a, "a2").await;
+    a.sync().now().await.unwrap();
+    add(&a, "a3").await;
+    a.sync().now().await.unwrap();
+    let b = db.reopen().await;
+    let mine = content(&b).await;
+    let fork = b.sync().now().await.err();
+    assert!(
+        matches!(fork, Some(ClientError::ServerUntrusted { .. })),
+        "{fork:?}"
+    );
+    revoke(&a, "b").await;
+    assert!(b.sync().now().await.is_err());
+    let p = b.sync().reanchor_preview().await.unwrap();
+    assert_eq!(p.block, Some(ReanchorBlock::DeviceRemoved));
+    b.lock().await.unwrap();
+    let r = b.unlock_with_password(SecretString::from(PW)).await;
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(content(&b).await, mine);
+}
+
+/// As `a_removal_never_hides_commits_this_device_holds`, but A worked on
+/// before it removed C.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_after_ordinary_work_never_hides_commits_this_device_holds() {
+    for n in [1, 2, 3, 5] {
+        let mut s = Server::start(&format!("cutwork{n}"));
+        let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        let b = join(&db, &kit, "b").await;
+        let c = join(&dc, &kit, "c").await;
+        add(&a, "one").await;
+        sync_all(&[&a, &b, &c]).await;
+        s.own_backup();
+        for i in 0..3 {
+            add(&c, &format!("c{i}")).await;
+            c.sync().now().await.unwrap();
+        }
+        b.sync().now().await.unwrap();
+        s.own_restore();
+        waits(&a).await;
+        finish(&a, &["b", "c"]).await.unwrap();
+        for i in 0..n {
+            add(&a, &format!("a{i}")).await;
+            a.sync().now().await.unwrap();
+        }
+        revoke(&a, "c").await;
+        let want = items(&["one", "c0", "c1", "c2"]);
+        assert!(b.sync().now().await.is_err());
+        for fault in [Fault::None, Fault::Offline, Fault::None] {
+            db.net.set(fault);
+            assert_eq!(content(&*db.reopen().await).await, want, "{n} {fault:?}");
+        }
+        let b = db.reopen().await;
+        b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+        sync_all(&[&b, &a]).await;
+        assert!(content(&a).await.is_superset(&want), "{n}");
+        assert_eq!(content(&a).await, content(&b).await);
     }
 }

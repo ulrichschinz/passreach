@@ -47,6 +47,7 @@ mod items;
 mod keys;
 mod local_seal;
 mod mend;
+mod named_heads;
 mod outbox;
 mod pairing;
 mod passkeys;
@@ -504,6 +505,8 @@ struct Inner {
     /// Whether the server holds the verifier of a recovery login, as far as
     /// it has said so.
     recovery_auth_set: Option<bool>,
+    /// [`RealClient::owes_entries`], as of the last look at the chain.
+    owes_entries: bool,
 }
 
 impl Default for Inner {
@@ -519,6 +522,7 @@ impl Default for Inner {
             joining: None,
             phase: None,
             recovery_auth_set: None,
+            owes_entries: false,
         }
     }
 }
@@ -1178,8 +1182,8 @@ impl RealClient {
             self.state_heads().await?;
             // Rotated elsewhere: the new keys before the new records.
             self.adopt_rotation().await?;
-            self.pull_vault(false).await?;
-            self.pull_vault(true).await?;
+            self.unless_owed(self.pull_vault(false).await)?;
+            self.unless_owed(self.pull_vault(true).await)?;
             let waits = self.state_heads().await?;
             if !waits {
                 self.check_owes_nothing()?;
@@ -1718,13 +1722,13 @@ impl RealClient {
         // Another device rotated the keys: take the new epoch over first
         // (R-02, `spec/protocol.md` §8.2).
         self.adopt_rotation().await?;
-        let (mut pulled, _) = self.pull_vault(false).await?;
+        let (mut pulled, _) = self.unless_owed(self.pull_vault(false).await)?;
         if !restoring {
             // In the restore phase another device may still bring back what
             // is missing: the records are judged after it.
             self.mend_account_vault().await?;
         }
-        let (p, split) = self.pull_vault(true).await?;
+        let (p, split) = self.unless_owed(self.pull_vault(true).await)?;
         pulled += p;
         let new_conflicts = self.with_vaults(|v, _| {
             let now = edits::open_conflicts(&v.personal);

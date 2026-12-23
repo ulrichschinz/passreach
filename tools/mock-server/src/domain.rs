@@ -16,6 +16,8 @@ pub use persist::{
     SNAPSHOT_VERSION, begin_restoring_in, convert_snapshot, has_account_before_scr22, restored,
     snapshot_version,
 };
+#[path = "kept.rs"]
+mod kept;
 #[path = "restoring.rs"]
 mod restoring;
 use restoring::Restoring;
@@ -434,6 +436,8 @@ pub struct Domain {
     audit: HashMap<Id, Vec<AuditEvent>>,
     audit_seq: u64,
     verifier: Option<std::sync::Arc<dyn ClientVerifier>>,
+    /// Commits kept aside, by vault ([`kept`]). In memory only.
+    kept: HashMap<Id, kept::Kept>,
 }
 
 /// Admin view of one invitation; the token itself is never shown again.
@@ -575,6 +579,7 @@ impl Domain {
             audit: HashMap::new(),
             audit_seq: 0,
             verifier: None,
+            kept: HashMap::new(),
         }
     }
 
@@ -584,6 +589,7 @@ impl Domain {
         let rng = self.rng.clone();
         *self = backup.clone();
         self.rng = rng;
+        self.kept.clear();
     }
 
     /// Installs durable blob storage (passreachd).
@@ -790,6 +796,7 @@ impl Domain {
         self.device_index.retain(|_, a| a != account);
         let before = self.vaults.len();
         self.vaults.retain(|_, v| v.account != *account);
+        self.kept.retain(|id, _| self.vaults.contains_key(id));
         out.vaults = before - self.vaults.len();
         let n0 = self.sessions.len() + self.enrolls.len() + self.pairings.len() + self.blobs.len();
         self.sessions.retain(|_, s| s.account != *account);
@@ -1060,7 +1067,8 @@ impl Domain {
             Caller::Device { account, device } => Ok((account, device)),
             // Defensive (ADR 0503): not reachable through the API. The
             // pipeline refuses an enroll token at step 4 on every endpoint
-            // but `POST /v1/account/chain`, whose handler does not call this.
+            // but `POST /v1/account/chain` and `POST /v1/vaults/{id}/commits`,
+            // whose handlers do not call this.
             Caller::Enroll { .. } => Err(ApiError::new(
                 "Unauthorized",
                 "enroll tokens only append a recovery device",
@@ -1079,6 +1087,7 @@ impl Domain {
             .retain(|_, c| !expired(c.expires, now));
         self.sessions.retain(|_, s| !expired(s.expires, now));
         self.enrolls.retain(|_, e| !expired(e.expires, now));
+        self.kept.retain(|_, k| !k.expired(now));
         self.pairings
             .retain(|_, p| !expired(p.expires.saturating_add(PAIRING_SWEEP_GRACE), now));
     }
@@ -1536,35 +1545,31 @@ impl Domain {
     }
 
     /// Whether the `vault_heads` of a re-uploaded entry that ends the signing
-    /// power of the devices `ended` lie in the history of the vaults here,
-    /// with nothing by those devices after them. Otherwise every client would
-    /// refuse the vault from then on (protocol.md §6.9, ADR 0777). A head the
-    /// server has not reached proves nothing: `ahead` says whether it passes.
+    /// power of the devices `ended` lie in the history of the vaults here
+    /// (`taken` holds those this upload has changed), with nothing by those
+    /// devices after them. Otherwise every client would refuse the vault from
+    /// then on (protocol.md §6.9, ADR 0777). That goes for a head the server
+    /// has not reached as well: whoever holds the commits up to it may never
+    /// come back (ADR 0797).
     fn heads_in_history(
         &self,
         acc: &Account,
+        taken: &HashMap<Id, Vault>,
         heads: &Value,
         ended: &[Id],
-        ahead: bool,
     ) -> ApiResult<bool> {
         let Value::Map(entries) = heads else {
             return Ok(false);
         };
         for vid in &acc.vaults {
-            let Some(v) = self.vaults.get(vid) else {
+            let Some(v) = taken.get(vid).or_else(|| self.vaults.get(vid)) else {
                 continue;
             };
             let named = entries.iter().find(|(k, _)| k.as_bytes() == Some(&vid[..]));
             let mut from = 0;
             if let Some((_, head)) = named {
                 let (counter, hash): (u64, Hash) = (uint(elem(head, 0)?)?, fixed(elem(head, 1)?)?);
-                if counter > v.head_pair().0 {
-                    if ahead {
-                        continue;
-                    }
-                    return Ok(false);
-                }
-                if v.commit(counter).is_some_and(|c| c.hash != hash) {
+                if counter > v.head_pair().0 || v.commit(counter).is_some_and(|c| c.hash != hash) {
                     return Ok(false);
                 }
                 from = counter + 1;
@@ -1982,12 +1987,23 @@ impl Domain {
             }
             None => {}
         }
+        // The vaults with the commits kept aside that this upload brings in.
+        let mut taken = HashMap::new();
         for e in &entries {
             if matches!(e.typ.as_str(), "genesis") {
                 return Err(ApiError::new(
                     "ChainConflict",
                     "genesis cannot be re-uploaded",
                 ));
+            }
+            let heads = match e.typ.as_str() {
+                "device_revoke" => Some(field(&e.payload, 2)?),
+                "rotation_begin" => Some(field(&e.payload, 3)?),
+                _ => None,
+            };
+            if let Some(heads) = heads {
+                // They were made before this entry.
+                self.take_kept(&acc, &mut taken, heads, ctx.now)?;
             }
             let before: Vec<Id> = acc
                 .devices
@@ -1997,21 +2013,16 @@ impl Domain {
                 .collect();
             self.apply_entry(&mut acc, e, false)?;
             let ended: Vec<Id> = before.into_iter().filter(|d| !acc.is_active(d)).collect();
-            let heads = match e.typ.as_str() {
-                "device_revoke" => field(&e.payload, 2)?,
-                "rotation_begin" => field(&e.payload, 3)?,
-                _ => continue,
-            };
-            // A device with a session has compared the vaults itself; in the
-            // restore phase nobody writes anything new.
-            let ahead = acc.restoring.is_some() || matches!(caller, Some(Caller::Device { .. }));
-            if !self.heads_in_history(&acc, heads, &ended, ahead)? {
+            if let Some(heads) = heads
+                && !self.heads_in_history(&acc, &taken, heads, &ended)?
+            {
                 return Err(ApiError::new(
                     "HeadsStale",
                     "the vaults went on without this entry",
                 ));
             }
         }
+        self.check_taken(&account, &taken, ctx)?;
         if let Some(pw) = pw {
             acc.pw_env = pw;
         }
@@ -2041,6 +2052,7 @@ impl Domain {
             .collect();
         let (head, _) = acc.head();
         self.commit_account(acc);
+        events.extend(self.store_taken(taken));
         // Spent with the append, in the same critical section, and only then.
         let device = match caller {
             Some(Caller::Enroll { token_hash, .. }) => {
@@ -2729,7 +2741,11 @@ impl Domain {
         raw_len: usize,
         ctx: &Ctx,
     ) -> ApiResult<Done> {
-        let (account, device) = self.device_caller(header, ctx)?;
+        // An enroll token only gets commits kept for the entries it uploads.
+        let (account, device) = match self.authenticate(header, ctx)? {
+            Caller::Device { account, device } => (account, Some(device)),
+            Caller::Enroll { account, .. } => (account, None),
+        };
         let limits = self.settings.limits.clone();
         let c = Commit::parse(field(req, 1)?)?;
         let records_v = field(req, 2)?;
@@ -2754,7 +2770,16 @@ impl Domain {
         let v = self.owned_vault(&account, vault)?;
         // Compare-and-swap.
         let (head, head_hash) = v.head_pair();
-        if c.counter != head + 1 || c.parent != head_hash {
+        let next = c.counter == head + 1 && c.parent == head_hash;
+        let head_is = |n: u64, hash: &Hash| {
+            let head = Value::Array(vec![Value::Uint(n), Value::bytes(hash)]);
+            Value::map([(1, head)])
+        };
+        if device.is_none() && v.commit(c.counter).is_some_and(|h| h.hash == c.hash) {
+            // It is here: the answer says where to go on.
+            return done(head_is(head, &head_hash));
+        }
+        if !next && !self.follows_kept(vault, &c) {
             return Err(ApiError::new(
                 "HeadMoved",
                 format!("head is at counter {head}"),
@@ -2766,22 +2791,19 @@ impl Domain {
             .accounts
             .get(&v.account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
-        acc.may_upload(&device, &c)?;
-        check_author(acc, &c)?;
-        real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
-        check_revisions(v, &c)?;
-        let mut state = v.state.clone();
-        apply_ops(&mut state, &c);
-        if state_root(&state) != c.state_root {
-            return Err(ApiError::bare("StateRootMismatch"));
+        if let Some(device) = &device {
+            acc.may_upload(device, &c)?;
         }
-        self.check_vault_items(&state)?;
+        if !next || device.is_none() || c.author_chain_seq > acc.head().0 {
+            return self.keep_aside(&account, device, c, recs, ctx);
+        }
+        self.check_commit(acc, v, &c)?;
         let new_bytes: u64 = recs
             .iter()
             .filter(|r| !v.records.contains_key(&r.hash))
             .map(|r| r.bytes.len() as u64)
             .sum();
-        self.check_quota(&account, new_bytes, Some(device), ctx)?;
+        self.check_quota(&account, new_bytes, device, ctx)?;
         // Defensive: the vault was found above and nothing in between removes
         // vaults (the domain lock is held). Not reachable through the API.
         let v = self
@@ -2789,10 +2811,8 @@ impl Domain {
             .get_mut(vault)
             .ok_or_else(|| ApiError::bare("NotFound"))?;
         push_commit(v, &c, recs, ctx.now);
-        let body = Value::map([(
-            1,
-            Value::Array(vec![Value::Uint(c.counter), Value::bytes(&c.hash)]),
-        )]);
+        self.trim_kept(vault);
+        let body = head_is(c.counter, &c.hash);
         let mut events = vec![Event::Vault {
             account,
             vault: *vault,
