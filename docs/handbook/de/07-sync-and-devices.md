@@ -184,7 +184,9 @@ Schreibt ein Gerät Daten, die kein Gerät lesen kann, wird der Eintrag mit dem
 Namen dieses Geräts als **Beschädigt** markiert, und seine letzte lesbare Fassung
 bleibt. Die Daten deines Kontos selbst, etwa die Tresorschlüssel, werden von
 selbst repariert; das Sicherheitsprotokoll zeigt es an und nennt das Gerät. Traust
-du ihm nicht mehr, widerrufe es. Meldet eine Synchronisation, dass Änderungen nur
+du ihm nicht mehr, widerrufe es. Ein Eintrag kann auch deshalb markiert sein, weil
+sein Schlüssel dieses Gerät noch nicht erreicht hat; dann lässt er sich hier weder
+ändern noch löschen, bis ein anderes deiner Geräte synchronisiert hat. Meldet eine Synchronisation, dass Änderungen nur
 auf diesem Gerät sind, dann stimmt das: Exportiere dort den Tresor, bevor du
 etwas entfernst.
 

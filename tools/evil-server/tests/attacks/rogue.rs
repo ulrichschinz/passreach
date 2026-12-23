@@ -31,7 +31,17 @@ pub struct Rogue {
     pub personal: Replica,
     pub keys: Keyring,
     pub account: Replica,
-    account_key: SymmetricKey,
+    account_keys: Keyring,
+    /// Content for records that say nothing.
+    sample: ItemBody,
+}
+
+/// `VK_account` of the epoch `urk` belongs to.
+fn account_key(urk: &SymmetricKey) -> SymmetricKey {
+    let mut vk = [0u8; 32];
+    let label = pr_crypto::labels::ACCOUNT_VAULT;
+    pr_crypto::hkdf(urk.as_bytes(), &[], label, &[], &mut vk).unwrap();
+    SymmetricKey::from_bytes(&vk)
 }
 
 impl World {
@@ -120,11 +130,8 @@ impl Rogue {
             .find(|v| v.kind == VaultKind::Personal)
             .unwrap()
             .vault_id;
-        let mut vk = [0u8; 32];
-        let label = pr_crypto::labels::ACCOUNT_VAULT;
-        pr_crypto::hkdf(keys.urk.as_bytes(), &[], label, &[], &mut vk).unwrap();
         let mut account_keys = Keyring::new();
-        account_keys.insert(0, SymmetricKey::from_bytes(&vk));
+        account_keys.insert(chain.epoch(), account_key(&keys.urk));
         let account_id = *chain.account_vault_id();
         let mut account = Replica::account_vault(device.device_id, account_id);
         pull(&api, &chain, &mut account, &account_keys).await;
@@ -135,12 +142,13 @@ impl Rogue {
             .find(|k| k.vault_id == personal_id)
             .unwrap();
         let mut keys = Keyring::new();
-        keys.insert(
-            0,
-            SymmetricKey::from_bytes(vault_keys.keys.get(&0).unwrap().expose()),
-        );
+        for (e, k) in &vault_keys.keys {
+            let e = u32::try_from(*e).unwrap();
+            keys.insert(e, SymmetricKey::from_bytes(k.expose()));
+        }
         let mut personal = Replica::new(device.device_id, personal_id);
         pull(&api, &chain, &mut personal, &keys).await;
+        let sample = personal.visible().next().unwrap().1.clone();
         Self {
             api,
             device,
@@ -148,7 +156,8 @@ impl Rogue {
             personal,
             keys,
             account,
-            account_key: SymmetricKey::from_bytes(&vk),
+            account_keys,
+            sample,
         }
     }
 
@@ -294,7 +303,7 @@ impl Rogue {
             epoch: 0,
         };
         let (key, content) = if delete {
-            (&self.account_key, &pr_vault::RecordContent::Tombstone)
+            (self.account_key(), &pr_vault::RecordContent::Tombstone)
         } else {
             (&wrong, r.current(&id).unwrap())
         };
@@ -305,6 +314,155 @@ impl Rogue {
             records: built.records,
         };
         self.api.push(r.state().vault_id(), &req).await.unwrap();
+    }
+
+    fn account_key(&self) -> &SymmetricKey {
+        use pr_vault::VaultKeys;
+        let epoch = self.account_keys.current_epoch().unwrap();
+        self.account_keys.key(epoch).unwrap()
+    }
+
+    /// An item called `name` that is not in the vault.
+    pub fn sample(&self, name: &str) -> ItemBody {
+        let mut body = self.sample.clone();
+        body.name = SecretString::from(name);
+        body
+    }
+
+    /// The account's epoch.
+    pub fn epoch(&self) -> u32 {
+        self.chain.epoch()
+    }
+
+    /// Takes the account's present keys with the kit, and pulls both vaults.
+    pub async fn catch_up(&mut self, w: &World) {
+        let kit = parse_kit(w.kit.expose());
+        let (chain, boot) = w.bootstrap(&kit).await;
+        let password = Password::new(PW);
+        let keys = pr_account::kit_login(
+            &kit,
+            &chain,
+            &boot.pw_envelope,
+            &boot.key_envelope,
+            &password,
+        );
+        if let Ok((keys, _)) = keys {
+            self.account_keys
+                .insert(chain.epoch(), account_key(&keys.urk));
+        }
+        self.chain = chain;
+        self.pull_account().await;
+        for (e, k) in self.vault_keys().keys {
+            let e = u32::try_from(e).unwrap();
+            if self.keys.epochs().all(|known| known != e) {
+                self.keys.insert(e, SymmetricKey::from_bytes(k.expose()));
+            }
+        }
+        self.pull().await;
+    }
+
+    pub async fn pull_account(&mut self) {
+        self.chain = pr_sync::refresh_chain(&self.api, &self.chain)
+            .await
+            .unwrap();
+        let keys = &self.account_keys;
+        pull(&self.api, &self.chain, &mut self.account, keys).await;
+    }
+
+    /// The `vault-keys` item of the personal vault as the server has it.
+    pub fn vault_keys(&self) -> VaultKeysBody {
+        let mut items = self.account.visible();
+        let (_, b) = items.find(|(_, b)| b.item_type == "vault-keys").unwrap();
+        VaultKeysBody::decode(&b.encode().unwrap()).unwrap()
+    }
+
+    /// Writes `content` as the next revision of `id` in one of the vaults,
+    /// marked with `epoch`, sealed under `key` or the account's present key.
+    pub async fn write(
+        &mut self,
+        account: bool,
+        id: Id16,
+        epoch: u32,
+        key: Option<&SymmetricKey>,
+        content: &pr_vault::RecordContent,
+    ) {
+        let record = self.sealed(account, id, epoch, key, content);
+        self.send(account, vec![record], Vec::new(), NOW).await;
+    }
+
+    pub fn sealed(
+        &self,
+        account: bool,
+        id: Id16,
+        epoch: u32,
+        key: Option<&SymmetricKey>,
+        content: &pr_vault::RecordContent,
+    ) -> pr_format::Record {
+        let r = if account {
+            &self.account
+        } else {
+            &self.personal
+        };
+        let old = r.item(&id).map(|i| i.record().revision);
+        let meta = pr_vault::RecordMeta {
+            vault_id: *r.state().vault_id(),
+            item_id: id,
+            revision: old.unwrap_or(0) + 1,
+            base_revision: old,
+            epoch,
+        };
+        pr_vault::seal_record(key.unwrap_or_else(|| self.account_key()), &meta, content).unwrap()
+    }
+
+    /// Commits `records` and `purged` on the head this device knows.
+    pub async fn send(
+        &mut self,
+        account: bool,
+        records: Vec<pr_format::Record>,
+        purged: Vec<Id16>,
+        time: u64,
+    ) {
+        let r = if account {
+            &self.account
+        } else {
+            &self.personal
+        };
+        let changes = Changes {
+            records,
+            purged,
+            epoch: 0,
+            time,
+            author: &self.author(),
+        };
+        let built = build_commit(r.state(), changes).unwrap();
+        let req = CommitPushRequest {
+            commit: built.commit,
+            records: built.records,
+        };
+        self.api.push(r.state().vault_id(), &req).await.unwrap();
+        if account {
+            self.pull_account().await;
+        } else {
+            self.pull().await;
+        }
+    }
+
+    /// So many commits to the account vault that a new device does not get
+    /// what an item held before them (a client fetches only the last 200
+    /// with every record).
+    pub async fn bury(&mut self) {
+        let content = pr_vault::RecordContent::Item(Box::new(self.sample("Nothing")));
+        let epoch = self.epoch();
+        for _ in 0..201 {
+            self.write(true, [6; 16], epoch, None, &content).await;
+        }
+    }
+
+    /// A record under a random key, marked with `epoch`.
+    pub async fn garbage(&mut self, account: bool, id: Id16, epoch: u32) {
+        let wrong = SymmetricKey::generate().unwrap();
+        let content = pr_vault::RecordContent::Item(Box::new(self.sample.clone()));
+        self.write(account, id, epoch, Some(&wrong), &content).await;
     }
 
     /// A signed `device_add` of a new helper device on `chain`.

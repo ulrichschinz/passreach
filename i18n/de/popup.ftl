@@ -555,7 +555,7 @@ seclog-SecretRevealed = Geheimen Wert angezeigt
 seclog-AttachmentOpened = Anhang geöffnet
 seclog-EmergencyKitShown = Notfallkit angezeigt
 # The entry's device wrote the unreadable data; this device repaired it.
-seclog-AccountDataRepaired = Unlesbare Kontodaten repariert, geschrieben von
+seclog-AccountDataRepaired = Fehlerhafte Kontodaten, geschrieben von
 
 confirm-access = Bitte dein Master-Passwort
     .action = Bestätigen

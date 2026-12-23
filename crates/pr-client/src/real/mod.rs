@@ -295,6 +295,14 @@ fn vault_keys_of(body: &ItemBody, vault_id: &Id16) -> Option<VaultKeysBody> {
     (vk.vault_id == *vault_id).then_some(vk)
 }
 
+/// An empty replica of the personal vault. Its keys come from an item that
+/// other devices write.
+fn personal_replica(device_id: Id16, vault_id: Id16) -> Replica {
+    let mut r = Replica::new(device_id, vault_id);
+    r.doubt_unused_keys();
+    r
+}
+
 fn keyring(epoch: u32, key: &SymmetricKey) -> Keyring {
     let mut k = Keyring::new();
     k.insert(epoch, SymmetricKey::from_bytes(key.as_bytes()));
@@ -459,6 +467,8 @@ struct Vaults {
     personal_keys: Keyring,
     account_disk: outbox::VaultDisk,
     personal_disk: outbox::VaultDisk,
+    /// Faulty records of the account vault the security log has named.
+    told: mend::Told,
     /// Bases of open edit forms and the salt of conflict ids (ADR 0730).
     forms: edits::Forms,
     /// Planned imports; they hold file values and go with the vaults at lock.
@@ -884,8 +894,10 @@ impl RealClient {
             // vault: first the key, then what needs it, so that no item is
             // unreadable in between, even if the connection ends here.
             if personal {
-                let missing = self.with_vaults(|v, _| {
+                let missing = self.with_vaults(|v, a| {
+                    // For an epoch the account does not have there is none.
                     let epochs = page.records.iter().map(|r| r.epoch);
+                    let epochs = epochs.filter(|e| *e <= a.chain.epoch());
                     let mut new = false;
                     for e in epochs.filter(|e| v.personal_keys.key(*e).is_none()) {
                         new |= asked_for.insert(e);
@@ -894,14 +906,18 @@ impl RealClient {
                 })?;
                 if missing {
                     Box::pin(self.pull_vault(false)).await?;
-                    self.with_vaults(|v, a| Self::load_personal_keys(v, &a.personal_vault_id))?;
+                    self.with_vaults(|v, a| {
+                        Self::judge_account(v, &a.chain, &a.device_id);
+                        Self::load_personal_keys(v, &a.personal_vault_id)
+                    })?;
                 }
                 // This device missed a rotation and the next one has just
                 // begun: the item with the keys is still under an account
                 // key it never got. Another device re-encrypts it; until
                 // then what is here stays readable, and nothing is sent.
-                let too_early = self.with_vaults(|v, _| {
-                    let mut records = page.records.iter();
+                let too_early = self.with_vaults(|v, a| {
+                    let epoch = a.chain.epoch();
+                    let mut records = page.records.iter().filter(|r| r.epoch <= epoch);
                     let mut account = v.account.items().values();
                     Ok(records.any(|r| v.personal_keys.key(r.epoch).is_none())
                         && account
@@ -1113,52 +1129,20 @@ impl RealClient {
     /// vault key this device seals with. Nothing may be sealed under a key
     /// that only this device knows.
     fn personal_key_is_shared(v: &Vaults, personal_id: &Id16) -> bool {
-        let Some((epoch, key)) = v
-            .personal_keys
-            .current_epoch()
-            .and_then(|e| Some((e, pr_crypto::h(v.personal_keys.key(e)?.as_bytes()))))
-        else {
-            return false;
-        };
-        v.account.items().values().any(|i| {
-            let pr_vault::ItemStatus::Open(c) = i.status() else {
-                return false;
-            };
-            c.body()
-                .and_then(|b| vault_keys_of(b, personal_id))
-                .and_then(|vk| Some(pr_crypto::h(vk.keys.get(&u64::from(epoch))?.expose())))
-                == Some(key)
-        })
+        let ring = &v.personal_keys;
+        let newest = ring.current_epoch().and_then(|e| Some((e, ring.key(e)?)));
+        newest.is_some_and(|(e, key)| mend::is_shared(&v.account, personal_id, e, key))
     }
 
     /// Reads the personal vault keys from the account vault: from what the
     /// server has, never from a change that waits here, so nothing is opened
     /// or sealed with a key another device may yet replace (ADR 0770). A key
-    /// this device has read once stays, and one that only an earlier
-    /// revision of the item holds is taken from there.
+    /// this device has read once stays, whatever was written over it (ADR
+    /// 0790).
     fn load_personal_keys(v: &mut Vaults, personal_id: &Id16) -> ClientResult<()> {
-        let mut found = false;
-        for item in v.account.items().values().rev() {
-            // Oldest first: the current revision counts. Of two items it is
-            // the one with the smaller id (`spec/protocol.md` §6.1).
-            for vk in item
-                .history()
-                .filter_map(|(_, b)| vault_keys_of(b, personal_id))
-            {
-                found = true;
-                for (epoch, key) in &vk.keys {
-                    if let Ok(e) = u32::try_from(*epoch) {
-                        v.personal_keys
-                            .insert(e, SymmetricKey::from_bytes(key.expose()));
-                    }
-                }
-            }
-        }
-        if found {
-            Ok(())
-        } else {
-            Err(internal("no vault-keys item for the personal vault"))
-        }
+        v.personal_keys = mend::known_keys(&v.account, &v.personal, personal_id)
+            .ok_or_else(|| internal("no vault-keys item for the personal vault"))?;
+        Ok(())
     }
 
     /// After the URK is known: opens the vaults and brings them up to date.
@@ -1200,10 +1184,11 @@ impl RealClient {
             a.vaults = Some(Vaults {
                 account: Replica::account_vault(a.device_id, *a.chain.account_vault_id()),
                 account_keys: keyring(epoch, &vk),
-                personal: Replica::new(a.device_id, a.personal_vault_id),
+                personal: personal_replica(a.device_id, a.personal_vault_id),
                 personal_keys: Keyring::new(),
                 account_disk: outbox::VaultDisk::new(),
                 personal_disk: outbox::VaultDisk::new(),
+                told: mend::Told::new(),
                 imports: Vec::new(),
                 urk,
                 forms,
@@ -1234,7 +1219,10 @@ impl RealClient {
         // give the vaults; the next save or sync reads it again.
         let _ = self.load_epoch_keys().await;
         let account_disk = self.refresh(false).await;
-        let keys = self.with_vaults(|v, _| Self::load_personal_keys(v, &pid));
+        let keys = self.with_vaults(|v, _| {
+            v.told = mend::told_before(&v.account);
+            Self::load_personal_keys(v, &pid)
+        });
         let disk = account_disk.and(self.refresh(true).await);
         let online = async {
             self.login().await?;
@@ -1413,7 +1401,7 @@ impl RealClient {
         acct_replica
             .commit_accepted(&acct_genesis, &acct_keys)
             .map_err(internal)?;
-        let mut pers_replica = Replica::new(device_id, personal_id);
+        let mut pers_replica = personal_replica(device_id, personal_id);
         pers_replica
             .commit_accepted(&pers_genesis, &pers_keys)
             .map_err(internal)?;
@@ -1499,6 +1487,7 @@ impl RealClient {
                     personal_keys: pers_keys,
                     account_disk: outbox::VaultDisk::new(),
                     personal_disk: outbox::VaultDisk::new(),
+                    told: mend::Told::new(),
                     forms,
                     imports: Vec::new(),
                 }),
@@ -1830,7 +1819,13 @@ impl RealClient {
         })?;
         let (p, split) = self.pull_vault(true).await?;
         pulled += p;
-        self.with_vaults(|v, a| Ok(v.personal.damage_above(a.chain.epoch())))?;
+        self.with_vaults(|v, a| {
+            // A record that opened now may tell which key is the right one.
+            let _ = Self::load_personal_keys(v, &a.personal_vault_id);
+            v.personal.reopen(&v.personal_keys).map_err(internal)?;
+            Self::judge_personal(v, &a.chain, &a.device_id);
+            Ok(())
+        })?;
         let new_conflicts = self.with_vaults(|v, _| {
             let now = edits::open_conflicts(&v.personal);
             let new = now
@@ -1846,7 +1841,7 @@ impl RealClient {
             self.flush(true).await?;
             return Err(chainstate::restoring());
         }
-        self.tend_vault_keys()?;
+        self.tend_vaults().await?;
         let mut pushed = self.push_vault(false).await?;
         pushed += self.push_vault(true).await?;
         // Whatever a write above could not store: now, or the user hears.
@@ -2359,7 +2354,7 @@ mod key_order_tests {
     /// Notes the commit uploads and lets only so many more through.
     pub(super) struct Net {
         inner: pr_sync::native::HyperHttp,
-        allowed: AtomicUsize,
+        pub(super) allowed: AtomicUsize,
         uploads: Mutex<Vec<String>>,
     }
     impl pr_sync::Http for Net {

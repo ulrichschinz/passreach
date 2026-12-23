@@ -20,6 +20,7 @@
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec::Vec;
 use core::fmt;
+use core::ops::RangeInclusive;
 use pr_format::{Hash32, Id16, ItemBody, Record, RecordKind, SecretString};
 
 use crate::commit::{Author, BuiltCommit, Changes, build_commit};
@@ -27,8 +28,9 @@ use crate::error::{BuildError, Damage, MergeError, OpenError};
 use crate::merge::{ContentSide, merge_content, same_content};
 use crate::outbox::{InFlight, MAX_LINEAGE, OutboxEntry, content_hash};
 use crate::record::{
-    Keyring, RecordContent, RecordMeta, VaultKeys, encode_body, open_record, seal_record,
+    Keyring, RecordContent, RecordMeta, VaultKeys, encode_body, open_by, open_record, seal_record,
 };
+use crate::seen_keys::{SeenKey, SeenKeys, decode as vault_keys_of};
 use crate::state::{VaultState, record_hash};
 use crate::verify::{CommitInfo, PageOutcome};
 
@@ -77,6 +79,27 @@ pub struct LocalItem {
     /// The last revision that opened was a tombstone: what `history` still
     /// holds was deleted.
     deleted: bool,
+    /// Counter of the commit that wrote the current revision.
+    commit: u64,
+    /// The vault key that opened it.
+    opened_by: Option<Hash32>,
+    /// Damaged only because its key cannot come any more
+    /// ([`Replica::judge_waiting`]).
+    given_up: bool,
+}
+
+/// What became of a record: its status and the vault key that opened it.
+struct Opened {
+    status: ItemStatus,
+    by: Option<Hash32>,
+}
+
+/// Who wrote a record, when, and in which commit.
+#[derive(Clone, Copy)]
+struct Origin {
+    author: Id16,
+    since: u64,
+    commit: u64,
 }
 
 impl LocalItem {
@@ -102,6 +125,14 @@ impl LocalItem {
     #[must_use]
     pub const fn since(&self) -> u64 {
         self.since
+    }
+
+    fn origin(&self) -> Origin {
+        Origin {
+            author: self.author_device,
+            since: self.since,
+            commit: self.commit,
+        }
     }
 
     /// The last opened revisions, oldest first: `(revision, body)`.
@@ -300,6 +331,15 @@ pub struct Replica {
     stored_head: Option<u64>,
     /// The last [`Pending::stamp`] given out.
     stamps: u64,
+    /// Account vault: every key its `vault-keys` items ever held.
+    seen_keys: SeenKeys,
+    /// Account vault: who purged the last `vault-keys` item of a vault.
+    keys_purged_by: BTreeMap<Id16, Id16>,
+    /// The lowest commit counter of a record each vault key opened, by epoch
+    /// and hash of the key.
+    first_use: BTreeMap<(u32, Hash32), u64>,
+    /// [`Replica::doubt_unused_keys`].
+    doubts: bool,
 }
 
 /// The singleton kinds of the account vault (`spec/protocol.md` §6.1): the
@@ -342,6 +382,10 @@ impl Replica {
             discarded: BTreeMap::new(),
             stored_head: None,
             stamps: 0,
+            seen_keys: SeenKeys::default(),
+            keys_purged_by: BTreeMap::new(),
+            first_use: BTreeMap::new(),
+            doubts: false,
         }
     }
 
@@ -356,6 +400,34 @@ impl Replica {
             account_vault: true,
             ..Self::new(device_id, vault_id)
         }
+    }
+
+    /// Every key of the vault `vault_id` that a `vault-keys` item of this
+    /// account vault ever held, by epoch, in the order they were seen (ADR
+    /// 0790). Nothing a device writes later takes one away.
+    pub fn seen_vault_keys(&self, vault_id: &Id16) -> impl Iterator<Item = (u32, &[SeenKey])> {
+        self.seen_keys.of(vault_id)
+    }
+
+    /// The device that purged a `vault-keys` item of the vault `vault_id`.
+    #[must_use]
+    pub fn vault_keys_purged_by(&self, vault_id: &Id16) -> Option<&Id16> {
+        self.keys_purged_by.get(vault_id)
+    }
+
+    /// The lowest counter of a commit with a record that `key` has opened
+    /// here as the key of `epoch`; `None` if it never opened one.
+    #[must_use]
+    pub fn first_use(&self, epoch: u32, key: &[u8; 32]) -> Option<u64> {
+        self.first_use.get(&(epoch, pr_crypto::h(key))).copied()
+    }
+
+    /// From now on a record that does not open waits as if its key were
+    /// missing, as long as no key of its epoch has opened anything: it may be
+    /// the key that is wrong (ADR 0790). For vaults whose keys come from a
+    /// `vault-keys` item.
+    pub fn doubt_unused_keys(&mut self) {
+        self.doubts = true;
     }
 
     /// Items an author purged early, with their last opened revisions.
@@ -764,19 +836,28 @@ impl Replica {
         Ok(())
     }
 
-    /// Records under an epoch above `newest`, the newest one there is: no
-    /// device can have such a key, so they do not wait for one. They are
-    /// damaged like any other record that does not open. Returns how many
-    /// there were.
-    pub fn damage_above(&mut self, newest: u32) -> usize {
+    /// Decides which of the records whose key is not here still wait for it:
+    /// those under one of `epochs`. For any other nobody can have the key any
+    /// more, so it is damaged like a record that does not open, and what was
+    /// readable before can be used and written back. Call it with the
+    /// replica at the server's head. A later call may decide otherwise, and a
+    /// key that arrives after all opens the record ([`Replica::reopen`]).
+    /// Returns how many were given up.
+    pub fn judge_waiting(&mut self, epochs: Option<RangeInclusive<u32>>) -> usize {
         let mut n = 0;
         for i in self.items.values_mut() {
-            if matches!(i.status, ItemStatus::Locked { epoch } if epoch > newest) {
+            let epoch = i.record.epoch;
+            let waits = epochs.as_ref().is_some_and(|w| w.contains(&epoch));
+            if matches!(i.status, ItemStatus::Locked { .. }) && !waits {
+                i.given_up = true;
                 i.status = ItemStatus::Damaged {
                     by_device: i.author_device,
                     damage: Damage::ItemKey,
                 };
                 n += 1;
+            } else if i.given_up && waits {
+                i.given_up = false;
+                i.status = ItemStatus::Locked { epoch };
             }
         }
         if n > 0 {
@@ -824,18 +905,70 @@ impl Replica {
         n
     }
 
-    fn open(&self, keys: &impl VaultKeys, record: &Record, author: Id16) -> ItemStatus {
-        match open_record(keys, record) {
-            Ok(c) => ItemStatus::Open(c),
-            Err(OpenError::MissingKey { epoch }) => ItemStatus::Locked { epoch },
-            Err(OpenError::Damaged(damage)) => ItemStatus::Damaged {
-                by_device: author,
-                damage,
-            },
+    /// Queue the items of `epoch` that opened with another key than `key`,
+    /// the one of that epoch: only devices that know the other key can read
+    /// them ([`VaultKeys::others`]). Returns how many were queued.
+    pub fn queue_rekey(&mut self, epoch: u32, key: &[u8; 32]) -> usize {
+        let right = Some(pr_crypto::h(key));
+        let other: Vec<(Id16, u64, RecordContent)> = self
+            .items
+            .iter()
+            .filter(|(id, i)| {
+                i.record.epoch == epoch && i.opened_by != right && !self.outbox.contains_key(*id)
+            })
+            .filter_map(|(id, i)| match &i.status {
+                ItemStatus::Open(c @ RecordContent::Item(_)) => {
+                    Some((*id, i.record.revision, c.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let n = other.len();
+        for (id, revision, c) in other {
+            self.queue(id, Some((revision, Some(c.clone()))), c, Some(epoch));
         }
+        n
     }
 
-    fn set_item(&mut self, record: Record, status: ItemStatus, author: Id16, since: u64) {
+    fn open(&self, keys: &impl VaultKeys, record: &Record, author: Id16) -> Opened {
+        let epoch = record.epoch;
+        let unproven = || {
+            let mut used = self.first_use.range((epoch, [0; 32])..=(epoch, [0xff; 32]));
+            self.doubts && used.next().is_none()
+        };
+        let (status, by) = match open_by(keys, record) {
+            Ok((c, by)) => (ItemStatus::Open(c), by),
+            Err(OpenError::MissingKey { epoch }) => (ItemStatus::Locked { epoch }, None),
+            Err(OpenError::Damaged(Damage::ItemKey)) if unproven() => {
+                (ItemStatus::Locked { epoch }, None)
+            }
+            Err(OpenError::Damaged(damage)) => {
+                let by_device = author;
+                (ItemStatus::Damaged { by_device, damage }, None)
+            }
+        };
+        Opened { status, by }
+    }
+
+    fn set_item(&mut self, record: Record, opened: Opened, origin: Origin) {
+        let Opened { status, by } = opened;
+        let Origin {
+            author,
+            since,
+            commit,
+        } = origin;
+        if let Some(key) = by {
+            let first = self.first_use.entry((record.epoch, key)).or_insert(commit);
+            *first = commit.min(*first);
+        }
+        if self.account_vault
+            && let ItemStatus::Open(RecordContent::Item(body)) = &status
+        {
+            let before = self.items.get(&record.item_id);
+            let before = before.and_then(|i| i.history.back()).map(|(_, _, b)| b);
+            let first = record.revision == 1;
+            self.seen_keys.learn(body, record.epoch, first, before);
+        }
         let limit = self.history_limit;
         let id = record.item_id;
         let (mut history, before) = self
@@ -862,6 +995,9 @@ impl Replica {
                 since,
                 history,
                 deleted,
+                commit,
+                opened_by: by,
+                given_up: false,
             },
         );
     }
@@ -889,10 +1025,15 @@ impl Replica {
         }
         // Author and time of the latest op of each item in the page that no
         // later commit of the page purges.
-        let mut writer: BTreeMap<Id16, (Id16, u64)> = BTreeMap::new();
+        let mut writer: BTreeMap<Id16, Origin> = BTreeMap::new();
         for c in &outcome.commits {
             for op in &c.ops {
-                writer.insert(op.item_id, (c.author_device_id, c.time));
+                let origin = Origin {
+                    author: c.author_device_id,
+                    since: c.time,
+                    commit: c.counter,
+                };
+                writer.insert(op.item_id, origin);
             }
             for p in &c.purged {
                 writer.remove(p);
@@ -927,19 +1068,20 @@ impl Replica {
             }
         }
         for r in outcome.records {
-            let (author, time) = writer
+            let origin = writer
                 .get(&r.item_id)
                 .copied()
                 .ok_or(ReplicaError::Unverified)?;
-            let status = self.open(keys, &r, author);
-            match &status {
+            let author = origin.author;
+            let opened = self.open(keys, &r, author);
+            match &opened.status {
                 ItemStatus::Damaged { damage, .. } => {
                     report.damaged.push((r.item_id, author, *damage))
                 }
                 ItemStatus::Locked { .. } => report.locked.push(r.item_id),
                 ItemStatus::Open(_) => {}
             }
-            self.set_item(r, status, author, time);
+            self.set_item(r, opened, origin);
         }
         self.state = outcome.state;
         self.settle();
@@ -957,6 +1099,17 @@ impl Replica {
         report: &mut PullReport,
     ) {
         let item = self.items.remove(item_id);
+        if self.account_vault
+            && let Some(keys) = item.as_ref().and_then(|i| {
+                i.history
+                    .iter()
+                    .rev()
+                    .find_map(|(_, _, b)| vault_keys_of(b))
+            })
+        {
+            self.keys_purged_by
+                .insert(keys.vault_id, commit.author_device_id);
+        }
         // Written earlier in the same page: its record is not delivered, so
         // only the time can be checked; otherwise the local record tells
         // whether it is a tombstone and since when.
@@ -1023,12 +1176,17 @@ impl Replica {
             // The snapshot does not say who wrote older revisions: keep what
             // this device knew if the record is unchanged, else name the
             // head commit's author.
-            let (author, since) = match old.get(&r.item_id) {
-                Some(i) if i.record == r => (i.author_device, i.since),
-                _ => (head.author_device_id, head.time),
+            let origin = match old.get(&r.item_id) {
+                Some(i) if i.record == r => i.origin(),
+                _ => Origin {
+                    author: head.author_device_id,
+                    since: head.time,
+                    commit: head.counter,
+                },
             };
-            let status = self.open(keys, &r, author);
-            match &status {
+            let author = origin.author;
+            let opened = self.open(keys, &r, author);
+            match &opened.status {
                 ItemStatus::Damaged { damage, .. } => {
                     report.damaged.push((r.item_id, author, *damage))
                 }
@@ -1038,7 +1196,7 @@ impl Replica {
             if let Some(prev) = old.get(&r.item_id) {
                 self.items.insert(r.item_id, prev.clone());
             }
-            self.set_item(r, status, author, since);
+            self.set_item(r, opened, origin);
         }
         self.commits.insert(head.counter, head.commit_hash);
         self.state = state;
@@ -1047,27 +1205,46 @@ impl Replica {
         Ok(report)
     }
 
-    /// Re-open locked items after a vault key arrived.
+    /// Tries the records again that did not open, after a vault key arrived:
+    /// the locked ones, and the damaged ones that failed at the vault key.
     pub fn reopen(&mut self, keys: &impl VaultKeys) -> Result<PullReport, ReplicaError> {
         let mut report = PullReport::default();
-        let locked: Vec<Id16> = self
+        let closed: Vec<Id16> = self
             .items
             .iter()
-            .filter(|(_, i)| matches!(i.status, ItemStatus::Locked { .. }))
+            .filter(|(_, i)| match i.status {
+                ItemStatus::Locked { .. } => true,
+                ItemStatus::Damaged { damage, .. } => damage == Damage::ItemKey,
+                ItemStatus::Open(_) => false,
+            })
             .map(|(id, _)| *id)
             .collect();
-        for id in locked {
-            if let Some(item) = self.items.get(&id) {
-                let (record, author, since) = (item.record.clone(), item.author_device, item.since);
-                let status = self.open(keys, &record, author);
-                match &status {
-                    ItemStatus::Damaged { damage, .. } => {
-                        report.damaged.push((id, author, *damage))
-                    }
-                    ItemStatus::Locked { .. } => report.locked.push(id),
-                    ItemStatus::Open(_) => {}
+        // Twice: what opens in the first round proves the key of its epoch,
+        // which decides about the others.
+        for last in [false, true] {
+            for id in &closed {
+                let Some(item) = self.items.get(id) else {
+                    continue;
+                };
+                if matches!(item.status, ItemStatus::Open(_)) {
+                    continue;
                 }
-                self.set_item(record, status, author, since);
+                let was_locked = matches!(item.status, ItemStatus::Locked { .. });
+                let (record, origin) = (item.record.clone(), item.origin());
+                let opened = self.open(keys, &record, origin.author);
+                match &opened.status {
+                    ItemStatus::Open(_) => {}
+                    ItemStatus::Damaged { damage, .. } if last && was_locked => {
+                        report.damaged.push((*id, origin.author, *damage));
+                    }
+                    ItemStatus::Locked { .. } if last && was_locked => {
+                        report.locked.push(*id);
+                        continue;
+                    }
+                    // Whether a record waits after all is judged apart.
+                    _ => continue,
+                }
+                self.set_item(record, opened, origin);
             }
         }
         self.settle();
@@ -1523,12 +1700,17 @@ impl Replica {
         }
         for r in &built.records {
             let committed = self.open(keys, r, self.device_id);
+            let origin = Origin {
+                author: self.device_id,
+                since: c.time,
+                commit: head.counter,
+            };
             // Changed again since the commit was built: the newer change
             // stays, based on what was committed.
-            if let ItemStatus::Open(c) = &committed {
+            if let ItemStatus::Open(c) = &committed.status {
                 self.rebase_onto_own(&r.item_id, r.revision, c.clone(), head.counter);
             }
-            self.set_item(r.clone(), committed, self.device_id, c.time);
+            self.set_item(r.clone(), committed, origin);
         }
         self.state = built.state.clone();
         if self

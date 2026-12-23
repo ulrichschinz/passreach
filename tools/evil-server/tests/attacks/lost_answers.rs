@@ -49,12 +49,16 @@ fn is_envelope(req: &Request) -> bool {
 }
 
 /// What may come instead of the answer to a stored password change.
-fn denials() -> [Reply; 5] {
+fn denials() -> [Reply; 7] {
     [
         error(504, "", false),
         error(502, "", false),
         error(500, "Internal", true),
         error(409, "ChainConflict", true),
+        // No server says this after it stored the entry, unless it is broken
+        // or lies.
+        error(403, "Forbidden", true),
+        error(301, "Moved", true),
         hang_up(),
     ]
 }
@@ -125,6 +129,7 @@ async fn recovery_stored_but_denied() {
 async fn password_change_not_stored() {
     for (answer, known) in [
         (error(409, "ChainConflict", true), true),
+        (error(403, "Forbidden", true), true),
         (error(504, "", false), false),
         (hang_up(), false),
     ] {

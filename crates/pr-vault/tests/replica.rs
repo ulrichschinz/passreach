@@ -487,8 +487,8 @@ fn an_impossible_epoch_is_damage() {
     a.replica.edit(&id, login("Mine", "pw", T0 + 1)).unwrap();
     a.pull(&fx, &server);
     assert_eq!(a.replica.held_back(), 1, "waits for the key of epoch 7");
-    assert_eq!(a.replica.damage_above(7), 0);
-    assert_eq!(a.replica.damage_above(6), 1);
+    assert_eq!(a.replica.judge_waiting(Some(0..=7)), 0);
+    assert_eq!(a.replica.judge_waiting(Some(0..=6)), 1);
     assert_eq!(a.replica.held_back(), 0);
     a.sync(&fx, &mut server, T0 + 2);
     assert_eq!(a.body(&id).unwrap().name.expose(), "Mine");

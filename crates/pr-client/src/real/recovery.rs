@@ -15,7 +15,7 @@ use pr_format::{EnvelopeUpdateRequest, PwEnvelope};
 use pr_sync::{Api, Bootstrap, SyncError, fetch_bootstrap};
 
 use super::chainstate::{Boot, anchored, boot_of, untrusted, with_own_page};
-use super::enrol::{Token, append, arrived, look_for, unsure};
+use super::enrol::{Token, append, arrived, look_for};
 use super::{
     AccountState, RealClient, account_err, derive_password, internal, now_secs, parse_kit,
     password_err, persist, platform_name, sync_err,
@@ -34,9 +34,10 @@ fn outcome_unknown() -> ClientError {
 }
 
 /// `PUT /v1/account/envelope`, built on `base`. If it fails, the chain says
-/// whether the server took the entry all the same (`spec/api.md` §1.9). Only
-/// an answer of the server itself then counts as a refusal: behind the error
-/// of a proxy the request may still be under way.
+/// whether the server took the entry all the same (`spec/api.md` §1.9),
+/// whatever the error is: a wrong word here leaves the user with a password
+/// that opens nothing. Only an answer of the server itself then counts as a
+/// refusal: behind the error of a proxy the request may still be under way.
 async fn put_envelope(
     api: &Api,
     base: &ChainState,
@@ -46,7 +47,8 @@ async fn put_envelope(
         Ok(_) => return Ok(()),
         // Locked: nothing more can be asked.
         Err(SyncError::Cancelled) => return Err(outcome_unknown()),
-        Err(e) if !unsure(&e) => return Err(sync_err(e)),
+        // Never sent.
+        Err(e @ (SyncError::Encode(_) | SyncError::NoSession)) => return Err(sync_err(e)),
         Err(e) => e,
     };
     match look_for(api, base, &req.entry).await {

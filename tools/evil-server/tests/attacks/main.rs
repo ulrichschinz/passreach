@@ -29,6 +29,7 @@ mod lost_answers;
 mod pairing;
 mod rogue;
 mod snapshot;
+mod vault_keys;
 mod world;
 
 /// Every attack of the catalogue is the subject of a test. A new one that the

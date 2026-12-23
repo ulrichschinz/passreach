@@ -178,7 +178,9 @@ before you remove another one.
 If a device writes data that no device can read, the item is marked **Damaged**
 with that device's name, and its last readable version stays. Your account's own
 data, such as the vault keys, is repaired by itself; the security log says so and
-names the device. If you do not trust it any more, revoke it. If a sync reports
+names the device. If you do not trust it any more, revoke it. An item can also be
+marked because its key has not reached this device yet; then it cannot be changed
+or deleted here until another of your devices has synced. If a sync reports
 that changes are only on this device, they really are: export the vault there
 before you remove anything.
 

@@ -41,16 +41,14 @@
 //! confirmation. Not yet: re-sending a request the server never applied
 //! (the old keys stay valid then, and a new rotation starts afresh).
 
-use std::collections::btree_map::Entry;
-
 use pr_account::{AccountSecretKey, Composite, RekeyInput};
 use pr_crypto::{SigningKey, SymmetricKey};
-use pr_format::{Id16, ItemBody, Secret, VaultHead, VaultHeads, Wire};
+use pr_format::{Id16, Secret, VaultHead, VaultHeads, Wire};
 use pr_store::{StoreOp, Table};
 use pr_vault::VaultKeys as _;
 
 use super::enrol::append;
-use super::mend::{check_can_rotate, vault_keys_item};
+use super::mend::check_can_rotate;
 use super::{
     RealClient, derive_password, internal, local_seal, now_secs, persist, sync_err, vk_account,
 };
@@ -359,68 +357,19 @@ impl RealClient {
                 // In the same step for a client without storage: a lock
                 // leaves it only the key of the new epoch. If this fails,
                 // `reseal_all` reports it.
-                let _ = Self::add_personal_key(v, &a.chain, &a.personal_vault_id);
+                let _ = Self::settle_keys(v, &a.chain, &a.personal_vault_id, true);
             }
         }
         Ok(())
     }
 
-    /// Makes sure that the account vault has a personal vault key of the
-    /// chain's epoch, and every older one this device knows: a key is never
-    /// taken out of the item (ADR 0770). Any device may do this at any time.
-    /// The new key counts once the server has it; if two devices make one,
-    /// the first upload wins, and nobody has used the other.
-    ///
-    /// Without the item (this device cannot open it) nothing is written: it
-    /// would be replaced and the personal vault's old keys lost.
-    fn add_personal_key(
-        v: &mut super::Vaults,
-        chain: &pr_account::ChainState,
-        personal_vault_id: &Id16,
-    ) -> ClientResult<()> {
-        let _ = Self::load_personal_keys(v, personal_vault_id);
-        let (id, mut vkb) = vault_keys_item(&v.account, personal_vault_id).ok_or_else(|| {
-            ClientError::InvalidState {
-                reason: "the personal vault key is not readable on this device".to_owned(),
-            }
-        })?;
-        let before = vkb.keys.len();
-        for e in v.personal_keys.epochs() {
-            if let Some(k) = v.personal_keys.key(e) {
-                vkb.keys
-                    .entry(u64::from(e))
-                    .or_insert_with(|| Secret::new(*k.as_bytes()));
-            }
-        }
-        if let Entry::Vacant(new) = vkb.keys.entry(u64::from(chain.epoch())) {
-            let fresh = SymmetricKey::generate().map_err(internal)?;
-            new.insert(Secret::new(*fresh.as_bytes()));
-        }
-        if vkb.keys.len() == before {
-            return Ok(());
-        }
-        vkb.modified_at = now_secs();
-        let body = ItemBody::decode(&vkb.encode().map_err(internal)?).map_err(internal)?;
-        v.account.edit(&id, body).map_err(super::change_err)
-    }
-
-    /// Part of every sync, before the uploads (ADR 0770): puts back a
-    /// personal vault key that is missing in the account vault, makes the
-    /// one of a rotation if this device or no active one has started it, and
-    /// re-encrypts what came in under an old key after the rotation ended.
-    /// While another active device is rotating, the user decides
-    /// ([`Self::rotate_impl`], [`Self::confirm_rotation_kit_impl`]).
-    pub(super) fn tend_vault_keys(&self) -> ClientResult<()> {
+    /// Part of every sync, before the uploads (ADR 0770): puts the personal
+    /// vault keys in order ([`Self::settle_vault_keys`]) and re-encrypts what
+    /// came in under an old key after a rotation ended.
+    pub(super) async fn tend_vaults(&self) -> ClientResult<()> {
+        // A device that joined during a rotation cannot; the others can.
+        let _ = self.settle_vault_keys(false).await;
         self.with_vaults(|v, a| {
-            let theirs = a
-                .chain
-                .rotation()
-                .is_some_and(|r| r.signer != a.device_id && a.chain.is_active(&r.signer));
-            if !theirs {
-                // A device that joined during the rotation cannot; the
-                // others can.
-                let _ = Self::add_personal_key(v, &a.chain, &a.personal_vault_id);
-            }
             if a.chain.rotation().is_none() {
                 v.account.queue_reseal(a.chain.epoch());
                 v.personal.queue_reseal(a.chain.epoch());
@@ -605,10 +554,10 @@ impl RealClient {
     /// Makes the new personal vault key if nobody has, queues every item
     /// below the current epoch for re-encryption and pushes both vaults
     /// (`spec/protocol.md` §8.1 step 2).
-    async fn reseal_all(&self) -> ClientResult<RotationProgress> {
+    pub(super) async fn reseal_all(&self) -> ClientResult<RotationProgress> {
         let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
         self.mend_account_vault().await?;
-        self.with_vaults(|v, a| Self::add_personal_key(v, &a.chain, &a.personal_vault_id))?;
+        self.settle_vault_keys(true).await?;
         let total = self.with_vaults(|v, _| {
             v.account.queue_reseal(epoch);
             v.personal.queue_reseal(epoch);
