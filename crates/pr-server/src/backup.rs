@@ -21,7 +21,8 @@
 //!
 //! Version 1 (one seal, at most 64 MiB) can still be restored: `MAGIC_V1 (8)
 //! || server_id (32) || commit (32) || nonce (24) || ct`, AAD
-//! `[0, "local-sealed", server_id, "server-backup"]`.
+//! `[0, "local-sealed", server_id, "server-backup"]` (`ServerSealHeader`,
+//! SCR-12).
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -575,13 +576,22 @@ mod tests {
     }
 
     #[test]
-    fn aad_has_registered_prefix() {
+    fn the_aads_are_the_registered_headers() {
+        let want = pr_format::ServerSealHeader {
+            scope: [7; 32],
+            purpose: pr_format::ServerSealPurpose::ServerBackup,
+        };
+        assert_eq!(aad_v1(&[7; 32]), pr_format::Wire::encode(&want).unwrap());
         assert!(pr_crypto::aad_has_registered_prefix(&aad_v1(&[7; 32])));
         let a = chunk_aad(&[7; 32], &[8; 16], 300, true);
+        let want = pr_format::ServerBackupChunkHeader {
+            server_id: [7; 32],
+            backup_id: [8; 16],
+            index: 300,
+            last: true,
+        };
+        assert_eq!(a, pr_format::Wire::encode(&want).unwrap());
         assert!(pr_crypto::aad_has_registered_prefix(&a));
-        // [0, "server-backup", h'07…', h'08…', 300, true]
-        assert_eq!(a[..3], [0x86, 0x00, 0x6d]);
-        assert_eq!(a[a.len() - 4..], [0x19, 0x01, 0x2c, 0xf5]);
     }
 
     #[test]

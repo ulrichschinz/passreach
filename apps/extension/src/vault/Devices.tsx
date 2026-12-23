@@ -9,7 +9,7 @@
 import { useEffect, useId, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { Device, PairingOffer, PairingStatus, RotationProgress, StayChoice, StayDevice, StayPreview, WasUnlocked } from "../shared/core";
-import type { ShownRevokeOutcome } from "../shared/protocol";
+import { isDeviceName, type ShownRevokeOutcome } from "../shared/protocol";
 import { Button, Dialog, Field, HomeSeal, InputField, Sigil } from "../ui";
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
@@ -30,6 +30,7 @@ export function Devices({ say }: { say: Say }) {
   const t = useAppText();
   const [devices, setDevices] = useState<Device[] | undefined>(undefined);
   const [pairing, setPairing] = useState(false);
+  const [renaming, setRenaming] = useState<Device | undefined>(undefined);
   const [revoking, setRevoking] = useState<Device | undefined>(undefined);
   /** What the revocation left to do (07 §4.6), shown until dismissed. */
   const [after, setAfter] = useState<{ name: string; outcome: ShownRevokeOutcome } | undefined>(undefined);
@@ -75,6 +76,18 @@ export function Devices({ say }: { say: Say }) {
             <p class="pr-device__meta">
               {d.thisDevice ? t("devices-this") : d.revoked ? t("devices-revoked") : d.lastSeen === undefined ? "" : t("devices-last-seen", { date: formatDate(l10n.locale, d.lastSeen) })}
             </p>
+            {d.thisDevice && !d.revoked ? (
+              <div>
+                <Button
+                  variant="ruled"
+                  onClick={() => {
+                    setRenaming(d);
+                  }}
+                >
+                  {t("device-rename-title")}
+                </Button>
+              </div>
+            ) : null}
             {d.thisDevice || d.revoked ? null : (
               <div>
                 <Button
@@ -109,6 +122,19 @@ export function Devices({ say }: { say: Say }) {
           }}
         />
       ) : null}
+      {renaming === undefined ? null : (
+        <RenameDialog
+          device={renaming}
+          onClose={() => {
+            setRenaming(undefined);
+          }}
+          onDone={(name) => {
+            say(t("device-renamed", { name }));
+            setRenaming(undefined);
+            setTick((x) => x + 1);
+          }}
+        />
+      )}
       {revoking === undefined ? null : (
         <RevokeDialog
           device={revoking}
@@ -283,6 +309,52 @@ export function StayList({ removing, onChange }: { removing: string | null; onCh
         </label>
       ))}
     </fieldset>
+  );
+}
+
+/** A new name for this device (SCR-10). Every device of the account shows it, so all must know the entry type. */
+function RenameDialog({ device, onClose, onDone }: { device: Device; onClose: () => void; onDone: (name: string) => void }) {
+  const t = useAppText();
+  const [name, setName] = useState(device.name);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+
+  const rename = async () => {
+    if (busy) return;
+    if (!isDeviceName(name)) {
+      setError(t("device-rename-invalid"));
+      return;
+    }
+    setBusy(true);
+    try {
+      await request("devices.rename", { name: name.trim() });
+      onDone(name.trim());
+    } catch (e) {
+      setError(failureText(l10n, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("device-rename-title")}
+      actions={
+        <>
+          <Button variant="ruled" busy={busy} onClick={() => void rename()}>
+            {t("device-rename-title")}
+          </Button>
+          <Button variant="quiet" onClick={onClose}>
+            {t("common-cancel")}
+          </Button>
+        </>
+      }
+    >
+      <p class="pr-note">{t("device-rename-body")}</p>
+      <InputField label={t("device-revoke-name-label")} value={name} onInput={setName} error={error} autoFocus onEnter={() => void rename()} />
+    </Dialog>
   );
 }
 

@@ -10,15 +10,16 @@
 //   - "Hier" (hits) fills at once; "Verwandte Seiten" and every recent
 //     entry of another site open a confirmation with both hostnames
 //     (08 §6), whose answers pass an answer guard (no held Enter, no
-//     double click);
+//     double click); on a plain-http page every entry does;
+//   - every answer names the page it was given for, and the background
+//     refuses it when the tab has gone elsewhere (ADR 0715);
 //   - the page's sigil heads the popup, a brass thread links it to "Hier".
-// Filling itself is E-05: in E-00 the popup says so instead of pretending.
 
-import type { TargetedKeyboardEvent } from "preact";
+import { Fragment, type TargetedKeyboardEvent } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { request } from "../shared/channel";
+import { request, RequestFailed } from "../shared/channel";
 import type { ItemView, PasswordOptions, Status } from "../shared/core";
-import type { AppState, PageInfo, PopupData, SaveOffer, ShownItem } from "../shared/protocol";
+import type { AppState, PageInfo, PageRef, PageRelation, PopupData, SaveOffer, ShownItem } from "../shared/protocol";
 import { webext } from "../shared/webext";
 import {
   Button,
@@ -26,7 +27,6 @@ import {
   EntrySection,
   Field,
   HomeSeal,
-  HostCompared,
   HostName,
   InputField,
   Icon,
@@ -37,6 +37,7 @@ import {
   ReachLine,
   reachMode,
   Sigil,
+  SiteCompared,
   StatusThread,
   TotpCode,
   UntrustedBanner,
@@ -224,7 +225,13 @@ function Unlocked({ state }: { state: AppState }) {
   const confirmGuard = useAnswerGuard(opening.n, opening.by);
   const [notice, setNotice] = useState<Notice | null>(null);
   /** E-05: a cross-origin login frame waits for the user's confirmation naming its host. */
-  const [frameAsk, setFrameAsk] = useState<{ row: Row; origin: string } | undefined>(undefined);
+  const [frameAsk, setFrameAsk] = useState<{ row: Row; origin: string; relation: PageRelation } | undefined>(undefined);
+  /** A form that may want a new password waits for the user's word that it is a login. */
+  const [formAsk, setFormAsk] = useState<{ row: Row; confirm: PageRelation["confirm"]; frameOrigin?: string } | undefined>(undefined);
+  /** The entry the open confirmation is about. */
+  const [asked, setAsked] = useState<Row | undefined>(undefined);
+  /** How entries relate to this page, from the client's matching: what a question must name (scheme and port too). */
+  const [relations, setRelations] = useState<ReadonlyMap<string, PageRelation>>(new Map());
   const noticeId = useRef(0);
 
   useEffect(() => {
@@ -232,11 +239,13 @@ function Unlocked({ state }: { state: AppState }) {
   }, [state.status]);
 
   // One request for everything the first view needs (07 §3 popup budget).
+  const [loads, setLoads] = useState(0);
   useEffect(() => {
     let live = true;
     request("popup.open", {}).then(
       (d) => {
         if (!live) return;
+        setRelations(new Map());
         setData(d);
         setStatus(d.status);
         setSave(d.save);
@@ -250,7 +259,7 @@ function Unlocked({ state }: { state: AppState }) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [loads]);
 
   // Ready to use: the first screens of the list are drawn and the line has
   // the focus (07 §3). Up to 500 recent rows would double the time to that
@@ -403,8 +412,43 @@ function Unlocked({ state }: { state: AppState }) {
     else if (r.bottom > a.bottom) area.scrollTop += r.bottom - a.bottom;
   }, [selected]);
 
+  /** The page as this popup shows it; every answer about it carries it. */
+  const seen = (): PageRef => ({ origin: data?.page?.origin ?? "", tabId: data?.page?.tabId ?? null });
+  const insecure = data?.page?.origin.startsWith("http:") === true;
+
+  /** The client's own word on an entry and this page, asked once per entry. */
+  const loadRelation = (row: Row) => {
+    const id = row.item?.id;
+    if (id === undefined || data?.page === undefined || relations.has(id)) return;
+    request("fill.relation", { id, page: seen() }).then((r) => {
+      setRelations((m) => new Map(m).set(id, r));
+    }, failed);
+  };
+  // Same host on both sides: only the port or the scheme differs, which the
+  // row must show (it would name the same address twice).
+  const plain = current?.relation !== undefined && current.relation.page === current.relation.saved ? current : undefined;
+  useEffect(() => {
+    if (plain !== undefined) loadRelation(plain);
+  }, [plain?.key, data]);
+
+  /** The tab shows another page now: say so and start over with that page. */
+  const pageChanged = () => {
+    say(t("popup-page-changed"), "hint", "warning");
+    setFrameAsk(undefined);
+    setFormAsk(undefined);
+    setGenOpen(false);
+    backToList();
+    setLoads((n) => n + 1);
+  };
+  /** A failed request about the page. */
+  function failed(e: unknown) {
+    if (e instanceof RequestFailed && e.failure.code === "pageChanged") pageChanged();
+    else say(failureText(l10n, e), "hint");
+  }
+
   const backToList = () => {
     setView("list");
+    setAsked(undefined);
     setDetail(undefined);
     focusNext.current = "reach";
   };
@@ -440,67 +484,89 @@ function Unlocked({ state }: { state: AppState }) {
   /** The selection the list starts with: the first hit, else none. */
   const firstIndex = (v: string) => (v.trim() !== "" ? 0 : data !== undefined && data.hits.length > 0 && save === undefined ? 0 : -1);
 
-  // E-05 sprint cut: the background checks the level again and fills the
-  // active tab's top frame (background/fill.ts). The popup only says what
-  // the user confirmed: nothing for a hit, else the confirmation shown.
-  const fillRow = async (row: Row | undefined, frameOrigin?: string, remembered?: string) => {
+  // The background checks page and level again and fills the active tab
+  // (background/fill.ts). The popup only says what the user confirmed:
+  // nothing for a hit, else the confirmation shown.
+  const fillRow = async (row: Row | undefined, confirm: PageRelation["confirm"], more: { frameOrigin?: string; anyForm?: boolean; remembered?: string } = {}) => {
     if (row?.item === undefined) return;
-    const confirm = row.relation === undefined ? "none" : row.relation.kind;
+    const { remembered, ...ask } = more;
     try {
       const { id } = row.item;
-      const r = await confirmed(() => request("fill.item", frameOrigin === undefined ? { id, confirm } : { id, confirm, frameOrigin }));
+      const page = seen();
+      const r = await confirmed(() => request("fill.item", { id, confirm, page, ...ask }));
       if (r.outcome === "needsFrame" && r.frameOrigin !== undefined) {
-        // The login form is in a frame of another site: ask, naming it.
-        setFrameAsk({ row, origin: r.frameOrigin });
+        // The login form is in a frame of another site: ask, naming it and
+        // what the entry is saved for.
+        const relation = await request("fill.relation", { id: row.item.id, page: seen(), frameOrigin: r.frameOrigin });
+        setFrameAsk({ row, origin: r.frameOrigin, relation });
       } else if (r.outcome === "filled") {
         say(remembered === undefined ? t("popup-filled", { name: row.item.name }) : t("popup-filled-remembered", { name: row.item.name, host: hostForText(remembered) }), "hint");
         window.setTimeout(() => {
           window.close();
         }, timer.popupClose);
-      } else if (r.outcome === "needsConfirm") say(t("popup-fill-refused"), "hint", "warning");
+      } else if (r.outcome === "needsForm") setFormAsk({ row, confirm, ...(ask.frameOrigin === undefined ? {} : { frameOrigin: ask.frameOrigin }) });
+      else if (r.outcome === "needsConfirm") openConfirm(row, "none");
+      else if (r.outcome === "pageChanged") pageChanged();
+      else if (r.outcome === "refused") say(t("popup-fill-blocked"), "hint", "warning");
+      else if (r.outcome === "destructive") say(t("popup-fill-destructive"), "hint", "warning");
       else say(t("popup-fill-no-form"), "hint");
     } catch (e) {
-      say(failureText(l10n, e), "hint");
+      failed(e);
     }
   };
   // "Generate and save" (07 §4.4): the background fills a new password into
   // the page's sign-up or change-password form and saves the login at once.
   const generateAndSave = async (options: PasswordOptions) => {
+    if (data?.page === undefined) {
+      say(t("generator.no-page"), "hint");
+      return;
+    }
     try {
-      const r = await request("gen.fillAndSave", { options });
+      const r = await request("gen.fillAndSave", { options, page: seen() });
       const host = r.host ?? "";
       if (r.outcome === "saved") {
         say(t("generator.saved", { host }), "hint");
         setGenOpen(false);
-      } else if (r.outcome === "notSaved") say(t("generator.not-saved"), "hint", "warning");
+      } else if (r.outcome === "pageChanged") pageChanged();
+      else if (r.outcome === "notSaved") say(t("generator.not-saved"), "hint", "warning");
       else if (r.outcome === "blocked") say(t("generator.blocked", { host }), "hint", "warning");
       else if (r.outcome === "noPage") say(t("generator.no-page"), "hint");
       else say(t("generator.no-form"), "hint");
     } catch (e) {
-      say(failureText(l10n, e), "hint");
+      failed(e);
     }
   };
-  const fill = () => {
-    void fillRow(current);
+  /** The entry the user is asked about, or the selected one. */
+  const askedRelation = asked?.item === undefined ? undefined : relations.get(asked.item.id);
+  /** "Fill" in the confirmation: with what it showed. */
+  const fillAsked = () => {
+    if (asked === undefined || askedRelation === undefined) return;
+    void fillRow(asked, askedRelation.confirm);
     backToList();
   };
   /** "Fill and remember for this site" (Related only): the page's host becomes an address of the item, then it fills. */
   const fillRemember = () => {
-    const row = current;
+    const row = asked;
+    if (row?.item === undefined || askedRelation === undefined) return;
     backToList();
-    if (row?.item === undefined) return;
-    request("fill.remember", { id: row.item.id }).then(
-      (r) => void fillRow(row, undefined, r.host),
-      (e: unknown) => {
-        say(failureText(l10n, e), "hint");
-      },
-    );
+    request("fill.remember", { id: row.item.id, page: seen() }).then((r) => void fillRow(row, askedRelation.confirm, { remembered: r.host }), failed);
   };
 
-  const openConfirm = (by: OpenedBy) => {
+  const openConfirm = (row: Row, by: OpenedBy) => {
+    setAsked(row);
+    loadRelation(row);
     setView("confirm");
     setOpening((o) => ({ n: o.n + 1, by }));
     focusNext.current = "confirm";
+  };
+  /** Fills a hit at once; anything else, and every entry on a plain-http page, asks first. */
+  const fill = (row: Row, by: OpenedBy) => {
+    if (row.relation !== undefined || insecure) {
+      openConfirm(row, by);
+      return;
+    }
+    void fillRow(row, "none");
+    backToList();
   };
 
   const loadItem = async (row: Row): Promise<ItemView | undefined> => {
@@ -628,8 +694,7 @@ function Unlocked({ state }: { state: AppState }) {
       return;
     }
     if (r.view === true) void showDetail(r, false);
-    else if (r.relation !== undefined) openConfirm(by);
-    else fill();
+    else fill(r, by);
   };
 
   const onKeyDown = (e: TargetedKeyboardEvent<HTMLInputElement>) => {
@@ -711,11 +776,15 @@ function Unlocked({ state }: { state: AppState }) {
   const page = data?.page;
   const has = (g: Group) => rows.some((r) => r.group === g);
   const linked = has("here") && mode === "search" && query === "" && view === "list";
-  const hintFor = (r: Row) => (r.command !== undefined ? t("popup-hint-run") : r.view === true ? t("popup-hint-quick-view") : r.relation !== undefined ? t("popup-hint-check") : t("popup-hint-fill"));
+  const hintFor = (r: Row) => (r.command !== undefined ? t("popup-hint-run") : r.view === true ? t("popup-hint-quick-view") : r.relation !== undefined || insecure ? t("popup-hint-check") : t("popup-hint-fill"));
   // "Verwandte Seiten" always compare both hostnames (09 §5); any other
   // entry of another site only when it is selected, so a calm list stays
   // calm and the comparison stands where the user is about to act.
-  const shownRelation = (r: Row, i: number) => (r.relation !== undefined && (r.group === "related" || i === selected) ? r.relation : undefined);
+  const shownRelation = (r: Row, i: number): Relation | undefined => {
+    if (r.relation === undefined || !(r.group === "related" || i === selected)) return undefined;
+    const known = r.item === undefined ? undefined : relations.get(r.item.id);
+    return known?.saved === undefined ? r.relation : { ...r.relation, page: known.current, saved: known.saved };
+  };
   /** Pointer shortcuts on the selected entry (E-03): the same as Alt+U/P/C and Shift+Enter. */
   const rowActions = (r: Row) => [
     ...(r.view === true
@@ -756,6 +825,7 @@ function Unlocked({ state }: { state: AppState }) {
   if (frameAsk !== undefined) {
     const host = new URL(frameAsk.origin).host;
     const ask = frameAsk;
+    const foreign = ask.relation.confirm !== "none";
     body = (
       <section
         class="pr-confirm pr-confirm--unrelated"
@@ -779,12 +849,22 @@ function Unlocked({ state }: { state: AppState }) {
         </div>
         <p class="pr-confirm__body" id={`${listId}-frame-body`}>
           {t("popup-frame-body", { host })}
+          {ask.relation.match ? null : ` ${t("popup-wrong-site")} ${t("popup-confirm-unrelated-body")}`}
+          {ask.relation.insecure ? ` ${t("popup-insecure-title")} ${t("popup-insecure-body")}` : null}
         </p>
         <dl class="pr-confirm__hosts">
           <dt>{t("popup-frame-host")}</dt>
           <dd>
-            <HostCompared host={host} other={host} />
+            <SiteCompared site={ask.relation.current} other={ask.relation.saved ?? ask.relation.current} />
           </dd>
+          {ask.relation.saved === undefined ? null : (
+            <>
+              <dt>{t("popup-host-saved")}</dt>
+              <dd>
+                <SiteCompared site={ask.relation.saved} other={ask.relation.current} />
+              </dd>
+            </>
+          )}
         </dl>
         <div class="pr-confirm__actions">
           <Button
@@ -792,10 +872,10 @@ function Unlocked({ state }: { state: AppState }) {
             tone="danger"
             onClick={() => {
               setFrameAsk(undefined);
-              void fillRow(ask.row, ask.origin);
+              void fillRow(ask.row, ask.relation.confirm, { frameOrigin: ask.origin });
             }}
           >
-            {t("popup-frame-fill", { host })}
+            {foreign ? t("popup-fill-anyway") : t("popup-frame-fill", { host })}
           </Button>
           <Button variant="quiet" data-autofocus="" autoFocus onClick={() => { setFrameAsk(undefined); }}>
             {t("common-cancel")}
@@ -804,13 +884,59 @@ function Unlocked({ state }: { state: AppState }) {
         <KeyHint keys={["esc"]} label={t("popup-hint-back")} />
       </section>
     );
-  } else if (view === "confirm" && current?.item !== undefined && current.relation !== undefined) {
-    const rel = current.relation;
-    const warn = rel.kind === "unrelated";
+  } else if (formAsk !== undefined) {
+    const ask = formAsk;
+    body = (
+      <section
+        class="pr-confirm pr-confirm--unrelated"
+        role="alertdialog"
+        aria-labelledby={`${listId}-form`}
+        aria-describedby={`${listId}-form-body`}
+        onKeyDown={(ev) => {
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            setFormAsk(undefined);
+          }
+        }}
+      >
+        <div class="pr-confirm__head">
+          <h2 class="pr-confirm__title" id={`${listId}-form`}>
+            <span class="pr-confirm__mark">
+              <Icon name="warning" size="sm" />
+            </span>
+            <span>{t("popup-newform-title")}</span>
+          </h2>
+        </div>
+        <p class="pr-confirm__body" id={`${listId}-form-body`}>
+          {t("popup-newform-body")}
+        </p>
+        <div class="pr-confirm__actions">
+          <Button
+            variant="ruled"
+            onClick={() => {
+              setFormAsk(undefined);
+              void fillRow(ask.row, ask.confirm, { anyForm: true, ...(ask.frameOrigin === undefined ? {} : { frameOrigin: ask.frameOrigin }) });
+            }}
+          >
+            {t("popup-newform-fill")}
+          </Button>
+          <Button variant="quiet" data-autofocus="" autoFocus onClick={() => { setFormAsk(undefined); }}>
+            {t("common-cancel")}
+          </Button>
+        </div>
+        <KeyHint keys={["esc"]} label={t("popup-hint-back")} />
+      </section>
+    );
+  } else if (view === "confirm" && asked?.item !== undefined && page !== undefined) {
+    // Until the client's answer is there (milliseconds), the hosts stand in;
+    // "Fill" waits for the answer.
+    const rel = askedRelation ?? { confirm: insecure ? "unrelated" : (asked.relation?.kind ?? "none"), match: asked.relation === undefined, insecure, current: page.host, ...(asked.item.host === undefined ? {} : { saved: asked.item.host }) };
+    const warn = rel.confirm === "unrelated";
+    const kind = warn ? "unrelated" : "related";
     body = (
       <section
         ref={confirmRef}
-        class={`pr-confirm pr-confirm--${rel.kind}`}
+        class={`pr-confirm pr-confirm--${kind}`}
         role={warn ? "alertdialog" : "dialog"}
         aria-labelledby={`${listId}-confirm`}
         aria-describedby={`${listId}-confirm-body ${listId}-confirm-hosts`}
@@ -828,26 +954,31 @@ function Unlocked({ state }: { state: AppState }) {
             <span class="pr-confirm__mark">
               <Icon name="warning" size="sm" />
             </span>
-            <span>{warn ? t("popup-wrong-site") : t("popup-confirm-related-title")}</span>
+            <span>{rel.insecure && rel.match ? t("popup-insecure-title") : warn ? t("popup-wrong-site") : t("popup-confirm-related-title")}</span>
           </h2>
         </div>
         <p class="pr-confirm__body" id={`${listId}-confirm-body`}>
-          {warn ? t("popup-confirm-unrelated-body") : t("popup-confirm-related-body")}
+          {rel.match ? null : warn ? t("popup-confirm-unrelated-body") : t("popup-confirm-related-body")}
+          {!rel.insecure ? null : rel.match ? t("popup-insecure-body") : ` ${t("popup-insecure-title")} ${t("popup-insecure-body")}`}
         </p>
         <dl class="pr-confirm__hosts" id={`${listId}-confirm-hosts`}>
           <dt>{t("popup-host-page")}</dt>
           <dd>
-            <HostCompared host={rel.page} other={rel.saved} />
+            <SiteCompared site={rel.current} other={rel.saved ?? rel.current} />
           </dd>
-          <dt>{t("popup-host-saved")}</dt>
-          <dd>
-            <HostCompared host={rel.saved} other={rel.page} />
-          </dd>
+          {rel.saved === undefined ? null : (
+            <>
+              <dt>{t("popup-host-saved")}</dt>
+              <dd>
+                <SiteCompared site={rel.saved} other={rel.current} />
+              </dd>
+            </>
+          )}
         </dl>
         <div class="pr-confirm__actions">
           {warn ? (
             <>
-              <Button variant="ruled" tone="danger" data-guard="" onClick={confirmGuard.guarded(fill)}>
+              <Button variant="ruled" tone="danger" data-guard="" onClick={confirmGuard.guarded(fillAsked)}>
                 {t("popup-fill-anyway")}
               </Button>
               <Button variant="quiet" data-autofocus="" onClick={backToList}>
@@ -856,7 +987,7 @@ function Unlocked({ state }: { state: AppState }) {
             </>
           ) : (
             <>
-              <Button variant="filled" data-autofocus="" data-guard="" onClick={confirmGuard.guarded(fill)}>
+              <Button variant="filled" data-autofocus="" data-guard="" onClick={confirmGuard.guarded(fillAsked)}>
                 {t("popup-fill")}
               </Button>
               <Button variant="ruled" data-guard="" onClick={confirmGuard.guarded(fillRemember)}>
@@ -937,8 +1068,7 @@ function Unlocked({ state }: { state: AppState }) {
                 variant="filled"
                 onClick={() => {
                   // A Related/Unrelated row goes through the confirmation first.
-                  if (current.relation !== undefined) openConfirm("pointer");
-                  else fill();
+                  fill(current, "pointer");
                 }}
               >
                 {t("popup-fill-action")}
@@ -1091,15 +1221,13 @@ function Unlocked({ state }: { state: AppState }) {
                   : {
                       onSave: (pw: string) => {
                         // Saved first, so nothing is lost if the sign-up fails; then filled.
-                        request("gen.save", { password: pw }).then(
+                        request("gen.save", { password: pw, page: seen() }).then(
                           (d) => {
                             setGenOpen(false);
                             say(t("generator.saved", { host: hostForText(page.host) }), "hint");
-                            void fillRow({ key: d.item.summary.id, title: d.item.summary.name, group: "here", item: { ...d.item.summary, sigilSvg: d.sigilSvg } });
+                            void fillRow({ key: d.item.summary.id, title: d.item.summary.name, group: "here", item: { ...d.item.summary, sigilSvg: d.sigilSvg } }, "none");
                           },
-                          (e: unknown) => {
-                            say(failureText(l10n, e), "hint");
-                          },
+                          failed,
                         );
                       },
                     })}
@@ -1159,6 +1287,9 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
     );
   }
   const update = offer.kind === "update";
+  // The password belongs to another site's item: the page may be a copy of
+  // that site (spec/protocol.md §13). Then no answer is the main one.
+  const reused = offer.reused ?? [];
   return (
     <section class="pr-prompt" aria-labelledby={id} onKeyDownCapture={guard.onKeyDownCapture}>
       <div class="pr-prompt__head">
@@ -1167,10 +1298,33 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
           {update ? t("popup-update-question", { name: offer.item.name }) : t("popup-save-question")}
         </h2>
       </div>
+      {reused.length === 0 ? null : (
+        <div class="pr-prompt__reuse" role="alert">
+          <h3 class="pr-confirm__title">
+            <span class="pr-confirm__mark">
+              <Icon name="warning" size="sm" />
+            </span>
+            <span>{t("popup-reuse-title")}</span>
+          </h3>
+          <p class="pr-confirm__body">{t("popup-reuse-body")}</p>
+          <dl class="pr-confirm__hosts">
+            {reused.slice(0, 3).map((r) => (
+              <Fragment key={r.item.id}>
+                <dt>{t("popup-reuse-item", { name: r.item.name })}</dt>
+                <dd>{r.saved === undefined ? "–" : <SiteCompared site={r.saved} other={r.current} />}</dd>
+              </Fragment>
+            ))}
+            <dt>{t("popup-host-page")}</dt>
+            <dd>
+              <SiteCompared site={reused[0]?.current ?? ""} other={reused[0]?.saved ?? reused[0]?.current ?? ""} />
+            </dd>
+          </dl>
+        </div>
+      )}
       <InputField label={t("field-username")} value={username} onInput={setUsername} />
       <Field label={t("field-password")} value={MASK} />
       <div class="pr-prompt__actions">
-        <Button variant="filled" data-guard="" onClick={guard.guarded(() => void answer("save"))}>
+        <Button variant={reused.length === 0 ? "filled" : "ruled"} data-guard="" onClick={guard.guarded(() => void answer("save"))}>
           {update ? t("popup-update") : t("popup-save")}
         </Button>
         <div class="pr-prompt__quiet">

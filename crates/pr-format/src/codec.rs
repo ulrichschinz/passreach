@@ -8,7 +8,7 @@
 //! [`Signature`].
 
 use crate::cbor::{Reader, Token, Writer, validate};
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, Rule};
 use crate::limits::{MAX_SIGNATURE, MIN_SIGNATURE};
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -357,6 +357,36 @@ impl<const MIN: usize, const MAX: usize> Codec for TextLen<MIN, MAX> {
             Ok(String::from(s))
         } else {
             Err(DecodeError::WrongLength)
+        }
+    }
+    fn write_value(v: &String, w: &mut Writer) {
+        w.text(v);
+    }
+}
+
+/// Whether a device name may contain `c` (`spec/protocol.md` §5.2, rule
+/// `device-name-text`). Refused are the C0 and C1 controls and DEL, the line
+/// and paragraph separators, and the bidirectional formatting characters:
+/// with them a name could forge lines or reorder text where it is shown.
+#[must_use]
+pub const fn is_device_name_char(c: char) -> bool {
+    !matches!(c,
+        '\0'..='\x1f' | '\x7f'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `device-name`: 1 to 64 bytes and the rule `device-name-text`.
+pub(crate) struct DeviceNameText;
+
+impl Codec for DeviceNameText {
+    type Value = String;
+    const MAX: usize = <TextLen<1, 64> as Codec>::MAX;
+    fn read_value(r: &mut Reader<'_>) -> Result<String, DecodeError> {
+        let s = <TextLen<1, 64> as Codec>::read_value(r)?;
+        if s.chars().all(is_device_name_char) {
+            Ok(s)
+        } else {
+            Err(DecodeError::Rule(Rule::DeviceNameText))
         }
     }
     fn write_value(v: &String, w: &mut Writer) {

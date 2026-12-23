@@ -58,6 +58,7 @@ pub use api::*;
 pub use cbor::validate;
 pub use codec::{
     Embedded, RawCbor, Secret, SecretBytes, SecretString, Signature, Signed, Unknown, Wire,
+    is_device_name_char,
 };
 pub use common::*;
 pub use error::{DecodeError, EncodeError, Rule, Stage};

@@ -404,7 +404,7 @@ wire! {
 }
 
 wire! {
-    /// A stored passkey (`spec/protocol.md` §7.1, provisional until C-11).
+    /// A stored passkey (`spec/protocol.md` §7.1).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct PasskeyView {
         /// The credential id, base64url without padding.

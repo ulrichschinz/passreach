@@ -17,11 +17,12 @@
 //!
 //! Pairing (`Devices::{start_pairing, pairing_status, confirm_pairing}`,
 //! `Onboarding::{pair_as_new_device, confirm_pairing}`, module `pairing`)
-//! works too.
+//! works too, and so do import and the encrypted export (`Transfer`, module
+//! `transfer`, ADR 0745).
 //!
 //! Left out in this sprint (each call gives `Unsupported`): PIN
 //! and passkey unlock, autofill, passkeys, TOTP, devices, sharing,
-//! import/export, generator, diagnostics, health,
+//! generator, diagnostics, health,
 //! templates, settings, attachments, history, recovery, rotation.
 //!
 //! Known limits of the sprint version:
@@ -53,6 +54,7 @@ mod seclog;
 mod settings;
 mod staging;
 mod stubs;
+mod transfer;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -424,6 +426,8 @@ struct Vaults {
     personal_disk: outbox::VaultDisk,
     /// Bases of open edit forms and the salt of conflict ids (ADR 0730).
     forms: edits::Forms,
+    /// Planned imports; they hold file values and go with the vaults at lock.
+    imports: Vec<transfer::Plan>,
 }
 
 impl Vaults {
@@ -1129,6 +1133,7 @@ impl RealClient {
                 personal_keys: Keyring::new(),
                 account_disk: outbox::VaultDisk::new(),
                 personal_disk: outbox::VaultDisk::new(),
+                imports: Vec::new(),
                 urk,
                 forms,
             });
@@ -1224,6 +1229,7 @@ impl RealClient {
         if password.len() < 8 {
             return Err(ClientError::PasswordTooShort { min: 8 });
         }
+        device.check()?;
         let invite = parse_invite(&link)?;
         let base = invite.urls[0].clone();
         let api = Arc::new(Api::new(&base, self.http.clone(), invite.server_id));
@@ -1241,7 +1247,7 @@ impl RealClient {
         let keys = DeviceKeys::generate().map_err(internal)?;
         let na = pr_account::new_account(NewAccountInput {
             device: keys,
-            device_name: device.name.clone(),
+            device_name: device.name.trim().to_owned(),
             platform: platform_name(device.platform).to_owned(),
             password: &pw,
             kdf: pr_crypto::KdfParams::DEFAULT,
@@ -1408,6 +1414,7 @@ impl RealClient {
                     account_disk: outbox::VaultDisk::new(),
                     personal_disk: outbox::VaultDisk::new(),
                     forms,
+                    imports: Vec::new(),
                 }),
                 last_sync: Some(now),
             });
@@ -1423,6 +1430,7 @@ impl RealClient {
         device: DeviceInfo,
     ) -> ClientResult<Status> {
         self.require_unused().await?;
+        device.check()?;
         let kit = parse_kit(kit.expose())?;
         let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
         Self::check_server(&api, &kit.server_id).await?;
@@ -1450,7 +1458,7 @@ impl RealClient {
             .map_err(sync_err)?;
         let dk = DeviceKeys::generate().map_err(internal)?;
         let cert = dk
-            .cert(&device.name, platform_name(device.platform))
+            .cert(device.name.trim(), platform_name(device.platform))
             .map_err(|_| ClientError::invalid("device", InvalidReason::OutOfRange))?;
         let (entry, chain) = pr_account::device_add_recovery(
             &chain,

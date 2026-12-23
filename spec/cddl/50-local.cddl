@@ -1,7 +1,9 @@
 ; SPDX-License-Identifier: CC-BY-4.0
 ; PassReach protocol v1 (DRAFT, suite 0) - local storage formats.
 ; Key holding in the extension: F-03g (ADR 0310, SCR-06, applied by SCR-08);
-; PrfSlot stays PROVISIONAL (F-03i, owner decision pending).
+; PrfSlot and PrfSlotHeader are RESERVED, NOT PART OF THE G0 FREEZE: only the
+; master password unlocks in this version (owner decision 2026-12-22, SCR-12).
+; PinSlot is frozen as a format, but no client offers a PIN in this version.
 ; Never sent to the server. Closed schemas.
 
 local-purpose = "device-keys" / "local-index" / "rekey-pending"
@@ -16,6 +18,18 @@ LocalSealed = [
   ; ct up to 64 MiB + tag: a persisted local index is capped at 64 MiB of plaintext
   sealed: [commit: hash32, nonce: nonce24, ct: bstr .size (16..67108880)],
 ]
+
+; Server-local seals of passreachd (SCR-12, SCR-13, ADR 0688, 0694, 0739). The
+; struct type is that of LocalSealedHeader; the third element is 32 bytes instead
+; of a 16-byte account id, so neither structure is ever accepted as the other. The
+; backup key and the seed key are random 32-byte key files, used for nothing else.
+;   "server-seed":   SRV_sig seed at rest; scope = H("passreachd/server-seed")
+;   "device-keys":   the same, wrapped before SCR-13; only opened
+;   "server-backup": backup of version 1 (PRDBAK1); scope = server_id; only opened
+server-seal-purpose = "server-seed" / "device-keys" / "server-backup"
+
+; AAD = encoding of this header. Never sent to anyone.
+ServerSealHeader = [suite, "local-sealed", scope: hash32, purpose: server-seal-purpose]
 
 ; Encrypted PassReach export PRX1 (SCR-09, ADR 0685). A file, never sent to
 ; the server. K_export = HKDF(Argon2id(export password, salt, kdf), salt = "",
@@ -62,6 +76,7 @@ PinSlot = [
   sealed_urk: sealed-key,          ; key = HKDF(Argon2id(PIN, salt), salt = pepper or empty, "passreach/v1/pin-unlock")
 ]
 
+; RESERVED, not part of the G0 freeze (SCR-12).
 ; URK under a WebAuthn PRF output (extension unlock with a passkey, protocol.md 11.3).
 ; Lives in storage.local. AAD = encoding of PrfSlotHeader.
 ; key = HKDF-SHA-512(ikm = PRF output "first" for input prf_input, salt = none,
@@ -97,13 +112,6 @@ RekeyPending = [
   request: bstr .size (1..9437184),  ; exact bytes of the PUT /v1/account/rekey body
   created_at: timestamp,
 ]
-
-; Files of the server itself (SCR-13); never sent to a client.
-
-; AAD of the server's signing seed in its database, sealed under the seed key
-; (a 32-byte file used for nothing else, ADR 0694). The id stands in for an
-; account id: H("passreachd/server-seed").
-ServerSeedHeader = [suite, "local-sealed", hash32, "server-seed"]
 
 ; AAD of one chunk of a server backup (ADR 0736), sealed under the backup key.
 ; A file is "PRDBAK2" 00, server_id, backup_id, then for index 0, 1, ...

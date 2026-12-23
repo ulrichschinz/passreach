@@ -20,21 +20,17 @@ Zusammenfassung zum Lesen ist
 
 ### Synchronisation in der Alpha
 
-Die Alpha hält die Repliken **nur im Arbeitsspeicher**:
-
-- **Beim Entsperren werden** die Tresore vom Server **geholt**. Ohne
-  laufenden Server kannst du nicht entsperren, und die CLI kann nicht einmal
-  `status` anzeigen.
+- **Beim Entsperren** öffnet sich die auf dem Gerät gespeicherte Kopie; ist der
+  Server erreichbar, kommt Neues dazu.
 - **Die CLI sendet** jede Änderung direkt nach `add`, `edit` oder `rm`, und
   `sync` holt und sendet auf Wunsch.
-- **Die Erweiterung sendet** jede Änderung direkt nach dem Speichern und
-  holt beim Entsperren; **Jetzt synchronisieren** oder `> sync` tut beides
-  sofort.
-  Solange sie entsperrt ist, **folgt sie dem Server live**: Ändert ein anderes
-  Gerät den Tresor, schickt der Server einen kurzen Hinweis, und die
-  Erweiterung holt und prüft die Änderung binnen etwa einer Sekunde; offene
-  Tresoransichten aktualisieren sich von selbst. Reißt die Verbindung ab,
-  versucht sie es nach 1 s erneut und wartet dann jedes Mal länger (bis 60 s).
+- **Die Erweiterung sendet** jede Änderung direkt nach dem Speichern.
+  **Jetzt synchronisieren** oder `> sync` sendet und holt sofort. Ist der
+  Server nicht erreichbar, versucht sie es nach 1 s erneut und wartet dann
+  jedes Mal länger (bis 60 s). Solange sie entsperrt ist, **folgt sie dem
+  Server live**: Ändert ein anderes Gerät den Tresor, schickt der Server einen
+  kurzen Hinweis, und die Erweiterung holt und prüft die Änderung binnen etwa
+  einer Sekunde; offene Tresoransichten aktualisieren sich von selbst.
 - **`passreach sync --watch`** tut dasselbe im Terminal, bis du Strg-C drückst
   (siehe [Kapitel 5](05-cli.md#sync)).
 - Eine Änderung liegt auf dem Gerät (signiert und verschlüsselt, so wie sie
@@ -58,10 +54,10 @@ Browser-Datenbank.
 ## Ein zweites Gerät hinzufügen
 
 Ein neues Gerät kommt entweder per **Pairing** von einem schon angemeldeten
-Gerät aus dazu (CLI: `passreach pair start` / `passreach pair join`) oder mit
-dem **Kit-Link** aus deinem Notfallkit und deinem Master-Passwort. Die
-Erweiterung kann noch kein Pairing; ihr Popup-Befehl `> gerät hinzufügen`
-antwortet „Das kann diese Vorabversion noch nicht.“ Ein QR-Code für den
+Gerät aus dazu oder mit dem **Kit-Link** aus deinem Notfallkit und deinem
+Master-Passwort. Synchronisiere das neue Gerät danach einmal; vorher lässt es sich
+nicht [offline](#offline) entsperren. Pairing gibt es in der CLI (`passreach pair start` /
+`passreach pair join`) und in der Erweiterung. Ein QR-Code für den
 Pairing-Link ist geplant.
 
 ### Ein CLI-Gerät per Pairing hinzufügen
@@ -93,6 +89,18 @@ bricht ab, und nichts wird übergeben.
 Das neue Gerät prüft die Kontokette ab dem Genesis-Hash im Link, wartet, bis
 es sich darin findet, und holt die Tresore. Später entsperrt es mit dem
 Master-Passwort wie jedes Gerät.
+
+### Pairing mit der Erweiterung
+
+- **Browser schon angemeldet, neues Gerät woanders:** Tresor → **Geräte** →
+  **Gerät hinzufügen** (oder `> gerät hinzufügen` im Popup). Bring den gezeigten Link
+  zum neuen Gerät, vergleiche die Sicherheitsnummer und bestätige mit deinem
+  Master-Passwort.
+- **Neuer Browser:** Wähle auf der Einrichtungsseite **Mit Code koppeln**, füge den
+  Link vom angemeldeten Gerät ein und vergleiche die Sicherheitsnummer.
+
+Das Pairing in der CLI ist durch Tests abgedeckt; die Dialoge der Erweiterung
+liefen noch in keinem Browsertest. Klappt das Pairing nicht, nimm den Kit-Link.
 
 ### Ein zweites CLI-Gerät
 
@@ -127,10 +135,10 @@ als neues Gerät in die Kette ein und holt die Tresore.
 
 Melde dich auf der Einrichtungsseite der Erweiterung mit
 **Ich habe schon ein Konto**, der Server-Adresse, dem Kit-Link und dem
-Master-Passwort an ([Kapitel 6](06-extension.md#anmelden)). Weil die
-Alpha-Erweiterung das Konto bei jedem Neustart des Browsers vergisst, fügt
-jede Anmeldung nach einem Neustart den Browser als **neues** Gerät zum Konto
-hinzu.
+Master-Passwort an ([Kapitel 6](06-extension.md#anmelden)). Der
+Browser bleibt über Neustarts hinweg angemeldet und behält seinen Platz in der
+Geräteliste. Entfernst du die Erweiterung und meldest dich neu an, kommt sie
+als **neues** Gerät dazu; widerrufe dann den alten Eintrag.
 
 ### Deine Geräteliste
 
@@ -139,6 +147,14 @@ Name und Plattform (Chromium-Browser, Firefox-Browser, Kommandozeile); die
 CLI zeigt dieselbe Liste mit `passreach devices`. Namen und Status kommen aus
 der signierten Kette; nur „zuletzt gesehen“ kommt vom Server (leer, wenn er
 nicht erreichbar ist).
+
+**Ein Gerät umbenennen** (Erweiterung: **Gerät umbenennen** auf der Karte
+dieses Geräts; CLI: `passreach devices rename <name>`) ändert den Namen auf
+jedem Gerät nach dessen nächstem Sync. Ein Gerät kann nur sich selbst
+umbenennen, niemand kann also ein anderes deiner Geräte umetikettieren.
+Aktualisiere PassReach auf allen deinen Geräten, bevor du eines umbenennst:
+Eine ältere Version kennt den neuen Ketteneintrag nicht und verweigert den
+Sync.
 
 **Ein Gerät widerrufen** (Erweiterung: **Gerät widerrufen** auf der Karte des
 Geräts; CLI: `passreach devices revoke <gerät>`) braucht das
@@ -149,8 +165,8 @@ dieselben, und wer sie schon von dem Gerät hat, kann weiter lesen, was er
 kopiert hat. War es **vielleicht entsperrt**, werden zusätzlich
 die Kontoschlüssel rotiert (siehe unten), damit das Gerät nichts mehr lesen
 kann, was ab jetzt geschrieben wird; danach siehst du die Logins, deren
-Passwörter es lesen konnte, um sie auf ihren Seiten zu ändern. Ist ein Wiederherstellungscode eingerichtet und
-wurde er je auf dem widerrufenen Gerät eingegeben, ersetze ihn (siehe
+Passwörter es lesen konnte, um sie auf ihren Seiten zu ändern. Eine Schlüsselrotation macht auch einen
+vorhandenen Wiederherstellungs-Code wertlos: Leg einen neuen an (siehe
 [Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
 
 Vor dem Bestätigen siehst du jedes Gerät, das bleibt, mit dem Tag, an dem es
@@ -179,8 +195,11 @@ Master-Passwort und dann:
    dem Server;
 2. verschlüsselt auf diesem Gerät jeden Eintrag unter den neuen Schlüsseln
    neu;
-3. zeigt das **neue Notfallkit**. Drucke oder speichere es und vernichte
-   danach das alte Kit: Es öffnet dein Konto nicht mehr. Auch ein
+3. zeigt das **neue Notfallkit**. Drucke oder speichere es. Das alte Kit
+   öffnet dein Konto nicht mehr, aber Sicherungen des Servers aus der Zeit vor
+   der Rotation öffnen sich nur damit: Vernichte es, sobald eine neue Sicherung
+   außerhalb des Servers liegt
+   ([Kapitel 12](12-live-phase.md#8-wenn-ein-gerät-verloren-geht)). Auch ein
    Wiederherstellungscode wird ungültig.
 4. Sobald du bestätigst, dass das neue Kit gedruckt oder gespeichert ist
    (**Neues Kit gedruckt oder gespeichert**; CLI: die Frage beantworten oder
@@ -221,7 +240,7 @@ andere Wert des Konflikts „leer“. Hast du ein Feld oder eine Adresse entfern
 die anderswo geändert wurden, bleiben sie im Eintrag; beim Speichern steht dann
 ein Hinweis darauf.
 
-So zeigen sich Konflikte in der Alpha:
+So zeigen sich Konflikte:
 
 - `passreach ls` markiert einen Eintrag mit Konflikt mit `!`; `passreach get`
   gibt `Conflicts:   N (see: passreach conflicts)` aus; `passreach status` (in
@@ -235,18 +254,16 @@ So zeigen sich Konflikte in der Alpha:
 - Bei einem Eintrag mit „erneut fragen“ verlangen das Zeigen eines verborgenen
   Konfliktwerts und die Auswahl das Master-Passwort.
 
-Da die CLI nach
-jeder Änderung synchronisiert, entstehen Konflikte in der Alpha vor allem,
-wenn die Erweiterung nicht synchronisierte Änderungen hält, während ein
-CLI-Gerät denselben Eintrag ändert.
+Konflikte entstehen, wenn zwei Geräte denselben Eintrag ändern, während eines
+davon offline oder gesperrt ist.
 
 ## Offline
 
-Der Entwurf lässt dich offline weiterarbeiten: deinen Tresor lesen, Einträge
-ändern und die Änderungen senden lassen, sobald der Server wieder erreichbar
+Du kannst offline weiterarbeiten: deinen Tresor lesen, Einträge ändern und die
+Änderungen senden lassen, sobald der Server wieder erreichbar
 ist („offline — Änderungen werden nachgereicht“).
 
-Seit der F-Runde klappt das in CLI und Erweiterung (ADR 0680, Schritt 4):
+Das klappt in CLI und Erweiterung (ADR 0680):
 
 - Ist der Server nicht erreichbar, lädt der Client das Konto aus der
   gespeicherten Kette (erneut geprüft ab dem Genesis-Hash aus deinem Kit;
@@ -255,8 +272,23 @@ Seit der F-Runde klappt das in CLI und Erweiterung (ADR 0680, Schritt 4):
   Commit-Seiten und ungesendeten Änderungen. Einträge sind lesbar und
   änderbar; Änderungen gehen in den gespeicherten Postausgang und werden
   bei der nächsten Synchronisation mit erreichbarem Server gesendet.
-- `status` (CLI) zeigt `Connection: Offline`; `sync` scheitert mit
+- **Ein neu hinzugefügtes Gerät muss vorher einmal synchronisieren (bekannte
+  Lücke).** Nach dem Anmelden mit dem Kit-Link, dem Pairing oder der
+  Wiederherstellung lässt es sich erst danach offline entsperren; vorher meldet
+  die CLI `Internal: "no vault-keys item for the personal vault"`. Einträge online
+  aufzulisten reicht nicht. Führe auf jedem neuen Gerät einmal `passreach sync`
+  aus (einen Eintrag anlegen oder ändern hilft auch); in der Erweiterung klickst
+  du auf **Jetzt synchronisieren**. Das Gerät, auf dem das Konto angelegt wurde,
+  ist nicht betroffen. Am 22.12.2026 mit der CLI für alle drei Wege beobachtet;
+  die Erweiterung nutzt denselben Code, wurde aber nicht ausprobiert. Verloren
+  ist nichts: Ist der Server erreichbar, entsperrt das Gerät normal.
+- `status` (CLI) zeigt `Connection: offline`; `sync` scheitert mit
   `Offline` und ändert nichts.
+- **Offline heißt: Unter der Adresse des Servers antwortet niemand.** Ist der
+  Server angehalten, aber `tailscale serve` antwortet noch an seiner Stelle,
+  melden die Clients „Der Server antwortet, aber er ist nicht deiner.“ und
+  lassen sich nicht entsperren (am 22.12.2026 mit der CLI beobachtet). Trenne
+  Tailscale auf dem Gerät; dann arbeitet es offline.
 - Die gespeicherte Kette wird beim Anlegen des Kontos und bei jedem Laden
   oder Entsperren mit erreichbarem Server erneuert. Hat ein anderes Gerät
   die Kontokette seitdem geändert, kann das Offline-Laden sie ablehnen

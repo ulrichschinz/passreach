@@ -1,5 +1,5 @@
 {
- "structure": "ServerSeedHeader",
+ "structure": "ServerSealHeader",
  "format": "cbor",
  "schema": "closed",
  "crypto": "none",
@@ -7,23 +7,35 @@
  "rules": [],
  "vectors": [
   {
-   "id": "basic",
+   "id": "seed",
    "valid": true,
-   "description": "AAD of the server's sealed signing seed",
+   "description": "AAD of the wrapped SRV_sig seed: scope is H(\"passreachd/server-seed\")",
    "cbor": "84006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b7365727665722d73656564"
   },
   {
-   "id": "client-purpose",
-   "valid": false,
-   "fails": "cddl",
-   "reason": "a purpose of LocalSealedHeader",
+   "id": "old-seed",
+   "valid": true,
+   "description": "AAD of a seed wrapped before SCR-13",
    "cbor": "84006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b6465766963652d6b657973"
   },
   {
-   "id": "account-id",
+   "id": "backup",
+   "valid": true,
+   "description": "AAD of a server backup of version 1: scope is the server_id",
+   "cbor": "84006c6c6f63616c2d7365616c65645820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a026d7365727665722d6261636b7570"
+  },
+  {
+   "id": "unknown-purpose",
    "valid": false,
    "fails": "cddl",
-   "reason": "a 16-byte account id instead of the hash",
+   "reason": "purpose is not registered",
+   "cbor": "84006c6c6f63616c2d7365616c656458206d169981d2be65c1c7f88e214abaff2c9bb3c773278a64366365a8c2a3fb62536b6c6f63616c2d696e646578"
+  },
+  {
+   "id": "account-scope",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "scope is a 16-byte account id: that is a LocalSealedHeader",
    "cbor": "84006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af13796b7365727665722d73656564"
   },
   {

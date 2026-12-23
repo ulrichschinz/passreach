@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ComponentChildren } from "preact";
-import { HostCompared } from "./HostName";
+import { SiteCompared } from "./HostName";
 import { Icon, type IconName } from "./Icon";
 import { useText } from "./text";
 
@@ -14,7 +14,7 @@ import { useText } from "./text";
  */
 export interface Relation {
   kind: "related" | "unrelated";
-  /** Hostname of the current page. */
+  /** Hostname of the current page; with port or scheme where only these differ (SiteCompared). */
   page: string;
   /** Hostname the entry was saved for. */
   saved: string;
@@ -80,11 +80,11 @@ export function EntryRow({ id, leading, title, detail, selected = false, hint, r
             </span>
             <span class="pr-entry__hostrow">
               <span class="pr-entry__hostlabel">{t("popup-host-page")}</span>
-              <HostCompared host={relation.page} other={relation.saved} />
+              <SiteCompared site={relation.page} other={relation.saved} />
             </span>
             <span class="pr-entry__hostrow">
               <span class="pr-entry__hostlabel">{t("popup-host-saved")}</span>
-              <HostCompared host={relation.saved} other={relation.page} />
+              <SiteCompared site={relation.saved} other={relation.page} />
             </span>
           </span>
         )}

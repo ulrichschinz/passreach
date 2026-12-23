@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "none",
- "provisional": [
-  "R-01 (ADR 0116): recovery login"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {

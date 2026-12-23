@@ -134,6 +134,38 @@ impl RealClient {
         Ok(list)
     }
 
+    /// `rename_this_device` (`spec/protocol.md` §5.2 `device_rename`,
+    /// SCR-10): this device signs its own new name into the chain. The same
+    /// name again writes nothing.
+    pub(super) async fn rename_this_device_impl(&self, name: String) -> ClientResult<()> {
+        let name = DeviceInfo::parse_name(&name).map_err(|r| ClientError::invalid("name", r))?;
+        // Sync first and keep the gate: the entry must extend the newest
+        // head, and no live sync may replace the chain in between.
+        let _pass = self.sync_gate.enter().await;
+        self.sync_in_gate().await?;
+        let (api, chain, device) = self.with_account(|a| {
+            Ok((
+                a.api.clone(),
+                a.chain.clone(),
+                a.device.clone().ok_or(ClientError::Locked)?,
+            ))
+        })?;
+        if chain
+            .device(&device.device_id)
+            .is_some_and(|d| d.name == name)
+        {
+            return Ok(());
+        }
+        let (entry, next) =
+            pr_account::device_rename(&chain, device.signer(), name, now_secs(), &Composite)
+                .map_err(internal)?;
+        api.chain_append(entry).await.map_err(sync_err)?;
+        self.with_account(|a| {
+            a.chain = next;
+            Ok(())
+        })
+    }
+
     pub(super) async fn revoke_impl(
         &self,
         id: DeviceId,

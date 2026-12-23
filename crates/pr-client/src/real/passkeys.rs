@@ -12,6 +12,8 @@
 //! - rpId: HTTPS only; the origin's host must equal the rpId or be below it,
 //!   and the rpId must have at least two labels. The full Public Suffix List
 //!   check is the browser bridge's (E-09).
+//! - A registration never replaces a stored passkey unless the request names
+//!   it (`replace`, SCR-17).
 //! - The signed client data is [`pr_vault::passkey::client_data_json`] over
 //!   the request's challenge and the origin; the bridge rebuilds the same
 //!   bytes for the page.
@@ -21,6 +23,7 @@ use pr_vault::passkey::{self, Confirmation};
 
 use super::items::{get_body, random_field_id, summary};
 use super::{RealClient, internal, now_secs};
+use crate::model::would_replace;
 use crate::*;
 
 type PSecret = pr_format::SecretString;
@@ -92,6 +95,7 @@ impl RealClient {
                         item: summary(id, b),
                         credential_id: passkey::base64url(p.credential_id.expose()),
                         user_name: p.user_name.expose().to_owned(),
+                        user_handle: p.user_handle.expose().to_vec(),
                     });
                 }
             }
@@ -136,6 +140,18 @@ impl RealClient {
                 }
                 if b.reprompt.unwrap_or(false) && !confirmed {
                     return Err(ClientError::RepromptRequired);
+                }
+                // Checked in the same step as the write: a passkey that a
+                // sync brought in after the user was asked is not replaced.
+                let unconfirmed = b.passkeys.as_deref().unwrap_or_default().iter().any(|p| {
+                    p.rp_id.expose() == request.rp_id
+                        && p.user_handle.expose() == request.user_handle
+                        && !request
+                            .replace
+                            .contains(&passkey::base64url(p.credential_id.expose()))
+                });
+                if unconfirmed {
+                    return Err(would_replace());
                 }
             }
             let req = passkey::CreateRequest {

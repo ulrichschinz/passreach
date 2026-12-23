@@ -339,6 +339,28 @@ fn recovery_code_text_round_trip() {
     assert!(pr_account::RecoveryCode::from_typed("RC-0000").is_err());
 }
 
+/// `spec/vectors/text/RecoveryCodeText.json` (SCR-11): the canonical text,
+/// and the typed forms a reader accepts.
+#[test]
+fn recovery_code_text_spec_vectors() {
+    let file = vector_file("RecoveryCodeText");
+    let cases = file["vectors"].as_array().unwrap();
+    assert!(cases.len() >= 9);
+    for c in cases {
+        let text = c["text"].as_str().unwrap();
+        let read = pr_account::RecoveryCode::from_typed(text);
+        assert_eq!(read.is_ok(), c["valid"] == true, "{}", c["id"]);
+        let Ok(code) = read else { continue };
+        let hex: String = code.expose().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(c["code"], hex.as_str());
+        assert_eq!(code.to_text().as_str(), text);
+        for t in c["typed"].as_array().unwrap() {
+            let typed = pr_account::RecoveryCode::from_typed(t.as_str().unwrap()).unwrap();
+            assert_eq!(typed.expose(), code.expose(), "{t}");
+        }
+    }
+}
+
 /// SCR-11 vectors of the printed form.
 #[test]
 fn recovery_code_text_vectors() {

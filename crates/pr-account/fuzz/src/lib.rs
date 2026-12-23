@@ -24,7 +24,7 @@ use pr_account::{
 };
 use pr_crypto::h;
 use pr_format::{
-    ChainEntry, ChainPayload, DeviceCert, DeviceRevokePayload, Embedded, GenesisPayload, Hash32,
+    ChainEntry, ChainPayload, DeviceCert, DeviceRenamePayload, DeviceRevokePayload, Embedded, GenesisPayload, Hash32,
     Id16, IdentityRotatePayload, PwEnvelopeHashPayload, RecoverySetPayload, RotationBeginPayload,
     RotationEndPayload, SecurityStatePayload, SignedChainEntry, VaultHeads,
 };
@@ -303,6 +303,11 @@ pub fn model_accepts(entries: &[SignedChainEntry], pinned: &Hash32) -> bool {
                 }
                 devices.insert(c.device_id, (c.sig_pub.to_vec(), true));
             }
+            ChainPayload::DeviceRename(p) => {
+                if Some(p.device_id) != e.signer {
+                    return false;
+                }
+            }
             ChainPayload::DeviceRevoke(p) => match devices.get_mut(&p.device_id) {
                 Some(d) if d.1 => d.1 = false,
                 _ => return false,
@@ -361,6 +366,11 @@ pub fn model_accepts(entries: &[SignedChainEntry], pinned: &Hash32) -> bool {
 /// A payload of kind `k` built from `c`.
 fn payload(k: u8, c: u8) -> ChainPayload {
     match k % 10 {
+        // Above the range the committed corpus uses for the other kinds.
+        _ if k >= 250 => ChainPayload::DeviceRename(DeviceRenamePayload {
+            device_id: device_id(c),
+            name: format!("device {c}"),
+        }),
         0 => ChainPayload::DeviceAdd(Box::new(cert(c))),
         1 => ChainPayload::DeviceAddRecovery(Box::new(cert(c))),
         2 => ChainPayload::DeviceRevoke(DeviceRevokePayload {
@@ -412,6 +422,7 @@ fn tweak(p: &mut ChainPayload, b: u8, c: u8) {
             }
         }
         ChainPayload::DeviceRevoke(x) => x.device_id = device_id(b),
+        ChainPayload::DeviceRename(x) => x.device_id = device_id(b),
         ChainPayload::PwEnvelopeHash(x) => x.pw_envelope_hash[usize::from(b % 32)] ^= 1,
         ChainPayload::SecurityState(x) => x.min_suite = u64::from(b % 3),
         ChainPayload::IdentityRotate(x) => {

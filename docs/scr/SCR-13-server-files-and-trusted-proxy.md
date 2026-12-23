@@ -13,9 +13,9 @@
 1. New AAD struct type **`server-backup`** and the structure
    `ServerBackupChunkHeader = [suite, "server-backup", server_id, backup_id,
    index, final]` for one chunk of a server backup (ADR 0736).
-2. `ServerSeedHeader = [suite, "local-sealed", hash32, "server-seed"]` for the
-   server's sealed signing seed. It replaces the borrowed client purpose
-   `device-keys` (ADR 0739).
+2. New purpose `server-seed` of `ServerSealHeader = [suite, "local-sealed",
+   hash32, purpose]` (SCR-12) for the server's sealed signing seed. It replaces
+   the borrowed client purpose `device-keys` (ADR 0739).
 3. The list of AAD structures in protocol.md §3.2 names both, and
    `ExportHeader`, which SCR-09 had left out.
 4. **Trusted proxy:** the source of a request is the last entry of

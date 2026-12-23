@@ -449,7 +449,8 @@ secret). Errors: `RateLimited`, `AlreadySet`.
 
 **`PUT /v1/pairing/{pairing_id}/hello`** — auth: — (rate-limited)
 `PairingHello {1: device_id, 2: dk_sig_pub, 3: dk_kem_pub, 4: name (1–64), 5: platform
-(1–32), 6: mac (64 B)}` → `{}`. Accepted once: a byte-identical repeat → `200 {}`, any
+(1–32), 6: mac (64 B)}` → `{}`. The name obeys rule `device-name-text` (`protocol.md` §5.2,
+else `BadRequest`). Accepted once: a byte-identical repeat → `200 {}`, any
 other hello once one is stored → `AlreadySet`. The per-source limit is checked before the
 mailbox is looked up. Errors: `NotFound`, `Expired`, `AlreadySet`.
 
@@ -488,7 +489,7 @@ has fetched the hand-over the mailbox is gone (`NotFound`). Errors: `Expired`, `
 **`GET /v1/account/bootstrap?account_id=<hex>[&after=<seq>]`** — auth: — (rate-limited)
 → `BootstrapResponse {1: chain page ([SignedChainEntry] 0–500, ascending seq, starting at
 `after + 1` or 0), 2: pw_envelope (current), 3: key_envelope (current), 4: head_seq,
-5: recovery_envelope (RecoveryEnvelope | null, PROVISIONAL R-01)}`. The client pages until
+5: recovery_envelope (RecoveryEnvelope | null)}`. The client pages until
 it reaches `head_seq` (§1.8). The page is empty only when `after ≥ head_seq` (SCR-03; was
 `BadRequest`): the response then still carries the current envelopes and `head_seq`, and a
 `head_seq` below the client's `after` is handled as in §1.8. A response to a request
@@ -517,11 +518,11 @@ Unknown `account_id` → `BadCredentials` after the same work as a wrong `k_auth
 verifier, constant-time comparison); no account oracle.
 
 **`POST /v1/auth/identity-challenge`** — auth: — (rate-limited like `auth/*`, keyed by
-(account, source)). PROVISIONAL (R-01, ADR 0116).
+(account, source)). (R-01, ADR 0116.)
 `AuthIdentityChallengeRequest {1: account_id}` → `AuthChallengeResponse {1: nonce}` (60 s,
 single use). An unknown account also receives a random nonce.
 
-**`POST /v1/auth/identity`** — auth: —. PROVISIONAL (R-01, ADR 0116).
+**`POST /v1/auth/identity`** — auth: —. (R-01, ADR 0116.)
 `AuthIdentityRequest {1: account_id, 2: nonce, 3: sig, 4: recovery_auth (32 B)}` with
 `sig` by the **current** `IK_sig` over `IdentityAuthSigInput [0, "auth-identity",
 server_id, account_id, nonce]`, label `passreach/v1/recovery-login` →
@@ -548,7 +549,8 @@ the head (§1.8).
 **`POST /v1/account/chain`** — auth: Token or Enroll
 `ChainAppendRequest {1: entry (SignedChainEntry)}` → `ChainAppendResponse {1: seq}`.
 **Entry types (SCR-03):** this endpoint takes only `device_add`, `device_add_recovery`,
-`device_revoke`, `security_state`, `recovery_revoke` and `rotation_end`. The types that
+`device_revoke`, `device_rename` (SCR-10), `security_state`, `recovery_revoke` and
+`rotation_end`. The types that
 travel with other data have their own endpoint and are `400 BadRequest` here: `genesis`
 (`POST /v1/accounts`), `pw_envelope_hash` (`PUT /v1/account/envelope`), `recovery_set`
 (`PUT /v1/account/recovery`), `rotation_begin` and `identity_rotate`
@@ -636,7 +638,7 @@ whole request byte for byte (including `k_auth` and grants) with the applied one
 identical → `200 {}`, different → `ChainConflict`; a replay never changes state. The client
 re-sends it after a crash from its write-ahead record. Errors: `ChainConflict`, `BadSignature`, `HeadsStale`.
 
-**`PUT /v1/account/recovery`** — auth: Token. PROVISIONAL (R-01, ADR 0116).
+**`PUT /v1/account/recovery`** — auth: Token. (R-01, ADR 0116.)
 `RecoveryUpdateRequest {1: recovery_envelope, 2: recovery_set entry (hash = H(field 1)),
 3: recovery_auth (32 B; the server stores only HMAC(pepper, recovery_auth))}` → `{}`.
 Atomic. Removing the recovery code is a `recovery_revoke` chain entry; the server
@@ -651,7 +653,8 @@ the server's word is not enough (ADR 0111): the grant's epoch must be that of th
 
 **`GET /v1/devices`** — auth: Token
 → `DevicesResponse {1: [DeviceInfo {1: device_id, 2: name, 3: platform, 4: last_seen
-(time | null), 5: revoked (bool)}] ≤ 1024}`. Informational; the chain is authoritative.
+(time | null), 5: revoked (bool)}] ≤ 1024}`. `name` is the current name (after the latest
+`device_rename`, `protocol.md` §5.2). Informational; the chain is authoritative.
 
 ### 2.7 Vaults
 **`POST /v1/vaults`** — auth: Token
@@ -793,7 +796,7 @@ the oldest retained event; ids are unique and strictly ascending (vector rule
 so a shorter page (also an empty one) ends the listing (§1.8). The listing covers the
 caller's account.
 
-### 2.10 Phase 4 (reserved, PROVISIONAL)
+### 2.10 Phase 4 (reserved, not part of the G0 freeze)
 `GET/POST /v1/vaults/{id}/members` (member log, `SignedMemberLogEntry`),
 `GET/POST /v1/vaults/{id}/grants` (`SignedVaultKeyGrant`),
 `GET /v1/contacts/{account_id}` (`SignedContactCard`). Bodies are defined by a spec change

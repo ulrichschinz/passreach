@@ -1,0 +1,228 @@
+{
+ "structure": "DeviceRenamePayload",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [
+  "device-name-text"
+ ],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "the renamed device and its new name (SCR-10)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d4f6666696365206c6170746f70"
+  },
+  {
+   "id": "longest-name",
+   "valid": true,
+   "description": "64 bytes of UTF-8 in 32 characters: the bound counts bytes",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889027840c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4"
+  },
+  {
+   "id": "name-other-scripts",
+   "valid": true,
+   "description": "Hebrew letters, a no-break space and an emoji joined with U+200D are allowed: only the characters of rule device-name-text are refused",
+   "cbor": "a201508961b64870db0048bc2a1106ad3088890273d791d799d7aac2a0f09f91a8e2808df09f92bb"
+  },
+  {
+   "id": "empty-name",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "device name is empty",
+   "cbor": "a201508961b64870db0048bc2a1106ad3088890260"
+  },
+  {
+   "id": "name-too-long",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "device name is longer than 64 bytes",
+   "cbor": "a201508961b64870db0048bc2a1106ad3088890278417878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+  },
+  {
+   "id": "name-too-many-bytes",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "33 two-byte characters: 66 bytes",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889027842c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4c3a4"
+  },
+  {
+   "id": "no-name",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "name is missing",
+   "cbor": "a101508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "name-bytes",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "name is a byte string",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889024d4f6666696365206c6170746f70"
+  },
+  {
+   "id": "name-nul",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains NUL (U+0000)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026b576f726b006c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-newline",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains a line feed (U+000A)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026b576f726b0a6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-escape",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains ESC (U+001B)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026b576f726b1b6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-unit-separator",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the last C0 control (U+001F)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026b576f726b1f6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-delete",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains DEL (U+007F)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026b576f726b7f6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-c1-csi",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the C1 control CSI (U+009B)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026c576f726bc29b6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-last-c1",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the last C1 control (U+009F)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026c576f726bc29f6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-arabic-letter-mark",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the Arabic letter mark (U+061C)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026c576f726bd89c6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-left-to-right-mark",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the left-to-right mark (U+200E)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d576f726be2808e6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-right-to-left-mark",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the right-to-left mark (U+200F)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d576f726be2808f6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-line-separator",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the line separator (U+2028)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d576f726be280a86c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-paragraph-separator",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the paragraph separator (U+2029)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d576f726be280a96c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-bidi-embedding",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the left-to-right embedding (U+202A)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d576f726be280aa6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-bidi-override",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the right-to-left override (U+202E)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d576f726be280ae6c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-bidi-isolate",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the left-to-right isolate (U+2066)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d576f726be281a66c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "name-bidi-pop-isolate",
+   "valid": false,
+   "fails": "rule",
+   "reason": "device name contains the pop directional isolate (U+2069)",
+   "cbor": "a201508961b64870db0048bc2a1106ad308889026d576f726be281a96c6170746f70",
+   "rule_id": "device-name-text"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a301508961b64870db0048bc2a1106ad308889026d4f6666696365206c6170746f7018fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a1026d4f6666696365206c6170746f70"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a20107026d4f6666696365206c6170746f70"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a21801508961b64870db0048bc2a1106ad308889026d4f6666696365206c6170746f70"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the value of the highest key is replaced by a floating-point number",
+   "cbor": "a201508961b64870db0048bc2a1106ad30888902f93c00"
+  }
+ ]
+}

@@ -14,6 +14,7 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use pr_crypto::{SignatureLabel, h, labels};
@@ -75,8 +76,13 @@ pub enum DeviceStatus {
 /// One device of the chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceRecord {
-    /// Its certificate: id, `DK_sig_pub`, `DK_kem_pub`, name, platform.
+    /// Its certificate as added: id, `DK_sig_pub`, `DK_kem_pub`, name,
+    /// platform. The name here is the one confirmed when the device joined;
+    /// for display use [`DeviceRecord::name`].
     pub cert: DeviceCert,
+    /// The current display name: that of the latest `device_rename`, else
+    /// the certificate's (SCR-10).
+    pub name: String,
     /// `seq` of the entry that added it.
     pub added_seq: u64,
     /// How it was added.
@@ -155,7 +161,7 @@ pub struct ChainEvent {
     pub time: u64,
     /// The signing device; `None` for `device_add_recovery`.
     pub signer: Option<Id16>,
-    /// The device added or revoked, for device entries.
+    /// The device added, revoked or renamed, for device entries.
     pub subject: Option<Id16>,
 }
 
@@ -165,6 +171,7 @@ impl ChainEvent {
             ChainPayload::Genesis(g) => Some(g.device.device_id),
             ChainPayload::DeviceAdd(c) | ChainPayload::DeviceAddRecovery(c) => Some(c.device_id),
             ChainPayload::DeviceRevoke(r) => Some(r.device_id),
+            ChainPayload::DeviceRename(r) => Some(r.device_id),
             _ => None,
         };
         Self {
@@ -267,6 +274,7 @@ impl ChainState {
             g.device.device_id,
             DeviceRecord {
                 cert: g.device.clone(),
+                name: g.device.name.clone(),
                 added_seq: 0,
                 origin: DeviceOrigin::Genesis,
                 status: DeviceStatus::Active,
@@ -546,6 +554,7 @@ impl ChainState {
                     cert.device_id,
                     DeviceRecord {
                         cert: (**cert).clone(),
+                        name: cert.name.clone(),
                         added_seq: seq,
                         origin,
                         status: DeviceStatus::Active,
@@ -561,6 +570,15 @@ impl ChainState {
                     vault_heads: p.vault_heads.clone(),
                 };
                 self.first_revoke_since_rotation.get_or_insert(seq);
+            }
+            // The signer is active (checked above) and renames itself only.
+            ChainPayload::DeviceRename(p) => {
+                if e.signer != Some(p.device_id) {
+                    return fail(ChainRule::RenameSelf);
+                }
+                if let Some(d) = self.devices.get_mut(&p.device_id) {
+                    d.name.clone_from(&p.name);
+                }
             }
             ChainPayload::PwEnvelopeHash(p) => self.pw_envelope_hash = p.pw_envelope_hash,
             ChainPayload::SecurityState(p) => {

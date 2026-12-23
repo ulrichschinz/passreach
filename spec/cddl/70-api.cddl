@@ -91,7 +91,7 @@ BootstrapResponse = {
   2: PwEnvelope,
   3: KeyEnvelope,
   4: chain-seq-any,                ; seq of the chain head (for paging)
-  ; PROVISIONAL (R-01, ADR 0116): the recovery envelope, if a recovery_set entry
+  ; The recovery envelope (R-01, ADR 0116), if a recovery_set entry
   ; after the latest identity_rotate is not followed by recovery_revoke.
   5: RecoveryEnvelope / nil,
 }
@@ -116,7 +116,7 @@ AuthEmergencyKitRequest = {
   2: key32,                        ; k_auth
 }
 
-; PROVISIONAL (R-01, ADR 0116): enrolment with the identity key, for a recovery
+; R-01, ADR 0116: enrolment with the identity key, for a recovery
 ; login where the password (and so k_auth) is unknown.
 AuthIdentityChallengeRequest = { 1: account-id }
 
@@ -197,7 +197,7 @@ EnvelopeUpdateRequest = {
   3: SignedChainEntry,             ; pw_envelope_hash entry
 }
 
-; PROVISIONAL (R-01, ADR 0116): set or replace the recovery envelope.
+; R-01, ADR 0116: set or replace the recovery envelope.
 RecoveryUpdateRequest = {
   1: RecoveryEnvelope,
   2: SignedChainEntry,             ; recovery_set entry, hash = H(field 1)

@@ -82,6 +82,10 @@ device-pair-waiting = Warte auf das neue Gerät …
 device-pair-compare = Zeigt „{ $name }“ dieselbe Sicherheitsnummer?
 device-pair-match = Stimmt überein, hinzufügen
 device-pair-mismatch = Stimmt nicht überein
+device-rename-title = Gerät umbenennen
+device-rename-body = Alle Geräte deines Kontos zeigen den neuen Namen. Aktualisiere { -brand-name } vorher auf allen: Eine ältere Version kann nach dem Umbenennen nicht mehr synchronisieren.
+device-rename-invalid = Gib einen Namen mit 1 bis 64 Zeichen und ohne Steuerzeichen ein. Umlaute und Emojis zählen mehrfach.
+device-renamed = Dieses Gerät heißt jetzt { $name }.
 device-revoke-title = Gerät widerrufen
 device-revoke-body = Der Server weist das Gerät ab sofort ab. Tipp seinen Namen ein, um zu bestätigen.
 # $name – Name des Geräts, wie er in der Geräteliste steht.

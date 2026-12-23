@@ -14,7 +14,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
   $ PASSREACH_DEBUG=1 passreach sync
   Master password:
   debug: Server { code: "RateLimited" }
-  error: The server reported an error. [Server]
+  error: The server is limiting requests from this address for a moment. Wait a minute and try again; `passreach unlock` avoids signing in for every command. [RateLimited]
   ```
 
   The line contains no secrets.
@@ -33,15 +33,19 @@ contains a value, it is written in angle brackets, for example `<host>`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A CLI command fails with `cannot load the stored account: Offline` | the server is not reachable and no chain is stored yet (an account from before the F round) | start the server once with the same `--data` and port; after that, loading works offline |
-| After a few CLI commands: `The server reported an error. [Server]`; with `PASSREACH_DEBUG=1`: `RateLimited` | each one-shot command signs in; the server's sign-in limit (10 auth requests per minute, about five commands) is reached | run `passreach unlock` first (CLI session) or use `passreach shell`; otherwise wait: the lock-out lasts 60 s and doubles on repeated hits, up to 15 minutes |
-| The extension asks to set up again after a browser restart | the alpha extension keeps the account only in memory | sign in again with the kit link ([chapter 6](06-extension.md#sign-in)) |
-| Items changed in the CLI do not show in the extension | the extension does not sync in the background | type `> sync` in the popup, or lock and unlock |
-| Items changed in the extension are missing on other devices | the extension sends changes only on `> sync` or lock | `> sync` in the popup |
+| A CLI command fails with `cannot load the stored account: Offline` | the server is not reachable and this device has no stored copy of the account yet (an account created with a very old version) | start the server once with the same `--data` and port; after that, loading works offline |
+| After a few CLI commands: `The server is limiting requests from this address for a moment. … [RateLimited]` | each one-shot command signs in; the server's sign-in limit (10 auth requests per minute, about five commands) is reached | run `passreach unlock` first (CLI session) or use `passreach shell`; otherwise wait: the lock-out lasts 60 s and doubles on repeated hits, up to 15 minutes |
+| The extension asks to set up again after a browser restart | the extension was removed (a temporary add-on in Firefox disappears at each restart), or the browser deletes extension data when it closes | sign in again with the kit link ([chapter 6](06-extension.md#sign-in)) |
+| `Internal: "no vault-keys item for the personal vault"` when the server is not reachable | this device was added with the kit link, by pairing or by recovery and has never synced since (known gap) | connect to the server and run `passreach sync` once; after that it opens offline ([chapter 7](07-sync-and-devices.md#offline)). Delete nothing |
+| `Server not trusted` (extension) or an error ending in `[ServerUntrusted]` (CLI) right after a backup was restored on the server | this device knows newer changes than the backup | do not delete anything on this device; follow [chapter 12](12-live-phase.md#if-the-server-is-lost) |
+| A changed lock time or clipboard time is back at its default | settings are kept in memory only in this version | set it again after each browser restart |
+| The master password is refused on another computer although it is right | it contains umlauts or accents, which systems store differently | unlock where it works and change it to one with plain letters, digits and ASCII symbols (`passreach passwd`) |
+| Items changed on another device do not show in the extension | the vault is locked, or the connection to the server is lost | unlock; press **Sync now** |
+| Items changed in the extension are missing on other devices | the server was not reachable (status "offline" or "N pending") | they are sent by themselves; **Sync now** tries at once |
 | Ctrl+Shift+L does nothing | the shortcut is taken by the browser or another extension | assign another key ([chapter 6](06-extension.md#keyboard-shortcuts)) |
-| Enter in the popup does not fill | the item is not a Match for the page (see the [alpha fill rules](06-extension.md#the-alphas-fill-rules)), or the form is in a sandboxed iframe | check the item's address; use **Fill anyway** only if you are sure; copy instead for such forms |
+| Enter in the popup does not fill | the item is not a Match for the page (see the [fill rules](06-extension.md#the-fill-rules)), or the form is in a sandboxed iframe | check the item's address; use **Fill anyway** only if you are sure; copy instead for such forms |
 | A new data directory appeared in your home folder | any `passreach` command without `--data-dir` opens `~/.passreach` and creates it | always pass the same `--data-dir`, or set `PASSREACH_DIR` |
-| `passreach login` with your Account Secret Key fails with `InvalidInput: kit (Malformed)` | the alpha needs the full kit link | paste the line starting with `passreach:kit?` |
+| `passreach login` with your Account Secret Key fails with `InvalidInput: kit (Malformed)` | the full kit link is needed | paste the line starting with `passreach:kit?` |
 
 ## Server (`passreachd`)
 
@@ -53,7 +57,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | `<option> needs a value` | `--data`, `--port` or `--listen` at the end without value | give the value |
 | `--port: invalid digit found in string`, `--port: number too large to fit in target type` | the port is not a number from 1 to 65535 | give a valid port |
 | `--listen: invalid socket address syntax` | the address is not `IP:port` | for example `127.0.0.1:8787` or `[::1]:8787` |
-| `--listen <addr>: passreachd listens on loopback only (…)` | a non-loopback address such as `0.0.0.0` | use `127.0.0.1` or `::1`; the alpha must not be exposed to a network |
+| `--listen <addr>: passreachd listens on loopback only (…)` | a non-loopback address such as `0.0.0.0` | use `127.0.0.1` or `::1` and put `tailscale serve` in front ([chapter 3](03-server.md)) |
 | `passreachd: cannot start: Address already in use (os error 48)` (the number differs on Linux) | another program, or another `passreachd`, uses the port | stop it or use `--port` |
 | `passreachd: <dir>: <reason>` or `passreachd: sqlite: <reason>` | the data directory cannot be created or the database cannot be opened | check the path and permissions; check that no second server uses the same directory |
 | `passreachd: stored server key has the wrong length`, `passreachd: server key: …` | the database is damaged or from an incompatible version | restore a backup |
@@ -78,8 +82,8 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | `error: usage: passreach <command> …` | a required argument is missing (item name, search terms) | add it |
 | `error: cannot create data dir <dir>: <reason>` | the data directory cannot be created | check the path and permissions |
 | `error: cannot open the local store in <dir>: …` | `client.sqlite3` cannot be opened | check permissions; another program may hold it |
-| `error: cannot load the stored account: Offline` | the server is not reachable and no chain is stored yet | start the server once |
-| `error: cannot load the stored account: <other>` | the stored account could not be loaded | run with `PASSREACH_DEBUG=1`; for test data, start over with a new data directory |
+| `error: cannot load the stored account: Offline` | the server is not reachable and this device has no stored copy yet | start the server once |
+| `error: cannot load the stored account: <other>` | the stored account could not be loaded | run with `PASSREACH_DEBUG=1`; keep the old data directory and sign in with the kit link in a new one |
 | `error: input/output error: no input` | the input ended where a password or answer was expected | type it, or supply it on standard input |
 | `error: input/output error: the two entries do not match` | the repeated password differs | type it again |
 | `this build has no fake backend (feature `fake`)` | `--fake` with a build without the demo feature | use a normal build |
@@ -90,16 +94,16 @@ contains a value, it is written in angle brackets, for example `<host>`.
 |---|---|---|
 | `error: no account on this device: run `passreach init` or `passreach login` first` | the data directory has no account | check `--data-dir`; create or join an account |
 | `Wrong password, try again.` | wrong master password (attempts 1 and 2) | type it again |
-| `error: That does not match. [WrongPassword]` | wrong master password on the third attempt, or at `login` | check the password and the keyboard layout |
+| `error: That does not match. [WrongPassword]` | wrong master password on the third attempt, or at `login`; also on a device that was revoked with a key rotation; also at `login` after a server restore, if the backup is older than your last password change or key rotation | check the password and the keyboard layout; check the device list on another device; after a restore use the kit and the password from the time of the backup ([chapter 12](12-live-phase.md#if-the-server-is-lost)) |
 | `error: unlock failed` | three wrong attempts | run the command again |
-| `error: PassReach accounts are created with an invitation link from your server (passreach:invite?u=…&f=…&t=…), not a plain URL. Ask your server admin for one (`passreach-admin invite`).` | `init` got an `http(s)://` address | use the invitation link; in the alpha it comes from `passreachd --new-invite` (`passreach-admin invite` is planned) |
+| `error: PassReach accounts are created with an invitation link from your server (passreach:invite?u=…&f=…&t=…), not a plain URL. Ask your server admin for one (`passreach-admin invite`).` | `init` got an `http(s)://` address | use the invitation link from `passreach-admin invite create` or `passreachd --new-invite` |
 | `error: PassReach cannot use this link. Copy it again in full. [InviteInvalid]` | the link is damaged, incomplete, or unknown to the server | copy the whole link, in single quotes |
 | `error: InviteUsed` | the invitation was already used for an account | ask for a new invitation (`passreachd --new-invite`) |
 | `error: aborted: fingerprint not confirmed` | you did not answer `y` to "Does it match?" | compare the fingerprint; if it does not match, do not continue and tell the server's operator |
 | `error: Your master password needs at least 8 characters. [PasswordTooShort]` | master password shorter than 8 characters | choose a longer one ([chapter 8](08-security-guide.md#a-good-master-password)) |
 | `error: AccountExists` | `init` or `login` in a data directory that already has an account | use another `--data-dir` |
 | `error: InvalidInput: kit (Malformed)` | `login` got something other than a complete kit link | paste the full `passreach:kit?…` line |
-| `Kit not confirmed; `passreach status` keeps working, confirm later.` | input ended before you typed `saved` | the account exists; make sure you stored the kit |
+| `Kit not confirmed. The account works; `passreach kit` shows the kit again.` | input ended before you typed `saved` | the account exists; run `passreach kit` (asks for the master password) and store the kit |
 | `(no invitation given; using the fake server's demo invitation)` | `init` without a link | pass your invitation link |
 
 ## CLI: items and clipboard
@@ -139,12 +143,12 @@ did not work. Try again."
 | `PasswordTooShort` | Your master password needs at least `<min>` characters. | master password too short | choose a longer one |
 | `InviteInvalid` | PassReach cannot use this link. Copy it again in full. | damaged or unknown invitation | copy it again |
 | `SessionExpired` | Your sign-in has expired. Unlock your vault, and this device signs in again. | the server dropped the session | unlock again |
-| `UnknownDevice`, `DeviceRevoked` | This device no longer has access to your vault. To keep using it, add it again from another device. | the server does not know this device | in the alpha: sign in again with the kit link |
+| `UnknownDevice`, `DeviceRevoked` | This device no longer has access to your vault. To keep using it, add it again from another device. | the server does not know this device, or it was revoked | sign in again with the current kit link |
 | `Offline` | This device is offline. | the server cannot be reached | start the server, check the address |
-| `Server` | The server reported an error. | the server answered with an error the client does not handle itself, for example `RateLimited` | run with `PASSREACH_DEBUG=1` to see the code |
+| `Server` | The server reported an error. | the server answered with an error the client does not handle itself | run with `PASSREACH_DEBUG=1` to see the code |
 | `ServerUntrusted` | see [server trust states](#server-trust-states) | data from the server failed a check | do not change anything; tell the server's operator |
 | `ServerIdentityMismatch` | The server responds, but it is not yours. | the server's key is not the one pinned for your account, or a response did not carry a valid `PassReach-Server-Sig` (tampered, replayed, or from the mock server) | see below |
-| `PinUnavailable` | PIN unlock is off for now. Unlock with your master password. | PIN unlock does not exist in the alpha | use the master password |
+| `PinUnavailable` | PIN unlock is off for now. Unlock with your master password. | PIN unlock does not exist yet | use the master password |
 | `PairingMismatch`, `PairingAlreadyAnswered` | pairing texts | a device said "no" to the safety number, or another device answered the link first | start again with `passreach pair start`; if you did not answer the link yourself, someone else has it |
 | `InviteUsed` | (no text) | invitation already used | new invitation |
 | `AccountExists` | (no text) | the device already has an account | other data directory |
@@ -152,30 +156,32 @@ did not work. Try again."
 | `BadCredentials` | (no text) | the server rejected the kit or password | check kit link and password |
 | `InvalidInput: <argument> (<reason>)` | (no text) | an input was malformed, empty or out of range, for example `kit (Malformed)` or `length (OutOfRange)` | correct the input |
 | `NotFound: <what>` | (no text) | the item or other object does not exist | check the name or ID |
-| `Unsupported: <feature>` | (no text) | the feature is not in the alpha (TOTP, import, …) | see the [roadmap](../../../ROADMAP.md) |
+| `Unsupported: <feature>` | (no text) | the feature is not built yet for a real account (for example `conflicts`, PIN unlock) | see the [roadmap](../../../ROADMAP.md) |
 | `Internal: <detail>` | (no text) | an unexpected internal error; the detail contains no secrets | report it with the detail |
 
 ### Server trust states
 
 `passreach status` shows `Server trust:`; the extension shows "Server not
-trusted" and a red banner.
+trusted" and a red banner. A single `passreach status` does not check the vault: it
+can say `ok` although the server is refused. What counts is the error of
+`passreach ls` or `passreach sync`; if it ends in `[ServerUntrusted]`, the row
+`SERVER UNTRUSTED` applies.
 
 | State | Meaning | What to do |
 |---|---|---|
 | `ok` | everything checked | nothing |
-| `server behind (re-uploading)` | the server lacks changes this device already has, for example after a backup was restored; the device sends them again | nothing |
-| `restoring` | the device is restoring the server's state | wait |
-| `SERVER UNTRUSTED (<reason>)` | data from the server failed a check, for example a broken signature or an older state than one already verified (`Rollback`). The device takes nothing over. The extension explains: "A response from the server does not carry a genuine signature. Someone may have changed it." or "The server shows a state of your vault that does not fit what this device already knows for certain. This is a warning sign: someone may have tampered with the server." | change nothing; tell the server's operator. With test data: start over |
-| `SERVER IDENTITY MISMATCH` | "The server responds, but it is not yours. Its fingerprint does not match the one you confirmed during setup." | change nothing. If the server's data directory was deleted, the server has a new identity; for test data create a new account |
-| `key grant rejected` | a key-rotation grant failed its checks (rotation does not exist in the alpha) | — |
+| `server behind (re-uploading)`, `restoring` | planned; the current clients never show them. After a restored backup, `ls` and `sync` fail with `[ServerUntrusted]` instead. | see [chapter 12](12-live-phase.md#if-the-server-is-lost) |
+| `SERVER UNTRUSTED (<reason>)` | data from the server failed a check, for example a broken signature or an older state than one already verified (`Rollback`). The device takes nothing over. The extension explains: "A response from the server does not carry a genuine signature. Someone may have changed it." or "The server shows a state of your vault that does not fit what this device already knows for certain. This is a warning sign: someone may have tampered with the server." | if a backup was just restored on the server: [chapter 12](12-live-phase.md#if-the-server-is-lost). Otherwise change nothing and tell the server's operator |
+| `SERVER IDENTITY MISMATCH` | "The server responds, but it is not yours. Its fingerprint does not match the one you confirmed during setup." | first check that `passreachd` is running: if it is stopped and `tailscale serve` answers in its place, you see this message too ([chapter 7](07-sync-and-devices.md#offline)). Otherwise change nothing. If the server's data directory was deleted, the server has a new identity: restore a backup |
+| `key grant rejected` | planned; the current clients do not show it | — |
 
 ## Connection messages in the catalogue
 
 The catalogue has detailed texts for connection problems (DNS, timeouts,
-refused connections, VPN, captive portals, TLS certificate problems). In
-the alpha, the server is local and plain HTTP, and an unreachable server
-shows up as `Offline` ("This device is offline."). The other texts belong to
-the planned TLS and remote-access setup:
+refused connections, VPN, captive portals, TLS certificate problems). An
+unreachable server usually shows up as `Offline` ("This device is offline."),
+and the vault stays usable. `passreach doctor` and **Check connection** in the
+extension name the step that fails:
 
 | Text (title) | Meaning |
 |---|---|
@@ -196,13 +202,13 @@ the planned TLS and remote-access setup:
 | PassReach needs your permission to reach this server. | the browser's permission request was declined | sign in again and allow access |
 | That does not match. | wrong master password | type it again |
 | That did not work. Try again. | an error without its own text, for example the server is not reachable or the kit was rejected | check that the server runs and the kit link is complete |
-| This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one. | the invitation link was not accepted. In the alpha this text also appears for a damaged link; `passreachd` invitations do not expire. | copy the link again in full; or ask for a new one |
+| This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one. | the invitation link was not accepted. This text also appears for a damaged link. Invitations from `passreachd --new-invite` do not expire; those from `passreach-admin invite create` can (`--expires-days`). | copy the link again in full; or ask for a new one |
 | PassReach cannot use this link. Copy it again in full. | the link is malformed | copy it again |
 | Your master password needs at least 8 characters. | too short | choose a longer one |
 | The passwords do not match. | the two entries differ | type them again |
 | First confirm that you have stored the emergency kit. | the checkbox in the kit step is not ticked | store the kit, tick the box |
-| This pre-release build cannot do that yet. | the feature is not built (print or save the kit, PIN, passkey, import, some popup commands) | see the [roadmap](../../../ROADMAP.md) |
-| This device is not set up yet. | no account (also after every browser restart in the alpha) | **Set up** → sign in |
+| This pre-release build cannot do that yet. | the feature is not built (in the last setup step: PIN, passkey, import; import works under **Settings → Data**) | see the [roadmap](../../../ROADMAP.md) |
+| This device is not set up yet. | no account in this browser | **Set up** → sign in |
 
 ## Extension: lock screen
 
@@ -222,10 +228,9 @@ the planned TLS and remote-access setup:
 | No results for "`<query>`". | the search found nothing | Esc clears the search |
 | Select an item first. | Enter or Alt+key without a selection | select an item with ↑/↓ |
 | This item has no username. / This item has no password. | the item lacks the field | edit the item |
-| This item has no code. | no one-time code (none in the alpha) | — |
+| This item has no code. | the item has no one-time code | add one: **Edit** → **Add field** → One-time code |
 | Not filled: this page does not safely match the item, or it is not encrypted (http). | the fill needed a confirmation | confirm in the popup, if you are sure |
-| No login field found on this page. Nothing was filled. | no username or password field in the page's top frame, or the browser blocks the page | copy and paste instead |
-| Copied. This pre-release build does not clear the clipboard yet. | a value was copied | clear the clipboard yourself afterwards |
-| That did not work. Try again. | on the Health page: not available in the alpha; on Check connection: the server answered, but not as a PassReach server; elsewhere: an error without its own text | check the URL; run `passreach doctor` |
+| No login field found on this page. Nothing was filled. | no username or password field in the page or its frames of the same site, or the browser blocks the page | copy and paste instead |
+| That did not work. Try again. | on Check connection: the server answered, but not as a PassReach server; elsewhere: an error without its own text | check the URL; run `passreach doctor` |
 | For a detailed diagnosis, run "passreach doctor" in a terminal. | hint on the diagnosis page | run `passreach doctor`; on the server `passreach-admin --data DIR doctor` |
-| `status-no-account` | a missing text in the alpha (no account) | sign in |
+| no account on this device yet | the extension is not set up | sign in on the setup page |

@@ -362,7 +362,11 @@ fn percent_decode(s: &str) -> Result<String, Error> {
     while i < bytes.len() {
         match bytes[i] {
             b'%' => {
-                let hex = s.get(i + 1..i + 3).ok_or(Error::Uri)?;
+                // Two hex digits; from_str_radix alone would also take "+f".
+                let hex = s
+                    .get(i + 1..i + 3)
+                    .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .ok_or(Error::Uri)?;
                 out.push(u8::from_str_radix(hex, 16).map_err(|_| Error::Uri)?);
                 i += 3;
             }

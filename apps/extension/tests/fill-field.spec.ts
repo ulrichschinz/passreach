@@ -25,7 +25,7 @@ const bundle = `(() => { ${transpile("../src/fill/detect.ts")}\n${transpile("../
 const PAGE = `<form><input id="u" type="email"><input id="p" type="password"><input id="p2" type="password"><input id="ro" type="text" readonly></form>
 <div id="host"></div>`;
 
-type Win = { __prField: { fillFocused(d: Document, role: string, value: string, repeat?: boolean): boolean } };
+type Win = { __prField: { fillFocused(d: Document, role: string, value: string, repeat?: boolean): { filled: boolean; blocked?: string[] } } };
 
 test.beforeEach(async ({ page }) => {
   await page.setContent(PAGE);
@@ -38,10 +38,10 @@ test("a password only into a password field; a username into a text field", asyn
     const u = document.getElementById("u") as HTMLInputElement;
     const p = document.getElementById("p") as HTMLInputElement;
     u.focus();
-    const intoText = f.fillFocused(document, "password", "s3cret");
-    const user = f.fillFocused(document, "username", "mara@example.org");
+    const intoText = f.fillFocused(document, "password", "s3cret").filled;
+    const user = f.fillFocused(document, "username", "mara@example.org").filled;
     p.focus();
-    const pass = f.fillFocused(document, "password", "s3cret");
+    const pass = f.fillFocused(document, "password", "s3cret").filled;
     const p2 = (document.getElementById("p2") as HTMLInputElement).value;
     return { intoText, user, pass, u: u.value, p: p.value, p2 };
   });
@@ -52,9 +52,9 @@ test("read-only fields stay empty; a generated password fills the empty repeat f
   const r = await page.evaluate(() => {
     const f = (window as unknown as Win).__prField;
     (document.getElementById("ro") as HTMLInputElement).focus();
-    const ro = f.fillFocused(document, "username", "x");
+    const ro = f.fillFocused(document, "username", "x").filled;
     (document.getElementById("p") as HTMLInputElement).focus();
-    const gen = f.fillFocused(document, "password", "Gen-1234", true);
+    const gen = f.fillFocused(document, "password", "Gen-1234", true).filled;
     return { ro, gen, p: (document.getElementById("p") as HTMLInputElement).value, p2: (document.getElementById("p2") as HTMLInputElement).value, focused: document.activeElement?.id };
   });
   expect(r).toEqual({ ro: false, gen: true, p: "Gen-1234", p2: "Gen-1234", focused: "p" });
@@ -66,7 +66,7 @@ test("the focused field inside an open shadow root is found", async ({ page }) =
     const root = (document.getElementById("host") as HTMLElement).attachShadow({ mode: "open" });
     root.innerHTML = `<input id="s" type="text">`;
     (root.getElementById("s") as HTMLInputElement).focus();
-    const ok = f.fillFocused(document, "otp", "123456");
+    const ok = f.fillFocused(document, "otp", "123456").filled;
     return { ok, v: (root.getElementById("s") as HTMLInputElement).value };
   });
   expect(r).toEqual({ ok: true, v: "123456" });

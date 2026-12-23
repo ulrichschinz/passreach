@@ -367,6 +367,78 @@ async fn chain_signing_rules_are_enforced() {
         .err("Forbidden");
 }
 
+/// `device_rename` (SCR-10): the active signer renames itself, `GET
+/// /v1/devices` shows the new name; another device cannot relabel it.
+#[tokio::test]
+async fn device_rename() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let me = acc.device;
+    let d2 = acc.add_device(&client).await;
+    let c2 = env.client().with_token(&login(&env, &d2).await);
+    let rename =
+        |id: &[u8; 16], name: &str| Value::map([(1, b(id)), (2, Value::Text(name.to_owned()))]);
+    let names = |v: Value| -> Vec<(Vec<u8>, String)> {
+        let list = v.get(1).and_then(Value::as_array).unwrap();
+        list.iter()
+            .map(|d| {
+                (
+                    d.get(1).and_then(Value::as_bytes).unwrap().to_vec(),
+                    d.get(2).and_then(Value::as_text).unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let before = names(client.get("/v1/devices").await.ok("DevicesResponse"));
+    let e = acc.entry("device_rename", rename(&d2, "Work laptop"), Some(&d2));
+    c2.post_v("/v1/account/chain", &Value::map([(1, e.clone())]))
+        .await
+        .ok("ChainAppendResponse");
+    acc.chain.push(e);
+    let after = names(client.get("/v1/devices").await.ok("DevicesResponse"));
+    for ((id, old), (id2, new)) in before.iter().zip(&after) {
+        assert_eq!(id, id2);
+        if *id == d2 {
+            assert_eq!(new, "Work laptop");
+        } else {
+            assert_eq!(new, old, "the other device keeps its name");
+        }
+    }
+    // Another device's id is a request rule (`chain-rename-self`), the name
+    // bounds are the CDDL's, its characters rule `device-name-text`.
+    for payload in [
+        rename(&d2, "decoy"),
+        rename(&me, ""),
+        rename(&me, &"x".repeat(65)),
+        rename(&me, "x\n00000000  Phone"),
+        rename(&me, "x\u{1b}[2K"),
+        rename(&me, "x\u{202e}"),
+    ] {
+        let e = acc.entry("device_rename", payload, Some(&me));
+        client
+            .post_v("/v1/account/chain", &Value::map([(1, e)]))
+            .await
+            .err("BadRequest");
+    }
+    // A revoked device renames nothing.
+    let e = acc.entry(
+        "device_revoke",
+        Value::map([(1, b(&d2)), (2, acc.vault_heads())]),
+        Some(&me),
+    );
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, e.clone())]))
+        .await
+        .ok("ChainAppendResponse");
+    acc.chain.push(e);
+    let e = acc.entry("device_rename", rename(&d2, "ghost"), Some(&d2));
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, e)]))
+        .await
+        .err("BadSignature");
+}
+
 #[tokio::test]
 async fn chain_limit_is_too_large() {
     let config = Config {

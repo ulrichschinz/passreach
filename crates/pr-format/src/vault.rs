@@ -216,7 +216,7 @@ impl Schema for StateList {
 }
 
 closed_array! {
-    /// AAD of one attachment chunk (PROVISIONAL, C-12).
+    /// AAD of one attachment chunk (reserved, not part of the G0 freeze).
     pub struct AttachmentChunkAad: "attachment-chunk" {
         /// Blob.
         pub blob_id: Id16,

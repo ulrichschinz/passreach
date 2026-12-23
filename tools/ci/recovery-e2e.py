@@ -66,6 +66,14 @@ try:
     devs = cli("a", "devices", inp=f"{PW3}\n")
     assert devs.count("\n") == devs_a.count("\n") + 1, (devs_a, devs)  # only B was added
 
+    # A renames itself (SCR-10); B sees the new name after its sync.
+    assert "Work laptop" in cli("a", "devices", "rename", "Work laptop", inp=f"{PW3}\n")
+    assert run("a", "devices", "rename", "x" * 65, inp=f"{PW3}\n").returncode != 0
+    assert run("a", "devices", "rename", "x\n00000000  Phone\x1b[2K", inp=f"{PW3}\n").returncode != 0
+    for d, pw in (("a", PW3), ("b", PW2 if run("b", "ls", inp=f"{PW2}\n").returncode == 0 else PW3)):
+        cli(d, "sync", inp=f"{pw}\n")
+        assert "Work laptop" in cli(d, "devices", inp=f"{pw}\n"), d
+
     # Replace on A: the old code stops working.
     code2 = code_of(cli("a", "recovery-code", "create", "--yes", inp=f"{PW3}\n{PW3}\n"))
     assert code2 != code1

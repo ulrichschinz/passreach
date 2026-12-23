@@ -21,6 +21,7 @@ mod keys;
 mod lineedit;
 mod native;
 mod term;
+mod transfer;
 
 use std::process::ExitCode;
 
@@ -46,6 +47,8 @@ Account
   pair join [--link-file PATH]    join an account from another device's
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
+  devices rename <name>           give this device a new name, shown on all
+                                  devices (update passreach on them first)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
                                   needs the master password. Rotates the keys
                                   unless the device was surely locked; --yes
@@ -150,7 +153,11 @@ Items
   import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
-  export --out <file>             encrypted export of all items (PRX1, export password)
+                                  every import leaves out what the vault already has and
+                                  says so (--include-duplicates imports it anyway), and
+                                  names everything it could not take over
+  export --out <file>             encrypted export of all items with history, passkeys and
+                                  trash (PRX1); asks for master and export password
   export --format bitwarden --out <file>
                                   password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
@@ -251,8 +258,8 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "wifi-qr" => keys::wifi_qr(ctx, args)?,
         "totp" | "code" => cmd::totp(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
-        "import" => cmd::import(ctx, args)?,
-        "export" => cmd::export(ctx, args)?,
+        "import" => transfer::import(ctx, args)?,
+        "export" => transfer::export(ctx, args)?,
         "edit" => cmd::edit(ctx, args)?,
         "rm" | "remove" | "delete" => cmd::rm(ctx, args)?,
         "attach" | "attachment" => cmd::attach(ctx, args)?,
@@ -716,3 +723,5 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transfer_tests;

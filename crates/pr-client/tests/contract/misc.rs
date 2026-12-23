@@ -415,7 +415,21 @@ fn devices_and_revocation() {
         .is_err()
     );
     block_on(c.devices().rename_this_device("Work laptop")).unwrap();
+    assert!(
+        block_on(c.devices().list())
+            .unwrap()
+            .iter()
+            .any(|d| d.this_device && d.name == "Work laptop")
+    );
     assert!(block_on(c.devices().rename_this_device("  ")).is_err());
+    assert!(block_on(c.devices().rename_this_device(&"x".repeat(65))).is_err());
+    for bad in ["a\nb", "a\u{1b}[2K", "a\u{7f}", "a\u{85}b", "a\u{202e}b"] {
+        assert_eq!(
+            block_on(c.devices().rename_this_device(bad)).unwrap_err(),
+            ClientError::invalid("name", pr_client::InvalidReason::Malformed),
+            "{bad:?}"
+        );
+    }
     let log = block_on(c.account().security_log()).unwrap();
     assert!(
         log.iter()
@@ -501,6 +515,7 @@ fn passkeys_follow_the_origin_rules_and_verify_the_user() {
         item_id: None,
         user_verification: uv,
         proof,
+        replace: Vec::new(),
     };
     let origin = |s: &str| pr_client::Origin::parse(s).unwrap();
     let pref = UserVerification::Preferred;
@@ -646,6 +661,7 @@ fn passkeys_respect_reprompt_and_trash() {
         item_id: Some(bank.id.clone()),
         user_verification: UserVerification::Discouraged,
         proof,
+        replace: Vec::new(),
     };
     assert_eq!(
         block_on(c.passkeys().create(create(None), at())).unwrap_err(),
@@ -683,6 +699,96 @@ fn passkeys_respect_reprompt_and_trash() {
     assert!(matches!(
         block_on(c.passkeys().create(create(Some(pw())), at())),
         Err(ClientError::InvalidState { .. })
+    ));
+}
+
+/// SCR-17: a second registration for the same account in the same item
+/// replaces the stored passkey only if the request names it.
+#[test]
+fn a_passkey_is_replaced_only_when_the_request_names_it() {
+    let c = unlocked();
+    let at = || pr_client::Origin::parse("https://login.site.test").unwrap();
+    let req = |handle: u8, item_id: Option<pr_client::ItemId>, replace: &[&String]| {
+        PasskeyCreateRequest {
+            rp_id: "site.test".into(),
+            rp_name: "Site".into(),
+            user_name: format!("user{handle}"),
+            user_handle: vec![handle; 8],
+            challenge: vec![9; 32],
+            item_id,
+            user_verification: UserVerification::Discouraged,
+            proof: None,
+            replace: replace.iter().map(|s| (*s).clone()).collect(),
+        }
+    };
+    let stored = || {
+        let mut v: Vec<_> = block_on(c.passkeys().list("site.test", at()))
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.item.id, p.credential_id, p.user_handle))
+            .collect();
+        v.sort_by(|a, b| a.1.cmp(&b.1));
+        v
+    };
+    let first = block_on(c.passkeys().create(req(1, None, &[]), at())).unwrap();
+    let id = first.item_id.clone();
+    assert_eq!(
+        stored(),
+        [(id.clone(), first.credential_id.clone(), vec![1; 8])]
+    );
+
+    // Not named, or another one named: refused, and nothing changed.
+    let before = stored();
+    let other_id = "AAAA".to_owned();
+    for replace in [&[][..], &[&other_id][..]] {
+        assert!(matches!(
+            block_on(c.passkeys().create(req(1, Some(id.clone()), replace), at())),
+            Err(ClientError::InvalidState { .. })
+        ));
+        assert_eq!(stored(), before);
+    }
+
+    // Another account of the site joins the item without replacing.
+    let other = block_on(c.passkeys().create(req(2, Some(id.clone()), &[]), at())).unwrap();
+    assert_eq!(stored().len(), 2);
+
+    // The same account in a new item: both stay.
+    let copy = block_on(c.passkeys().create(req(1, None, &[]), at())).unwrap();
+    assert_ne!(copy.item_id, id);
+    assert_eq!(stored().len(), 3);
+
+    // Named: exactly that one is replaced.
+    let new = block_on(c.passkeys().create(
+        req(
+            1,
+            Some(id.clone()),
+            &[&first.credential_id, &other.credential_id],
+        ),
+        at(),
+    ))
+    .unwrap();
+    assert_eq!(new.item_id, id);
+    let mut ids: Vec<_> = stored().into_iter().map(|p| p.1).collect();
+    ids.sort();
+    let mut want = vec![
+        new.credential_id.clone(),
+        other.credential_id.clone(),
+        copy.credential_id.clone(),
+    ];
+    want.sort();
+    assert_eq!(ids, want);
+    assert!(matches!(
+        block_on(c.passkeys().get(
+            PasskeyGetRequest {
+                rp_id: "site.test".into(),
+                challenge: vec![1; 32],
+                credential_id: first.credential_id,
+                user_verification: UserVerification::Discouraged,
+                proof: None,
+            },
+            at()
+        )),
+        Err(ClientError::NotFound { .. })
     ));
 }
 

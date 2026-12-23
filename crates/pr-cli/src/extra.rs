@@ -361,7 +361,10 @@ pub fn history(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         return Ok(());
     }
     for r in &revs {
-        let dev = r.device_name.as_deref().unwrap_or("unknown device");
+        let dev = r
+            .device_name
+            .as_deref()
+            .map_or("unknown device".to_owned(), cmd::shown);
         let cur = if r.current { "  (current)" } else { "" };
         say!(
             ctx,
@@ -1040,7 +1043,7 @@ pub fn security_log(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         let dev = e.device_id.to_string();
         let short = dev.get(..8).unwrap_or(&dev).to_owned();
         let who = match name_of(&e.device_id) {
-            Some(n) => format!("{n} ({short})"),
+            Some(n) => format!("{} ({short})", cmd::shown(&n)),
             None => short,
         };
         let item = e
@@ -1061,70 +1064,6 @@ pub fn security_log(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         );
     }
     Ok(())
-}
-
-// --- Bitwarden export ------------------------------------------------------------
-
-/// The unencrypted Bitwarden JSON of `items` (only ever passed on to
-/// `pr_import::bitwarden::seal_protected`, never written). Logins become
-/// type 1 with username, password, one-time code and URIs; everything else
-/// becomes a secure note (type 2). Remaining fields are custom fields
-/// (hidden ones as type 1); tags go to the notes' last line.
-pub fn bitwarden_json(items: &[pr_import::passreach::ExportItem]) -> R<zeroize::Zeroizing<String>> {
-    let mut out = Vec::with_capacity(items.len());
-    for it in items {
-        let login = it.template == "login";
-        let mut username = Value::Null;
-        let mut password = Value::Null;
-        let mut totp = Value::Null;
-        let mut custom = Vec::new();
-        for f in &it.fields {
-            let v = Value::String(f.value.as_str().to_owned());
-            match f.kind.as_str() {
-                "username" if login && username.is_null() => username = v,
-                "password" if login && password.is_null() => password = v,
-                "totp" if login && totp.is_null() => totp = v,
-                _ => custom.push(json!({
-                    "name": f.label,
-                    "value": v,
-                    "type": u8::from(f.sensitive),
-                })),
-            }
-        }
-        let mut notes = it.notes.as_str().to_owned();
-        if !it.tags.is_empty() {
-            if !notes.is_empty() {
-                notes.push('\n');
-            }
-            notes.push_str(&format!("Tags: {}", it.tags.join(", ")));
-        }
-        let id = pr_import::bitwarden::uuid_v4().map_err(|e| e.to_string())?;
-        let mut item = json!({
-            "id": id,
-            "organizationId": null,
-            "folderId": null,
-            "type": if login { 1 } else { 2 },
-            "reprompt": u8::from(it.reprompt),
-            "name": it.name,
-            "notes": if notes.is_empty() { Value::Null } else { Value::String(notes) },
-            "favorite": it.favorite,
-            "fields": custom,
-            "collectionIds": null,
-        });
-        if login {
-            item["login"] = json!({
-                "username": username,
-                "password": password,
-                "totp": totp,
-                "uris": it.uris.iter().map(|u| json!({"match": null, "uri": u.uri})).collect::<Vec<_>>(),
-            });
-        } else {
-            item["secureNote"] = json!({"type": 0});
-        }
-        out.push(item);
-    }
-    let doc = json!({"encrypted": false, "folders": [], "items": out});
-    Ok(zeroize::Zeroizing::new(doc.to_string()))
 }
 
 // --- account settings (shared with the extension) -------------------------------
@@ -1368,7 +1307,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "pair",
         "add a device (start) or join from another device (join)",
     ),
-    ("devices", "list or revoke devices"),
+    ("devices", "list, rename or revoke devices"),
     ("unlock", "start a CLI session"),
     ("lock", "end the session"),
     ("status", "account, lock, server trust, sync state"),
@@ -1499,7 +1438,7 @@ _passreach() {{\n\
       config) COMPREPLY=($(compgen -W \"list get set unset path server lock-minutes\" -- \"$cur\")) ;;\n\
       attach) COMPREPLY=($(compgen -W \"ls add get rm\" -- \"$cur\")) ;;\n\
       pair) COMPREPLY=($(compgen -W \"start join\" -- \"$cur\")) ;;\n\
-      devices) COMPREPLY=($(compgen -W \"list revoke\" -- \"$cur\")) ;;\n\
+      devices) COMPREPLY=($(compgen -W \"list rename revoke\" -- \"$cur\")) ;;\n\
       history) COMPREPLY=($(compgen -W \"restore\" -- \"$cur\")) ;;\n\
       import|export) COMPREPLY=($(compgen -f -- \"$cur\")) ;;\n\
     esac\n\
@@ -1526,7 +1465,7 @@ _passreach() {{\n\
       completions) compadd bash zsh fish ;;\n\
       config) compadd list get set unset path server lock-minutes ;;\n\
       pair) compadd start join ;;\n\
-      devices) compadd list revoke ;;\n\
+      devices) compadd list rename revoke ;;\n\
       history) compadd restore ;;\n\
       import|export) _files ;;\n\
     esac\n\

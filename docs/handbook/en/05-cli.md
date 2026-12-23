@@ -3,23 +3,29 @@
 `passreach` is the PassReach command-line client. It works on the same
 account as the browser extension and talks to your `passreachd`.
 
-> Use test data only. See the [alpha warning](index.md).
+> PassReach is an alpha. Read the [alpha warning](index.md) before you store
+> real passwords.
 
 ## How the alpha CLI behaves
 
 Read this first; it explains most surprises.
 
 - **Every command is its own session.** A command that needs the vault
-  (`ls`, `get`, `add`, …) asks for the master password, signs in to the
-  server, fetches the vault, does its work and forgets everything when it
-  ends. Use [`passreach shell`](#shell) to stay unlocked across several
-  commands.
-- **The server must be running**, even for `status`: the CLI loads the
-  stored account at start and checks the server.
+  (`ls`, `get`, `add`, …) asks for the master password, opens the vault,
+  fetches what is new, does its work and forgets the keys when it ends. Use
+  [`passreach unlock`](#unlock) or [`passreach shell`](#shell) to stay
+  unlocked across several commands.
+- **It works without the server.** The vault stays on this device, encrypted.
+  With the server off, `status` says `offline`, and reading and changing
+  items still work. Creating an account, signing in on a new device, pairing,
+  and attachments need the server. **Exception:** a device added with `login`,
+  `pair join` or `recover` opens without the server only after it has synced
+  once. Run `passreach sync` right after adding it
+  ([chapter 7](07-sync-and-devices.md#offline)).
 - **Changes are synced at once.** After `add`, `edit` and `rm` the CLI syncs
-  before it exits, because the alpha keeps no local copy of the vault. If
-  that sync fails, it says so and exits with status 1 (see
-  [exit status](#exit-status)).
+  before it exits. If that sync fails, the change is already stored on this
+  device; the CLI prints a note, exits with status 0 and sends the change at
+  the next sync (see [exit status](#exit-status)).
 - **`passreach unlock` opens a session** for read commands and simple
   changes, so they do not sign in again and the server keeps its default rate limits
   ([unlock](#unlock)). Do not run the server with `--no-rate-limits`.
@@ -53,6 +59,8 @@ Account
   pair join [--link-file PATH]    join an account from another device's
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
+  devices rename <name>           give this device a new name, shown on all
+                                  devices (update passreach on them first)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
                                   needs the master password. Rotates the keys
                                   unless the device was surely locked; --yes
@@ -66,16 +74,23 @@ Account
                                   the new emergency kit (--out: as a file)
   rotate status                   whether a key rotation waits for its kit
   rotate confirm-kit              the new kit is printed or saved: finish
-  unlock                          start a CLI session (15 min idle): read
-                                  commands then need no password
+  recovery-code [status]          whether a recovery code is set up
+  recovery-code create [--yes]    create (or replace) the recovery code; shown
+                                  once; needs the master password
+  recovery-code remove [--yes]    remove the recovery code (master password)
+  passwd                          change the master password (asks for the
+                                  current and the new one; other devices then
+                                  unlock with the new one)
+  kit [--out PATH]                show the emergency kit again (master
+                                  password); --out writes it as a text file
+                                  (mode 600) to print and then delete
+  recover [--kit-file PATH]       forgot the master password: recovery code +
+                                  new password (a new device also needs the kit)
+  unlock                          start a CLI session (15 min idle): reads
+                                  and simple changes then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
-  sync                            sync now
-  emergency-kit [--out PATH]      show the emergency kit again (master password)
-  change-password                 change the master password
-  recovery-code [status|create|remove]
-                                  second way in if the master password is lost
   log [--limit N]                 security log: devices added/revoked, password,
                                   recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
@@ -94,6 +109,16 @@ Items
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
+  open <item> [--copy]            open the item's web address in the browser;
+                                  --copy also copies the password (30 s)
+  ssh-add <item> [--lifetime S] [--confirm]
+                                  add an SSH key item to the running ssh-agent
+                                  (through ssh-add's stdin, never a file)
+  ssh-key <item>                  print the public key of an SSH key item
+  add <name> --type ssh_key --key-file PATH
+                                  store an SSH key from its file (and PATH.pub);
+                                  asks nothing: other fields only from --field
+  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
                                   add a login; asks for the password, empty = generate;
@@ -129,19 +154,6 @@ Items
   health                          weak, reused and old passwords, logins without 2FA
                                   (and sites that offer it), logins without address;
                                   offline, nothing is sent
-  attach ls <item>                attachments of an item
-  attach add <item> --file PATH [--name N]
-  attach get <item> --name N --out PATH   save one (new file, mode 0600)
-  attach rm <item> --name N
-  open <item> [--copy]            open the item's web address in the browser;
-                                  --copy also copies the password (30 s)
-  ssh-add <item> [--lifetime S] [--confirm]
-                                  add an SSH key item to the running ssh-agent
-                                  (through ssh-add's stdin, never a file)
-  ssh-key <item>                  print the public key of an SSH key item
-  add <name> --type ssh_key --key-file PATH
-                                  store an SSH key from its file (and PATH.pub)
-  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   run --env VAR=<item>[#field]… -- <command> [args]
                                   run a command with secrets in its environment
                                   (password unless #field names another field)
@@ -153,7 +165,11 @@ Items
   import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
-  export --out <file>             encrypted export of all items (PRX1, export password)
+                                  every import leaves out what the vault already has and
+                                  says so (--include-duplicates imports it anyway), and
+                                  names everything it could not take over
+  export --out <file>             encrypted export of all items with history, passkeys and
+                                  trash (PRX1); asks for master and export password
   export --format bitwarden --out <file>
                                   password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
@@ -207,7 +223,7 @@ command.
 | Option | Meaning |
 |---|---|
 | `--data-dir DIR` | Where this device keeps its data. Default: `$PASSREACH_DIR`, else `~/.passreach`. Created with mode 0700 if missing. |
-| `--lang en\|de` | Language of the messages that come from the client core (error texts). Default: from `LC_ALL`, `LC_MESSAGES` or `LANG`, else English. The CLI's own texts are English in the alpha. |
+| `--lang en\|de` | Language of the messages that come from the client core (error texts). Default: from `LC_ALL`, `LC_MESSAGES` or `LANG`, else English. Most of the CLI's own texts are English only. |
 | `--fake` | Use the built-in demo backend instead of your server: a sample vault of 200 items, master password `correct horse battery staple`, nothing is kept after the process ends. |
 | `--empty` | With `--fake`: start without an account (to try `init` and `login`). |
 | `--seed N` | With `--fake`: seed of the generated sample vault. |
@@ -267,7 +283,7 @@ you type `saved`. Full walk-through: [chapter 4](04-first-account.md).
 | `--yes` | Do not ask whether the fingerprint matches. |
 | `--device-name NAME` | Name of this device (default `PassReach CLI on <host name>`, at most the client's maximum length). |
 
-Without a link the alpha build falls back to the demo backend's invitation
+Without a link this version falls back to the demo backend's invitation
 (`(no invitation given; using the fake server's demo invitation)`), which is
 of no use with a real server. Always pass the link.
 
@@ -304,9 +320,12 @@ Account: de2025ec…3d4669  Device: 0879ea07…416e0c
 | `--kit-file PATH` | Read the kit link from a file (surrounding white space is ignored). |
 | `--device-name NAME` | Name of this device. |
 
-In the alpha only the full kit link works; a bare Account Secret Key fails
+Only the full kit link works; a bare Account Secret Key fails
 with `InvalidInput: kit (Malformed)`. See
 [chapter 7](07-sync-and-devices.md#adding-a-second-device).
+
+Afterwards run `passreach sync` once; before that the device does not open
+without the server.
 
 ### pair
 
@@ -328,12 +347,20 @@ keys leave the existing device only after both said yes. See
 
 ```
 passreach devices
+passreach devices rename <name>
 passreach devices revoke <device> [--yes] [--revoke-only]
                   [--keep <device>]... [--drop <device>]... [--out PATH]
 ```
 
 `devices` lists the account's devices: id prefix, name, platform, when the
-server last saw it, and which one is this device or revoked. `devices revoke` removes another device
+server last saw it, and which one is this device or revoked.
+`devices rename` gives **this** device a new name (1 to 64 bytes, no
+control characters; quote a name with spaces). The name is signed into the account's chain and every device
+shows it after its next sync. A device can only rename itself. **Update
+PassReach on all your devices first**: a version without this command refuses
+to sync once a device was renamed.
+
+`devices revoke` removes another device
 (name, id or id prefix of at least 4 digits). It asks whether the device was
 surely locked, shows every device that stays (date added, and by whom), and
 asks for the master password. Devices that the removed one added are left out
@@ -359,8 +386,8 @@ passreach recovery-code remove [--yes]
 A recovery code lets you set a new master password if you forget it
 (together with your emergency kit on a new device). `status` says whether
 one is set up. `create` asks for the master password and prints a new code
-once, as `RC-` and 13 groups of 4 characters: write it down and keep it with
-the emergency kit. If a code was already set up, `create` replaces it (it
+once, as `RC-` and 13 groups of 4 characters: write it down and keep it
+**apart from** the emergency kit, because the two together open your vault. If a code was already set up, `create` replaces it (it
 asks first; `--yes` skips the question) and the old code stops working.
 `remove` asks for the master password and removes the code; a forgotten
 master password can then no longer be reset. Anyone who has your recovery
@@ -404,12 +431,14 @@ Rotates the account keys (after a lost device, or on demand): asks first
 revoke` does), then asks for the master password; re-encrypts
 every item, shows the new emergency kit (with `--out` written as a file,
 mode 600) and asks whether it is printed or saved. Yes finishes the
-rotation; no leaves it open until `passreach rotate confirm-kit`. Destroy
-the old kit: it no longer opens the account, and a recovery code stops
-working. `status` says whether a rotation is open and how many items are
-re-encrypted. While a rotation is open, `rotate` finishes that one: its list of
-devices is fixed, so `--keep` and `--drop` are refused. Other devices take the new keys over at their next unlocked
-sync; see [chapter 7](07-sync-and-devices.md#key-rotation).
+rotation; no leaves it open until `passreach rotate confirm-kit`. The old
+kit no longer opens the account, and a recovery code stops working. Destroy
+the old kit once a new server backup is stored off the server; older backups
+open only with it. `status` says whether a rotation is open and how many items
+are re-encrypted. While a rotation is open, `rotate` finishes that one: its list
+of devices is fixed, so `--keep` and `--drop` are refused. Other devices take the
+new keys over at their next unlocked sync; see
+[chapter 7](07-sync-and-devices.md#key-rotation).
 
 ### recover
 
@@ -506,13 +535,13 @@ Last sync:    5 minutes ago
 Conflicts:    none
 ```
 
-`Last sync` counts from the last successful sync since the CLI or agent
-started (`not yet on this device (since the last start)` before the first).
+`Last sync` is the last successful sync of this device; it is remembered when
+the program ends.
 
 | Field | Values |
 |---|---|
 | Vault | `no account`, `locked`, `unlocked` |
-| Server trust | `ok`; `server behind (re-uploading)`; `restoring`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`; `key grant rejected` |
+| Server trust | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. The states `server behind (re-uploading)`, `restoring` and `key grant rejected` are planned; the real client does not report them yet. `status` does not check the vault, so it can say `ok` while `ls` and `sync` fail with `[ServerUntrusted]`; the error counts. |
 | Connection | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 What the trust states mean: [chapter 9](09-troubleshooting.md#server-trust-states).
@@ -531,7 +560,7 @@ changes:
 Synced: 0 received, 0 sent, 0 new conflict(s).
 ```
 
-Because every one-shot command fetches the vault when it unlocks, `sync` is
+Because every one-shot command fetches what is new when it unlocks, `sync` is
 mostly useful in the shell, or to check the connection.
 
 ```
@@ -555,13 +584,10 @@ most five such live connections per device.
 
 ## Item commands
 
-The alpha CLI creates **logins** (name, username, password, addresses, tags,
-notes, favourite) and adds **attachments** to any item (`attach`). Other
-item types are planned; one-time codes of imported items work (`totp`, `get`).
 The CLI creates **logins** (name, username, password, addresses, tags,
-notes, favourite, one-time code) and **secure notes** (`add --note`).
-Attachments are handled with `attach`; other item types come from imports.
-
+notes, favourite, one-time code), **secure notes** (`add --note`) and every
+other item type (`add --type`, see [add](#add)). Files are attached with
+[`attach`](#attach-alias-attachment).
 
 ### ls (alias: list)
 
@@ -586,7 +612,7 @@ yet synced, `!` has a conflict. An empty list prints `(no items)`.
 |---|---|
 | (none) | all items that are not archived or in the trash |
 | `--favorites` | favourites |
-| `--archive` | archived items (the alpha CLI cannot archive items) |
+| `--archive` | archived items (see [`archive`](#more-item-commands)) |
 | `--trash` | items in the trash |
 | `--codes` | items with a one-time code |
 | `--tag TAG` | only items with this tag; combines with the options above |
@@ -611,6 +637,9 @@ Lists the items for a page address by the same rules the extension fills
 with: "Here" (a match) and "Related sites" (another host of the same site;
 the extension fills those only after a confirmation). An address without
 `https://` counts as `https`. Example: `passreach match login.shop.co.uk`.
+
+#### Search terms and filters
+
 All terms must match. Names, addresses, user names, notes, labels and the
 other non-sensitive fields are searched; passwords and other hidden values
 never are. From five characters on, one typo is tolerated (`search mialbox`
@@ -922,16 +951,28 @@ password or a damaged file stops the import before anything is written.
 An export encrypted with the Bitwarden *account* key cannot be read outside
 Bitwarden; export again as password-protected or unencrypted.
 
-Taken over: logins (username, password, TOTP, all URIs with their match
-rule), secure notes, notes, custom fields (hidden fields stay hidden), the
-folder as a tag, the favourite mark and the master-password re-prompt. Cards
-and identities become typed card and identity items (card number, security
-code, expiry as month/year, address joined into one field), so the extension
-fills them like items created here. Not taken over, and listed in the
-report printed at the end (titles and field names only, never values):
-linked custom fields, password history, passkeys, SSH
-keys, organisation collections. Delete the unencrypted export file
-afterwards; it holds every password in clear text.
+All item types are taken over: logins (username, password, TOTP, all URIs
+with their match rule, passkeys), secure notes, cards, identities and SSH
+keys, with custom fields of every kind (hidden fields stay hidden, linked
+ones stay linked), the password history with its dates, creation and change
+dates, folders and collections as tags, the favourite mark, the
+master-password re-prompt, archive and trash. Cards and identities become
+typed items (card number, security code, expiry as month/year, address
+joined into one field), so the extension fills them like items created here.
+If the report names items with the re-prompt whose secrets this version
+cannot open yet, keep their Bitwarden copy until they open here.
+
+What PassReach cannot take over is listed in the report at the end (titles
+and names only, never values), for example attachments, which Bitwarden only
+lists, or data PassReach does not know. Read the report before you give up
+Bitwarden. Delete the unencrypted export file afterwards; it holds every
+password in clear text.
+
+The same import a second time creates nothing twice: entries that are in the
+vault with the same content are counted as "already in the vault".
+`--include-duplicates` imports them anyway. If there is an item with the same
+name, user name and addresses but other content (another password, say), both
+are kept and the report names them. If an import fails, no item is created.
 
 ```
 passreach import --csv <file> [--map title=Name,url=URL,username=User,password=Pass]
@@ -949,8 +990,14 @@ the report by name.
 `--keepass` reads a KeePass 2.x XML export (*File → Export → KeePass XML
 (2.x)*). Groups become a tag (`Work/Shop`), KeePass tags stay tags, title,
 user name, password, URL, notes and TOTP (`otp`) map to their fields, other
-strings become custom fields (protected ones stay hidden). The recycle bin
-and entry history are skipped; attachments are listed in the report.
+strings become custom fields (protected ones stay hidden). Entries in the
+recycle bin, older versions, expiry dates, attachments, URL overrides,
+auto-type sequences, plugin data and the notes of groups are not taken over;
+the report lists them by entry or group.
+
+A Bitwarden CSV separates several addresses with commas and does not mark a
+comma inside an address. If it is not clear which one is meant, the report
+names the entry; the JSON export does not have this problem.
 
 CSV and KeePass XML files hold every password in clear text; the CLI reminds
 you to delete the file after the import.
@@ -962,21 +1009,23 @@ passreach export --out <file>
 passreach import --passreach <file>
 ```
 
-`export` writes every item outside the trash (fields with their values,
-addresses with their match rule, tags, notes, favourite, re-prompt and
-archive state, the password history, and the names and sizes of
-attachments) into one encrypted file. It asks for an export password twice
-(at least 8 characters) and, if any item asks for the master password again,
-for the master password once. The file is sealed with Argon2id (256 MiB) and
-XChaCha20-Poly1305 (format PRX1, `spec/cddl/50-local.cddl`), created new
-(never overwritten) and readable only by you. Keep the export password: the
-file cannot be opened without it.
+`export` writes every item, archive and trash included, into one encrypted
+file: fields with their values, addresses with their match rule, tags, notes,
+marks, dates, the password history and passkeys. Of attachments it holds only
+name and size; the CLI names this and anything else that is missing at the
+end. It always asks for the master password, even if the vault is unlocked,
+and twice for an export password (at least 8 characters). The file is sealed
+with Argon2id (256 MiB) and XChaCha20-Poly1305 (format PRX1,
+`spec/cddl/50-local.cddl`), opened once as a check before it is written,
+created new (never overwritten) and readable only by you. Keep the export
+password: the file cannot be opened without it.
 
-`import --passreach` reads such a file back into the open vault and prints a
-report. A wrong password or any change to the file stops the import before
-anything is written. Not restored, and listed in the report: the password
-history (kept in the file), attachment content (only the names are in the
-file), linked fields. Importing twice creates the items twice.
+`import --passreach` reads such a file into the open vault, also into that of
+another, empty account, and restores every item completely. A wrong password
+or any change to the file stops the import before anything is written. Items
+that are already there are skipped as described above. Attachments have to be
+added again by hand. Files of older versions can still be read. The extension
+reads and writes the same file (*Settings → Data*).
 
 ### export --format bitwarden
 
@@ -988,10 +1037,14 @@ For using Bitwarden apps in parallel (for example on the phone), this writes
 Bitwarden's **password-protected** JSON export: Argon2id (3 passes, 64 MiB,
 4 lanes) with a random salt, AES-256-CBC with HMAC-SHA256. In a Bitwarden
 app, choose *Import data*, format *Bitwarden (json)*, and enter the export
-password. Logins keep username, password, one-time code and addresses; all
-other items become secure notes; further fields become custom fields
-(hidden ones stay hidden); tags are added as a last line `Tags: …` to the
-notes. Attachments and the password history are not included. An
+password. Logins keep username, password, one-time code, addresses with their
+match rule and password history, and cards stay cards; all other items become
+secure notes. Further fields become custom fields (hidden ones stay hidden).
+The first tag becomes the folder, further ones a last line `Tags: …` of the
+notes. Passkeys, attachments and the trash are not included. Item types,
+section headings, your own names for user name, password or code, field types
+such as date or email, and match rules outside logins do not exist in
+Bitwarden. The CLI names each of these for every item it concerns. An
 unencrypted export is not offered.
 
 ### generate (alias: gen)
@@ -1080,9 +1133,14 @@ Print it and delete the file.
 
 ## Account settings: settings
 
-`passreach settings` shows and changes the **account-wide** settings, the
-same ones the extension's settings page shows; changes reach your other
-devices with the next sync.
+`passreach settings` shows and changes the settings that the extension's
+settings page shows too.
+
+> **Not lasting yet.** In this version the settings are kept in memory only.
+> A change made with the CLI is gone when the command ends (inside
+> `passreach shell`: when the shell ends) and does not reach your other
+> devices, although the CLI prints "account-wide, synced to your other
+> devices".
 
 ```
 passreach settings                                  # list (also --json)
@@ -1112,7 +1170,7 @@ passreach config path                 # where the file is
 | Key | Meaning |
 |---|---|
 | `lock-minutes` | Idle minutes until a CLI session (`unlock`) locks; 1 to 480, default 15. `PASSREACH_AGENT_IDLE_SECS` overrides it. |
-| `server` | A server URL that `passreach doctor` checks when there is no account yet. It must be `https://` (`http://` only for `localhost`). It does not redirect an account: the account's endpoints are set with `passreach settings set servers`. |
+| `server` | A server URL that `passreach doctor` checks when there is no account yet. It must be `https://` (`http://` only for `localhost`). It does not redirect an account: an account stays with the server address it was created with. |
 
 Invalid values are refused and nothing is written.
 

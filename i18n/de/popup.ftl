@@ -104,6 +104,23 @@ popup-fill-not-yet = Ausfüllen kann diese Vorabversion noch nicht. Du kannst st
 popup-fill-action = Ausfüllen
 popup-fill-no-form = Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt.
 popup-fill-refused = Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).
+# Das Formular sendet an eine andere Website, oder das Dokument hat keine eigene Herkunft (Sandbox).
+popup-fill-blocked = Nicht ausgefüllt: Dieses Formular gibt deine Daten nicht sicher an die Website weiter, die du geöffnet hast.
+# Das Formular löscht oder schließt etwas (Konto löschen); es wird nur aus einem seiner Felder heraus gefüllt.
+popup-fill-destructive = Nicht ausgefüllt: Dieses Formular löscht oder beendet etwas. Klick zuerst in sein Passwortfeld, wenn du es füllen willst.
+# Der Tab zeigt inzwischen eine andere Seite als die, zu der gefragt wurde.
+popup-page-changed = Der Tab zeigt inzwischen eine andere Seite. Es wurde nichts getan. Prüf die Liste und wähl neu.
+# Vor dem Füllen auf einer Seite ohne Verschlüsselung (http).
+popup-insecure-title = Diese Seite ist unverschlüsselt.
+popup-insecure-body = Wer im selben Netz ist, kann mitlesen, was du hier eingibst. Füll dein Passwort nur, wenn du das in Kauf nimmst.
+# Ein Formular mit einem Feld für ein neues Passwort, das auch eine Anmeldung sein kann.
+popup-newform-title = Ist das eine Anmeldung?
+popup-newform-body = Dieses Formular fragt vielleicht nach einem neuen Passwort, etwa für ein neues Konto. Füll dein gespeichertes Passwort nur, wenn du dich hier anmelden willst.
+popup-newform-fill = Als Anmeldung füllen
+# Das Passwort, das gerade gespeichert werden soll, gehört schon zu einer anderen Seite.
+popup-reuse-title = Dieses Passwort gehört zu einer anderen Seite.
+popup-reuse-body = Du hast es auf einer Seite eingegeben, die nicht zu diesen Einträgen gehört. Die Seite kann eine Nachahmung sein. Speichere nur, wenn du der Seite vertraust.
+popup-reuse-item = Gespeichert in { $name } für
 popup-no-address = Bei diesem Login ist keine Adresse gespeichert. Deshalb kann { -brand-name } es auf keiner Seite ausfüllen.
 # $seconds – seconds until the clipboard is cleared.
 popup-copied-clears = Kopiert. Wird in { $seconds } Sekunden aus der Zwischenablage gelöscht.
@@ -355,17 +372,28 @@ transfer-import = Importieren
 transfer-kind = Format
 transfer-kind-bitwarden = Bitwarden (JSON)
 transfer-kind-csv = CSV
+transfer-kind-passreach = { -brand-name } (verschlüsselt, .prx)
 transfer-file = Datei
 transfer-file-password = Exportpasswort der Datei, falls sie eins hat
+transfer-file-password-passreach = Exportpasswort der Datei
+transfer-needs-password = Diese Datei ist verschlüsselt. Gib ihr Exportpasswort ein.
+transfer-wrong-password = Das Exportpasswort ist falsch, oder die Datei ist beschädigt. Es wurde nichts importiert.
+transfer-unreadable = Diese Datei passt nicht zum gewählten Format. Es wurde nichts importiert.
+transfer-account-key = Diesen Bitwarden-Export kann nur dein Bitwarden-Konto öffnen. Exportiere in Bitwarden noch einmal mit einem eigenen Passwort für die Datei.
+transfer-too-large = Die Datei ist größer als 32 MB. Importiere sie mit dem Kommandozeilenprogramm.
 transfer-importing = Wird importiert
 transfer-imported = Importiert
+transfer-duplicates = Schon im Tresor, nicht noch einmal importiert
 transfer-skipped = Nicht übernommen oder geändert
-transfer-stopped = Angehalten bei
 transfer-export = Verschlüsselt exportieren
+transfer-export-note = Die Datei enthält alle Einträge mit Passwortverlauf, Passkeys und Papierkorb. Dateianhänge sind nicht dabei.
+transfer-export-master = Dein Master-Passwort
 transfer-export-password = Exportpasswort, mindestens 8 Zeichen
 transfer-export-again = Exportpasswort wiederholen
 transfer-export-mismatch = Die beiden Passwörter unterscheiden sich.
 transfer-exported = Exportdatei gespeichert.
+transfer-export-items = Einträge in der Datei
+transfer-left-out = Nicht in der Datei
 
 # Generator (07 §4.4)
 generator = Generator

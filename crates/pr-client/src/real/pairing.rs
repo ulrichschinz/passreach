@@ -497,6 +497,7 @@ impl RealClient {
         device: DeviceInfo,
     ) -> ClientResult<PairingSession> {
         self.require_unused().await?;
+        device.check()?;
         let l = parse_pair_link(link.expose())?;
         let api = Arc::new(Api::new(&l.urls[0], self.http.clone(), l.server_id));
         Self::check_server(&api, &l.server_id).await?;
@@ -839,5 +840,18 @@ mod tests {
         }
         assert_eq!(check(&head, &[9; 16]), Err(ClientError::PairingMismatch));
         Ok(())
+    }
+
+    /// The client's check of a device name and the format's rule agree.
+    #[test]
+    fn device_name_characters_match_the_format() {
+        for c in '\0'..=char::MAX {
+            assert_eq!(
+                DeviceInfo::name_char_ok(c),
+                pr_format::is_device_name_char(c),
+                "U+{:04X}",
+                u32::from(c)
+            );
+        }
     }
 }

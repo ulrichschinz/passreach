@@ -1631,9 +1631,7 @@ impl Devices for FakeClient {
         let name = name.trim().to_owned();
         self.op(move |s| {
             s.need_unlocked()?;
-            if name.is_empty() {
-                return Err(ClientError::invalid("name", InvalidReason::Empty));
-            }
+            DeviceInfo::parse_name(&name).map_err(|r| ClientError::invalid("name", r))?;
             if let Some(d) = s.devices.iter_mut().find(|d| d.this_device) {
                 d.name = name;
             }

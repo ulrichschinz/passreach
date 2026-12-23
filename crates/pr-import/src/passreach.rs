@@ -11,13 +11,19 @@
 //! ct     = aead_seal(K, aad = header, payload)                  (protocol §3.2)
 //! ```
 //!
-//! The payload is UTF-8 JSON (`format = "passreach-export"`, `version = 1`)
-//! padded with trailing spaces to a multiple of 4096 bytes. Every failure
+//! The payload is UTF-8 JSON (`format = "passreach-export"`, `version = 2`)
+//! padded with trailing spaces to a multiple of 4096 bytes. Version 2
+//! (ADR 0745) adds times, the trash, passkeys, history times, linked fields,
+//! app links, the user's sign and the list of what was left out; version 1
+//! files are still read. A reader that knows only version 1 refuses a
+//! version 2 file instead of dropping what it does not know. Every failure
 //! after the header (wrong password, any flipped byte) is the one error
 //! [`ImportError::WrongPasswordOrTampered`]; nothing is returned partially.
 //! KDF parameters outside [`KdfParams`] bounds are refused before Argon2id
 //! runs, so a crafted file cannot make the importer allocate gigabytes.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use pr_crypto::KdfParams;
 use pr_crypto::{SymmetricKey, labels};
 use pr_format::Wire as _;
@@ -28,6 +34,8 @@ use crate::ImportError;
 
 /// Payload format name.
 pub const FORMAT: &str = "passreach-export";
+/// Payload version written (ADR 0745); version 1 is still read.
+pub const VERSION: u64 = 2;
 /// Payload padding block.
 pub const PAD_BLOCK: usize = 4096;
 
@@ -43,7 +51,13 @@ pub struct ExportField {
     /// Sensitive value.
     pub sensitive: bool,
     /// The value in clear (inside the sealed payload only). Wiped on drop.
+    /// Empty for a `linked` field.
     pub value: Zeroizing<String>,
+    /// `linked` fields: position of the target in the item's fields; `None`
+    /// for a broken link.
+    pub link: Option<usize>,
+    /// The stored value is a boolean, not the text `true` / `false`.
+    pub is_bool: bool,
 }
 
 /// An address of an exported item.
@@ -62,6 +76,88 @@ pub struct ExportAttachment {
     pub name: String,
     /// Size in bytes.
     pub size: u64,
+}
+
+/// A former password.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportHistory {
+    /// The old value. Wiped on drop.
+    pub value: Zeroizing<String>,
+    /// When it was replaced (seconds since 1970); `None` in version 1 files.
+    pub replaced_at: Option<u64>,
+}
+
+/// A passkey with its private key (inside the sealed payload only).
+#[derive(Clone, PartialEq, Eq)]
+pub struct ExportPasskey {
+    /// Credential id.
+    pub credential_id: Vec<u8>,
+    /// Relying party id.
+    pub rp_id: String,
+    /// User handle.
+    pub user_handle: Vec<u8>,
+    /// User name.
+    pub user_name: String,
+    /// Display name.
+    pub display_name: Option<String>,
+    /// COSE algorithm (-7 ES256, -8 EdDSA).
+    pub alg: i64,
+    /// Private key as the vault stores it. Wiped on drop.
+    pub private_key: Zeroizing<Vec<u8>>,
+    /// Creation time.
+    pub created_at: u64,
+}
+
+impl core::fmt::Debug for ExportPasskey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ExportPasskey")
+            .field("rp_id", &self.rp_id)
+            .field("alg", &self.alg)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A bound Android app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportAppLink {
+    /// Package name.
+    pub package: String,
+    /// SHA-256 of the signing certificate.
+    pub cert_sha256: [u8; 32],
+    /// `assetlinks` or `user`.
+    pub verified_by: String,
+}
+
+/// The user's own sign for an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportSigil {
+    /// Letters or symbol name.
+    pub text: String,
+    /// Tile colour.
+    pub color: u64,
+}
+
+/// An opened export.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Export {
+    /// The items.
+    pub items: Vec<ExportItem>,
+    /// What the exporting client could not put into the file, for the whole
+    /// vault (English lines without secrets).
+    pub omitted: Vec<String>,
+}
+
+impl Export {
+    /// One line per thing the file does not hold: whole vault first, then
+    /// item by item. Names and kinds only, never a value.
+    #[must_use]
+    pub fn left_out(&self) -> Vec<String> {
+        let mut out = self.omitted.clone();
+        for it in &self.items {
+            out.extend(it.left_out().map(|l| format!("{}: {l}", it.name)));
+        }
+        out
+    }
 }
 
 /// One exported item.
@@ -85,10 +181,39 @@ pub struct ExportItem {
     pub reprompt: bool,
     /// In the archive.
     pub archived: bool,
-    /// Attachment metadata.
+    /// Attachment metadata (the content is not part of an export).
     pub attachments: Vec<ExportAttachment>,
-    /// Old passwords, newest first. Wiped on drop.
-    pub password_history: Vec<Zeroizing<String>>,
+    /// Old passwords, newest first.
+    pub password_history: Vec<ExportHistory>,
+    /// Creation time, if the source knows it.
+    pub created_at: Option<u64>,
+    /// Last modification, if the source knows it.
+    pub modified_at: Option<u64>,
+    /// Time it was moved to the trash, if it is there.
+    pub trashed_at: Option<u64>,
+    /// Passkeys.
+    pub passkeys: Vec<ExportPasskey>,
+    /// Android apps.
+    pub app_links: Vec<ExportAppLink>,
+    /// The user's own sign.
+    pub sigil: Option<ExportSigil>,
+    /// What the exporting client left out of this item (names and kinds).
+    pub omitted: Vec<String>,
+}
+
+impl ExportItem {
+    /// What the export does not hold of this item.
+    pub fn left_out(&self) -> impl Iterator<Item = String> {
+        self.attachments
+            .iter()
+            .map(|a| {
+                format!(
+                    "attachment \"{}\" ({} bytes): only its name is in the export, not the content",
+                    a.name, a.size
+                )
+            })
+            .chain(self.omitted.iter().cloned())
+    }
 }
 
 fn wire_kdf(params: &KdfParams) -> pr_format::KdfParams {
@@ -170,24 +295,24 @@ pub fn fresh_salt() -> Result<[u8; 32], ImportError> {
 /// # Errors
 /// [`ImportError::Format`] if `a` is not 32 bytes or sealing fails.
 pub fn seal_derived(
-    items: &[ExportItem],
+    export: &Export,
     params: &KdfParams,
     salt: [u8; 32],
     a: &[u8],
 ) -> Result<Vec<u8>, ImportError> {
     let header = encode_header(params, &salt)?;
     let key = key_from_argon(a, &header)?;
-    seal_with_key(items, params, salt, &header, &key)
+    seal_with_key(export, params, salt, &header, &key)
 }
 
 fn seal_with_key(
-    items: &[ExportItem],
+    export: &Export,
     params: &KdfParams,
     salt: [u8; 32],
     header: &[u8],
     key: &SymmetricKey,
 ) -> Result<Vec<u8>, ImportError> {
-    let payload = encode_payload(items)?;
+    let payload = encode_payload(export)?;
     let sealed = pr_crypto::aead_seal(key, header, &payload)
         .map_err(|e| ImportError::Format(format!("sealing failed: {e:?}")))?;
     pr_format::ExportFile {
@@ -209,7 +334,7 @@ fn seal_with_key(
 ///
 /// # Errors
 /// As [`open`].
-pub fn open_derived(file: &[u8], a: &[u8]) -> Result<Vec<ExportItem>, ImportError> {
+pub fn open_derived(file: &[u8], a: &[u8]) -> Result<Export, ImportError> {
     let (f, params) = parse_file(file)?;
     let header = encode_header(&params, &f.salt)?;
     let key = key_from_argon(a, &header)?;
@@ -220,7 +345,7 @@ fn open_with_key(
     f: &pr_format::ExportFile,
     header: &[u8],
     key: &SymmetricKey,
-) -> Result<Vec<ExportItem>, ImportError> {
+) -> Result<Export, ImportError> {
     let plain = pr_crypto::aead_open(key, header, &f.sealed.commit, &f.sealed.nonce, &f.sealed.ct)
         .map_err(|_| ImportError::WrongPasswordOrTampered)?;
     decode_payload(plain.expose())
@@ -230,7 +355,7 @@ fn opt_str(v: Option<&String>) -> Value {
     v.map_or(Value::Null, |s| Value::String(s.clone()))
 }
 
-fn item_json(it: &ExportItem) -> Value {
+pub(crate) fn item_json(it: &ExportItem) -> Value {
     json!({
         "template": it.template,
         "name": it.name,
@@ -240,6 +365,8 @@ fn item_json(it: &ExportItem) -> Value {
             "section": opt_str(f.section.as_ref()),
             "sensitive": f.sensitive,
             "value": f.value.as_str(),
+            "link": f.link,
+            "bool": f.is_bool,
         })).collect::<Vec<_>>(),
         "uris": it.uris.iter().map(|u| json!({"uri": u.uri, "match": u.match_mode})).collect::<Vec<_>>(),
         "tags": it.tags,
@@ -248,19 +375,43 @@ fn item_json(it: &ExportItem) -> Value {
         "reprompt": it.reprompt,
         "archived": it.archived,
         "attachments": it.attachments.iter().map(|a| json!({"name": a.name, "size": a.size})).collect::<Vec<_>>(),
-        "password_history": it.password_history.iter().map(|p| p.as_str()).collect::<Vec<_>>(),
+        "password_history": it.password_history.iter().map(|p| json!({
+            "value": p.value.as_str(),
+            "replaced_at": p.replaced_at,
+        })).collect::<Vec<_>>(),
+        "created_at": it.created_at,
+        "modified_at": it.modified_at,
+        "trashed_at": it.trashed_at,
+        "passkeys": it.passkeys.iter().map(|p| json!({
+            "credential_id": B64.encode(&p.credential_id),
+            "rp_id": p.rp_id,
+            "user_handle": B64.encode(&p.user_handle),
+            "user_name": p.user_name,
+            "display_name": p.display_name,
+            "alg": p.alg,
+            "private_key": Zeroizing::new(B64.encode(p.private_key.as_slice())).as_str(),
+            "created_at": p.created_at,
+        })).collect::<Vec<_>>(),
+        "app_links": it.app_links.iter().map(|a| json!({
+            "package": a.package,
+            "cert_sha256": B64.encode(a.cert_sha256),
+            "verified_by": a.verified_by,
+        })).collect::<Vec<_>>(),
+        "sigil": it.sigil.as_ref().map(|s| json!({"text": s.text, "color": s.color})),
+        "omitted": it.omitted,
     })
 }
 
-/// Serialises `items` into the padded JSON payload.
+/// Serialises `export` into the padded JSON payload.
 ///
 /// # Errors
 /// [`ImportError::Format`] if serialisation fails.
-pub fn encode_payload(items: &[ExportItem]) -> Result<Zeroizing<Vec<u8>>, ImportError> {
+pub fn encode_payload(export: &Export) -> Result<Zeroizing<Vec<u8>>, ImportError> {
     let doc = json!({
         "format": FORMAT,
-        "version": 1,
-        "items": items.iter().map(item_json).collect::<Vec<_>>(),
+        "version": VERSION,
+        "omitted": export.omitted,
+        "items": export.items.iter().map(item_json).collect::<Vec<_>>(),
     });
     let mut out =
         Zeroizing::new(serde_json::to_vec(&doc).map_err(|e| ImportError::Format(e.to_string()))?);
@@ -296,6 +447,82 @@ fn obj(v: &Value) -> Result<&Map<String, Value>, ImportError> {
     v.as_object().ok_or_else(|| bad("entry is not an object"))
 }
 
+fn time(o: &Map<String, Value>, k: &str) -> Result<Option<u64>, ImportError> {
+    match o.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| bad(&format!("\"{k}\" is not a time"))),
+    }
+}
+
+fn bytes(o: &Map<String, Value>, k: &str) -> Result<Vec<u8>, ImportError> {
+    let text = o
+        .get(k)
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad(&format!("missing \"{k}\"")))?;
+    B64.decode(text)
+        .map_err(|_| bad(&format!("\"{k}\" is not base64url")))
+}
+
+fn texts(o: &Map<String, Value>, k: &str) -> Result<Vec<String>, ImportError> {
+    arr(o, k)?
+        .iter()
+        .map(|t| {
+            t.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| bad(&format!("an entry of \"{k}\" is not text")))
+        })
+        .collect()
+}
+
+fn passkey_from(v: &Value) -> Result<ExportPasskey, ImportError> {
+    let o = obj(v)?;
+    Ok(ExportPasskey {
+        credential_id: bytes(o, "credential_id")?,
+        rp_id: s(o, "rp_id")?,
+        user_handle: bytes(o, "user_handle")?,
+        user_name: s(o, "user_name")?,
+        display_name: o
+            .get("display_name")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        alg: o
+            .get("alg")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| bad("passkey without algorithm"))?,
+        private_key: Zeroizing::new(bytes(o, "private_key")?),
+        created_at: time(o, "created_at")?.unwrap_or(0),
+    })
+}
+
+fn app_link_from(v: &Value) -> Result<ExportAppLink, ImportError> {
+    let o = obj(v)?;
+    Ok(ExportAppLink {
+        package: s(o, "package")?,
+        cert_sha256: bytes(o, "cert_sha256")?
+            .try_into()
+            .map_err(|_| bad("app certificate hash is not 32 bytes"))?,
+        verified_by: s(o, "verified_by")?,
+    })
+}
+
+/// Version 1 wrote the plain old value, version 2 an object with its time.
+fn history_from(v: &Value) -> Result<ExportHistory, ImportError> {
+    if let Some(old) = v.as_str() {
+        return Ok(ExportHistory {
+            value: Zeroizing::new(old.to_owned()),
+            replaced_at: None,
+        });
+    }
+    let o = obj(v)?;
+    Ok(ExportHistory {
+        value: Zeroizing::new(s(o, "value")?),
+        replaced_at: time(o, "replaced_at")?,
+    })
+}
+
 fn item_from(v: &Value) -> Result<ExportItem, ImportError> {
     let o = obj(v)?;
     let mut fields = Vec::new();
@@ -307,7 +534,22 @@ fn item_from(v: &Value) -> Result<ExportItem, ImportError> {
             section: f.get("section").and_then(Value::as_str).map(str::to_owned),
             sensitive: b(f, "sensitive"),
             value: Zeroizing::new(s(f, "value")?),
+            link: match f.get("link") {
+                None | Some(Value::Null) => None,
+                Some(l) => Some(
+                    l.as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .ok_or_else(|| bad("link is not a position"))?,
+                ),
+            },
+            is_bool: b(f, "bool"),
         });
+    }
+    if fields
+        .iter()
+        .any(|f| f.link.is_some_and(|l| l >= fields.len()))
+    {
+        return Err(bad("a linked field points outside the item"));
     }
     let mut uris = Vec::new();
     for u in arr(o, "uris")? {
@@ -317,10 +559,6 @@ fn item_from(v: &Value) -> Result<ExportItem, ImportError> {
             match_mode: s(u, "match")?,
         });
     }
-    let mut tags = Vec::new();
-    for t in arr(o, "tags")? {
-        tags.push(t.as_str().ok_or_else(|| bad("tag is not text"))?.to_owned());
-    }
     let mut attachments = Vec::new();
     for a in arr(o, "attachments")? {
         let a = obj(a)?;
@@ -329,20 +567,12 @@ fn item_from(v: &Value) -> Result<ExportItem, ImportError> {
             size: a.get("size").and_then(Value::as_u64).unwrap_or(0),
         });
     }
-    let mut password_history = Vec::new();
-    for p in arr(o, "password_history")? {
-        password_history.push(Zeroizing::new(
-            p.as_str()
-                .ok_or_else(|| bad("history entry is not text"))?
-                .to_owned(),
-        ));
-    }
     Ok(ExportItem {
         template: s(o, "template")?,
         name: s(o, "name")?,
         fields,
         uris,
-        tags,
+        tags: texts(o, "tags")?,
         notes: Zeroizing::new(
             o.get("notes")
                 .and_then(Value::as_str)
@@ -353,41 +583,75 @@ fn item_from(v: &Value) -> Result<ExportItem, ImportError> {
         reprompt: b(o, "reprompt"),
         archived: b(o, "archived"),
         attachments,
-        password_history,
+        password_history: arr(o, "password_history")?
+            .iter()
+            .map(history_from)
+            .collect::<Result<_, _>>()?,
+        created_at: time(o, "created_at")?,
+        modified_at: time(o, "modified_at")?,
+        trashed_at: time(o, "trashed_at")?,
+        passkeys: arr(o, "passkeys")?
+            .iter()
+            .map(passkey_from)
+            .collect::<Result<_, _>>()?,
+        app_links: arr(o, "app_links")?
+            .iter()
+            .map(app_link_from)
+            .collect::<Result<_, _>>()?,
+        sigil: match o.get("sigil") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let g = obj(v)?;
+                Some(ExportSigil {
+                    text: s(g, "text")?,
+                    color: g
+                        .get("color")
+                        .and_then(Value::as_u64)
+                        .ok_or_else(|| bad("sign without colour"))?,
+                })
+            }
+        },
+        omitted: texts(o, "omitted")?,
     })
 }
 
 /// Parses a payload produced by [`encode_payload`].
 ///
 /// # Errors
-/// [`ImportError::Format`] for anything that is not a version-1 payload.
-pub fn decode_payload(bytes: &[u8]) -> Result<Vec<ExportItem>, ImportError> {
+/// [`ImportError::Format`] for anything that is not a payload of a known version.
+pub fn decode_payload(bytes: &[u8]) -> Result<Export, ImportError> {
     let doc: Value = serde_json::from_slice(bytes).map_err(|_| bad("not JSON"))?;
     let o = obj(&doc)?;
     if o.get("format").and_then(Value::as_str) != Some(FORMAT) {
         return Err(bad("unknown format"));
     }
-    if o.get("version").and_then(Value::as_u64) != Some(1) {
+    if !o
+        .get("version")
+        .and_then(Value::as_u64)
+        .is_some_and(|v| (1..=VERSION).contains(&v))
+    {
         return Err(bad("unsupported version"));
     }
-    arr(o, "items")?.iter().map(item_from).collect()
+    Ok(Export {
+        items: arr(o, "items")?
+            .iter()
+            .map(item_from)
+            .collect::<Result<_, _>>()?,
+        omitted: texts(o, "omitted")?,
+    })
 }
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
-/// Seals `items` with `password` (caller passes `UTF-8(NFKC(password))`)
+/// Seals `export` with `password` (caller passes `UTF-8(NFKC(password))`)
 /// into an `ExportFile`.
 ///
 /// # Errors
 /// [`ImportError::Format`] if randomness, KDF or sealing fail.
-pub fn seal(
-    items: &[ExportItem],
-    password: &[u8],
-    params: &KdfParams,
-) -> Result<Vec<u8>, ImportError> {
+pub fn seal(export: &Export, password: &[u8], params: &KdfParams) -> Result<Vec<u8>, ImportError> {
     let salt = fresh_salt()?;
     let header = encode_header(params, &salt)?;
     let key = derive_key(password, params, &salt, &header)?;
-    seal_with_key(items, params, salt, &header, &key)
+    seal_with_key(export, params, salt, &header, &key)
 }
 
 /// Whether `file` is a well-formed PRX1 export.
@@ -404,7 +668,7 @@ pub fn is_prx1(file: &[u8]) -> bool {
 /// # Errors
 /// As described; [`ImportError::Format`] / [`ImportError::KdfParams`] for a
 /// file that is not a well-formed PRX1 export.
-pub fn open(file: &[u8], password: &[u8]) -> Result<Vec<ExportItem>, ImportError> {
+pub fn open(file: &[u8], password: &[u8]) -> Result<Export, ImportError> {
     let (f, params) = parse_file(file)?;
     let header = encode_header(&params, &f.salt)?;
     let key = derive_key(password, &params, &f.salt, &header)?;
@@ -422,32 +686,43 @@ mod tests {
         let a = pr_crypto::argon2id(b"export-pw", &salt, &params).expect("argon");
         let file = seal_derived(&sample(), &params, salt, a.as_bytes()).expect("seal");
         let back = open(&file, b"export-pw").expect("open");
-        assert_eq!(back.len(), 2);
+        assert_eq!(back.items.len(), 2);
         let again = open_derived(&file, a.as_bytes()).expect("open derived");
-        assert_eq!(again[0].name, "Bank");
+        assert_eq!(again.items[0].name, "Bank");
         assert!(open_derived(&file, &[0u8; 32]).is_err());
         assert!(open_derived(&file, &[0u8; 31]).is_err());
     }
 
-    fn sample() -> Vec<ExportItem> {
-        vec![
+    fn field(kind: &str, value: &str) -> ExportField {
+        ExportField {
+            kind: kind.into(),
+            label: kind.into(),
+            section: None,
+            sensitive: kind == "password",
+            value: Zeroizing::new(value.into()),
+            link: None,
+            is_bool: false,
+        }
+    }
+
+    fn sample() -> Export {
+        let items = vec![
             ExportItem {
                 template: "login".into(),
                 name: "Bank".into(),
                 fields: vec![
+                    field("username", "me@bank.test"),
                     ExportField {
-                        kind: "username".into(),
-                        label: "Username".into(),
-                        section: None,
-                        sensitive: false,
-                        value: Zeroizing::new("me@bank.test".into()),
+                        section: Some("Login".into()),
+                        ..field("password", "hunter2 äöü")
                     },
                     ExportField {
-                        kind: "password".into(),
-                        label: "Password".into(),
-                        section: Some("Login".into()),
-                        sensitive: true,
-                        value: Zeroizing::new("hunter2 äöü".into()),
+                        link: Some(1),
+                        ..field("linked", "")
+                    },
+                    ExportField {
+                        is_bool: true,
+                        ..field("boolean", "true")
                     },
                 ],
                 uris: vec![ExportUri {
@@ -458,20 +733,89 @@ mod tests {
                 notes: Zeroizing::new("PIN in safe".into()),
                 favorite: true,
                 reprompt: true,
-                archived: false,
                 attachments: vec![ExportAttachment {
                     name: "contract.pdf".into(),
                     size: 1234,
                 }],
-                password_history: vec![Zeroizing::new("old-pw".into())],
+                password_history: vec![ExportHistory {
+                    value: Zeroizing::new("old-pw".into()),
+                    replaced_at: Some(1_700_000_000),
+                }],
+                created_at: Some(1_600_000_000),
+                modified_at: Some(1_700_000_001),
+                passkeys: vec![ExportPasskey {
+                    credential_id: vec![1, 2, 3],
+                    rp_id: "bank.test".into(),
+                    user_handle: vec![4],
+                    user_name: "me".into(),
+                    display_name: Some("Me".into()),
+                    alg: -7,
+                    private_key: Zeroizing::new(vec![7; 32]),
+                    created_at: 1_650_000_000,
+                }],
+                app_links: vec![ExportAppLink {
+                    package: "test.bank".into(),
+                    cert_sha256: [9; 32],
+                    verified_by: "user".into(),
+                }],
+                sigil: Some(ExportSigil {
+                    text: "BK".into(),
+                    color: 3,
+                }),
+                omitted: vec!["1 merge conflict value".into()],
+                ..ExportItem::default()
             },
             ExportItem {
                 template: "note".into(),
                 name: "Wifi".into(),
                 archived: true,
+                trashed_at: Some(1_700_000_002),
                 ..ExportItem::default()
             },
-        ]
+        ];
+        Export {
+            items,
+            omitted: vec!["1 damaged item".into()],
+        }
+    }
+
+    #[test]
+    fn version_1_payloads_are_still_read_and_later_ones_refused() {
+        let v1 = br#"{"format":"passreach-export","version":1,"items":[{"template":"login","name":"Old","fields":[{"kind":"password","label":"P","section":null,"sensitive":true,"value":"x"}],"uris":[],"tags":["a"],"notes":"","favorite":false,"reprompt":false,"archived":false,"attachments":[],"password_history":["older"]}]}   "#;
+        let e = decode_payload(v1).unwrap();
+        assert_eq!(e.items[0].password_history[0].value.as_str(), "older");
+        assert_eq!(e.items[0].password_history[0].replaced_at, None);
+        assert_eq!(e.items[0].created_at, None);
+        let v3 = br#"{"format":"passreach-export","version":3,"items":[]}"#;
+        assert!(decode_payload(v3).is_err());
+    }
+
+    #[test]
+    fn left_out_names_everything_and_debug_hides_the_key() {
+        let l = sample().left_out();
+        assert_eq!(l.len(), 3, "{l:?}");
+        assert_eq!(l[0], "1 damaged item");
+        assert!(l[1].contains("contract.pdf") && l[2].contains("conflict"));
+        assert!(!format!("{:?}", sample().items[0].passkeys).contains("7, 7"));
+    }
+
+    #[test]
+    fn malformed_payloads_are_refused() {
+        let good = String::from_utf8(encode_payload(&sample()).unwrap().to_vec()).unwrap();
+        for (from, to) in [
+            ("\"link\":1", "\"link\":9"),
+            ("\"link\":1", "\"link\":\"x\""),
+            ("\"credential_id\":\"AQID\"", "\"credential_id\":\"!\""),
+            ("\"alg\":-7", "\"alg\":\"x\""),
+            ("\"color\":3", "\"color\":null"),
+            ("\"created_at\":1600000000", "\"created_at\":\"x\""),
+            ("\"tags\":[\"finance/bank\"]", "\"tags\":[1]"),
+            ("\"uris\":[", "\"uris\":7,\"x\":["),
+        ] {
+            let broken = good.replacen(from, to, 1);
+            assert_ne!(broken, good, "{from}");
+            assert!(decode_payload(broken.as_bytes()).is_err(), "{to}");
+        }
     }
 
     #[test]
@@ -538,7 +882,7 @@ mod tests {
 
     #[test]
     fn header_is_strict() {
-        let file = seal(&[], b"pw", &KdfParams::PIN).unwrap();
+        let file = seal(&Export::default(), b"pw", &KdfParams::PIN).unwrap();
         let (f, p) = parse_file(&file).unwrap();
         assert_eq!(p, KdfParams::PIN);
         assert_eq!(

@@ -135,7 +135,7 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
 | `pr-crypto` agrees with independent implementations | 10 000-case differential tests against oracle crates (`ml-kem`, `libcrux-ml-dsa`, `rust-argon2`, and others) (`just crypto-diff`) | an oracle can share a bug |
 | Tampering is rejected | negative tests: every changed byte gives `Error::Decrypt` or `BadSignature` | — |
 | Parsers do not crash on hostile input | 33 cargo-fuzz targets in ten crates (`tools/fuzz/targets.toml`), among them the importers and the server's endpoints; all run in CI; `pr-format` met the one-hour criterion with 471 M runs and no finding | fuzzing finds bugs, it does not prove absence; the targets outside `pr-format` have only had short runs |
-| The wire format matches the spec | 136 structures with 221 valid and 1065 invalid vectors, checked by the Python validator and by `pr-format` on four targets; `pr-format` agrees with the reference strict decoder | the spec itself is a draft |
+| The wire format matches the spec | valid and invalid vectors for every structure (counts in [protocol.md](protocol.md)), checked by the Python validator and by `pr-format` on four targets; `pr-format` agrees with the reference strict decoder | the spec itself is a draft |
 | No secret-dependent timing above the detection floor | dudect-style timing tests with Arm DIT off and a DIT-on control (ADR 0545, 0547) | a harness bias was found after merge; the fix is a follow-up package; tests cannot prove absence |
 | ML-KEM uses only the portable backend | `just simd-gate` inspects the binary | — |
 | Test-only features do not reach production builds | `just crypto-feature-gate`, `just store-feature-gate`, `tools/ci/check-no-fake.sh` | — |

@@ -753,6 +753,25 @@ impl FakeClient {
         self.lock_state().status()
     }
 
+    /// The items that hold `password`, like the real client's method of the
+    /// same name (the reuse warning, `spec/protocol.md` §13).
+    pub fn items_with_password(&self, password: &str) -> ClientResult<Vec<crate::ItemSummary>> {
+        self.run(false, |s| {
+            s.need_unlocked()?;
+            Ok(s.items
+                .values()
+                .filter(|r| !password.is_empty() && r.data.trashed_at.is_none())
+                .filter(|r| {
+                    r.data
+                        .fields
+                        .iter()
+                        .any(|f| f.kind == crate::FieldKind::Password && f.value == password)
+                })
+                .map(|r| r.summary())
+                .collect())
+        })
+    }
+
     /// The fake's clock, seconds since 1970.
     pub fn now(&self) -> u64 {
         self.lock_state().now

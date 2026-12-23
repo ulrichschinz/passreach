@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Local storage formats (`spec/cddl/50-local.cddl`, `protocol.md` §11,
-//! PROVISIONAL). Never sent to the server.
+//! SCR-06, SCR-12). Never sent to the server. `PrfSlot` is reserved and not
+//! part of the G0 freeze.
 
 use crate::account::KdfParams;
 use crate::codec::{Bytes, SecretBytes, SecretBytesIn, TextLen, U32, UintIn};
@@ -33,6 +34,32 @@ closed_array! {
     }
 }
 
+text_enum! {
+    /// What a server-local seal of `passreachd` holds (SCR-12, SCR-13).
+    pub enum ServerSealPurpose {
+        /// The wrapped `SRV_sig` seed (ADR 0694, 0739); scope is
+        /// `H("passreachd/server-seed")`.
+        ServerSeed = "server-seed",
+        /// The same, wrapped before SCR-13; only opened.
+        OldServerSeed = "device-keys",
+        /// A server backup of version 1 (ADR 0688); scope is the
+        /// `server_id`; only opened. Newer ones: [`ServerBackupChunkHeader`].
+        ServerBackup = "server-backup",
+    }
+}
+
+closed_array! {
+    /// AAD of a server-local seal (SCR-12). Shares its struct type with
+    /// [`LocalSealedHeader`]; the 32-byte scope in place of the 16-byte
+    /// account id keeps the two apart.
+    pub struct ServerSealHeader: "local-sealed" {
+        /// What the seal belongs to, see [`ServerSealPurpose`].
+        pub scope: Hash32,
+        /// Purpose.
+        pub purpose: ServerSealPurpose,
+    }
+}
+
 closed_array! {
     /// AAD of an encrypted PassReach export `ExportFile` (SCR-09, ADR 0685).
     pub struct ExportHeader: "export" {
@@ -53,24 +80,6 @@ closed_array! {
         pub salt: Hash32,
         /// `aead_seal(K_export, aad = ExportHeader, payload)`.
         pub sealed: SealedLocal,
-    }
-}
-
-text_enum! {
-    /// Fourth element of `ServerSeedHeader`.
-    pub enum ServerSeedPurpose {
-        /// The server's signing seed.
-        ServerSeed = "server-seed",
-    }
-}
-
-closed_array! {
-    /// AAD of the server's sealed signing seed (SCR-13, ADR 0694).
-    pub struct ServerSeedHeader: "local-sealed" {
-        /// `H("passreachd/server-seed")`.
-        pub id: Hash32,
-        /// Purpose.
-        pub purpose: ServerSeedPurpose,
     }
 }
 

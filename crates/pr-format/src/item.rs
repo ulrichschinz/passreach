@@ -240,7 +240,7 @@ open_map! {
 }
 
 open_map! {
-    /// An attachment reference (PROVISIONAL, C-12).
+    /// An attachment reference (reserved, not part of the G0 freeze).
     pub struct Attachment {
         /// Attachment id = blob id.
         req 1 => pub blob_id: Id16,
@@ -281,7 +281,7 @@ open_map! {
 }
 
 open_map! {
-    /// A stored passkey (PROVISIONAL, C-11).
+    /// A stored passkey (C-11).
     pub struct Passkey {
         /// Credential id, 1 … 1023 bytes.
         req 1 => pub credential_id: SecretBytes as SecretBytesIn<1, 1023>,
@@ -516,7 +516,7 @@ text_enum! {
 }
 
 open_map! {
-    /// A pinned contact (PROVISIONAL, Phase 4).
+    /// A pinned contact (reserved, Phase 4).
     pub struct ContactBody {
         /// Schema version.
         req 1 => pub schema_version: u64,

@@ -85,6 +85,36 @@ export interface PageInfo {
   registrable: string;
   /** The sigil of the page's registrable domain. */
   sigilSvg: string;
+  /** The browser tab the page is in; null for the demo page of the fake client. */
+  tabId: number | null;
+}
+
+/**
+ * The page a request of the popup is about: the one the popup showed when
+ * the user decided (ADR 0715). The background acts only if the active tab
+ * still shows this origin; a page can navigate while a question stands.
+ */
+export interface PageRef {
+  origin: string;
+  tabId: number | null;
+}
+
+/**
+ * How an item relates to a page or frame, from the client's matching, in
+ * the form a warning must show (spec/protocol.md §13): hosts, `host:port`
+ * when only the port differs, whole origins when a scheme matters.
+ */
+export interface PageRelation {
+  /** What filling needs. */
+  confirm: FillConfirm;
+  /** The item is saved for this page or frame. */
+  match: boolean;
+  /** The page (or the page around the frame) is plain http. */
+  insecure: boolean;
+  /** What the item is saved for; absent without an address. */
+  saved?: string;
+  /** The page or frame. */
+  current: string;
 }
 
 /**
@@ -112,14 +142,24 @@ export interface AppState {
   lockedBy?: "idle" | "system" | "restart" | "passwordChange";
 }
 
+/** An item of another site with the password that waits to be saved. */
+export interface ReusedLogin {
+  item: ShownItem;
+  /** What the item is saved for and what this page is, as in PageRelation. */
+  saved?: string;
+  current: string;
+}
+
 /**
  * The save card the popup shows instead of "Hier" (09 §6.2, 07 §4.3),
  * decided only when the popup opens: "already" when the login is saved
- * as it is, "update" only for a hit of this page, else "save".
+ * as it is, "update" only for a hit of this page, else "save". `reused`:
+ * items of other sites that hold the submitted password; the card warns
+ * that this page may be a copy of one of them (spec/protocol.md §13).
  */
 export type SaveOffer =
-  | { kind: "save"; id: string; username: string | undefined }
-  | { kind: "update"; id: string; username: string | undefined; item: ShownItem }
+  | { kind: "save"; id: string; username: string | undefined; reused?: ReusedLogin[] }
+  | { kind: "update"; id: string; username: string | undefined; item: ShownItem; reused?: ReusedLogin[] }
   | { kind: "already"; item: ShownItem };
 
 export interface PopupData {
@@ -154,8 +194,19 @@ export interface ShownHealth {
 export interface ImportOutcome {
   imported: number;
   total: number;
+  /** Entries the vault already has; not imported again. */
+  duplicates: number;
   skipped: string[];
-  stoppedAt?: string | null;
+}
+
+/** Which file the user imports. */
+export type ImportKind = "bitwarden" | "csv" | "passreach";
+
+/** An encrypted export (PRX1): the file (base64), how many items are in it, and what it does not carry. */
+export interface ExportOutcome {
+  file: string;
+  items: number;
+  leftOut: string[];
 }
 
 /** The revoke outcome with the logins to change shown as list rows (07 §4.6). */
@@ -176,9 +227,14 @@ export type FillConfirm = "none" | "related" | "unrelated";
  * `filled`: values written; `noForm`: no login field in the page's top frame;
  * `needsConfirm`: the item is Related/Unrelated or the page is plain http
  * and the popup must confirm first; `noPage`: the active tab is no web page;
- * `noSecret`: the item has neither username nor password.
+ * `noSecret`: the item has neither username nor password;
+ * `pageChanged`: the tab no longer shows the page the user decided about;
+ * `refused`: the form submits to another site, or the document is sandboxed;
+ * `needsForm`: the form may want a new password (registration, reset), the
+ * popup must ask; `destructive`: the form deletes something and the user
+ * did not start in one of its fields (ADR 0204).
  */
-export type FillOutcome = "filled" | "noForm" | "needsConfirm" | "noPage" | "noSecret" | "needsFrame";
+export type FillOutcome = "filled" | "noForm" | "needsConfirm" | "noPage" | "noSecret" | "needsFrame" | "pageChanged" | "refused" | "needsForm" | "destructive";
 
 export interface FillResult {
   outcome: FillOutcome;
@@ -201,6 +257,10 @@ export interface FillCommand {
   otp?: string;
   /** Set only after the user confirmed this cross-origin frame by name: only a subframe of exactly this origin answers. */
   frame?: string;
+  /** Foreign origins on the page's own site the form may submit to (background, Public Suffix List). */
+  targets?: string[];
+  /** The user confirmed a form that may want a new password. */
+  anyForm?: boolean;
 }
 
 /** Background → content script: put a generated password into the page's new-password fields (07 §4.4). */
@@ -210,6 +270,8 @@ export interface NewPasswordCommand {
   /** The origin the background checked; the content script fills only if its own origin equals it. */
   origin: string;
   password: string;
+  /** As in FillCommand. */
+  targets?: string[];
 }
 
 /** Content script → background, the answer to a NewPasswordCommand. */
@@ -225,10 +287,11 @@ export interface NewPasswordReport {
  * at once as a new login `itemId`; `notSaved` — filled, but saving failed
  * (the value stays in the session history); `noForm` — no new-password
  * field in the page; `blocked` — the form submits to another origin;
- * `noPage` — no web page, locked, or plain http.
+ * `noPage` — no web page, locked, or plain http; `pageChanged` — the tab no
+ * longer shows the page the popup named.
  */
 export interface GenerateFillResult {
-  outcome: "saved" | "notSaved" | "noForm" | "blocked" | "noPage";
+  outcome: "saved" | "notSaved" | "noForm" | "blocked" | "noPage" | "pageChanged";
   itemId?: string;
   host?: string;
   username?: string;
@@ -247,6 +310,8 @@ export interface FieldCommand {
   value: string;
   /** A newly generated password: also into the empty password fields of the same form (the "repeat" field). */
   repeat?: boolean;
+  /** As in FillCommand. */
+  targets?: string[];
 }
 export type FieldRole = "username" | "password" | "otp";
 
@@ -258,6 +323,12 @@ export interface FillReport {
   otp?: boolean;
   /** Origins other than the page's the login form would submit to; set when nothing was filled for that reason. */
   blocked?: string[];
+  /** Nothing filled: the form may want a new password. */
+  unsure?: true;
+  /** Nothing filled: the form deletes something, and the user did not start in it. */
+  destructive?: true;
+  /** Nothing filled: the document has no origin of its own (a CSP sandbox). */
+  opaque?: true;
   /** Origins of visible cross-origin frames on a page without its own login fields (candidates for a confirmed frame fill). */
   frames?: string[];
 }
@@ -294,6 +365,12 @@ export type PasskeyOutcome =
   | { use: "created"; id: string; clientDataJSON: string; attestationObject: string; authenticatorData: string; publicKey: string; alg: number }
   | { use: "asserted"; id: string; clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string };
 
+/** A stored passkey that a registration would replace. */
+export interface PasskeyReplaced {
+  credentialId: string;
+  userName: string;
+}
+
 /** The ceremony the choice dialog shows. */
 export interface PasskeyPending {
   op: "create" | "get";
@@ -304,8 +381,11 @@ export interface PasskeyPending {
   uv: "required" | "preferred" | "discouraged";
   /** Passkeys PassReach holds for this rpId (empty while locked). */
   candidates: { itemId: string; name: string; credentialId: string; userName: string }[];
-  /** create: logins for this site (Match level) the passkey may join instead of a new item. */
-  logins: { itemId: string; name: string; subtitle: string }[];
+  /**
+   * create: logins for this site (Match level) the passkey may join instead
+   * of a new item, each with the passkeys it would lose by that (SCR-17).
+   */
+  logins: { itemId: string; name: string; subtitle: string; replaces: PasskeyReplaced[] }[];
 }
 
 /** Every request: its parameters and its result. */
@@ -362,10 +442,12 @@ export interface Api {
   /** E-03: the visible part of the active tab, for reading a TOTP QR code in the popup. A PNG data URL. */
   "totp.capture": [Empty, string];
   /** 07 §4.4 "Generieren und speichern": a new login for the active tab's site with this password, saved at once. */
-  "gen.save": [{ password: string }, ItemDetail];
+  "gen.save": [{ password: string; page: PageRef }, ItemDetail];
   /** E-03: stores a checked `otpauth://` URI as the item's TOTP field. */
   "totp.add": [{ id: string; uri: string }, ItemDetail];
   "devices.list": [Empty, Device[]];
+  /** A new name for this device, signed into the account chain (SCR-10); a device names only itself. */
+  "devices.rename": [{ name: string }, null];
   /** The devices that can stay when `removing` is revoked, or when the keys are rotated (`null`), for the user to confirm (SCR-15). */
   "devices.stayPreview": [{ removing: string | null }, StayPreview];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; stay: StayChoice; password: string }, ShownRevokeOutcome];
@@ -391,8 +473,9 @@ export interface Api {
   "account.securityLog": [Empty, SecurityEvent[]];
   /** Forgotten master password (R-01): `kit` null on a locked device, else the kit link of a new device. */
   "recovery.login": [{ code: string; newPassword: string; kit: string | null }, Status];
-  "transfer.import": [{ kind: "bitwarden" | "csv"; text: string; password: string }, ImportOutcome];
-  "transfer.export": [{ password: string }, string];
+  "transfer.import": [{ kind: ImportKind; data: string; password: string }, ImportOutcome];
+  /** `master` proves that the user asks; `password` seals the file. */
+  "transfer.export": [{ master: string; password: string }, ExportOutcome];
   "settings.get": [Empty, Settings];
   "settings.set": [{ settings: Settings }, Settings];
   "health.report": [Empty, ShownHealth];
@@ -420,7 +503,7 @@ export interface Api {
    * kept by the client in memory until it locks (E-07). */
   "gen.history": [Empty, GeneratedValue[]];
   /** Generates a password, fills it into the active tab's new-password fields and saves it as a new login at once (07 §4.4). */
-  "gen.fillAndSave": [{ options: PasswordOptions }, GenerateFillResult];
+  "gen.fillAndSave": [{ options: PasswordOptions; page: PageRef }, GenerateFillResult];
   "mode.set": [{ mode: ExtMode }, null];
   /** The server address entered in the settings (no secret), or null. */
   "server.get": [Empty, string | null];
@@ -447,9 +530,11 @@ export interface Api {
   "demo.page": [{ url: string | null }, null];
   /** Demo switch: a login submitted on `url`, as E-05's content script will report it. */
   "demo.capture": [{ url: string; username: string; password: string }, null];
-  "fill.item": [{ id: string; confirm: FillConfirm; frameOrigin?: string }, FillResult];
+  "fill.item": [{ id: string; confirm: FillConfirm; page: PageRef; frameOrigin?: string; anyForm?: boolean }, FillResult];
+  /** What the popup's question must say before `fill.item`: the item against the page, or against one frame of it. */
+  "fill.relation": [{ id: string; page: PageRef; frameOrigin?: string }, PageRelation];
   /** "Fill and remember for this site" (E-03): adds the active tab's origin to a Related item. The page's host. */
-  "fill.remember": [{ id: string }, { host: string }];
+  "fill.remember": [{ id: string; page: PageRef }, { host: string }];
   /** The passkey bridge (E-09): a page called navigator.credentials; answers once the user chose. */
   "passkey.request": [PasskeyAsk, PasskeyOutcome];
   /** The page aborted its call (AbortSignal): the tab's dialog closes. */
@@ -457,7 +542,7 @@ export interface Api {
   /** The choice dialog loads its ceremony. */
   "passkey.pending": [{ id: string }, PasskeyPending];
   /** The user's choice; "passreach" runs the ceremony (password only when UV is required). */
-  "passkey.decide": [{ id: string; choice: "passreach" | "browser" | "cancel"; credentialId: string | null; itemId: string | null; password: string | null }, null];
+  "passkey.decide": [{ id: string; choice: "passreach" | "browser" | "cancel"; credentialId: string | null; itemId: string | null; replace: string[]; password: string | null }, null];
   /** Whether websites are offered PassReach for passkeys (needs access to all https sites). */
   "passkeys.get": [Empty, { on: boolean; granted: boolean }];
   "passkeys.set": [{ on: boolean }, { on: boolean; granted: boolean }];
@@ -498,8 +583,9 @@ export type Push = { kind: "status"; status: Status } | { kind: "items" };
 type Parser<T> = (raw: Record<string, unknown>) => T | undefined;
 
 const MAX_TEXT = 4096;
-/** Largest import file accepted over the channel (text, 32 MiB). */
-const MAX_IMPORT = 32 * 1024 * 1024;
+/** Largest import file; it travels as base64 like an attachment (below). */
+export const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
+const MAX_IMPORT_B64 = Math.ceil(MAX_IMPORT_BYTES / 3) * 4;
 
 /**
  * The largest attachment the extension sends through runtime messages
@@ -513,6 +599,22 @@ function attachmentRef(r: Record<string, unknown>): { id: string; attachment: st
   const item = id(r);
   const att = text(r["attachment"], 32);
   return item === undefined || att === undefined || !/^[0-9a-f]{32}$/.test(att) ? undefined : { id: item.id, attachment: att };
+}
+
+/** Longest device name in UTF-8 bytes (`DeviceCert.name`, spec/cddl/10-account.cddl). */
+export const DEVICE_NAME_BYTES = 64;
+
+/**
+ * Characters a device name must not contain (spec/protocol.md 5.2, rule device-name-text): control characters, line
+ * separators and bidirectional formatting characters.
+ */
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+const DEVICE_NAME_REFUSED = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
+
+/** Whether `name` can be a device's name: not blank, at most 64 bytes, no refused characters. */
+export function isDeviceName(name: string): boolean {
+  const n = name.trim();
+  return n !== "" && new TextEncoder().encode(n).length <= DEVICE_NAME_BYTES && !DEVICE_NAME_REFUSED.test(n);
 }
 
 function text(v: unknown, max = MAX_TEXT): string | undefined {
@@ -573,6 +675,36 @@ function stayChoice(v: unknown): StayChoice | undefined {
     return remaining.every((d): d is string => d !== undefined && d !== "") ? { headSeq, remaining } : undefined;
   })(raw);
 }
+
+/** An http(s) origin exactly as `URL` serialises it. */
+function webOrigin(v: unknown): string | undefined {
+  const o = text(v, 512);
+  if (o === undefined) return undefined;
+  try {
+    const u = new URL(o);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.origin === o ? o : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function pageRef(v: unknown): PageRef | undefined {
+  const r = plainObject(v);
+  if (r === undefined || Object.keys(r).length !== 2) return undefined;
+  const origin = webOrigin(r["origin"]);
+  const tabId = r["tabId"] === null ? null : nonNegativeInt(r["tabId"]);
+  return origin === undefined || tabId === undefined ? undefined : { origin, tabId };
+}
+
+/** `id` and `page`, and those of `optional` that are present. */
+const aboutPage = (raw: Record<string, unknown>, more: readonly string[], optional: readonly string[]) =>
+  fields(["id", "page", ...more, ...optional.filter((k) => k in raw)], (r) => {
+    const item = id(r);
+    const page = pageRef(r["page"]);
+    const frameOrigin = "frameOrigin" in r ? webOrigin(r["frameOrigin"]) : null;
+    if (item === undefined || page === undefined || frameOrigin === undefined) return undefined;
+    return { id: item.id, page, ...(frameOrigin === null ? {} : { frameOrigin }) };
+  })(raw);
 
 interface Entry<K extends Kind> {
   parse: Parser<Params<K>>;
@@ -679,8 +811,16 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "vault.templates": { parse: none, from: ["vault"] },
   "totp.code": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "totp.capture": { parse: none, from: ["popup"] },
-  // The site comes from the active tab, never from the popup.
-  "gen.save": { parse: password, from: ["popup"] },
+  // The site comes from the active tab, never from the popup; `page` only
+  // says which one the user saw, and another one is refused.
+  "gen.save": {
+    parse: fields(["password", "page"], (r) => {
+      const pw = text(r["password"]);
+      const page = pageRef(r["page"]);
+      return pw === undefined || page === undefined ? undefined : { password: pw, page };
+    }),
+    from: ["popup"],
+  },
   "totp.add": {
     parse: fields(["id", "uri"], (r) => {
       const i = id(r);
@@ -690,6 +830,13 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["popup"],
   },
   "devices.list": { parse: none, from: ["vault"] },
+  "devices.rename": {
+    parse: fields(["name"], (r) => {
+      const name = text(r["name"], DEVICE_NAME_BYTES);
+      return name === undefined || !isDeviceName(name) ? undefined : { name };
+    }),
+    from: ["vault"],
+  },
   "devices.stayPreview": {
     parse: fields(["removing"], (r) => {
       const removing = r["removing"] === null ? null : text(r["removing"], 64);
@@ -751,15 +898,22 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: PAGES,
   },
   "transfer.import": {
-    parse: fields(["kind", "text", "password"], (r) => {
-      const kind = oneOf(r["kind"], ["bitwarden", "csv"] as const);
-      const body = text(r["text"], MAX_IMPORT);
+    parse: fields(["kind", "data", "password"], (r) => {
+      const kind = oneOf(r["kind"], ["bitwarden", "csv", "passreach"] as const);
+      const data = text(r["data"], MAX_IMPORT_B64);
       const pw = text(r["password"]);
-      return kind === undefined || body === undefined || pw === undefined ? undefined : { kind, text: body, password: pw };
+      return kind === undefined || data === undefined || pw === undefined ? undefined : { kind, data, password: pw };
     }),
     from: ["vault"],
   },
-  "transfer.export": { parse: password, from: ["vault"] },
+  "transfer.export": {
+    parse: fields(["master", "password"], (r) => {
+      const master = text(r["master"]);
+      const pw = text(r["password"]);
+      return master === undefined || pw === undefined ? undefined : { master, password: pw };
+    }),
+    from: ["vault"],
+  },
   "settings.get": { parse: none, from: ["vault"] },
   "settings.set": { parse: struct("settings"), from: ["vault"] },
   "health.report": { parse: none, from: ["vault"] },
@@ -793,7 +947,14 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "gen.username": { parse: struct("options"), from: ["popup", "vault"] },
   "gen.history": { parse: none, from: ["popup", "vault"] },
   // Only the popup: it acts on the active tab, after the user's click.
-  "gen.fillAndSave": { parse: struct("options"), from: ["popup"] },
+  "gen.fillAndSave": {
+    parse: fields(["options", "page"], (r) => {
+      const options = plainObject(r["options"]);
+      const page = pageRef(r["page"]);
+      return options === undefined || page === undefined ? undefined : { options: options as unknown as PasswordOptions, page };
+    }),
+    from: ["popup"],
+  },
   "mode.set": {
     parse: fields(["mode"], (r) => {
       const mode = oneOf(r["mode"], ["comfort", "strict"] as const);
@@ -859,27 +1020,17 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
-  // The origin comes from the active tab, never from the popup.
-  "fill.remember": { parse: fields(["id"], id), from: ["popup"] },
+  // The origin comes from the active tab; `page` only says which one the
+  // user saw, and another one is refused (ADR 0715).
+  "fill.remember": { parse: (raw) => aboutPage(raw, [], []), from: ["popup"] },
+  "fill.relation": { parse: (raw) => aboutPage(raw, [], ["frameOrigin"]), from: ["popup"] },
   "fill.item": {
     parse: (raw) => {
-      // Optional frameOrigin: an http(s) origin exactly as URL serialises it.
-      const keys = "frameOrigin" in raw ? ["id", "confirm", "frameOrigin"] : ["id", "confirm"];
-      return fields(keys, (r) => {
-        const item = id(r);
-        const confirm = oneOf(r["confirm"], ["none", "related", "unrelated"] as const);
-        if (item === undefined || confirm === undefined) return undefined;
-        if (!("frameOrigin" in r)) return { id: item.id, confirm };
-        const fo = text(r["frameOrigin"], 512);
-        if (fo === undefined) return undefined;
-        try {
-          const u = new URL(fo);
-          if ((u.protocol !== "https:" && u.protocol !== "http:") || u.origin !== fo) return undefined;
-        } catch {
-          return undefined;
-        }
-        return { id: item.id, confirm, frameOrigin: fo };
-      })(raw);
+      const about = aboutPage(raw, ["confirm"], ["frameOrigin", "anyForm"]);
+      const confirm = oneOf(raw["confirm"], ["none", "related", "unrelated"] as const);
+      const anyForm = raw["anyForm"] ?? false;
+      if (about === undefined || confirm === undefined || typeof anyForm !== "boolean") return undefined;
+      return { ...about, confirm, ...(anyForm ? { anyForm } : {}) };
     },
     from: ["popup"],
   },
@@ -912,13 +1063,18 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "passkey.decide": {
-    parse: fields(["id", "choice", "credentialId", "itemId", "password"], (r) => {
+    parse: fields(["id", "choice", "credentialId", "itemId", "replace", "password"], (r) => {
       const item = id(r);
       const choice = oneOf(r["choice"], ["passreach", "browser", "cancel"] as const);
       const credentialId = r["credentialId"] === null ? null : b64uText(r["credentialId"], 1400);
       const itemId = r["itemId"] === null ? null : text(r["itemId"], 128);
       const pw = r["password"] === null ? null : text(r["password"]);
-      return item === undefined || choice === undefined || credentialId === undefined || itemId === undefined || pw === undefined ? undefined : { id: item.id, choice, credentialId, itemId, password: pw };
+      // create: the stored passkeys the user agreed to replace.
+      const listed = r["replace"];
+      if (!Array.isArray(listed) || listed.length > 64) return undefined;
+      const replace = listed.map((c) => b64uText(c, 1400));
+      if (replace.some((c) => c === undefined)) return undefined;
+      return item === undefined || choice === undefined || credentialId === undefined || itemId === undefined || pw === undefined ? undefined : { id: item.id, choice, credentialId, itemId, replace: replace as string[], password: pw };
     }),
     from: ["passkey"],
   },

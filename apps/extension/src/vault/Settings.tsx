@@ -7,16 +7,17 @@
 
 import type { ComponentChildren, VNode } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { request } from "../shared/channel";
+import { request, RequestFailed } from "../shared/channel";
 import { webext } from "../shared/webext";
 import type { ExtMode } from "../shared/protocol";
 import type { SecurityEvent, Settings, Status } from "../shared/core";
-import type { DemoScenario, ImportOutcome } from "../shared/protocol";
+import { MAX_IMPORT_BYTES, type DemoScenario, type ImportKind, type ImportOutcome } from "../shared/protocol";
 import { Button, Field, InputField } from "../ui";
 import { l10n, languageChoice, setLanguageChoice, setThemeChoice, themeChoice, type LanguageChoice, type ThemeChoice } from "../app/boot";
 import { failureKind, failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
-import { confirmed, PasswordDialog } from "../app/PasswordDialog";
+import { PasswordDialog } from "../app/PasswordDialog";
+import { fromBase64, toBase64 } from "./Attachments";
 import { StayList } from "./Devices";
 import { printKit, saveKit } from "./kit";
 import type { EmergencyKit, RotationProgress, StayChoice } from "../shared/core";
@@ -419,50 +420,90 @@ export function SettingsPage({ status, demo, say }: Props) {
   );
 }
 
-/** Import (Bitwarden JSON, CSV) and encrypted export (PRX1) through the
- * same core functions as the CLI (f-export). The file is read as text here
- * and parsed in the core; only counts and report lines come back. */
+/** What the file picker offers per kind. */
+const ACCEPT: Record<ImportKind, string> = { bitwarden: ".json,application/json", csv: ".csv,text/csv", passreach: ".prx" };
+
+/** Report lines (titles and what happened, never a value). */
+function Lines({ title, lines }: { title: string; lines: string[] }) {
+  if (lines.length === 0) return null;
+  return (
+    <>
+      <p>
+        {title} ({lines.length})
+      </p>
+      <ul class="pr-item__list">
+        {lines.map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** Import (Bitwarden JSON, CSV, PRX1) and encrypted export (PRX1) through
+ * the same core functions as the CLI (ADR 0745). The file goes to the core
+ * byte for byte; only counts and report lines come back. */
 function Transfer({ say }: { say: Say }) {
   const t = useAppText();
-  const [kind, setKind] = useState<"bitwarden" | "csv">("bitwarden");
+  const [kind, setKind] = useState<ImportKind>("bitwarden");
   const [file, setFile] = useState<File | undefined>(undefined);
   const [filePw, setFilePw] = useState("");
   const [busy, setBusy] = useState<"import" | "export" | undefined>(undefined);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
   const [outcome, setOutcome] = useState<ImportOutcome | undefined>(undefined);
+  const [exported, setExported] = useState<{ items: number; leftOut: string[] } | undefined>(undefined);
+  const [master, setMaster] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
 
+  /** Why the file was refused, in words that say what to do. */
+  const importFailure = (e: unknown): string => {
+    const error = e instanceof RequestFailed ? e.failure.error : undefined;
+    if (error?.kind === "wrongFilePassword") return t("transfer-wrong-password");
+    if (error?.kind === "invalidInput") return t(error.argument === "password" ? "transfer-needs-password" : "transfer-unreadable");
+    if (error?.kind === "unsupported" && kind === "bitwarden") return t("transfer-account-key");
+    return failureText(l10n, e);
+  };
   const runImport = async () => {
-    if (file === undefined) return;
-    setBusy("import");
+    if (file === undefined || busy !== undefined) return;
     setOutcome(undefined);
+    setFailed(undefined);
+    if (file.size > MAX_IMPORT_BYTES) {
+      setFailed(t("transfer-too-large"));
+      return;
+    }
+    setBusy("import");
     try {
-      const text = await file.text();
-      setOutcome(await request("transfer.import", { kind, text, password: filePw }));
+      const data = toBase64(new Uint8Array(await file.arrayBuffer()));
+      setOutcome(await request("transfer.import", { kind, data, password: kind === "csv" ? "" : filePw }));
       setFilePw("");
     } catch (e) {
-      say(failureText(l10n, e));
+      setFailed(importFailure(e));
     } finally {
       setBusy(undefined);
     }
   };
+  const ready = master !== "" && pw.length >= 8;
   const runExport = async () => {
+    if (!ready || busy !== undefined) return;
     if (pw !== pw2) {
       say(t("transfer-export-mismatch"));
       return;
     }
     setBusy("export");
+    setExported(undefined);
     try {
-      const b64 = await confirmed(() => request("transfer.export", { password: pw }));
-      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+      const { file: data, items, leftOut } = await request("transfer.export", { master, password: pw });
+      const url = URL.createObjectURL(new Blob([fromBase64(data)], { type: "application/octet-stream" }));
       const a = document.createElement("a");
       a.href = url;
       a.download = `passreach-export-${new Date().toISOString().slice(0, 10)}.prx`;
       a.click();
       URL.revokeObjectURL(url);
+      setMaster("");
       setPw("");
       setPw2("");
+      setExported({ items, leftOut });
       say(t("transfer-exported"));
     } catch (e) {
       say(failureText(l10n, e));
@@ -480,48 +521,53 @@ function Transfer({ say }: { say: Say }) {
         options={[
           { value: "bitwarden", label: t("transfer-kind-bitwarden") },
           { value: "csv", label: t("transfer-kind-csv") },
+          { value: "passreach", label: t("transfer-kind-passreach") },
         ]}
         onChange={setKind}
       />
       <label class="pr-input__label">
         {t("transfer-file")}
-        <input type="file" accept={kind === "csv" ? ".csv,text/csv" : ".json,application/json"} onChange={(e) => {
+        <input type="file" accept={ACCEPT[kind]} onChange={(e) => {
             setFile(e.currentTarget.files?.[0]);
           }} />
       </label>
-      {kind === "bitwarden" ? <InputField label={t("transfer-file-password")} type="password" value={filePw} onInput={setFilePw} /> : null}
+      {kind === "csv" ? null : (
+        <InputField label={t(kind === "passreach" ? "transfer-file-password-passreach" : "transfer-file-password")} type="password" value={filePw} onInput={setFilePw} />
+      )}
       <Button variant="ruled" busy={busy === "import"} aria-disabled={file === undefined ? "true" : undefined} onClick={() => void runImport()}>
         {t("transfer-import")}
       </Button>
       {busy === "import" ? <p class="pr-note" role="status">{t("transfer-importing")}</p> : null}
+      {failed === undefined ? null : <p class="pr-note" role="alert">{failed}</p>}
       {outcome === undefined ? null : (
         <div role="status" class="pr-transfer__report">
           <p>
             {t("transfer-imported")}: {outcome.imported} / {outcome.total}
           </p>
-          {outcome.stoppedAt ? (
-            <p class="pr-note">
-              {t("transfer-stopped")}: {outcome.stoppedAt}
+          {outcome.duplicates === 0 ? null : (
+            <p>
+              {t("transfer-duplicates")}: {outcome.duplicates}
             </p>
-          ) : null}
-          {outcome.skipped.length === 0 ? null : (
-            <>
-              <p>{t("transfer-skipped")} ({outcome.skipped.length})</p>
-              <ul class="pr-item__list">
-                {outcome.skipped.map((line, i) => (
-                  <li key={i}>{line}</li>
-                ))}
-              </ul>
-            </>
           )}
+          <Lines title={t("transfer-skipped")} lines={outcome.skipped} />
         </div>
       )}
       <h3>{t("transfer-export")}</h3>
+      <p class="pr-note">{t("transfer-export-note")}</p>
+      <InputField label={t("transfer-export-master")} type="password" value={master} onInput={setMaster} />
       <InputField label={t("transfer-export-password")} type="password" value={pw} onInput={setPw} />
       <InputField label={t("transfer-export-again")} type="password" value={pw2} onInput={setPw2} />
-      <Button variant="ruled" busy={busy === "export"} aria-disabled={pw.length < 8 ? "true" : undefined} onClick={() => void runExport()}>
+      <Button variant="ruled" busy={busy === "export"} aria-disabled={ready ? undefined : "true"} onClick={() => void runExport()}>
         {t("transfer-export")}
       </Button>
+      {exported === undefined ? null : (
+        <div role="status" class="pr-transfer__report">
+          <p>
+            {t("transfer-export-items")}: {exported.items}
+          </p>
+          <Lines title={t("transfer-left-out")} lines={exported.leftOut} />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 # SCR-03 — API edge cases settled after the mock server (F-02 follow-up)
 
 - Status: applied in `spec/` on branch `f02b-spec-clarifications` (to be merged by the
-  coordinator before G0, ahead of F-04, F-05 and C-02); fix rounds 1–3 applied; **owner
-  decision pending between options A and B for the save prompt; B is written into the
-  spec** (section "Save prompt: option A or B")
+  coordinator before G0, ahead of F-04, F-05 and C-02); fix rounds 1–3 applied; the
+  owner chose **option B** for the save prompt on 2026-12-22 (SCR-12 section 3). The text
+  below, written before, still calls that choice pending
 - Date: 2026-12-12
 - Author package: F-02 follow-up (spec clarifications), decision record ADR 0123
 - Kind: spec change request per `docs/05-implementierungsplan.md` §2.1

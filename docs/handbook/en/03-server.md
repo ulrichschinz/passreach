@@ -4,10 +4,10 @@
 signed account logs of every account on it, signs each of its responses, and
 hands out invitations. It never sees a key that opens a vault.
 
-> **Alpha limits.** The alpha server listens on loopback only (no TLS), keeps
-> its signing key unencrypted on disk unless you give it a seed key (see
-> [the seed key](#the-seed-key)), and has had no security review. Run
-> it only on your own machine with test data.
+> **Alpha limits.** `passreachd` listens on loopback only and has no TLS of
+> its own; other devices reach it through `tailscale serve`. It keeps its
+> signing key unencrypted on disk unless you give it a seed key (see
+> [the seed key](#the-seed-key)). It has had no security review.
 
 ## Starting the server
 
@@ -41,14 +41,14 @@ The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and lau
 
 ## Options
 
-`passreachd` has no configuration file in the alpha; everything is set on the
+`passreachd` has no configuration file; everything is set on the
 command line.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--data DIR` | (required) | Data directory. Created if missing (mode 0700). |
 | `--port N` | `8787` | TCP port on 127.0.0.1. |
-| `--listen ADDR` | `127.0.0.1:8787` | Address and port, for example `127.0.0.1:9000` or `[::1]:8787`. **Must be a loopback address** in the alpha; anything else is refused. |
+| `--listen ADDR` | `127.0.0.1:8787` | Address and port, for example `127.0.0.1:9000` or `[::1]:8787`. **Must be a loopback address**; anything else is refused. |
 | `--new-invite` | off | Create one new invitation at start and print its link. |
 | `--no-request-log` | off | Switch the request log off. By default passreachd writes one line per request to stderr, for example `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. It carries no secrets: no headers, tokens, bodies or query strings, and identifiers in the path (pairing mailboxes, vaults, blobs) appear as `{id}`. |
 | `--no-rate-limits` | off | Switch the rate limits off. Testing only, not recommended: `passreach unlock` makes it unnecessary; see [rate limits](#rate-limits). |
@@ -233,13 +233,14 @@ checked.
 
 ## Ports and network
 
-- The alpha binds only to a loopback address, by default `127.0.0.1:8787`.
+- `passreachd` binds only to a loopback address, by default `127.0.0.1:8787`.
 - `passreachd` itself has no TLS. To reach it from other devices, put
   `tailscale serve` in front of it (HTTPS by Tailscale, tailnet only; see
   [Running as a service](#running-as-a-service)). The hybrid TLS of the
   design is still planned (see the [roadmap](../../../ROADMAP.md)).
-- Because the extension only talks plain HTTP to `localhost`/`127.0.0.1`, the
-  browser, the CLI and the server must run on the same machine in the alpha.
+- The extension and the CLI speak plain HTTP only to `localhost`/`127.0.0.1`.
+  Without `tailscale serve` (or another HTTPS front end) they must run on the
+  same machine as the server.
 
 To run two servers side by side (for example for tests), give each its own
 `--data` directory and `--port`.
@@ -357,9 +358,9 @@ so only devices in your tailnet reach it.
    (rustls with the Mozilla root store; the Let's Encrypt certificate of
    `tailscale serve` verifies) and refuses plain `http://` to anything but
    loopback. The extension asks the browser for access to the `ts.net`
-   host when you connect or sign in. Tested in this release: the CLI
-   transport against a public HTTPS server; a full account round trip over
-   `tailscale serve` was not run yet.
+   host when you connect or sign in. Tested in December 2026 with the Docker
+   deployment: sign-in, sync and filling with the extension in Chrome over
+   the tailnet address.
 
 Firewall: nothing needs to be open on the LAN; `passreachd` listens on
 127.0.0.1 only and the unit denies all other IP traffic.
@@ -434,33 +435,46 @@ second copy of the database in the data directory.
    `restore` checks the key, the file, the database and that the server key
    matches the `server_id` in the file; it prints that `server_id`. Clients
    pinned to this server accept it because the identity is the same.
-   **A restore brings the server back to the time of the backup.** Every
-   change made after that is lost unless a device that still holds it
-   uploads it again: read "What a restore means for clients" below **before**
-   you start the server. Invitations used after the backup are
-   valid again: revoke them. Restore the newest file. For a server without a
-   seed key leave `--seed-key` out. With the Docker deployment, use the commands
-   in [`deploy/docker/README.md`](../../../deploy/docker/README.md).
+   **A restore brings the server back to the time of the backup.** Changes
+   made after that are missing on the server until the devices that hold them
+   send them again; read
+   [what a restore means for clients](#what-a-restore-means-for-clients)
+   **before** you start the server. Invitations used after the backup are
+   valid again: revoke them. For a server without a seed key leave
+   `--seed-key` out. With the Docker deployment, use the commands in
+   [`deploy/docker/README.md`](../../../deploy/docker/README.md).
+
+   Restore the newest file **that contains your account**. On a newly installed
+   server the newest file may be a backup of that empty server. Check with
+   `passreach-admin --data DIR accounts list` (with `--seed-key FILE` if you use
+   one) before you start the server: your account must be in the list.
 
 Test a restore now and then on another machine (or another directory and
 port): a backup you never restored is a hope, not a backup.
+[Chapter 12](12-live-phase.md#5-try-a-restore) has the steps for the Docker
+deployment.
 
 With a [seed key](#the-seed-key) the signing key is wrapped in the backup as
 well; keep the seed key file backed up separately, or the restored server will
 not start.
 
-**What a restore means for clients.** A restored backup is an older state. The
-devices still hold what is missing in it, and only they can bring it back. So
-that no device writes something else first, `passreachd restore` puts every
-account into a **restore phase**: devices can sign in and read, but the server
-takes no new changes, only the lost ones. The phase of an account ends by itself
-when every one of its active devices has connected and the server has everything
-they hold. Let all devices connect soon after a restore; what no device holds any
-more is lost.
+### What a restore means for clients
 
-The clients of this version cannot report to the server yet. Until they can,
-and if a device is lost or no longer used, end the phase by hand, after the
-devices you still have were connected:
+A restored backup is an older state. The devices still hold what is missing in
+it, and only they can bring it back. So that no device writes something else
+first, `passreachd restore` puts every account into a **restore phase**:
+
+- Devices sign in and read as always, and each one sends back what the server
+  lost: items, entries of the device list, password changes.
+- New changes stay stored on the device and wait. Devices show them as pending.
+- The phase of an account ends by itself when every one of its active devices
+  has unlocked with a connection once and the server has everything they hold.
+
+So after a restore, unlock **every** device soon. What no device holds any more
+is lost.
+
+If a device is lost, broken or no longer used, the phase cannot end by itself.
+First unlock and sync all devices you still have; then end it by hand:
 
 ```sh
 sudo systemctl stop passreachd
@@ -469,45 +483,39 @@ sudo passreach-admin --data /var/lib/passreach/data accounts reopen all --yes
 sudo systemctl start passreachd
 ```
 
-A device that connects later with changes the server does not have will refuse
-the server. Copying the data directory or going back to a snapshot of the
-machine does not start this phase; always use `passreachd restore`.
+**With the emergency kit alone** (no device left) you also have to end the phase
+this way first, because the server takes no new device during it.
 
-**What a restore means for clients.** A restored backup is an older state.
-Devices that hold newer changes notice that the server is "behind" and send
-it what is missing, entries of the device list and password changes
-included. For that, the order matters:
+What else changes:
 
-1. After the restore, first open and sync the devices that were **used
-   last**, until they report no error.
-2. Only then let the other devices sync, and only then add new devices.
+- The emergency kit and the master password **from the time of the backup** are
+  valid for signing in until a device that knows newer ones has unlocked with
+  the master password. A recovery code made after the backup has to be made
+  again.
+- A device that was revoked after the backup has access again until a device that
+  knows about it has connected. Check `passreach devices` afterwards.
+- Attachments uploaded after the backup do not come back by themselves.
+- A device that had not taken over a key rotation made after the backup may have
+  to sign in again with the new emergency kit.
 
-If a device that missed the newest changes saves something first, or a
-device is added first, the account has two histories. The devices with the
-lost changes then refuse the server for good ("The server shows a state of
-your vault that does not fit ..."). They stay readable, but nothing they save
-reaches another device. The app cannot join the two histories yet. By hand,
-with the CLI, for every device that refuses:
+**Always use `passreachd restore`.** Copying the data directory or going back to
+a snapshot of the machine starts no such phase. If a device that lacks the newest
+changes then saves something first, the account has two histories, and the devices
+with the lost changes refuse the server for good ("The server shows a state of
+your vault that does not fit ..."). The same can happen when you ended the phase
+by hand and a device with lost changes turns up later. Such a device stays
+readable and keeps what you save on it, but nothing of it reaches another device.
+The way out, for every device that refuses:
 
-1. `passreach export --out FILE` (works while the server is refused).
+1. `passreach export --out FILE`, or in the extension **Settings → Data → Export
+   encrypted**. This works while the server is refused.
 2. `passreach --data-dir NEWDIR login` with the emergency kit and the master
-   password. Use the kit and password that were valid at the time of the
-   backup if they were changed after it.
-3. `passreach --data-dir NEWDIR import --passreach FILE`.
-4. Compare. The import adds **every** item as a new one, so items that both
-   histories have are there twice; delete the older of each pair.
-5. Revoke the old device, and delete its data directory once everything is
-   there.
-
-The export does not hold everything: attachments, passkeys and the trash
-stay behind, and old passwords are not restored into the history. The
-extension has no export yet; copy its missing items by hand.
-
-A restore cannot bring back attachments uploaded after the backup. A device
-that had not taken over a key rotation made after the backup has to sign in
-again with the new emergency kit. A recovery code made after the backup has
-to be made again, and signing in with the kit works again once a device was
-unlocked with the master password after the restore.
+   password.
+3. `passreach --data-dir NEWDIR import --passreach FILE`. Items that are already
+   there with the same content are skipped; an item that differs is added beside
+   the other one, and the report names both.
+4. Add attachments by hand; the export contains only their names.
+5. Revoke the old device, and delete its data directory once everything is there.
 
 ## Upgrading
 
@@ -532,6 +540,7 @@ version has run for a while.
 ## What the server logs
 
 `passreachd` prints the start-up lines above, one line per request on standard
-error (see `--no-request-log`: method, path without identifiers, status,
-duration and source address), a line when it deletes old data, and on failure
-a line starting with `passreachd:` or `cannot store the state:`.
+error (method, path without identifiers, status, duration and source address;
+`--no-request-log` switches it off, see [options](#options)), a line when it
+deletes old data and, on failure, a line starting with `passreachd:` or
+`cannot store the state:`.

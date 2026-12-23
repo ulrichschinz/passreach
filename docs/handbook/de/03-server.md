@@ -5,11 +5,11 @@ Tresore und die signierten Kontoketten aller Konten darauf, signiert jede
 seiner Antworten und gibt Einladungen aus. Einen Schlüssel, der einen Tresor
 öffnet, sieht er nie.
 
-> **Grenzen der Alpha.** Der Alpha-Server lauscht nur auf Loopback (kein TLS),
-> speichert seinen Signaturschlüssel ohne Seed-Schlüssel (siehe
-> [Der Seed-Schlüssel](#der-seed-schlüssel)) unverschlüsselt auf der Festplatte und
-> hatte keine Sicherheitsprüfung. Betreibe ihn nur auf deinem eigenen Rechner
-> und mit Testdaten.
+> **Grenzen der Alpha.** `passreachd` lauscht nur auf Loopback und hat kein
+> eigenes TLS; andere Geräte erreichen ihn über `tailscale serve`. Ohne
+> Seed-Schlüssel liegt sein Signaturschlüssel unverschlüsselt auf der Platte
+> (siehe [Der Seed-Schlüssel](#der-seed-schlüssel)). Er hatte keine
+> Sicherheitsprüfung.
 
 ## Den Server starten
 
@@ -43,14 +43,14 @@ Der Server läuft im Vordergrund. **Strg-C** oder `SIGTERM` (das senden systemd 
 
 ## Optionen
 
-`passreachd` hat in der Alpha keine Konfigurationsdatei; alles wird auf der
+`passreachd` hat keine Konfigurationsdatei; alles wird auf der
 Kommandozeile eingestellt.
 
 | Option | Standard | Bedeutung |
 |---|---|---|
 | `--data DIR` | (Pflicht) | Datenverzeichnis. Wird angelegt, falls es fehlt (Rechte 0700). |
 | `--port N` | `8787` | TCP-Port auf 127.0.0.1. |
-| `--listen ADDR` | `127.0.0.1:8787` | Adresse und Port, zum Beispiel `127.0.0.1:9000` oder `[::1]:8787`. **Muss in der Alpha eine Loopback-Adresse sein**; alles andere wird abgelehnt. |
+| `--listen ADDR` | `127.0.0.1:8787` | Adresse und Port, zum Beispiel `127.0.0.1:9000` oder `[::1]:8787`. **Muss eine Loopback-Adresse sein**; alles andere wird abgelehnt. |
 | `--new-invite` | aus | Beim Start eine neue Einladung erzeugen und ihren Link ausgeben. |
 | `--no-request-log` | aus | Das Anfrageprotokoll abschalten. Standardmäßig schreibt passreachd je Anfrage eine Zeile nach stderr, zum Beispiel `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. Sie enthält keine Geheimnisse: keine Header, Tokens, Inhalte oder Query-Strings; Kennungen im Pfad (Pairing-Postfächer, Tresore, Blobs) erscheinen als `{id}`. |
 | `--no-rate-limits` | aus | Die Ratenbegrenzung abschalten. Nur für Tests, nicht empfohlen: `passreach unlock` macht es überflüssig; siehe [Ratenbegrenzung](#ratenbegrenzung). |
@@ -249,15 +249,15 @@ nur seine Länge.
 
 ## Ports und Netzwerk
 
-- Die Alpha bindet sich nur an eine Loopback-Adresse, standardmäßig
+- `passreachd` bindet sich nur an eine Loopback-Adresse, standardmäßig
   `127.0.0.1:8787`.
 - `passreachd` selbst hat kein TLS. Damit andere Geräte ihn erreichen, setzt
   du `tailscale serve` davor (HTTPS durch Tailscale, nur im Tailnet; siehe
   [Betrieb als Dienst](#betrieb-als-dienst)). Das hybride TLS des Entwurfs
   ist weiter geplant (siehe [Roadmap](../../../ROADMAP.md)).
-- Weil die Erweiterung einfaches HTTP nur mit `localhost`/`127.0.0.1`
-  spricht, müssen Browser, CLI und Server in der Alpha auf demselben Rechner
-  laufen.
+- Erweiterung und CLI sprechen einfaches HTTP nur mit
+  `localhost`/`127.0.0.1`. Ohne `tailscale serve` (oder ein anderes vorgeschaltetes
+  HTTPS) müssen sie auf demselben Rechner laufen wie der Server.
 
 Um zwei Server nebeneinander zu betreiben (etwa für Tests), gib jedem ein
 eigenes `--data`-Verzeichnis und einen eigenen `--port`.
@@ -382,9 +382,9 @@ davor, sodass nur Geräte in deinem Tailnet ihn erreichen.
    Let's-Encrypt-Zertifikat von `tailscale serve` wird geprüft) und lehnt
    einfaches `http://` zu allem außer Loopback ab. Die Erweiterung fragt
    den Browser beim Verbinden oder Anmelden nach Zugriff auf den
-   `ts.net`-Host. Getestet in dieser Version: der CLI-Transport gegen einen
-   öffentlichen HTTPS-Server; ein vollständiger Kontodurchlauf über
-   `tailscale serve` wurde noch nicht ausgeführt.
+   `ts.net`-Host. Getestet im Dezember 2026 mit der
+   Docker-Installation: Anmelden, Synchronisieren und Füllen mit der
+   Erweiterung in Chrome über die Tailnet-Adresse.
 
 Firewall: Im LAN muss nichts offen sein; `passreachd` lauscht nur auf
 127.0.0.1, und die Unit verbietet allen anderen IP-Verkehr.
@@ -466,35 +466,49 @@ eine zweite Kopie der Datenbank.
    Clients, die an diesen Server gebunden sind, nehmen ihn an, weil die
    Identität dieselbe ist.
    **Ein Zurückspielen setzt den Server auf den Stand der Sicherung zurück.**
-   Jede spätere Änderung ist verloren, außer ein Gerät, das sie noch hat,
-   lädt sie erneut hoch: Lies unten „Was ein Zurückspielen für die Clients
-   bedeutet“, **bevor** du den Server startest. Nach der Sicherung
-   benutzte Einladungen gelten wieder: widerrufe sie. Spiele die neueste
-   Datei zurück. Bei einem Server ohne Seed-Schlüssel lass
+   Spätere Änderungen fehlen auf dem Server, bis die Geräte, die sie noch haben,
+   sie erneut senden; lies
+   [Was ein Zurückspielen für die Clients bedeutet](#was-ein-zurückspielen-für-die-clients-bedeutet),
+   **bevor** du den Server startest. Nach der Sicherung benutzte Einladungen
+   gelten wieder: widerrufe sie. Bei einem Server ohne Seed-Schlüssel lass
    `--seed-key` weg. Für die Docker-Variante stehen die Befehle in
    [`deploy/docker/README.md`](../../../deploy/docker/README.md) (Englisch).
 
+   Spiele die neueste Datei zurück, **die dein Konto enthält**. Auf einem frisch
+   installierten Server kann die neueste Datei eine Sicherung dieses leeren
+   Servers sein. Prüfe das mit `passreach-admin --data DIR accounts list` (mit
+   Seed-Schlüssel zusätzlich `--seed-key DATEI`), bevor du den Server startest:
+   Dein Konto muss in der Liste stehen.
+
 Probiere ab und zu ein Zurückspielen auf einer anderen Maschine (oder in
 einem anderen Verzeichnis und Port): Eine Sicherung, die du nie
-zurückgespielt hast, ist eine Hoffnung, keine Sicherung.
+zurückgespielt hast, ist eine Hoffnung, keine Sicherung. Die Schritte für die
+Docker-Installation stehen in
+[Kapitel 12](12-live-phase.md#5-das-zurückspielen-üben).
 
 Mit [Seed-Schlüssel](#der-seed-schlüssel) liegt der Signaturschlüssel auch in der
 Sicherung nur verschlüsselt vor; sichere die Seed-Schlüsseldatei getrennt, sonst
 startet der zurückgespielte Server nicht.
 
-**Was ein Zurückspielen für die Clients bedeutet.** Eine zurückgespielte
-Sicherung ist ein älterer Stand. Was darin fehlt, haben nur noch die Geräte.
-Damit kein Gerät vorher etwas anderes schreibt, versetzt `passreachd restore`
-jedes Konto in eine **Wiederherstellungsphase**: Die Geräte können sich
-anmelden und lesen, aber der Server nimmt keine neuen Änderungen an, nur die
-verlorenen. Die Phase eines Kontos endet von selbst, wenn sich jedes seiner
-aktiven Geräte gemeldet hat und der Server alles hat, was sie haben. Verbinde
-nach dem Zurückspielen bald alle Geräte; was kein Gerät mehr hat, ist
-verloren.
+### Was ein Zurückspielen für die Clients bedeutet
 
-Die Clients dieser Version können sich dafür noch nicht melden. Beende die
-Phase bis dahin von Hand, ebenso wenn ein Gerät verloren ist oder nicht mehr
-benutzt wird. Verbinde vorher die Geräte, die du noch hast:
+Eine zurückgespielte Sicherung ist ein älterer Stand. Was darin fehlt, haben nur
+noch die Geräte. Damit kein Gerät vorher etwas anderes schreibt, versetzt
+`passreachd restore` jedes Konto in eine **Wiederherstellungsphase**:
+
+- Die Geräte melden sich an und lesen wie immer, und jedes sendet zurück, was dem
+  Server fehlt: Einträge, Änderungen der Geräteliste, Passwortänderungen.
+- Neue Änderungen bleiben auf dem Gerät gespeichert und warten. Die Geräte zeigen
+  sie als ausstehend an.
+- Die Phase eines Kontos endet von selbst, wenn jedes seiner aktiven Geräte einmal
+  mit Verbindung entsperrt wurde und der Server alles hat, was sie haben.
+
+Entsperre nach einem Zurückspielen also bald **jedes** Gerät. Was kein Gerät mehr
+hat, ist verloren.
+
+Ist ein Gerät verloren, kaputt oder nicht mehr in Gebrauch, kann die Phase nicht
+von selbst enden. Entsperre und synchronisiere zuerst alle Geräte, die du noch
+hast; beende sie dann von Hand:
 
 ```sh
 sudo systemctl stop passreachd
@@ -503,49 +517,41 @@ sudo passreach-admin --data /var/lib/passreach/data accounts reopen all --yes
 sudo systemctl start passreachd
 ```
 
-Ein Gerät, das sich später mit Änderungen meldet, die der Server nicht hat,
-lehnt den Server ab. Wer das Datenverzeichnis kopiert oder die Maschine auf
-einen früheren Stand zurücksetzt, startet diese Phase nicht; nimm immer
-`passreachd restore`.
+**Hast du nur noch das Notfallkit** (kein Gerät mehr), musst du die Phase ebenfalls
+erst so beenden, denn währenddessen nimmt der Server kein neues Gerät auf.
 
-Sicherung ist ein älterer Stand. Geräte mit neueren Änderungen bemerken,
-dass der Server „zurückliegt“, und senden ihm, was fehlt, auch Einträge der
-Geräteliste und Passwortänderungen. Dafür zählt die Reihenfolge:
+Was sich sonst ändert:
 
-1. Öffne und synchronisiere nach dem Zurückspielen zuerst die Geräte, die
-   **zuletzt benutzt** wurden, bis sie keinen Fehler mehr melden.
-2. Lass erst danach die anderen Geräte synchronisieren, und füge erst danach
-   neue Geräte hinzu.
+- Zum Anmelden gelten Notfallkit und Master-Passwort **aus der Zeit der
+  Sicherung**, bis ein Gerät, das neuere kennt, mit dem Master-Passwort entsperrt
+  wurde. Ein nach der Sicherung erstellter Wiederherstellungs-Code muss neu
+  erstellt werden.
+- Ein Gerät, das nach der Sicherung widerrufen wurde, hat wieder Zugang, bis sich
+  ein Gerät verbunden hat, das davon weiß. Prüfe danach `passreach devices`.
+- Anhänge, die nach der Sicherung hochgeladen wurden, kommen nicht von selbst
+  zurück.
+- Ein Gerät, das eine Schlüsselrotation nach der Sicherung noch nicht übernommen
+  hatte, muss sich vielleicht mit dem neuen Notfallkit neu anmelden.
 
-Speichert ein Gerät zuerst, dem die neuesten Änderungen fehlen, oder kommt
-zuerst ein neues Gerät dazu, hat das Konto zwei Verläufe. Die Geräte mit den
-verlorenen Änderungen lehnen den Server dann dauerhaft ab („Der Server zeigt
-einen Stand deines Tresors, der nicht zu dem passt ...“). Sie bleiben lesbar,
-aber was sie speichern, erreicht kein anderes Gerät. Die App kann die beiden
-Verläufe noch nicht zusammenführen. Von Hand geht es mit der CLI, für jedes
-Gerät, das ablehnt:
+**Nimm immer `passreachd restore`.** Wer das Datenverzeichnis kopiert oder die
+Maschine auf einen früheren Stand zurücksetzt, startet diese Phase nicht. Speichert
+dann ein Gerät zuerst, dem die neuesten Änderungen fehlen, hat das Konto zwei
+Verläufe, und die Geräte mit den verlorenen Änderungen lehnen den Server dauerhaft
+ab („Der Server zeigt einen Stand deines Tresors, der nicht zu dem passt ...“).
+Dasselbe kann geschehen, wenn du die Phase von Hand beendet hast und später noch
+ein Gerät mit verlorenen Änderungen auftaucht. Ein solches Gerät bleibt lesbar und
+behält, was du darauf speicherst, aber nichts davon erreicht ein anderes Gerät. Der
+Ausweg, für jedes Gerät, das ablehnt:
 
-1. `passreach export --out DATEI` (geht auch, während der Server abgelehnt
-   wird).
+1. `passreach export --out DATEI`, oder in der Erweiterung **Einstellungen → Daten
+   → Verschlüsselt exportieren**. Das geht, während der Server abgelehnt wird.
 2. `passreach --data-dir NEUES_VERZEICHNIS login` mit Notfallkit und
-   Master-Passwort. Wurden sie nach der Sicherung geändert, nimm die, die
-   zum Zeitpunkt der Sicherung galten.
-3. `passreach --data-dir NEUES_VERZEICHNIS import --passreach DATEI`.
-4. Vergleiche. Der Import legt **jeden** Eintrag neu an; was beide Verläufe
-   haben, ist also doppelt da. Lösche jeweils den älteren.
-5. Widerrufe das alte Gerät und lösche sein Datenverzeichnis, sobald alles
-   da ist.
-
-Der Export enthält nicht alles: Anhänge, Passkeys und der Papierkorb fehlen,
-und alte Passwörter kommen nicht in den Verlauf zurück. Die Erweiterung hat
-noch keinen Export; übertrage ihre fehlenden Einträge von Hand.
-
-Nicht zurück kommen Anhänge, die nach der Sicherung hochgeladen wurden. Ein
-Gerät, das eine Schlüsselrotation nach der Sicherung noch nicht übernommen
-hatte, muss sich mit dem neuen Notfallkit neu anmelden. Ein nach der
-Sicherung erstellter Wiederherstellungscode muss neu erstellt werden, und die
-Anmeldung mit dem Kit geht erst wieder, wenn ein Gerät nach dem Zurückspielen
-mit dem Master-Passwort entsperrt wurde.
+   Master-Passwort.
+3. `passreach --data-dir NEUES_VERZEICHNIS import --passreach DATEI`. Einträge, die
+   es mit gleichem Inhalt schon gibt, werden übersprungen; ein abweichender Eintrag
+   kommt neben den anderen, und der Bericht nennt beide.
+4. Füge Anhänge von Hand hinzu; der Export enthält nur ihre Namen.
+5. Widerrufe das alte Gerät und lösche sein Datenverzeichnis, sobald alles da ist.
 
 ## Den Server aktualisieren
 
@@ -571,8 +577,8 @@ trotzdem, bis die neue Version eine Weile gelaufen ist.
 
 ## Was der Server protokolliert
 
-`passreachd` gibt die Startzeilen oben aus, dazu auf der Standardfehlerausgabe
-eine Zeile je Anfrage (siehe `--no-request-log`: Methode, Pfad ohne Kennungen,
-Status, Dauer und Quelladresse), eine Zeile, wenn er alte Daten löscht, und im
-Fehlerfall eine Zeile, die mit `passreachd:` oder `cannot store the state:`
-beginnt.
+`passreachd` gibt die Startzeilen oben aus, je Anfrage eine Zeile auf der
+Standardfehlerausgabe (Methode, Pfad ohne Kennungen, Status, Dauer und
+Quelladresse; `--no-request-log` schaltet sie ab, siehe [Optionen](#optionen)),
+eine Zeile, wenn er alte Daten löscht, und im Fehlerfall eine Zeile, die mit
+`passreachd:` oder `cannot store the state:` beginnt.

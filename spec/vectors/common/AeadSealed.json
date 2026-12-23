@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "placeholder",
- "provisional": [
-  "F-03e / ADR 0305: AEAD key-commitment construction (commit/nonce/ct layout)"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {

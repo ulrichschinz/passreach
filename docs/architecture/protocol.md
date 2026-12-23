@@ -15,20 +15,18 @@ source is [docs/08](../08-protokoll-praezisierung.md), which wins over
 | [spec/labels.md](../../spec/labels.md) | register of domain-separation labels |
 | [spec/threat-model.md](../../spec/threat-model.md) | threat model (summarised in [security-model.md](security-model.md)) |
 | [spec/cddl/](../../spec/cddl/) | CDDL schemas of every structure |
-| [spec/vectors/](../../spec/vectors/) | 136 structures, 221 valid and 1065 invalid vectors |
+| [spec/vectors/](../../spec/vectors/) | 142 structures, 237 valid and 1149 invalid vectors |
 | [docs/adr/](../adr/README.md) 0100–0128 | decisions taken while writing the spec |
-| [docs/scr/](../scr/) | spec change packages SCR-01 to SCR-08 |
+| [docs/scr/](../scr/) | spec change packages SCR-01 to SCR-12 |
 
 ## Status
 
 The spec is a **draft of suite 0 ("PR1 draft")**. It is not frozen yet:
-freezing is checkpoint G0, and the second spec job (SCR-04 to SCR-07 points,
-ADR 0528 points, two protocol questions from the client contract) is still
-open ([docs/STATUS.md](../STATUS.md)). Sections marked **PROVISIONAL** in
-`spec/protocol.md` §15 may still change: signature sizes, `seal_to`, AAD
-structures, recovery, rotation grants, attachments, passkeys, sharing, the SAS
-word list, and the owner defaults (field-mark popup, save prompt option B,
-no PIN unlock in the extension).
+freezing is checkpoint G0, declared by the owner
+([G0-freeze.md](../G0-freeze.md)). [SCR-12](../scr/SCR-12-provisional-items-settled.md)
+settled the provisional items. Attachments, the passkey PRF slot and sharing
+are marked **RESERVED** (not part of the G0 freeze); the words of the
+safety number are settled by SCR-16. `spec/protocol.md` §15 is the register.
 
 Suite 0 is valid until the external audit. Suite 1 ("PR1") starts with
 release 1.0. Every change of a draft format must ship with a local migration
@@ -86,8 +84,8 @@ HMAC of it). See the key hierarchy in [overview.md](overview.md#key-hierarchy).
 **Envelopes.** The password envelope wraps the User Root Key (URK) under
 `K_unlock`; its header, including the KDF parameters, is the AAD. The key
 envelope holds the identity keys and the ASK under a key derived from the URK.
-An optional recovery envelope wraps the URK under a recovery code
-(PROVISIONAL). The hash of each envelope is recorded in the account chain; a
+An optional recovery envelope wraps the URK under a recovery code.
+The hash of each envelope is recorded in the account chain; a
 client uses an envelope only if its hash matches the latest such entry. That
 is how a server is kept from downgrading the KDF (attack BW07).
 
@@ -95,7 +93,7 @@ is how a server is kept from downgrading the KDF (attack BW07).
 (`spec/protocol.md` §5). Entry =
 `[suite, "chain", account_id, seq, prev_hash, type, payload, time, signer]`
 plus signature(s). Types: `genesis`, `device_add`, `device_add_recovery`,
-`device_revoke`, `pw_envelope_hash`, `security_state`, `rotation_begin`,
+`device_revoke`, `device_rename`, `pw_envelope_hash`, `security_state`, `rotation_begin`,
 `identity_rotate`, `rotation_end`, `recovery_set`, `recovery_revoke`.
 
 - `genesis` (seq 0) carries the identity public keys and the first device and
@@ -229,7 +227,7 @@ Bodies are CBOR (`application/cbor`). Errors are an HTTP status plus
 | Vaults | `POST /v1/vaults`, `GET …/commits`, `GET …/snapshot`, `POST …/commits`, `GET …/records/{item_id}/{revision}` | yes |
 | Blobs | `POST /v1/blobs`, `PUT …/chunks/{n}`, `POST …/complete`, `GET /v1/blobs/{id}` | served from memory, not persisted, not advertised |
 | Events, audit | `GET /v1/events` (SSE), `GET /v1/audit` | yes |
-| Phase 4 | members, grants, contacts | reserved, PROVISIONAL |
+| Phase 4 | members, grants, contacts | reserved, not part of the G0 freeze |
 
 Rate limits (defaults, `spec/api.md` §1.6): unauthenticated 30/min per
 source; the unauthenticated `auth/*` endpoints and `restore` only per

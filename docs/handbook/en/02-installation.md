@@ -8,7 +8,8 @@ as do an [install script](#install-script-cli-and-server) for the CLI and
 the server and a [Homebrew formula draft](#homebrew-formula-draft-not-published);
 signed releases are planned (see the [roadmap](../../../ROADMAP.md)).
 
-> Use test data only. See the [alpha warning](index.md).
+> PassReach is an alpha. Read the [alpha warning](index.md) before you store
+> real passwords.
 
 ## What you build
 
@@ -223,10 +224,11 @@ The extension has two variants:
 | **alpha** (real client) | `just ext-build-alpha` | "PassReach (alpha)" | your `passreachd` |
 | demo | `just ext-build` | "PassReach (pre-alpha, demo data)" | built-in sample data; stores nothing |
 
-For the alpha, build the real variant:
+For your own server, build the real variant:
 
 ```sh
-PR_DEV_HOSTS=1 just ext-build-alpha
+just ext-build-alpha                  # server with an https:// address
+PR_DEV_HOSTS=1 just ext-build-alpha   # server on http://127.0.0.1, same machine
 ```
 
 This compiles `crates/pr-wasm` to WebAssembly with the real client
@@ -240,7 +242,7 @@ Build options (environment variables):
 
 | Variable | Effect |
 |---|---|
-| `PR_DEV_HOSTS=1` | Grants the extension access to `http://127.0.0.1` at install time, so signing in to a local `passreachd` needs no permission prompt. **This is the only variant that was tested in the alpha.** Without it, the sign-in form asks the browser for permission to reach your server. |
+| `PR_DEV_HOSTS=1` | Grants the extension access to `http://127.0.0.1` at install time, so signing in to a local `passreachd` needs no permission prompt. Without it, the sign-in form asks the browser for permission to reach your server. For a server with an `https://…ts.net` address build **without** this variable. |
 | `PR_CLIENT=real`, `PR_WASM_PKG=<dir>` | Set by `just ext-build-alpha` itself (via `just ext-build-real <dir>`); you do not need them directly. |
 
 The extension may reach `https://` servers and plain `http://` only on
@@ -268,23 +270,25 @@ under their own name; they were not tested.
    `apps/extension/dist/manifest.json`.
 
 Firefox removes a temporary add-on when it closes, so you load it again after
-each restart. Firefox with the real client was **not re-tested** in the alpha
-run. If the sign-in form says that PassReach needs your permission to reach
+each restart. The add-on ID is fixed, but whether Firefox keeps the stored
+account when a temporary add-on goes away was not tested: keep the kit link at
+hand. If the sign-in form says that PassReach needs your permission to reach
 the server, allow it.
 
 ### After a rebuild
 
 After you rebuild the extension, click the reload button of the extension
 (Chrome: on its card in `chrome://extensions`; Firefox: **Reload** in
-`about:debugging`). Reloading ends the background, so you must sign in again
-(the alpha keeps the account only in memory).
+`about:debugging`). Reloading locks the vault; the account stays, and you
+unlock with the master password. **Removing** the extension deletes its local
+data: afterwards you need the kit link again.
 
 ## Updating
 
 ```sh
 git pull
 cargo build --release -p pr-server -p pr-cli
-PR_DEV_HOSTS=1 just ext-build-alpha   # if you use the extension
+just ext-build-alpha   # if you use the extension; with PR_DEV_HOSTS=1 for http://127.0.0.1
 ```
 
 If you installed with the script, run `just install` (or
@@ -292,8 +296,9 @@ If you installed with the script, run `just install` (or
 `cargo build` line; it replaces the programs and restarts the user service.
 
 Before you update a server that holds data you care about, read
-[upgrading the server](03-server.md#upgrading). There is no promise yet that
-the data format of the alpha stays readable by later versions.
+[upgrading the server](03-server.md#upgrading). The databases are upgraded by
+tested migrations (ADR 0699), but the specification is not frozen yet (G0), so
+make a backup and an [export](05-cli.md#export) first.
 
 ## Uninstalling
 

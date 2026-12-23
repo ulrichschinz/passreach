@@ -5,9 +5,10 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # PassReach roadmap
 
-> **PassReach is an alpha (0.1.0-alpha.1).** There has been no external audit and
-> no security review of the code merged in the alpha sprint of 2026-12-14. Use
-> test data only: no real passwords, no real accounts. See
+> **PassReach is an alpha (0.2.0-alpha.1).** There has been no external audit and
+> no security review of the code merged since 2026-12-14. We do not recommend it
+> for real passwords yet; anyone who starts anyway should follow
+> [handbook chapter 12](docs/handbook/en/12-live-phase.md). See
 > [Known alpha gaps](#known-alpha-gaps) and [SECURITY.md](SECURITY.md).
 
 This roadmap is the English summary of the implementation plan
@@ -22,7 +23,7 @@ the alpha: [`docs/START.md`](docs/START.md) (German quick start) and the
 [handbook](docs/handbook/en/index.md). How the parts fit together:
 [`docs/architecture/`](docs/architecture/overview.md).
 
-State of this file: 2026-12-14.
+State of this file: 2026-12-22, checked against the code.
 
 ## Contents
 
@@ -80,18 +81,19 @@ reports are committed; hosted CI runs a short version on every merge.
 Phase 0 is nearly done (all packages built and critiqued except the frozen
 specification and one spike on hold). On 2026-12-14 the project owner chose **a
 usable alpha first and tests afterwards**: a set of phase 1 and phase 2A packages
-was merged onto `main` in reduced form **without critique rounds**. The result is
-0.1.0-alpha.1: a local server, a CLI and a browser extension that work end to end
-with test data. The next step is to try the alpha, then work through the
-[current priority list](#current-priority-from-2026-12-14), which closes most of the
-[known gaps](#known-alpha-gaps), and run the deferred tests and reviews.
+was merged onto `main` in reduced form **without critique rounds** (0.1.0-alpha.1).
+Further rounds until 2026-12-15 added most of phase 2A and parts of phase 3, again
+without critique; the result is 0.2.0-alpha.1. Next come the remaining
+[known gaps](#known-alpha-gaps) and the
+[deferred tests and reviews](#deferred-tests-and-reviews).
 
 ## Test phase (from 2026-12-16)
 
-The full `just ci` passes on macOS and x86_64 Linux (2026-12-15). The project
-owner now tests PassReach in daily use ([docs/TESTING.md](docs/TESTING.md))
-before anything else. Open decisions keep their defaults, and the hardening
-round and G0 come after the first test results. See `docs/STATUS.md`
+The full `just ci` passed on macOS and x86_64 Linux (2026-12-15). The project
+owner tests PassReach in daily use ([docs/TESTING.md](docs/TESTING.md)). The first
+test round, with the Docker deployment behind Tailscale and the extension in
+Chrome, ended on 2026-12-22; its findings are fixed. Open decisions keep their
+defaults; the hardening round and G0 are still to come. See `docs/STATUS.md`
 "Test phase".
 
 ## Current priority (from 2026-12-14)
@@ -104,15 +106,15 @@ keeping data and security first.
 
 | Rank | Package | Content | Known gap it closes | State |
 |---|---|---|---|---|
-| H-1 🔐 | Local storage | Replica, pending changes (outbox) and sync state in `pr-store` (SQLite on native clients, IndexedDB in the extension), encrypted as `docs/08` §10 specifies; the vault opens offline; nothing is lost on restart | vault replicas are not persisted; the extension forgets the account on restart; unsynced edits are lost | partly done (step 1: verified commit pages kept in `client.sqlite3` and replayed on unlock, fail closed; open: outbox, offline unlock, extension not wired) |
-| H-2 🔐 | Import and export | Bitwarden JSON import (plain and password-protected) in `pr-import`, mapping every item type and reporting what was not taken over; encrypted full export from PassReach and re-import; CLI `passreach import` and `passreach export` | no import or export | partly done (Bitwarden JSON import, plain and password-protected: `passreach import --bitwarden`; cards and identities come in as notes; open: encrypted PassReach export and re-import) |
-| H-3 | Server backup and operations | `passreachd backup` and `restore` (consistent, encrypted SQLite snapshot), a backup schedule, a systemd unit, running behind `tailscale serve`; a test that a backup can be restored | no server backup or restore yet | partly done (`passreachd backup-key`, `backup`, `restore`, systemd units; open: units not run on a real host, restore hardening) |
-| H-4 🔐 | Extension security | Security critique and fixes of filling (origin, frames, redirects); client check of the server's response signatures; Argon2id in a separate, discarded instance (ADR 0304/0544); Account Secret Key in the keychain; server key stored wrapped | fill not yet critiqued; no response signature check; Argon2id in the core instance; Account Secret Key as a file; server key unencrypted | partly done (H-4a: client checks `PassReach-Server-Sig`, fill refuses foreign and http form targets; H-4b: server seed wrapped with `--seed-key`, CLI secret key in the macOS keychain; open: Argon2id isolation in the extension, ADR 0696) |
-| H-5 | CLI session | A short-lived session, so that `passreachd` runs with its default rate limits | one-shot commands logged in every time and needed `--no-rate-limits` | partly done (`passreach unlock` / `lock` agent, read commands without a new sign-in, default rate limits; open: writes still sign in per command, unix only, idle timer ignores sleep) |
-| H-6 | Format stability | Checkpoint G0 (freeze specification and contracts) and a migration rule: every later format change ships with a tested migration | the specification is a draft; formats may change without migration | partly done (versioned SQLite migrations with fixtures, G0 freeze list and guard `just g0-freeze`; open: guard and list not yet frozen themselves) |
+| H-1 🔐 | Local storage | Replica, pending changes (outbox) and sync state in `pr-store` (SQLite on native clients, IndexedDB in the extension), encrypted as `docs/08` §10 specifies; the vault opens offline; nothing is lost on restart | vault replicas are not persisted; the extension forgets the account on restart; unsynced edits are lost | done, critique pending: commit pages and outbox are stored, offline unlock works in the CLI and the extension, the account survives a browser restart (ADR 0680) |
+| H-2 🔐 | Import and export | Bitwarden JSON import (plain and password-protected) in `pr-import`, mapping every item type and reporting what was not taken over; encrypted full export from PassReach and re-import; CLI `passreach import` and `passreach export` | no import or export | done, critique pending: Bitwarden JSON, CSV and KeePass XML import; encrypted export and re-import (PRX1); Bitwarden export. A second import of the same file adds nothing |
+| H-3 | Server backup and operations | `passreachd backup` and `restore` (consistent, encrypted SQLite snapshot), a backup schedule, a systemd unit, running behind `tailscale serve`; a test that a backup can be restored | no server backup or restore yet | done in part: encrypted backup and restore, nightly schedule, Docker and systemd installers, `passreach-admin doctor`. Open: clients refuse a server that was restored to an older state; backups over 64 MiB |
+| H-4 🔐 | Extension security | Security critique and fixes of filling (origin, frames, redirects); client check of the server's response signatures; Argon2id in a separate, discarded instance (ADR 0304/0544); Account Secret Key in the keychain; server key stored wrapped | fill not yet critiqued; no response signature check; Argon2id in the core instance; Account Secret Key as a file; server key unencrypted | done, critique pending: response signatures checked, foreign and http form targets refused, isolated Argon2id, wrapped server seed, macOS keychain. Open: Account Secret Key on Linux and in the extension |
+| H-5 | CLI session | A short-lived session, so that `passreachd` runs with its default rate limits | one-shot commands logged in every time and needed `--no-rate-limits` | done, critique pending: `passreach unlock` / `lock` serves reads and simple changes with default rate limits. Open: unix only |
+| H-6 | Format stability | Checkpoint G0 (freeze specification and contracts) and a migration rule: every later format change ships with a tested migration | the specification is a draft; formats may change without migration | done in part: tested SQLite migrations, G0 freeze list and guard. Open: G0 itself (the freeze) |
 
-Not in this list and still open: the mobile app (wave B), pairing through the
-mailbox, and attachments on the server.
+Pairing through the mailbox and attachments on the server, which this list left
+out, are built too (alpha). The mobile app (wave B) is not started.
 
 ## How a package is built
 
@@ -183,64 +185,64 @@ required, 🎨 = design critique required.
 | C-03 🔐 | `pr-account` | Password envelope, Account Secret Key, key envelope, account chain with device signatures, devices, emergency kit | alpha |
 | C-04 🔐 | `pr-vault` | Item model and templates, records, commits, `state_root`, merge | alpha |
 | C-05 | `pr-store` | `Store` trait with SQLite (native) and IndexedDB (WASM), kill tests | alpha |
-| C-06 | `pr-sync` | HTTP transport, server signature check, pull/push, outbox, snapshot, failover, events | alpha (partial: account creation, logins, chain, commit pull and push; no response-signature check, snapshots, blobs, events, back-off, failover or TLS) |
-| C-07 🔐 | `pr-client` (real) | Real client behind the F-04 contract: state machine, setup, pairing, kit login, unlock, search | alpha (partial: `RealClient`; many API areas still answer `Unsupported`) |
-| S-01 | Server scaffold | `passreachd`: configuration, sockets, logs without secrets, server identity, response signatures | alpha (partial: server identity and real response signatures; no config file, Unix socket or TLS) |
-| S-02 | Server storage | Schema and migrations, `Storage` trait, content-addressed blob store | alpha (partial: state stored as one snapshot in SQLite; no migrations, blobs not persisted) |
-| S-03 | Invitations, pairing mailbox, bootstrap | One-time invitations, pairing endpoints, account bootstrap | alpha (partial: invitations and bootstrap; pairing not persisted) |
-| S-04 🔐 | Login and sessions | Challenge, device signature, emergency-kit login, logout, immediate revocation | alpha (partial: device and identity login signatures verified) |
-| S-05 🔐 | Account chain | Accept chain entries with full checks, envelope change, atomic rotation | alpha (partial: chains verified on every append) |
-| S-06 🔐 | Vault commits and account creation | Genesis and commit acceptance with all checks, snapshot, quotas | alpha (partial: commit signatures verified) |
-| S-07 | Events | Server-sent events | alpha (partial: endpoint from the mock; clients do not subscribe yet) |
-| S-08 🔐 | Protections | Rate limits, lockouts, size limits, audit events, security headers | alpha (partial: default rate limits stay on with `passreach unlock`) |
-| A-01 | `passreach-admin` basics | Local admin socket, `init`, `invite create`, `status`, `accounts` | planned (crate is a skeleton; `passreachd --new-invite` prints an invitation instead) |
-| A-02 | Backup | Encrypted backup, verify, restore with clients re-syncing | planned |
-| A-03 | `doctor` | Server health checks with remedies | planned |
-| L-01 | CLI basics | `setup`, `pair`, `unlock`, `lock`, `ls`, `search`, `get`, `add`, `edit`, `rm`, `sync`, `devices`, `status`, `doctor`; agent process; `--json` | alpha (partial: `init`, `login`, `unlock`, `lock`, `status`, `sync`, `ls`, `search`, `get`, `copy`, `add`, `edit`, `rm`, `generate`, `shell`; no `pair`, `devices`, `doctor`, agent or `--json`) |
+| C-06 | `pr-sync` | HTTP transport, server signature check, pull/push, outbox, snapshot, failover, events | alpha (HTTP transport with TLS, response-signature check, pull and push, outbox, live events, retry in the extension; open: re-sending commits to a restored server, failover) |
+| C-07 🔐 | `pr-client` (real) | Real client behind the F-04 contract: state machine, setup, pairing, kit login, unlock, search | alpha (setup, pairing, kit login, unlock, offline, search, rotation, recovery; open: listing and resolving conflicts, lasting settings, PIN and passkey unlock) |
+| S-01 | Server scaffold | `passreachd`: configuration, sockets, logs without secrets, server identity, response signatures | alpha (server identity, response signatures, request log without identifiers, graceful shutdown; no config file or Unix socket; TLS see O-04) |
+| S-02 | Server storage | Schema and migrations, `Storage` trait, content-addressed blob store | alpha (SQLite with tested migrations, attachments stored with a quota) |
+| S-03 | Invitations, pairing mailbox, bootstrap | One-time invitations, pairing endpoints, account bootstrap | alpha (invitations, pairing mailbox and bootstrap) |
+| S-04 🔐 | Login and sessions | Challenge, device signature, emergency-kit login, logout, immediate revocation | alpha (device, identity and emergency-kit login, revocation) |
+| S-05 🔐 | Account chain | Accept chain entries with full checks, envelope change, atomic rotation | alpha (chains verified on every append, rotation in one step) |
+| S-06 🔐 | Vault commits and account creation | Genesis and commit acceptance with all checks, snapshot, quotas | alpha (commit signatures verified, quota) |
+| S-07 | Events | Server-sent events | alpha (event stream; extension and `sync --watch` follow it) |
+| S-08 🔐 | Protections | Rate limits, lockouts, size limits, audit events, security headers | alpha (rate limits and lock-outs on by default, security headers) |
+| A-01 | `passreach-admin` basics | Local admin socket, `init`, `invite create`, `status`, `accounts` | alpha (`invite`, `accounts`, `server info`; works on the data directory, no admin socket) |
+| A-02 | Backup | Encrypted backup, verify, restore with clients re-syncing | alpha (encrypted backup and restore; open: clients re-syncing after a restore, backups over 64 MiB) |
+| A-03 | `doctor` | Server health checks with remedies | alpha (`passreach-admin doctor`) |
+| L-01 | CLI basics | `setup`, `pair`, `unlock`, `lock`, `ls`, `search`, `get`, `add`, `edit`, `rm`, `sync`, `devices`, `status`, `doctor`; agent process; `--json` | alpha (all listed commands, agent and `--json`) |
 | T-01 🔐 | Attack server | `tools/evil-server` with named attacks against client and server | planned (crate is a skeleton) |
-| T-02 | End to end and soak | G1 scenarios as scripts, 24-hour soak | planned (an alpha smoke script exists) |
+| T-02 | End to end and soak | G1 scenarios as scripts, 24-hour soak | planned (`just soak` is a placeholder) |
 | E-00 🎨 | Extension shell on `FakeClient` | Manifests for Chromium and Firefox, Vite build, message channel with sender checks, every view with demo data | alpha |
 
 ### Phase 2A — Extension and complete CLI
 
 | ID | Package | What it delivers | State |
 |---|---|---|---|
-| C-08 🔐 | `pr-match` | URL matching with the Public Suffix List, form rules as data | planned (crate is a skeleton; the alpha matches by exact host) |
-| C-09 | `pr-import` | Importers (Bitwarden, KeePass, browser CSV, 1Password, LastPass, CXF) and exporters | planned |
-| C-10 | `pr-gen`, `pr-totp`, health report | Generators, TOTP/HOTP/Steam, strength estimate, weak/reused/old report | planned (crates are skeletons; the alpha has a basic password generator in the client) |
-| C-11 🔐 | Passkey authenticator | WebAuthn create and get in the core | planned |
-| C-12 | Attachments | Chunked encryption, resumable upload and download | planned |
-| C-13 | Search | Index over all text fields, typo tolerance, ranking | planned (the alpha has a simple search) |
-| E-01 🔐 | Background with the real core | Key holding per F-03g, locking, message router with sender checks, KDF in a separate worker | alpha (partial: real core, in-memory key holding with idle lock; Argon2id runs in the core instance) |
-| E-02 🎨 | Setup and server | Onboarding, invitation link, fingerprint, permissions, Comfort/Strict mode, pairing, emergency kit page | alpha (partial: sign-in with server address, kit link and master password) |
-| E-03 🎨 | Complete popup | Match levels, sigil, quick view, commands, shortcuts, TOTP | alpha (partial: matches for the page and all items; Enter fills) |
-| E-04 🎨 | Complete vault view | List, detail, editing, tags, trash, history, conflicts, devices, settings | alpha (partial: items are listed) |
-| E-05 🔐 | Detect and fill | Content script, field classification, fill on command for one frame, field mark | alpha (partial: login forms in the top frame; no iframes, Shadow DOM or field mark) |
-| E-06 | Save and update | Save prompt via badge, update on match | planned |
-| E-07 🎨 | Generator flows | Generator in popup and editor, "generate and save" | planned |
+| C-08 🔐 | `pr-match` | URL matching with the Public Suffix List, form rules as data | alpha (Public Suffix List, all match modes, equivalent domains; open: user's own domain groups) |
+| C-09 | `pr-import` | Importers (Bitwarden, KeePass, browser CSV, 1Password, LastPass, CXF) and exporters | alpha (partial: Bitwarden JSON, CSV, KeePass XML; export PRX1 and Bitwarden; no 1Password, LastPass or CXF importer) |
+| C-10 | `pr-gen`, `pr-totp`, health report | Generators, TOTP/HOTP/Steam, strength estimate, weak/reused/old report | alpha (generators, TOTP/HOTP/Steam, health report) |
+| C-11 🔐 | Passkey authenticator | WebAuthn create and get in the core | alpha (ES256 and Ed25519) |
+| C-12 | Attachments | Chunked encryption, resumable upload and download | alpha (CLI up to 100 MiB, extension up to 40 MiB) |
+| C-13 | Search | Index over all text fields, typo tolerance, ranking | alpha (typo tolerance, ranking, filters) |
+| E-01 🔐 | Background with the real core | Key holding per F-03g, locking, message router with sender checks, KDF in a separate worker | alpha (real core, idle and screen lock, isolated Argon2id in both browsers) |
+| E-02 🎨 | Setup and server | Onboarding, invitation link, fingerprint, permissions, Comfort/Strict mode, pairing, emergency kit page | alpha (invitation, fingerprint, sign-in, pairing, kit print and save, Comfort/Strict; PIN, passkey and import buttons of the last step are placeholders) |
+| E-03 🎨 | Complete popup | Match levels, sigil, quick view, commands, shortcuts, TOTP | alpha |
+| E-04 🎨 | Complete vault view | List, detail, editing, tags, trash, history, conflicts, devices, settings | alpha (open: showing and resolving conflicts, lasting settings) |
+| E-05 🔐 | Detect and fill | Content script, field classification, fill on command for one frame, field mark | alpha (frames of the same origin, Shadow DOM, confirmation for frames of other sites, one-time codes, multi-step logins; no cards or identities) |
+| E-06 | Save and update | Save prompt via badge, update on match | alpha (toolbar badge only) |
+| E-07 🎨 | Generator flows | Generator in popup and editor, "generate and save" | alpha |
 | E-08 🔐 | PIN and passkey unlock | In-memory PIN slot, re-confirmation per item | planned (depends on [owner decisions](#open-owner-decisions)) |
-| E-09 🔐 | Passkeys in the browser | Page bridge without secrets, rpId checks, confirmation in the popup | planned |
-| E-10 | Import, export, reports | UI for C-09/C-10, opt-in breach check | planned |
-| E-11 | Firefox polish | Sidebar, permissions, AMO lint | planned |
-| E-12 🔐 | Release chain | Reproducible zip, source package for Mozilla, offline CRX key | planned |
-| T-04 | Extension tests | Playwright in Chromium and Firefox against T-03 and a local server, UX measurements | planned (alpha end-to-end smoke tests exist) |
-| L-02 | Complete CLI | `import`, `export`, `totp`, `gen`, `history`, `restore`, `health`, `attach`, `run --env`, `emergency-kit` | planned |
+| E-09 🔐 | Passkeys in the browser | Page bridge without secrets, rpId checks, confirmation in the popup | alpha (no conditional mediation) |
+| E-10 | Import, export, reports | UI for C-09/C-10, opt-in breach check | alpha (partial: Bitwarden, CSV and PRX1 import, encrypted export, health report; no breach check) |
+| E-11 | Firefox polish | Sidebar, permissions, AMO lint | alpha (sidebar, lock icon; lint runs in CI; not submitted to AMO) |
+| E-12 🔐 | Release chain | Reproducible zip, source package for Mozilla, offline CRX key | alpha (reproducible zips and Mozilla source package; nothing signed or published) |
+| T-04 | Extension tests | Playwright in Chromium and Firefox against T-03 and a local server, UX measurements | alpha (Playwright in Chromium and Firefox in CI; the run against a real server is manual) |
+| L-02 | Complete CLI | `import`, `export`, `totp`, `gen`, `history`, `restore`, `health`, `attach`, `run --env`, `emergency-kit` | alpha |
 
 ### Phase 3 — Operations and hardening (in parallel from G1)
 
 | ID | Package | What it delivers | State |
 |---|---|---|---|
-| O-01 | Install package A | systemd unit with sandbox, `tailscale serve` script and guide, tailnet access rules | planned |
-| O-02 | Container image | Distroless, non-root, Tailscale example | planned |
+| O-01 | Install package A | systemd unit with sandbox, `tailscale serve` script and guide, tailnet access rules | alpha (`deploy/install.sh`, systemd units, `deploy/tailscale/`; the installer was not run as root on a real host) |
+| O-02 | Container image | Distroless, non-root, Tailscale example | alpha (`deploy/docker/install.sh` with its own Tailscale node; used in the first test round; no published image) |
 | O-03 | Two nodes | Litestream template, read-only standby, promote/demote | planned |
 | O-04 | Without Tailscale | Own TLS in `passreachd` (optional ACME DNS-01), trust anchors and pins in the CLI | planned |
 | O-05 | Monitoring | Metrics, alerts via ntfy | planned |
 | O-06 | Restore test | Monthly automatic restore test with report | planned |
 | A-04 🎨 | Admin TUI | `passreach-admin tui` | planned |
-| R-01 🔐 | Recovery code | Second envelope, chain entry, revocation | planned |
-| R-02 🔐 | Revocation with key rotation | Resumable rotation flow with grants for remaining devices, wizard | planned |
-| L-03 | SSH agent | SSH keys from the vault in the CLI agent | planned |
-| SEC-01 🔐 | Fuzzing | All parsers and server endpoints, 24 hours without finding | planned (per-crate fuzz targets exist for `pr-format`, `pr-crypto`, `pr-vault`, `pr-account`) |
+| R-01 🔐 | Recovery code | Second envelope, chain entry, revocation | alpha |
+| R-02 🔐 | Revocation with key rotation | Resumable rotation flow with grants for remaining devices, wizard | alpha |
+| L-03 | SSH agent | SSH keys from the vault in the CLI agent | planned (`passreach ssh-add` hands keys to a running ssh-agent) |
+| SEC-01 🔐 | Fuzzing | All parsers and server endpoints, 24 hours without finding | planned (short fuzz runs of `pr-format`, `pr-crypto`, `pr-vault`, `pr-account` are part of `just ci`; import parsers and server endpoints are not fuzzed) |
 | SEC-02 🔐 | Memory residue tests | No key residue after locking (native and extension) | planned |
 | SEC-03 🔐 | Timing tests in CI | Constant-time checks of the crypto wrapper | planned (local timing tests exist, see C-01) |
 | SEC-04 | Reproducible builds | Server, CLI, WASM, extension byte-identical across two builds | planned |
@@ -283,75 +285,75 @@ an estimate, not a promise; the external audit sets the date for 1.0.
 
 The goal of PassReach is a product that is at least as good as Bitwarden in daily
 use. `docs/07` §1 makes that measurable as a parity matrix. Below, **Target** is the
-phase in which a feature is planned, **Alpha** says whether 0.1.0-alpha.1 already
+phase in which a feature is planned, **Alpha** says whether 0.2.0-alpha.1 already
 has it:
 
 - Target: **A** = wave A (needed for G2A) · **B** = wave B (Android) ·
   **Sharing** = phase 4 · **after 1.0** · **different** = solved another way
   (equivalent or better) · **not planned** = deliberately left out
-- Alpha: ✅ = in the alpha (test data only) · **partial** = a basic form is there ·
+- Alpha: ✅ = in the alpha (not critiqued yet) · **partial** = a basic form is there ·
   **planned** = not yet
 
 ### Vault and items
 
 | Feature | Target | Alpha | Notes |
 |---|---|---|---|
-| Logins, cards, identities, secure notes, SSH keys (plus Wi-Fi, licence, bank account, ID document, API access) | A | partial | Templates exist in `pr-vault`; the CLI creates logins only |
-| Custom fields (text, hidden, yes/no, linked; plus sections, date, IBAN, PIN) | A | planned | |
-| Several URIs per item with match rule | A | partial | `add --url` can be repeated; matching is exact host only |
-| Equivalent domains | A | planned | |
-| Folders | different | partial | Tags with `/` hierarchy instead of folders; `--tag` in the CLI |
-| Favourites, trash (30 days), archive | A | partial | CLI flags exist (`--favorite`, `rm`, `ls --trash/--archive`) |
-| Password history | A | planned | |
-| Item history with restore (Bitwarden has none) | A | planned | |
-| Clone item | A | planned | |
-| Attachments (up to 100 MiB) | A | planned | |
-| Re-prompt per item | A | planned | |
-| Store and show TOTP | A | planned | |
-| Open address and sign in | A | planned | |
-| Store and use passkeys | A | planned | |
-| Search (full text, several terms, tag filter, typo tolerance) | A | partial | Simple search (`passreach search`) |
-| Sort and filter | A | partial | |
+| Logins, cards, identities, secure notes, SSH keys (plus Wi-Fi, licence, bank account, ID document, API access) | A | ✅ | Eleven types in the CLI and the extension |
+| Custom fields (text, hidden, yes/no, linked; plus sections, date, IBAN, PIN) | A | partial | Text, hidden, address, e-mail and one-time code fields; linked fields are imported and shown |
+| Several URIs per item with match rule | A | ✅ | Host, domain, exact, prefix, pattern, never |
+| Equivalent domains | A | partial | Built-in list, shown as related sites; the user's own groups are not used yet |
+| Folders | different | ✅ | Tags with `/` hierarchy instead of folders |
+| Favourites, trash (30 days), archive | A | ✅ | |
+| Password history | A | ✅ | |
+| Item history with restore (Bitwarden has none) | A | ✅ | The last 10 revisions |
+| Clone item | A | ✅ | |
+| Attachments (up to 100 MiB) | A | ✅ | CLI up to 100 MiB, extension up to 40 MiB; a server backup holds 64 MiB in total |
+| Re-prompt per item | A | ✅ | |
+| Store and show TOTP | A | ✅ | Also HOTP and Steam codes |
+| Open address and sign in | A | partial | Open the address; filling is a separate step |
+| Store and use passkeys | A | ✅ | Off until the user allows access to all sites |
+| Search (full text, several terms, tag filter, typo tolerance) | A | ✅ | |
+| Sort and filter | A | ✅ | |
 | Several accounts at once | after 1.0 | – | Storage is prepared |
 
 ### Browser extension
 
 | Feature | Target | Alpha | Notes |
 |---|---|---|---|
-| Popup with matches for the current page | A | ✅ | Tested in Chromium |
-| Fill by click, shortcut, context menu | A | partial | Shortcut and popup; no context menu yet |
+| Popup with matches for the current page | A | ✅ | Tested in Chromium and Firefox |
+| Fill by click, shortcut, context menu | A | ✅ | |
 | Inline menu in the input field | different | planned | A **field mark** in the field opens the trusted popup; no clickjacking target |
 | Autofill on page load | not planned | – | Main source of published attacks |
-| Offer to save and update | A | planned | |
+| Offer to save and update | A | ✅ | Toolbar badge only, never opens by itself |
 | Fill cards and identities | A | planned | |
-| TOTP after filling | A | planned | |
-| Password, passphrase and username generator with history | A | partial | Basic password generator; alias services after 1.0 |
-| Vault in its own window or tab | A | partial | Vault view lists items |
+| TOTP after filling | A | ✅ | Fills on code pages, or copy the code |
+| Password, passphrase and username generator with history | A | ✅ | Alias services after 1.0 |
+| Vault in its own window or tab | A | ✅ | Tab, side panel, Firefox sidebar |
 | Unlock with PIN | A | planned | Depends on [owner decisions](#open-owner-decisions) |
 | Unlock with biometrics | different | on hold | Via passkey PRF; F-03i on hold |
-| Vault timeout and timeout action | A | partial | Idle lock |
-| Clear clipboard automatically | A | partial | CLI `copy` clears after 30 s |
-| Import and export (Bitwarden, KeePass, browser CSV, 1Password, LastPass, CXF) | A | planned | Export to Bitwarden is part of wave A so a phone can keep using Bitwarden until wave B |
-| Reports (weak, reused, old, compromised, without code or passkey) | A | planned | Breach check only after explicit opt-in |
-| Phishing protection | different | partial | Strict host matching; on any mismatch both host names are shown and filling needs a confirmation |
-| Firefox, Chrome, Edge, Brave, Vivaldi, Opera | A | partial | Chromium tested; Firefox not re-tested with the real client; Safari and Firefox for Android after 1.0 |
+| Vault timeout and timeout action | A | partial | Works; a changed time is lost at a browser restart |
+| Clear clipboard automatically | A | ✅ | 30 s by default; a changed time is lost at a browser restart |
+| Import and export (Bitwarden, KeePass, browser CSV, 1Password, LastPass, CXF) | A | partial | Bitwarden, KeePass XML, browser CSV; export to Bitwarden (CLI) lets a phone keep using Bitwarden until wave B |
+| Reports (weak, reused, old, compromised, without code or passkey) | A | partial | No check for compromised passwords; it would come only after explicit opt-in |
+| Phishing protection | different | ✅ | On any mismatch both host names are shown and filling needs a confirmation |
+| Firefox, Chrome, Edge, Brave, Vivaldi, Opera | A | partial | Chromium and Firefox tested; Edge, Brave, Vivaldi and Opera not; Safari and Firefox for Android after 1.0 |
 
 ### Server, account, administration
 
 | Feature | Target | Alpha | Notes |
 |---|---|---|---|
-| Self-hosting | A | partial | One binary (`passreachd`), loopback HTTP only |
+| Self-hosting | A | ✅ | One binary (`passreachd`) behind `tailscale serve`; installers for Docker and systemd |
 | Web vault | different | – | Full-tab vault in the extension and the CLI; no client served by the server |
-| Admin portal | different | planned | `passreach-admin` CLI and TUI, local only |
+| Admin portal | different | partial | `passreach-admin` CLI; the TUI is planned |
 | Two-factor login | different | ✅ | Device key + Account Secret Key + password; no server-readable 2FA secrets |
-| Log in with device | different | planned | Pairing is the default way; the alpha joins devices with the emergency kit instead |
-| Live sync | A | planned | Server-sent events, no cloud relay |
-| Read offline | A | planned | Vault data is not stored locally in the alpha |
-| Write offline (Bitwarden has none) | A | planned | |
-| Device list and signing out other devices | A | partial | Device list in the client; revocation with key rotation planned |
-| Security log for the user | A | planned | |
-| Account recovery | A | partial | Emergency kit works; recovery code planned (R-01) |
-| Key rotation | A | planned | Guided wizard (R-02) |
+| Log in with device | different | ✅ | Pairing with a safety number; no QR code yet |
+| Live sync | A | ✅ | Server-sent events, no cloud relay |
+| Read offline | A | ✅ | |
+| Write offline (Bitwarden has none) | A | ✅ | Conflicts are kept but cannot be shown or resolved yet |
+| Device list and signing out other devices | A | ✅ | With key rotation if the device may have been unlocked |
+| Security log for the user | A | ✅ | |
+| Account recovery | A | ✅ | Emergency kit and recovery code |
+| Key rotation | A | ✅ | |
 | Organizations, collections | Sharing | planned | Shared vaults with roles; no enterprise features |
 | Emergency access | after 1.0 | – | |
 | Send (share by link) | after 1.0 | – | |
@@ -361,7 +363,7 @@ has it:
 
 | Client | Target | Alpha |
 |---|---|---|
-| CLI (full, plus `run --env` and SSH agent) | A | partial |
+| CLI (full, plus `run --env` and SSH agent) | A | ✅ (no own SSH agent) |
 | Android | B | planned |
 | Desktop app (Tauri) | after 1.0 | – |
 | iOS | after 1.0 | – |
@@ -375,56 +377,31 @@ problems. The UX bar with measurable targets is `docs/07` §3.
 
 ## Known alpha gaps
 
-From [`docs/STATUS.md`](docs/STATUS.md) "Alpha sprint" and
-[`docs/START.md`](docs/START.md). All of these must be fixed before real data:
+Checked against the code on 2026-12-22. To be fixed before PassReach is
+recommended for real data:
 
-- **Vault replicas are only partly persisted.** The CLI keeps verified commit
-  pages in `client.sqlite3` (H-1 step 1), but there is no outbox and unlocking
-  still needs the server. The extension forgets the account on restart or reload;
-  edits not synced when a process ends are lost (the CLI syncs after `add`, `edit`,
-  `rm` and `import`).
-- **CLI writes still sign in per command.** `passreach unlock` starts a session
-  agent (unix only) so read commands need no new sign-in and `passreachd` runs
-  with its default rate limits; do not use `--no-rate-limits`.
-- **Extension KDF isolation** (ADR 0696): done in Chromium (fresh, discarded
-  KDF instance per derivation); Firefox's dedicated-worker path still unverified.
-- **The Account Secret Key is in the macOS keychain** only on macOS; elsewhere it is
-  a 0600 file. The keychain entry is bound to the data-directory path: moving or
-  restoring the directory loses the key, so keep the Emergency Kit.
-- **The server key is wrapped only with `--seed-key`** (a key file or systemd
-  credential); without it the seed stays in the server's SQLite file, protected by
-  file mode 0600 only.
-- **Pairing and blobs are not persisted** on the server.
-- **Firefox was not re-tested** with the real client.
-- HTTP on loopback only, no TLS.
-- Not available: PIN and passkey unlock, device pairing, TOTP, attachments,
-  sharing, export (import: Bitwarden JSON only), key rotation, saving new logins from a page, filling
-  in iframes and Shadow DOM.
-- On the real client a fill "match" counts only for an `https` page on the default
-  port whose host equals the item's host exactly; everything else asks for a
-  confirmation.
-- The binaries and the extension still report version `0.0.0`.
-
-Each of these is **planned** for the work after the alpha trial; most of them are
-covered by the [current priority list](#current-priority-from-2026-12-14) H-1 to
-H-6. Work on them is paused while the owner tries the alpha.
+- **Account Secret Key at rest:** a 0600 file on Linux and plain text in the
+  browser profile; only the CLI on macOS uses the keychain.
+- **The server key is wrapped only with `--seed-key`;** both installers set it.
+- `passreachd` has no TLS of its own (O-04); `tailscale serve` provides it.
+- Not available: PIN and passkey unlock, a QR code for pairing, sharing, filling
+  cards and identities, moving an account to another server address.
+- The pairing dialogs of the extension have no browser test yet.
+- **The never-save list and own equivalent domains** last only until the browser
+  restarts: they name web sites and need an encrypted store.
 
 ## Deferred tests and reviews
 
-The alpha sprint deferred, by owner decision of 2026-12-14:
+Deferred by owner decision of 2026-12-14 and still open:
 
-- the full `just ci` on `main` (no full CI run, fuzzing or coverage for the sprint
-  code);
-- the critique and security critique of every package merged in the sprint (C-03,
-  C-04, C-05, E-00, the SCR-08 follow-ups of F-04, F-05 and C-02, and the six
-  sprint packages: server, `pr-account` completion, sync and `RealClient`, CLI,
-  extension on the real core, basic fill);
+- the critique and security critique of every package marked **alpha** above;
 - the phase critique at G0;
 - the attack server T-01;
 - the soak run (T-02);
-- fuzzing runs;
-- the x86_64 bring-up (two checks are known to fail on x86_64: the SIMD gate and a
-  lint in the timing-test helper).
+- long fuzzing runs, and fuzzing of the import parsers and server endpoints.
+
+Done since then: the full `just ci` with coverage and short fuzzing, on macOS and
+on x86_64 Linux (2026-12-15).
 
 ## Open owner decisions
 

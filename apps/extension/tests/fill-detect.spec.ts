@@ -16,6 +16,19 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import ts from "typescript";
 
+/**
+ * The background's rule for a form's target (sameSite() in fill.ts, which
+ * needs the client's Public Suffix List): https, and the same registrable
+ * domain, which below `.test` is the last two labels.
+ */
+function sameTestSite(own: string, target: string): boolean {
+  const site = (u: string) => {
+    const { protocol, hostname } = new URL(u);
+    return protocol === "https:" && hostname.endsWith(".test") ? hostname.split(".").slice(-2).join(".") : undefined;
+  };
+  return site(own) !== undefined && site(own) === site(target);
+}
+
 const here = dirname(fileURLToPath(import.meta.url));
 const sites = resolve(here, "../../../tests/sites/hosts");
 const source = readFileSync(resolve(here, "../src/fill/detect.ts"), "utf8");
@@ -61,9 +74,15 @@ for (const c of all) {
     await page.route(c.url, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html }));
     await page.goto(c.url);
     await page.addScriptTag({ content: bundle });
-    await page.evaluate(() => {
-      (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string) => unknown } }).__prFill.fillDocument(document, "U-sentinel", "P-sentinel");
-    });
+    const run = (targets: string[]) =>
+      page.evaluate((t) => (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string, o: { targets: string[] }) => { blocked?: string[] } } }).__prFill.fillDocument(document, "U-sentinel", "P-sentinel", { targets: t }), targets);
+    // A form that posts to another host of the page's own site is filled in
+    // a second pass, once the background's rule allows it (ADR 0716).
+    const { blocked } = await run([]);
+    if (blocked !== undefined) {
+      expect(blocked.filter((t) => !sameTestSite(c.url, t)), "targets on another site").toEqual([]);
+      await run(blocked);
+    }
     for (const f of c.fields) {
       const value = await page.locator(f.css).first().inputValue().catch(() => "");
       const want = c.values[f.id];
@@ -246,7 +265,7 @@ for (const c of otp) {
   test(`fills the one-time code on ${c.id}`, async ({ page }) => {
     await page.goto(pathToFileURL(c.file).href);
     await page.addScriptTag({ content: bundle });
-    const ok = await page.evaluate(() => (window as unknown as { __prFill: { fillOtp: (d: Document, code: string) => boolean } }).__prFill.fillOtp(document, "492039"));
+    const ok = await page.evaluate(() => (window as unknown as { __prFill: { fillOtp: (d: Document, code: string) => { filled: boolean } } }).__prFill.fillOtp(document, "492039").filled);
     expect(ok).toBe(true);
     const digits = c.fields.filter((f) => f.classification === "totp-digit");
     if (digits.length > 0) {

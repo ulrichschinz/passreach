@@ -37,7 +37,6 @@ pr-crypto = { path = "../pr-crypto" }
 pr-import = { path = "../pr-import" }
 # URL matching, Public Suffix List, form field rules (C-08).
 pr-match = { path = "../pr-match" }
-zeroize.workspace = true
 pr-store = { path = "../pr-store", optional = true }
 
 [lints]

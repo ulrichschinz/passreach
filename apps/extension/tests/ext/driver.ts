@@ -8,7 +8,7 @@
 // through Marionette with the add-on installed temporarily. A driver has
 // one tab, which it navigates between the extension's pages.
 
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -39,6 +39,8 @@ export interface ExtDriver {
   readonly base: string;
   /** Chromium only: the Playwright page, for tools that need one (axe). */
   readonly page?: Page;
+  /** Firefox only: the connection, for tests that need more than one tab. */
+  readonly marionette?: Marionette;
   /** Loads an extension page (path with query and hash) in the driver's tab. */
   open(path: string, size?: Size): Promise<void>;
   /** Runs `fn(arg)` in the page and returns its (JSON) result. */
@@ -49,6 +51,8 @@ export interface ExtDriver {
   screenshot(file: string, element?: string): Promise<void>;
   /** Stops the background as the browser does when it is idle (Chromium) or as about:debugging does (Firefox). */
   stopBackground(): Promise<void>;
+  /** Ends every process of this browser at once (SIGKILL), like a crash. */
+  kill(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -63,6 +67,8 @@ export interface LaunchOptions {
    * keeps its storage and UUID across that (prefs below).
    */
   profile?: string;
+  /** Host names that resolve to 127.0.0.1 in this browser, whose certificates it accepts (sites.ts). */
+  sites?: readonly string[];
 }
 
 /** Sends one request from the current page, as the page itself would. */
@@ -134,6 +140,34 @@ export async function launch(name: BrowserName, o: LaunchOptions): Promise<ExtDr
   return name === "chromium" ? launchChromium(o) : launchFirefox(o);
 }
 
+/** SIGKILL for every process whose command line names `profile` (given or resolved: TMPDIR may be relative), and their descendants. */
+async function killTree(profile: string): Promise<void> {
+  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 1 << 26 })
+    .split("\n")
+    .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+    .filter((m) => m !== null)
+    .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), command: m[3] ?? "" }));
+  const tree = new Set(rows.filter((r) => [profile, resolve(profile)].some((p) => r.command.includes(p))).map((r) => r.pid));
+  if (tree.size === 0) throw new Error(`no browser process names ${profile}`);
+  for (let before = -1; before !== tree.size; ) {
+    before = tree.size;
+    for (const r of rows) if (tree.has(r.ppid)) tree.add(r.pid);
+  }
+  const signal = (pid: number, s: "SIGKILL" | 0) => {
+    try {
+      return process.kill(pid, s);
+    } catch {
+      return false; // already gone
+    }
+  };
+  for (const pid of tree) signal(pid, "SIGKILL");
+  const until = Date.now() + 5000;
+  while ([...tree].some((pid) => signal(pid, 0))) {
+    if (Date.now() > until) throw new Error("the browser survived SIGKILL");
+    await new Promise((ok) => setTimeout(ok, 25));
+  }
+}
+
 // --- Chromium --------------------------------------------------------------------
 
 async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
@@ -146,7 +180,7 @@ async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
     locale: o.locale,
     colorScheme: o.scheme,
     viewport: { width: 1280, height: 800 },
-    args: [`--disable-extensions-except=${CHROMIUM_BUILD}`, `--load-extension=${CHROMIUM_BUILD}`, `--lang=${o.locale}`],
+    args: [`--disable-extensions-except=${CHROMIUM_BUILD}`, `--load-extension=${CHROMIUM_BUILD}`, `--lang=${o.locale}`, ...(o.sites === undefined ? [] : [`--host-resolver-rules=${o.sites.map((h) => `MAP ${h} 127.0.0.1`).join(", ")}`, "--ignore-certificate-errors"])],
     // On Linux Chromium asks the desktop's org.freedesktop.ScreenSaver on the
     // session bus whether the screen is locked; on a machine whose desktop is
     // locked (the build machine) chrome.idle says "locked" and the extension
@@ -207,6 +241,10 @@ async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
       await cdp.send("ServiceWorker.disable");
       await cdp.detach();
     },
+    async kill() {
+      await killTree(profile);
+      await context.close().catch(() => undefined);
+    },
     async close() {
       await context.close();
       if (!keep) rmSync(profile, { recursive: true, force: true });
@@ -229,6 +267,8 @@ const KEYS: Record<string, string> = {
 function firefoxPrefs(o: LaunchOptions): Record<string, string | number | boolean> {
   return {
     "marionette.port": o.port,
+    // The demo site of the passkey tests is served on this machine.
+    "network.dns.localDomains": "passkey.test",
     "extensions.webextensions.uuids": JSON.stringify({ [GECKO_ID]: FIREFOX_UUID }),
     "intl.accept_languages": o.locale === "de-DE" ? "de-DE, de" : "en-US, en",
     // 0: dark, 1: light, for pages and extension pages alike.
@@ -238,12 +278,16 @@ function firefoxPrefs(o: LaunchOptions): Record<string, string | number | boolea
     "devtools.debugger.prompt-connection": false,
     "devtools.chrome.enabled": true,
     "browser.shell.checkDefaultBrowser": false,
+    // After kill(): no safe mode question, no restored tabs.
+    "toolkit.startup.max_resumed_crashes": -1,
+    "browser.sessionstore.resume_from_crash": false,
     "browser.startup.homepage_override.mstone": "ignore",
     "browser.aboutwelcome.enabled": false,
     "datareporting.policy.dataSubmissionEnabled": false,
     "toolkit.telemetry.reportingpolicy.firstRun": false,
     "app.update.enabled": false,
     "extensions.autoDisableScopes": 0,
+    ...(o.sites === undefined ? {} : { "network.dns.localDomains": o.sites.join(",") }),
     // A browser restart in the tests reinstalls the temporary add-on: keep
     // its storage.local and IndexedDB (same moz-extension UUID) as a
     // permanently installed add-on keeps them across a restart.
@@ -276,6 +320,7 @@ async function launchFirefox(o: LaunchOptions): Promise<ExtDriver> {
   let m: Marionette;
   try {
     m = await Marionette.connect(o.port, Date.now() + 30000);
+    if (o.sites !== undefined) await m.acceptTestCertificates();
     await m.command("Addon:Install", { path: FIREFOX_BUILD, temporary: true });
     // The extension opens its setup page on install (07 §4.1); that tab is
     // the way into the moz-extension origin, which Marionette may not navigate to directly.
@@ -301,6 +346,7 @@ async function launchFirefox(o: LaunchOptions): Promise<ExtDriver> {
   const driver: ExtDriver = {
     name: "firefox",
     base,
+    marionette: m,
     async open(path, size) {
       if (size !== undefined) {
         chrome ??= await driver.evaluate(() => ({ width: window.outerWidth - window.innerWidth, height: window.outerHeight - window.innerHeight }), null);
@@ -349,6 +395,11 @@ async function launchFirefox(o: LaunchOptions): Promise<ExtDriver> {
     },
     async stopBackground() {
       await terminateFirefoxBackground(rdpPort);
+    },
+    async kill() {
+      await killTree(profile);
+      await exited;
+      m.close();
     },
     async close() {
       m.close();

@@ -18,6 +18,13 @@ passkey-browser = Browser oder Gerät
 passkey-cancel = Abbrechen
 passkey-unlock = Entsperre, um deine Passkeys zu nutzen.
 passkey-gone = Diese Anfrage ist beendet. Du kannst das Fenster schließen.
+# Before a second passkey for the same account replaces the stored one.
+passkey-replace-title = Alten Passkey ersetzen?
+passkey-replace-body = Das Login „{ $login }“ hat auf dieser Website schon einen Passkey für { $account }. Wenn du ihn ersetzt, geht der alte Passkey verloren und meldet dich nicht mehr an.
+passkey-replace-keep = Um den alten Passkey zu behalten, speichere den neuen als neues Login oder brich ab.
+passkey-replace-new = Als neues Login speichern
+passkey-replace-confirm = Alten Passkey ersetzen
+passkey-replace-back = Zurück
 
 # Settings → Filling: the passkey offer on websites (E-09).
 settings-passkeys = Passkeys auf Websites

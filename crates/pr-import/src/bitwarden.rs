@@ -21,13 +21,12 @@ use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use hmac::{Hmac, Mac};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::{
-    FieldRole, Import, ImportError, ImportReport, ImportedField, ImportedItem, ImportedKind,
-};
+use crate::passreach::ExportItem;
+use crate::{ImportError, Records, bitwarden_items};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -45,7 +44,7 @@ const ARGON_P: (u32, u32) = (1, 16);
 ///
 /// # Errors
 /// See [`ImportError`]; no partial result is returned on error.
-pub fn import(json: &[u8], password: Option<&str>) -> Result<Import, ImportError> {
+pub fn import(json: &[u8], password: Option<&str>) -> Result<Records, ImportError> {
     let root: Value =
         serde_json::from_slice(json).map_err(|e| ImportError::Format(e.to_string()))?;
     let obj = root
@@ -56,7 +55,7 @@ pub fn import(json: &[u8], password: Option<&str>) -> Result<Import, ImportError
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if !encrypted {
-        return parse_plain(&root);
+        return bitwarden_items::parse(root);
     }
     if obj.get("passwordProtected").and_then(Value::as_bool) != Some(true) {
         return Err(ImportError::AccountKeyEncrypted);
@@ -70,7 +69,16 @@ pub fn import(json: &[u8], password: Option<&str>) -> Result<Import, ImportError
     let plain = decrypt_encstring(data, &keys)?;
     let inner: Value = serde_json::from_slice(&plain)
         .map_err(|e| ImportError::Format(format!("decrypted data: {e}")))?;
-    parse_plain(&inner)
+    bitwarden_items::parse(inner)
+}
+
+/// Whether `json` is an encrypted Bitwarden export, `None` if it is no
+/// Bitwarden export at all.
+#[must_use]
+pub fn is_encrypted(json: &[u8]) -> Option<bool> {
+    let root: Value = serde_json::from_slice(json).ok()?;
+    let encrypted = root.get("encrypted").and_then(Value::as_bool);
+    encrypted.or_else(|| root.get("items").map(|_| false))
 }
 
 fn str_field<'a>(obj: &'a serde_json::Map<String, Value>, k: &str) -> Result<&'a str, ImportError> {
@@ -314,236 +322,339 @@ pub fn uuid_v4() -> Result<String, ImportError> {
     ))
 }
 
-fn s(v: &Value, k: &str) -> Option<String> {
-    v.get(k)
-        .and_then(Value::as_str)
-        .filter(|x| !x.is_empty())
-        .map(str::to_owned)
-}
-
-fn push(fields: &mut Vec<ImportedField>, name: &str, value: Option<String>, secret: bool) {
-    let role = match name {
-        "username" => FieldRole::Username,
-        "password" => FieldRole::Password,
-        "totp" => FieldRole::Totp,
-        _ => FieldRole::Builtin,
-    };
-    push_role(fields, name, value, secret, role, None);
-}
-
-fn push_role(
-    fields: &mut Vec<ImportedField>,
-    name: &str,
-    value: Option<String>,
-    secret: bool,
-    role: FieldRole,
-    uri_match: Option<u64>,
-) {
-    if let Some(v) = value {
-        fields.push(ImportedField {
-            name: name.to_owned(),
-            value: Zeroizing::new(v),
-            secret,
-            role,
-            uri_match,
-        });
-    }
-}
-
-fn parse_plain(root: &Value) -> Result<Import, ImportError> {
-    let items = root
-        .get("items")
-        .and_then(Value::as_array)
-        .ok_or_else(|| ImportError::Format("missing `items`".into()))?;
-    let folders: std::collections::HashMap<String, String> = root
-        .get("folders")
-        .and_then(Value::as_array)
-        .map(|fs| {
-            fs.iter()
-                .filter_map(|f| Some((s(f, "id")?, s(f, "name")?)))
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut report = ImportReport::default();
-    if root
-        .get("collections")
-        .and_then(Value::as_array)
-        .is_some_and(|c| !c.is_empty())
-    {
-        report.skipped.push(
-            "organisation collections: not imported (items kept, collection membership dropped)"
-                .into(),
-        );
-    }
+/// The Bitwarden JSON of `items`, for the parallel use of Bitwarden apps,
+/// with a line for everything it cannot carry (titles and names, never a
+/// value). It is meant for [`seal_protected`] only, never for a file.
+///
+/// Logins, cards and notes keep their type; everything else becomes a
+/// secure note. Fields without a place of their own become custom fields.
+/// The first tag becomes the folder, further tags the last line of the
+/// notes. Items in the trash are left out, as in Bitwarden's own export.
+///
+/// # Errors
+/// [`ImportError::Format`] if randomness (for the ids) fails.
+pub fn export_json(items: &[ExportItem]) -> Result<(Zeroizing<String>, Vec<String>), ImportError> {
+    let mut left_out = Vec::new();
+    let mut folders: std::collections::BTreeMap<&str, String> = std::collections::BTreeMap::new();
     let mut out = Vec::with_capacity(items.len());
-    for (idx, it) in items.iter().enumerate() {
-        let title = s(it, "name").unwrap_or_else(|| format!("(untitled #{})", idx + 1));
-        let ty = it.get("type").and_then(Value::as_u64).unwrap_or(0);
-        let mut fields = Vec::new();
-        let kind = match ty {
-            1 => {
-                let l = it.get("login").cloned().unwrap_or(Value::Null);
-                push(&mut fields, "username", s(&l, "username"), false);
-                push(&mut fields, "password", s(&l, "password"), true);
-                push(&mut fields, "totp", s(&l, "totp"), true);
-                for u in l
-                    .get("uris")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                {
-                    let m = u.get("match").filter(|m| !m.is_null());
-                    let uri_match = match m.map(Value::as_u64) {
-                        None => None,
-                        Some(Some(n)) if n <= 5 => Some(n),
-                        Some(_) => {
-                            report.skipped.push(format!(
-                                "{title}: unknown URI match rule; set to never fill"
-                            ));
-                            Some(5)
-                        }
-                    };
-                    push_role(
-                        &mut fields,
-                        "uri",
-                        s(u, "uri"),
-                        false,
-                        FieldRole::Uri,
-                        uri_match,
-                    );
-                }
-                if l.get("fido2Credentials")
-                    .and_then(Value::as_array)
-                    .is_some_and(|c| !c.is_empty())
-                {
-                    report
-                        .skipped
-                        .push(format!("{title}: passkeys not imported"));
-                }
-                ImportedKind::Login
-            }
-            2 => ImportedKind::Note,
-            3 => {
-                let c = it.get("card").cloned().unwrap_or(Value::Null);
-                push(
-                    &mut fields,
-                    "card.cardholder",
-                    s(&c, "cardholderName"),
-                    false,
-                );
-                push(&mut fields, "card.brand", s(&c, "brand"), false);
-                push(&mut fields, "card.number", s(&c, "number"), true);
-                push(&mut fields, "card.exp_month", s(&c, "expMonth"), false);
-                push(&mut fields, "card.exp_year", s(&c, "expYear"), false);
-                push(&mut fields, "card.code", s(&c, "code"), true);
-                ImportedKind::Card
-            }
-            4 => {
-                let i = it.get("identity").cloned().unwrap_or(Value::Null);
-                for (src, secret) in [
-                    ("title", false),
-                    ("firstName", false),
-                    ("middleName", false),
-                    ("lastName", false),
-                    ("address1", false),
-                    ("address2", false),
-                    ("address3", false),
-                    ("city", false),
-                    ("state", false),
-                    ("postalCode", false),
-                    ("country", false),
-                    ("company", false),
-                    ("email", false),
-                    ("phone", false),
-                    ("ssn", true),
-                    ("username", false),
-                    ("passportNumber", true),
-                    ("licenseNumber", true),
-                ] {
-                    push(&mut fields, &format!("identity.{src}"), s(&i, src), secret);
-                }
-                ImportedKind::Identity
-            }
-            other => {
-                report.skipped.push(format!(
-                    "{title}: item type {other} not supported (e.g. SSH key); skipped"
-                ));
-                continue;
-            }
-        };
-        for f in it
-            .get("fields")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            let name = s(f, "name").unwrap_or_else(|| "field".into());
-            match f.get("type").and_then(Value::as_u64).unwrap_or(0) {
-                // text, boolean
-                0 | 2 => push_role(
-                    &mut fields,
-                    &name,
-                    s(f, "value"),
-                    false,
-                    FieldRole::Custom,
-                    None,
-                ),
-                // hidden
-                1 => push_role(
-                    &mut fields,
-                    &name,
-                    s(f, "value"),
-                    true,
-                    FieldRole::Custom,
-                    None,
-                ),
-                3 => report.skipped.push(format!(
-                    "{title}: linked custom field `{name}` not imported"
-                )),
-                n => report.skipped.push(format!(
-                    "{title}: custom field `{name}` of unknown type {n} not imported"
-                )),
-            }
+    for it in items {
+        if it.trashed_at.is_some() {
+            left_out.push(format!("{}: is in the trash; not exported", it.name));
+            continue;
         }
-        let mut tags = Vec::new();
-        if let Some(fid) = s(it, "folderId") {
-            match folders.get(&fid) {
-                Some(n) => tags.push(n.clone()),
-                None => report
-                    .skipped
-                    .push(format!("{title}: unknown folder id; no folder tag")),
-            }
-        }
-        if it
-            .get("passwordHistory")
-            .and_then(Value::as_array)
-            .is_some_and(|h| !h.is_empty())
-        {
-            report
-                .skipped
-                .push(format!("{title}: password history not imported"));
-        }
-        if it
-            .get("attachments")
-            .and_then(Value::as_array)
-            .is_some_and(|a| !a.is_empty())
-        {
-            report.skipped.push(format!(
-                "{title}: attachments are not part of a Bitwarden JSON export; not imported"
+        left_out.extend(it.left_out().map(|l| format!("{}: {l}", it.name)));
+        if !it.passkeys.is_empty() {
+            left_out.push(format!(
+                "{}: {} passkey(s); they stay in PassReach only",
+                it.name,
+                it.passkeys.len()
             ));
         }
-        out.push(ImportedItem {
-            kind,
-            title,
-            fields,
-            notes: s(it, "notes").map(Zeroizing::new),
-            tags,
-            favorite: it.get("favorite").and_then(Value::as_bool) == Some(true),
-            reprompt: it.get("reprompt").and_then(Value::as_u64) == Some(1),
+        if !it.app_links.is_empty() || it.sigil.is_some() {
+            left_out.push(format!("{}: app links or own sign", it.name));
+        }
+        out.push(item_json(it, &mut folders, &mut left_out)?);
+    }
+    let folders: Vec<Value> = folders
+        .iter()
+        .map(|(name, id)| json!({"id": id, "name": name}))
+        .collect();
+    let doc = json!({"encrypted": false, "folders": folders, "items": out});
+    Ok((Zeroizing::new(doc.to_string()), left_out))
+}
+
+/// What [`item_json`] cannot keep of an item, for one line per kind.
+#[derive(Default)]
+struct Lost<'a> {
+    template: Option<&'a str>,
+    sections: Vec<&'a str>,
+    labels: Vec<&'a str>,
+    visibility: Vec<&'a str>,
+    /// Label and kind.
+    kinds: Vec<(&'a str, &'a str)>,
+    /// Tags beyond the folder.
+    tags: usize,
+    /// Unknown match rules of a login's addresses.
+    rules: Vec<&'a str>,
+    /// Match rules of addresses that became text fields.
+    addresses: Vec<&'a str>,
+}
+
+impl Lost<'_> {
+    fn lines(&self) -> Vec<String> {
+        /// `"a", "b"`, each once.
+        fn list(names: &[&str]) -> String {
+            let mut seen: Vec<String> = Vec::new();
+            for n in names {
+                let n = format!("\"{n}\"");
+                if !seen.contains(&n) {
+                    seen.push(n);
+                }
+            }
+            seen.join(", ")
+        }
+        let mut out = Vec::new();
+        if let Some(t) = self.template {
+            out.push(format!("item type \"{t}\"; it is a secure note there"));
+        }
+        if !self.sections.is_empty() {
+            out.push(format!("section(s) {}", list(&self.sections)));
+        }
+        if !self.labels.is_empty() {
+            out.push(format!(
+                "own label(s) {}; Bitwarden shows its own name for the field",
+                list(&self.labels)
+            ));
+        }
+        if !self.visibility.is_empty() {
+            out.push(format!(
+                "whether {} is hidden; Bitwarden decides that itself for this field",
+                list(&self.visibility)
+            ));
+        }
+        if !self.kinds.is_empty() {
+            let kinds: Vec<String> = self
+                .kinds
+                .iter()
+                .map(|(label, kind)| format!("\"{label}\" ({kind})"))
+                .collect();
+            out.push(format!(
+                "field type of {}; plain or hidden text there",
+                kinds.join(", ")
+            ));
+        }
+        if self.tags > 0 {
+            out.push(format!(
+                "{} further tag(s) are not tags there, but the last line of the notes",
+                self.tags
+            ));
+        }
+        if !self.rules.is_empty() {
+            out.push(format!(
+                "match rule(s) {}; the address is never filled there",
+                list(&self.rules)
+            ));
+        }
+        if !self.addresses.is_empty() {
+            out.push(format!(
+                "match rule(s) {} of {} address(es), which are text fields \"URL\" there",
+                list(&self.addresses),
+                self.addresses.len()
+            ));
+        }
+        out
+    }
+}
+
+/// The label an import from Bitwarden gives a built-in field of this kind.
+fn own_label<'a>(kind: &str, label: &'a str) -> &'a str {
+    match kind {
+        "username" => "Username",
+        "password" => "Password",
+        "totp" => "One-time code",
+        "card_number" => "Card number",
+        "cvv" => "Security code",
+        "month_year" => "Expiry date",
+        // Recognised by their label.
+        _ => label,
+    }
+}
+
+fn item_json<'a>(
+    it: &'a ExportItem,
+    folders: &mut std::collections::BTreeMap<&'a str, String>,
+    left_out: &mut Vec<String>,
+) -> Result<Value, ImportError> {
+    let ty = match it.template.as_str() {
+        "login" => 1,
+        "card" => 3,
+        _ => 2,
+    };
+    let mut lost = Lost::default();
+    let mut own = serde_json::Map::new();
+    let mut linked = std::collections::BTreeMap::new();
+    let mut custom = Vec::new();
+    for (n, f) in it.fields.iter().enumerate() {
+        let value = f.value.as_str();
+        if let Some(s) = f.section.as_deref().filter(|s| !s.is_empty()) {
+            lost.sections.push(s);
+        }
+        let place: Vec<(&str, &str, u64)> = match (ty, f.kind.as_str(), f.label.as_str()) {
+            (1, "username", _) => vec![("username", value, 100)],
+            (1, "password", _) => vec![("password", value, 101)],
+            (1, "totp", _) => vec![("totp", value, 0)],
+            (3, "card_number", _) => vec![("number", value, 305)],
+            (3, "cvv", _) => vec![("code", value, 303)],
+            (3, "text", "Cardholder name") => vec![("cardholderName", value, 300)],
+            (3, "text", "Brand") => vec![("brand", value, 304)],
+            (3, "month_year", _) => match month_year(value) {
+                Some((month, year)) => vec![("expMonth", month, 301), ("expYear", year, 302)],
+                None => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        if !place.is_empty() && place.iter().all(|(k, ..)| !own.contains_key(*k)) {
+            for (k, v, id) in place {
+                own.insert(k.to_owned(), Value::String(v.to_owned()));
+                linked.insert(n, id);
+            }
+            if f.label != own_label(&f.kind, &f.label) {
+                lost.labels.push(&f.label);
+            }
+            // Bitwarden hides exactly these three.
+            if f.sensitive != matches!(f.kind.as_str(), "password" | "totp" | "card_number" | "cvv")
+            {
+                lost.visibility.push(&f.label);
+            }
+            continue;
+        }
+        custom.push(match f.kind.as_str() {
+            "linked" => {
+                let target = f.link.and_then(|l| linked.get(&l)).filter(|id| **id != 0);
+                let Some(id) = target else {
+                    left_out.push(format!(
+                        "{}: linked field \"{}\"; Bitwarden cannot link to its target",
+                        it.name, f.label
+                    ));
+                    continue;
+                };
+                json!({"name": f.label, "value": null, "type": 3, "linkedId": id})
+            }
+            "boolean" if matches!(value, "true" | "false") => {
+                if f.sensitive {
+                    lost.visibility.push(&f.label);
+                }
+                json!({"name": f.label, "value": value, "type": 2, "linkedId": null})
+            }
+            kind => {
+                if kind != crate::record::text_kind(value, f.sensitive) {
+                    lost.kinds.push((&f.label, kind));
+                }
+                json!({
+                    "name": f.label,
+                    "value": value,
+                    "type": u8::from(f.sensitive),
+                    "linkedId": null,
+                })
+            }
         });
     }
-    report.imported = out.len();
-    Ok(Import { items: out, report })
+    let mut notes = Zeroizing::new(it.notes.as_str().to_owned());
+    let folder_id = match it.tags.split_first() {
+        None => None,
+        Some((first, more)) => {
+            if !more.is_empty() {
+                lost.tags = more.len();
+                if !notes.is_empty() {
+                    notes.push('\n');
+                }
+                notes.push_str(&format!("Tags: {}", more.join(", ")));
+            }
+            if !folders.contains_key(first.as_str()) {
+                folders.insert(first, uuid_v4()?);
+            }
+            folders.get(first.as_str())
+        }
+    };
+    let mut uris = Vec::new();
+    for u in &it.uris {
+        let rule = match u.match_mode.as_str() {
+            "host" => 1,
+            "domain" => 0,
+            "prefix" => 2,
+            "exact" => 3,
+            "regex" => 4,
+            "never" => 5,
+            _ => {
+                if ty == 1 {
+                    lost.rules.push(&u.match_mode);
+                }
+                5
+            }
+        };
+        uris.push(json!({"match": rule, "uri": u.uri}));
+    }
+    if ty != 1 && !it.uris.is_empty() {
+        for u in &it.uris {
+            custom.push(json!({"name": "URL", "value": u.uri, "type": 0, "linkedId": null}));
+            lost.addresses.push(&u.match_mode);
+        }
+    }
+    if ty == 2 && it.template != "note" {
+        lost.template = Some(&it.template);
+    }
+    left_out.extend(
+        lost.lines()
+            .into_iter()
+            .map(|l| format!("{}: {l}", it.name)),
+    );
+    let history: Vec<Value> = it
+        .password_history
+        .iter()
+        .map(|h| json!({"password": h.value.as_str(), "lastUsedDate": iso(h.replaced_at.unwrap_or(0))}))
+        .collect();
+    let mut item = json!({
+        "id": uuid_v4()?,
+        "organizationId": null,
+        "folderId": folder_id,
+        "type": ty,
+        "reprompt": u8::from(it.reprompt),
+        "name": it.name,
+        "notes": if notes.is_empty() { Value::Null } else { Value::String(notes.to_string()) },
+        "favorite": it.favorite,
+        "fields": custom,
+        "passwordHistory": if history.is_empty() { Value::Null } else { Value::Array(history) },
+        "collectionIds": null,
+        "creationDate": it.created_at.map(iso),
+        "revisionDate": it.modified_at.map(iso),
+    });
+    match ty {
+        1 => {
+            for k in ["username", "password", "totp"] {
+                own.entry(k).or_insert(Value::Null);
+            }
+            own.insert("uris".to_owned(), Value::Array(uris));
+            item["login"] = Value::Object(own);
+        }
+        3 => item["card"] = Value::Object(own),
+        _ => item["secureNote"] = json!({"type": 0}),
+    }
+    if it.archived {
+        left_out.push(format!("{}: that it is archived", it.name));
+    }
+    Ok(item)
+}
+
+/// `MM/YYYY` (or `YYYY-MM`) as month without leading zero, and year.
+fn month_year(v: &str) -> Option<(&str, &str)> {
+    let (m, y) = match v.split_once('/') {
+        Some((m, y)) => (m, y),
+        None => v.split_once('-').map(|(y, m)| (m, y))?,
+    };
+    let n: u8 = m.parse().ok()?;
+    ((1..=12).contains(&n) && y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| (m.trim_start_matches('0'), y))
+}
+
+/// Seconds since 1970 as `YYYY-MM-DDThh:mm:ss.000Z`.
+fn iso(secs: u64) -> String {
+    let (days, s) = (secs / 86_400, secs % 86_400);
+    // Civil from days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + u64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z",
+        s / 3600,
+        s / 60 % 60,
+        s % 60
+    )
 }
 
 #[cfg(test)]
@@ -568,77 +679,14 @@ mod tests {
       ]
     }"#;
 
-    fn field<'a>(i: &'a ImportedItem, n: &str) -> Option<&'a ImportedField> {
-        i.fields.iter().find(|f| f.name == n)
-    }
-
-    #[test]
-    fn plain_maps_all_types_and_reports() {
-        let r = import(PLAIN.as_bytes(), None).unwrap();
-        assert_eq!(r.items.len(), 4);
-        assert_eq!(r.report.imported, 4);
-        let l = &r.items[0];
-        assert_eq!(l.kind, ImportedKind::Login);
-        assert_eq!(l.tags, vec!["Bank".to_owned()]);
-        assert!(l.favorite && l.reprompt);
-        // Match rules are kept; custom fields never take a built-in role.
-        let uris: Vec<_> = l
+    /// The first item's password.
+    fn password_of(r: &Records) -> Option<&str> {
+        r.entries[0]
+            .item
             .fields
             .iter()
-            .filter(|f| f.role == FieldRole::Uri)
-            .map(|f| (f.value.as_str(), f.uri_match))
-            .collect();
-        assert_eq!(
-            uris,
-            vec![
-                ("https://example.com", None),
-                ("https://ex.org", Some(3)),
-                ("https://no.example", Some(5))
-            ]
-        );
-        let customs: Vec<_> = l
-            .fields
-            .iter()
-            .filter(|f| f.role == FieldRole::Custom)
-            .map(|f| (f.name.as_str(), f.secret))
-            .collect();
-        assert!(customs.contains(&("uri", true)), "{customs:?}");
-        assert!(customs.contains(&("password", false)), "{customs:?}");
-        assert_eq!(
-            l.fields
-                .iter()
-                .filter(|f| f.role == FieldRole::Password)
-                .count(),
-            1
-        );
-        assert_eq!(field(l, "password").unwrap().value.as_str(), "hunter2");
-        assert!(field(l, "password").unwrap().secret);
-        assert!(field(l, "totp").unwrap().secret);
-
-        assert!(field(l, "pin").unwrap().secret);
-        assert!(!field(l, "note").unwrap().secret);
-        assert_eq!(r.items[1].kind, ImportedKind::Note);
-        assert_eq!(
-            r.items[1].notes.as_deref().map(String::as_str),
-            Some("secret text")
-        );
-        assert!(field(&r.items[2], "card.number").unwrap().secret);
-        assert_eq!(r.items[3].kind, ImportedKind::Identity);
-        let rep = r.report.skipped.join("\n");
-        assert!(rep.contains("item type 5"), "{rep}");
-        assert!(rep.contains("linked custom field `ln`"), "{rep}");
-        assert!(rep.contains("password history"), "{rep}");
-        // The report never carries secret values.
-        for secret in [
-            "hunter2",
-            "1234",
-            "4111111111111111",
-            "old",
-            "secret text",
-            "s3cr3t-uri",
-        ] {
-            assert!(!rep.contains(secret));
-        }
+            .find(|f| f.kind == "password")
+            .map(|f| f.value.as_str())
     }
 
     fn encstring(keys: &Keys, plain: &[u8], iv: [u8; 16]) -> String {
@@ -688,7 +736,7 @@ mod tests {
         assert!(!sealed.contains("s3cr3t"));
         let a = import(sealed.as_bytes(), Some("export pw 1")).unwrap();
         let b = import(PLAIN.as_bytes(), None).unwrap();
-        assert_eq!(a.items.len(), b.items.len());
+        assert_eq!(a, b);
         assert!(matches!(
             import(sealed.as_bytes(), Some("wrong")),
             Err(ImportError::WrongPasswordOrTampered)
@@ -726,11 +774,8 @@ mod tests {
         for kdf in [0, 1] {
             let file = protected(kdf, "correct horse");
             let r = import(file.as_bytes(), Some("correct horse")).unwrap();
-            assert_eq!(r.items.len(), 4, "kdf {kdf}");
-            assert_eq!(
-                field(&r.items[0], "password").unwrap().value.as_str(),
-                "hunter2"
-            );
+            assert_eq!(r.entries.len(), 5, "kdf {kdf}");
+            assert_eq!(password_of(&r), Some("hunter2"));
             assert_eq!(
                 import(file.as_bytes(), Some("wrong")).unwrap_err(),
                 ImportError::WrongPasswordOrTampered
@@ -773,5 +818,24 @@ mod tests {
             import(b"[1]", None).unwrap_err(),
             ImportError::Format(_)
         ));
+    }
+
+    #[test]
+    fn dates_and_expiry() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso(1_709_210_096), "2024-02-29T12:34:56.000Z");
+        assert_eq!(month_year("01/2030"), Some(("1", "2030")));
+        assert_eq!(month_year("2030-11"), Some(("11", "2030")));
+        for bad in ["", "13/2030", "1/30", "x/2030", "2030"] {
+            assert_eq!(month_year(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn encryption_is_recognised() {
+        assert_eq!(is_encrypted(PLAIN.as_bytes()), Some(false));
+        assert_eq!(is_encrypted(protected(0, "x").as_bytes()), Some(true));
+        assert_eq!(is_encrypted(b"{\"a\":1}"), None);
+        assert_eq!(is_encrypted(b"a,b"), None);
     }
 }

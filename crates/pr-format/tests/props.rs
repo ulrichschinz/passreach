@@ -706,6 +706,9 @@ fn chain_payload() -> impl Strategy<Value = ChainPayload> {
                 vault_heads
             }
         )),
+        (id(), "[a-zäß ]{1,32}").prop_map(|(device_id, name)| ChainPayload::DeviceRename(
+            DeviceRenamePayload { device_id, name }
+        )),
         hash().prop_map(|h| ChainPayload::PwEnvelopeHash(PwEnvelopeHashPayload {
             pw_envelope_hash: h
         })),
@@ -755,6 +758,7 @@ fn chain_entry() -> impl Strategy<Value = ChainEntry> {
             let signer = match &payload {
                 ChainPayload::Genesis(g) => Some(g.device.device_id),
                 ChainPayload::DeviceAddRecovery(_) => None,
+                ChainPayload::DeviceRename(p) => Some(p.device_id),
                 _ => Some(signer),
             };
             ChainEntry {

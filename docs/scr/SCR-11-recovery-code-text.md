@@ -1,9 +1,8 @@
 # SCR-11 — Printed form of the recovery code (R-01)
 
-- Status: **proposed, implemented in branch `p-account-w1`** 2026-12-14.
-  `spec/protocol.md` §4.4 says "The text form of the recovery code is
-  defined with R-01"; this file proposes that definition. `spec/` itself is
-  not changed in this branch.
+- Status: **accepted** 2026-12-22, moved into `spec/protocol.md` §4.4 (and
+  §9.3) with vectors in `spec/vectors/text/RecoveryCodeText.json`. Proposed
+  and implemented 2026-12-14.
 - Affected: C-03 (`pr-account`: `RecoveryCode::to_text`, `from_typed`), real
   client, CLI, extension. No wire format changes (the code never leaves the
   device; only `recovery_auth` and the envelope do).
@@ -19,7 +18,8 @@
   the `RC` prefix is optional; exactly 52 characters in canonical form are
   required. There are no check bits: a typo fails when the envelope does not
   open (`BadCredentials` in the client; the server sees no attempt). A check
-  value would need a new registered label; that is left to the owner.
+  value would need a new registered label and a new text form; this version
+  has none.
 
 ## Vectors
 | bytes | printed |
@@ -28,5 +28,8 @@
 | `ff` × 32 | `RC-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-777Q` |
 | (refused) | `RC-7777-…-7777` (last character `7`: trailing bits not zero) |
 
+The vector file also lists typed forms that must be accepted (`typed`) and
+six refused texts.
+
 Tests: `crates/pr-account/tests/envelopes.rs`
-(`recovery_code_text_vectors`, `recovery_code_text_round_trip`).
+(`recovery_code_text_spec_vectors`, `recovery_code_text_vectors`, `recovery_code_text_round_trip`).

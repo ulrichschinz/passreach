@@ -39,7 +39,12 @@ export class Marionette {
     });
   }
 
-  /** Connects (retrying while Firefox starts) and opens a WebDriver session. */
+  /**
+   * Connects (retrying while Firefox starts) and opens a WebDriver session.
+   * Insecure certificates are accepted: the passkey tests serve an https
+   * demo site from this machine with a certificate made for the run.
+   * Marionette takes the capabilities flat, not in WebDriver's alwaysMatch.
+   */
   static async connect(port: number, deadline: number): Promise<Marionette> {
     for (;;) {
       try {
@@ -51,7 +56,7 @@ export class Marionette {
         });
         const m = new Marionette(socket);
         await m.#next(); // greeting: { applicationType, marionetteProtocol }
-        await m.command("WebDriver:NewSession", { capabilities: { alwaysMatch: { pageLoadStrategy: "normal" } } });
+        await m.command("WebDriver:NewSession", { pageLoadStrategy: "normal", acceptInsecureCerts: true });
         return m;
       } catch (e) {
         if (Date.now() > deadline) throw e;
@@ -86,6 +91,17 @@ export class Marionette {
   /** Runs an async function body in the current tab; `done(value)` is the last argument. */
   async run<T>(body: string, args: unknown[] = []): Promise<T> {
     return (await this.command("WebDriver:ExecuteAsyncScript", { script: body, args, scriptTimeout: 30000 })) as T;
+  }
+
+  /**
+   * Accepts the throw-away certificates of the test's own loopback sites
+   * (sites.ts); this browser and its profile exist only for one test. The
+   * capability `acceptInsecureCerts` has no effect in Playwright's Firefox.
+   */
+  async acceptTestCertificates(): Promise<void> {
+    await this.command("Marionette:SetContext", { value: "chrome" });
+    await this.run("Cc['@mozilla.org/security/certoverride;1'].getService(Ci.nsICertOverrideService).setDisableAllSecurityChecksAndLetAttackersInterceptMyData(true); arguments[arguments.length - 1](null);");
+    await this.command("Marionette:SetContext", { value: "content" });
   }
 
   close(): void {

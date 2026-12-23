@@ -73,6 +73,8 @@ export interface WebExt {
   };
   scripting?: {
     executeScript(injection: { target: { tabId: number; frameIds?: number[]; allFrames?: boolean }; files: string[] }): Promise<unknown[]>;
+    /** One result per frame reached. */
+    executeScript<T>(injection: { target: { tabId: number; frameIds?: number[]; allFrames?: boolean }; func: () => T }): Promise<{ frameId: number; result?: T }[]>;
     registerContentScripts?(scripts: { id: string; matches: string[]; js: string[]; allFrames?: boolean; runAt?: string; persistAcrossSessions?: boolean; world?: "ISOLATED" | "MAIN" }[]): Promise<void>;
     unregisterContentScripts?(filter?: { ids: string[] }): Promise<void>;
     getRegisteredContentScripts?(filter?: { ids: string[] }): Promise<{ id: string }[]>;

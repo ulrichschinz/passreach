@@ -71,7 +71,7 @@ AppLink = {
   * uint => any,
 }
 
-; PROVISIONAL (C-11): passkey storage.
+; Passkey storage (C-11, settled by SCR-12).
 Passkey = {
   1: bstr .size (1..1023),         ; credential id
   2: tstr,                         ; rp id
@@ -79,7 +79,7 @@ Passkey = {
   4: tstr,                         ; user name
   ? 5: tstr,                       ; user display name
   6: int,                          ; COSE algorithm (-7 ES256, -8 EdDSA)
-  7: bstr,                         ; private key
+  7: bstr,                         ; private key: 32-byte P-256 scalar (ES256) or 32-byte seed (EdDSA)
   8: timestamp,                    ; created_at
   * uint => any,
 }
@@ -128,7 +128,7 @@ MatchConfirmation = {
   * uint => any,
 }
 
-; PROVISIONAL (Phase 4, SH-01): pinned contact.
+; RESERVED (Phase 4, SH-01), not part of the G0 freeze: pinned contact.
 ContactBody = {
   1: uint,
   2: "contact",

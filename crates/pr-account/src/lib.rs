@@ -10,7 +10,7 @@
 //! | Rule parts handed off by `pr-format` | [`checks`] | ADR 0521 |
 //! | Password, key and recovery envelopes | [`open_pw_envelope`], [`seal_pw_envelope`], [`open_key_envelope`], [`open_recovery_envelope`] | §4.1–§4.4 |
 //! | Account Secret Key and kit | [`AccountSecretKey`], [`EmergencyKit`] | §4.5, §9.3 |
-//! | Writing the chain | [`new_account`], [`device_add`], [`device_add_recovery`], [`device_revoke`], [`change_password`], [`set_recovery`], … | §5.2, §9 |
+//! | Writing the chain | [`new_account`], [`device_add`], [`device_add_recovery`], [`device_rename`], [`device_revoke`], [`change_password`], [`set_recovery`], … | §5.2, §9 |
 //! | Create and unlock (client path) | [`new_account`], [`NewAccount::create_request`], [`password_unlock`], [`kit_login`], [`unlock_identity`], [`recovery_unlock`] | §4, §5.1, §9.2 |
 //! | Rotation | [`prepare_rekey`], [`accept_rekey_grant`], [`rotation_end`] | §8 |
 //! | Devices that stay | [`stay_candidates`], [`devices_unchanged_since`], [`open_rotation_matches`] | §5.6 |
@@ -85,9 +85,10 @@ mod stay;
 
 pub use account::{
     AccountKeys, DeviceKeys, NewAccount, NewAccountInput, Signer, append, apply_envelope_update,
-    apply_recovery_update, change_password, device_add, device_add_recovery, device_revoke,
-    emergency_kit, genesis_entry, kit_login, new_account, password_unlock, random_id,
-    recovery_unlock, revoke_recovery, security_state, set_recovery, sign_entry, unlock_identity,
+    apply_recovery_update, change_password, device_add, device_add_recovery, device_rename,
+    device_revoke, emergency_kit, genesis_entry, kit_login, new_account, password_unlock,
+    random_id, recovery_unlock, revoke_recovery, security_state, set_recovery, sign_entry,
+    unlock_identity,
 };
 pub use ask::{ASK_TEXT_CHARS, AccountSecretKey, base32_decode, base32_encode};
 pub use chain::{

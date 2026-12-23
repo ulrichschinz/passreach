@@ -1,6 +1,6 @@
 # 0692 — The fill path refuses foreign form targets
 
-- Status: accepted
+- Status: accepted; the same-site rule is replaced by ADR 0716
 - Date: 2026-12-14
 - Work package: H-4 part 1 (H4A)
 

@@ -116,9 +116,16 @@ Every change to a frozen contract (`spec/`, the public API of
 | [SCR-06](scr/SCR-06-extension-key-holding.md) | Key holding in the browser extension |
 | [SCR-07](scr/SCR-07-crypto-spec-alignment.md) | Align the specification with pr-crypto |
 | [SCR-08](scr/SCR-08-spec-job-2.md) | Second spec job before G0 |
+| [SCR-09](scr/SCR-09-encrypted-export.md) | Encrypted PassReach export PRX1 |
+| [SCR-10](scr/SCR-10-device-rename.md) | Renaming a device |
+| [SCR-11](scr/SCR-11-recovery-code-text.md) | Printed form of the recovery code |
+| [SCR-12](scr/SCR-12-provisional-items-settled.md) | Provisional items settled for G0 |
+| [SCR-13](scr/SCR-13-server-files-and-trusted-proxy.md) | Server files (sealed seed, chunked backup) and the trusted proxy |
 | [SCR-14](scr/SCR-14-restore-needs-a-token-for-recovery-entries.md) | A recovery entry in a restore upload needs a token |
 | [SCR-15](scr/SCR-15-the-user-confirms-the-devices-that-stay.md) | The user confirms the devices that stay after a revocation or rotation |
 | [SCR-16](scr/SCR-16-safety-number.md) | Safety number: 66 bits from a fixed word list |
+| [SCR-17](scr/SCR-17-passkey-replacement.md) | A registration never replaces a passkey silently |
+| [SCR-18](scr/SCR-18-restore-phase.md) | Restore phase: an account waits for its devices |
 
 Each SCR states its own status (proposed or applied) in its header.
 

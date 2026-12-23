@@ -73,6 +73,46 @@ fn add_edit_get_rm_roundtrip() {
     assert!(trash.contains("Sprint Renamed"), "{trash}");
 }
 
+/// SCR-10: a device name can neither forge a line of the device list nor
+/// steer the terminal, and the CLI refuses to set such a name.
+#[test]
+fn device_names_cannot_forge_the_device_list() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let mut d = crate::exec::block_on(fake.devices().list())
+        .unwrap()
+        .remove(0);
+    d.name = "x\n00000000  Phone   Android\u{1b}[2K\u{1b}]0;t\u{7}\u{202e}".to_owned();
+    let line = crate::cmd::device_line(&d);
+    assert!(
+        line.chars().all(pr_client::DeviceInfo::name_char_ok),
+        "{line:?}"
+    );
+    assert!(
+        line.contains("x\\u{a}00000000  Phone   Android\\u{1b}[2K"),
+        "{line:?}"
+    );
+
+    let before = run(&fake, "devices").unwrap();
+    for bad in [
+        "a\nb",
+        "a\u{1b}[2K",
+        "a\u{9b}2K",
+        "a\u{202e}b",
+        "a\u{2028}b",
+    ] {
+        let e = run(&fake, &format!("devices rename \"{bad}\"")).unwrap_err();
+        assert!(e.contains("must not contain"), "{bad:?}: {e}");
+    }
+    assert!(run(&fake, &format!("devices rename {}", "x".repeat(65))).is_err());
+    assert_eq!(run(&fake, "devices").unwrap(), before);
+    let out = run(&fake, "devices rename \"Büro \u{5d1}\u{5d9}\u{5ea}\"").unwrap();
+    assert!(out.contains("Büro"), "{out}");
+    // The name given when a device joins is checked before any prompt.
+    let empty = FakeClient::new(FakeClient::DEFAULT_SEED);
+    let e = run(&empty, "login --device-name \"a\nb\"").unwrap_err();
+    assert!(e.contains("must not contain"), "{e}");
+}
+
 #[test]
 fn init_on_empty_fake() {
     // `--yes` skips the fingerprint question; the password and "saved" are
@@ -88,30 +128,6 @@ fn lock_and_unknown_command() {
     run(&fake, "lock").unwrap();
     assert!(!fake.status().is_unlocked());
     assert!(run(&fake, "frobnicate").is_err());
-}
-
-#[test]
-fn import_bitwarden_plain() {
-    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
-    let dir = std::env::temp_dir().join(format!("pr-cli-bw-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("bw.json");
-    std::fs::write(
-        &file,
-        r#"{"encrypted":false,"folders":[{"id":"f","name":"Bank"}],"items":[
-          {"type":1,"name":"BW Login","folderId":"f","login":{"username":"bob","password":"pw1",
-           "uris":[{"uri":"https://bw.example","match":null}]}},
-          {"type":2,"name":"BW Note","notes":"hello"},
-          {"type":5,"name":"BW Key"}]}"#,
-    )
-    .unwrap();
-    let out = run(&fake, &format!("import --bitwarden {}", file.display())).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert!(out.contains("Imported 2 item(s)."), "{out}");
-    assert!(out.contains("item type 5"), "{out}");
-    assert!(!out.contains("pw1"), "{out}");
-    let got = run(&fake, "get BW Login").unwrap();
-    assert!(got.contains("bob") && got.contains("Bank"), "{got}");
 }
 
 #[test]
@@ -140,147 +156,6 @@ fn status_sync_lines_in_plain_words() {
     assert!(l.contains("Conflicts:    none"), "{l}");
     s.lock = LockState::Locked;
     assert_eq!(crate::cmd::sync_lines(&s, Some(1), 2).len(), 1);
-}
-
-#[test]
-fn import_csv_and_keepass() {
-    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
-    let dir = std::env::temp_dir().join(format!("pr-cli-csv-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let chrome = dir.join("chrome.csv");
-    std::fs::write(
-        &chrome,
-        "name,url,username,password,note\nCsv Shop,https://csv.example,erin,csvpw1,\n",
-    )
-    .unwrap();
-    let out = run(&fake, &format!("import --csv {}", chrome.display())).unwrap();
-    assert!(
-        out.contains("Imported 1 item(s).") && out.contains("delete it"),
-        "{out}"
-    );
-    assert!(!out.contains("csvpw1"), "{out}");
-    assert!(run(&fake, "get Csv Shop").unwrap().contains("erin"));
-
-    let generic = dir.join("g.csv");
-    std::fs::write(
-        &generic,
-        "Site,Who,Secret\nhttps://gen.example,fred,genpw\n",
-    )
-    .unwrap();
-    assert!(run(&fake, &format!("import --csv {}", generic.display())).is_err());
-    let out = run(
-        &fake,
-        &format!(
-            "import --csv {} --map url=Site,username=Who,password=Secret",
-            generic.display()
-        ),
-    )
-    .unwrap();
-    assert!(out.contains("Imported 1 item(s)."), "{out}");
-    assert!(run(&fake, "get gen.example").unwrap().contains("fred"));
-
-    let kp = dir.join("kp.xml");
-    std::fs::write(
-        &kp,
-        "<KeePassFile><Root><Group><Name>DB</Name><Group><Name>Home</Name><Entry>\
-         <String><Key>Title</Key><Value>KP Router</Value></String>\
-         <String><Key>UserName</Key><Value>admin</Value></String>\
-         <String><Key>Password</Key><Value ProtectInMemory=\"True\">kppw</Value></String>\
-         </Entry></Group></Group></Root></KeePassFile>",
-    )
-    .unwrap();
-    let out = run(&fake, &format!("import --keepass {}", kp.display())).unwrap();
-    assert!(
-        out.contains("Imported 1 item(s).") && !out.contains("kppw"),
-        "{out}"
-    );
-    let got = run(&fake, "get KP Router").unwrap();
-    assert!(got.contains("admin") && got.contains("Home"), "{got}");
-    assert!(
-        run(
-            &fake,
-            &format!(
-                "import --keepass {} --csv {}",
-                kp.display(),
-                chrome.display()
-            )
-        )
-        .is_err()
-    );
-    assert!(
-        run(
-            &fake,
-            &format!("import --keepass {} --map a=b", kp.display())
-        )
-        .is_err()
-    );
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn passreach_export_import_roundtrip() {
-    let source = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
-    let run_ok = |c: &dyn Client, l: &str| run(c, l).unwrap();
-    run_ok(
-        &source,
-        "add Export Probe --url https://probe.example --username carol --generate --tag x/y",
-    );
-    // Reprompt items in the sample vault: open the access window once, as
-    // `export` does on a terminal.
-    crate::exec::block_on(
-        source
-            .account()
-            .confirm_access(pr_client::AccessProof::Password(
-                FakeClient::PASSWORD.into(),
-            )),
-    )
-    .unwrap();
-    let ctx_items = {
-        let mut sink = Vec::new();
-        let ctx = Ctx {
-            client: &source,
-            shell: true,
-            out: &mut sink,
-        };
-        crate::cmd::export_items(&ctx).unwrap()
-    };
-    assert!(ctx_items.iter().any(|i| i.name == "Export Probe"));
-    let file =
-        pr_import::passreach::seal(&ctx_items, b"export password", &pr_crypto::KdfParams::PIN)
-            .unwrap();
-    let opened = pr_import::passreach::open(&file, b"export password").unwrap();
-    assert_eq!(opened, ctx_items);
-    assert!(pr_import::passreach::open(&file, b"wrong").is_err());
-
-    let target = FakeClient::unlocked(FakeClient::DEFAULT_SEED.wrapping_add(1));
-    let before = crate::exec::block_on(target.vault().list(ListFilter::default()))
-        .unwrap()
-        .len();
-    let (created, _report) = {
-        let mut sink = Vec::new();
-        let ctx = Ctx {
-            client: &target,
-            shell: true,
-            out: &mut sink,
-        };
-        crate::cmd::import_export_items(&ctx, opened).unwrap()
-    };
-    assert_eq!(created, ctx_items.len());
-    let after = crate::exec::block_on(target.vault().list(ListFilter::default()))
-        .unwrap()
-        .len();
-    let archived = ctx_items.iter().filter(|i| i.archived).count();
-    assert_eq!(after, before + created - archived);
-    let got = run_ok(&target, "get Export Probe --show");
-    let orig = run_ok(&source, "get Export Probe --show");
-    assert!(got.contains("carol") && got.contains("x/y"), "{got}");
-    // Same generated password on both sides.
-    let pw = |s: &str| {
-        s.lines()
-            .find(|l| l.to_lowercase().contains("password"))
-            .map(str::to_owned)
-    };
-    assert_eq!(pw(&got), pw(&orig), "{got}\n{orig}");
 }
 
 #[test]
@@ -785,37 +660,6 @@ fn l02_secure_note_and_reprompt() {
     assert_eq!(got["notes"], "door code 1234");
     assert!(run(&fake, "add Bad --note --username x").is_err());
     run(&fake, "edit L02 Note --reprompt").unwrap();
-}
-
-#[test]
-fn l02_bitwarden_export_roundtrips_through_the_import() {
-    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
-    // Reprompt items: one confirmation up front, as `export` does.
-    crate::exec::block_on(
-        fake.account()
-            .confirm_access(pr_client::AccessProof::Password(
-                pr_client::SecretString::from(FakeClient::PASSWORD),
-            )),
-    )
-    .unwrap();
-    let mut sink = Vec::new();
-    let ctx = Ctx {
-        client: &fake,
-        shell: true,
-        out: &mut sink,
-    };
-    let items = crate::cmd::export_items(&ctx).unwrap();
-    let plain = crate::extra::bitwarden_json(&items).unwrap();
-    let sealed = pr_import::bitwarden::seal_protected(plain.as_bytes(), "pw for export").unwrap();
-    let back = pr_import::bitwarden::import(sealed.as_bytes(), Some("pw for export")).unwrap();
-    assert_eq!(back.items.len(), items.len());
-    let logins = items.iter().filter(|i| i.template == "login").count();
-    let back_logins = back
-        .items
-        .iter()
-        .filter(|i| i.kind == pr_import::ImportedKind::Login)
-        .count();
-    assert_eq!(logins, back_logins);
 }
 
 #[test]

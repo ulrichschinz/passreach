@@ -26,7 +26,8 @@ const PURPOSE: &str = "server-seed";
 const OLD_PURPOSE: &str = "device-keys";
 
 /// AAD: `[0, "local-sealed", h("passreachd/server-seed"), purpose]`; both
-/// purposes have eleven letters.
+/// purposes have eleven letters (`ServerSealHeader`,
+/// `spec/cddl/50-local.cddl`, SCR-12, SCR-13).
 fn aad(purpose: &str) -> Vec<u8> {
     let mut a = vec![0x84, 0x00, 0x6c];
     a.extend_from_slice(b"local-sealed");
@@ -173,9 +174,16 @@ mod tests {
     }
 
     #[test]
-    fn aad_has_registered_prefix() {
-        assert!(pr_crypto::aad_has_registered_prefix(&aad(PURPOSE)));
-        assert_eq!(PURPOSE.len(), 11);
-        assert_eq!(OLD_PURPOSE.len(), 11);
+    fn the_aads_are_the_registered_headers() {
+        use pr_format::ServerSealPurpose as P;
+        for (purpose, registered) in [(PURPOSE, P::ServerSeed), (OLD_PURPOSE, P::OldServerSeed)] {
+            assert_eq!(purpose.len(), 11);
+            assert!(pr_crypto::aad_has_registered_prefix(&aad(purpose)));
+            let want = pr_format::ServerSealHeader {
+                scope: pr_crypto::h(b"passreachd/server-seed"),
+                purpose: registered,
+            };
+            assert_eq!(aad(purpose), pr_format::Wire::encode(&want).unwrap());
+        }
     }
 }

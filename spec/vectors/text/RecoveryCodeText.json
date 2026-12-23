@@ -1,0 +1,89 @@
+{
+ "structure": "RecoveryCodeText",
+ "format": "recovery-code-text",
+ "crypto": "none",
+ "provisional": [],
+ "vectors": [
+  {
+   "id": "counting",
+   "valid": true,
+   "description": "bytes 00 01 02 ... 1f",
+   "text": "RC-AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ",
+   "code": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "typed": [
+    "rc-aaaq-eaye-auda-ocaj-bifq-ydio-b4ib-ceqt-cqkr-mfyy-denb-wha5-dypq",
+    "RC AAAQ EAYE AUDA OCAJ BIFQ YDIO B4IB CEQT CQKR MFYY DENB WHA5 DYPQ",
+    "AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ",
+    "RCAAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYPQ"
+   ]
+  },
+  {
+   "id": "ones",
+   "valid": true,
+   "description": "32 bytes ff",
+   "text": "RC-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-777Q",
+   "code": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "typed": [
+    "rc-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-777q",
+    "RC 7777 7777 7777 7777 7777 7777 7777 7777 7777 7777 7777 7777 777Q",
+    "7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-777Q",
+    "RC777777777777777777777777777777777777777777777777777Q"
+   ]
+  },
+  {
+   "id": "random",
+   "valid": true,
+   "description": "an arbitrary code",
+   "text": "RC-WPN6-BZMI-C53N-7GZU-IJKZ-NFPQ-B5X4-TCJ3-NZCJ-3CP3-REUD-FHNR-TEOA",
+   "code": "b3dbe0e5881776df9b3442559695f00f6fc9893b6e449d89fb8928329db1991c",
+   "typed": [
+    "rc-wpn6-bzmi-c53n-7gzu-ijkz-nfpq-b5x4-tcj3-nzcj-3cp3-reud-fhnr-teoa",
+    "RC WPN6 BZMI C53N 7GZU IJKZ NFPQ B5X4 TCJ3 NZCJ 3CP3 REUD FHNR TEOA",
+    "WPN6-BZMI-C53N-7GZU-IJKZ-NFPQ-B5X4-TCJ3-NZCJ-3CP3-REUD-FHNR-TEOA",
+    "RCWPN6BZMIC53N7GZUIJKZNFPQB5X4TCJ3NZCJ3CP3REUDFHNRTEOA"
+   ]
+  },
+  {
+   "id": "trailing-bits",
+   "valid": false,
+   "fails": "format",
+   "reason": "the 4 unused trailing bits are not zero (last character 7)",
+   "text": "RC-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777"
+  },
+  {
+   "id": "twelve-groups",
+   "valid": false,
+   "fails": "format",
+   "reason": "only 12 groups",
+   "text": "RC-AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5"
+  },
+  {
+   "id": "last-character-missing",
+   "valid": false,
+   "fails": "format",
+   "reason": "51 characters",
+   "text": "RC-AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYP"
+  },
+  {
+   "id": "one-group-too-many",
+   "valid": false,
+   "fails": "format",
+   "reason": "14 groups",
+   "text": "RC-AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ-AAAA"
+  },
+  {
+   "id": "invalid-character",
+   "valid": false,
+   "fails": "format",
+   "reason": "character 1 is not in the Base32 alphabet",
+   "text": "RC-1AAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ"
+  },
+  {
+   "id": "other-prefix",
+   "valid": false,
+   "fails": "format",
+   "reason": "the prefix is not RC",
+   "text": "RK-AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ"
+  }
+ ]
+}

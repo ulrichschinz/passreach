@@ -2,11 +2,11 @@
 
 ### Kann ich PassReach für meine echten Passwörter benutzen?
 
-**Nein, noch nicht.** 0.1.0-alpha.1 hatte kein externes Audit und keine
-Sicherheitsprüfung des Codes aus dem Alpha-Sprint, und mehrere
-Schutzmechanismen sind noch nicht gebaut
-([Kapitel 8](08-security-guide.md#abweichungen-der-alpha)). Benutze nur
-Testdaten.
+**Wir empfehlen es noch nicht.** 0.2.0-alpha.1 hatte kein externes Audit und
+für den größten Teil des Codes keine Sicherheitsprüfung, und es gibt bekannte
+Lücken ([Kapitel 8](08-security-guide.md#abweichungen-der-alpha)). Entscheidest
+du dich trotzdem dafür, geh nach [Kapitel 12](12-live-phase.md) vor: Pflege
+deinen bisherigen Passwort-Manager mindestens vier Wochen daneben weiter.
 
 ### Gibt es ein Installationsprogramm, einen Eintrag im App-Store oder ein Docker-Image?
 
@@ -20,9 +20,9 @@ Container-Image sind geplant
 
 ### Warum fragt jeder CLI-Befehl nach meinem Master-Passwort?
 
-Die Alpha-CLI hält keine Sitzung und keinen lokalen Tresor: Jeder Befehl
-entsperrt, holt den Tresor vom Server und vergisst ihn am Ende. Mit
-`passreach shell` entsperrst du einmal für mehrere Befehle.
+Ohne Sitzung entsperrt jeder Befehl den Tresor und vergisst die Schlüssel am
+Ende. Führe einmal `passreach unlock` aus: Die Befehle der nächsten 15 Minuten
+brauchen dann kein Passwort. `passreach shell` tut dasselbe in einem Programm.
 
 ### Braucht der Server `--no-rate-limits`?
 
@@ -31,34 +31,39 @@ nach etwa fünf Befehlen die Anmeldegrenze. Führe zuerst `passreach unlock` aus
 Lesebefehle nutzen dann die CLI-Sitzung und melden sich nicht neu an
 ([Kapitel 5](05-cli.md#unlock)).
 
-### Warum vergisst die Erweiterung mein Konto, wenn ich den Browser neu starte?
+### Warum ist die Erweiterung gesperrt, wenn ich den Browser neu starte?
 
-Die Alpha-Erweiterung hält das Konto und seine Schlüssel nur im
-Arbeitsspeicher ihres Hintergrunds. Eine verschlüsselte lokale Kopie ist
-geplant. Bis dahin meldest du dich nach jedem Neustart mit dem Kit-Link neu
-an.
+Die Schlüssel liegen nur im Arbeitsspeicher. Das Konto und der verschlüsselte
+Tresor bleiben im Browser; zum Entsperren genügt dein Master-Passwort, auch
+ohne Server.
 
 ### Kann ich meinen Server vom Handy oder von unterwegs erreichen?
 
-In der Alpha nicht. Der Server lauscht nur auf Loopback und spricht einfaches
-HTTP. Der Entwurf erreicht den Server über ein privates Netz wie Tailscale mit
-vorgeschaltetem TLS; die Android-App gehört zu Welle B. Beides ist geplant.
+Von anderen Rechnern: ja. Der Server lauscht nur auf Loopback, und
+`tailscale serve` macht ihn in deinem eigenen Tailscale-Netz über HTTPS
+erreichbar. `deploy/docker/install.sh` richtet das ein
+([Kapitel 3](03-server.md#betrieb-als-dienst)). Für das Handy gibt es noch keine
+App; die Android-App ist geplant. Behalte für das Handy deinen bisherigen
+Passwort-Manager ([Kapitel 12](12-live-phase.md#9-die-ersten-vier-wochen)).
 
 ### Ich habe mein Master-Passwort verloren. Kann die Person, die den Server betreibt, es zurücksetzen?
 
-Nein. Niemand kann es zurücksetzen, so ist es gewollt. Ohne das
-Master-Passwort lässt sich der Tresor nicht öffnen.
+Nein. Niemand kann es zurücksetzen, so ist es gewollt. Hast du vorher einen
+[Wiederherstellungs-Code](08-security-guide.md#der-wiederherstellungs-code)
+angelegt, kannst du damit ein neues Master-Passwort setzen. Ohne ihn lässt sich
+der Tresor nach dem Sperren nicht mehr öffnen.
 
 ### Ich habe mein Notfallkit verloren, aber noch ein funktionierendes Gerät. Was nun?
 
-In der Alpha gibt es keinen Weg, das Kit noch einmal anzuzeigen oder ein
-neues zu erstellen. Für ein Testkonto legst du ein neues Konto an. Das Kit
-anzeigen und ersetzen (mit einem neuen Account Secret Key per
-Schlüsselrotation) ist geplant.
+Zeig es auf dem funktionierenden Gerät noch einmal an: `passreach kit --out
+kit.txt` oder in der Erweiterung **Einstellungen → Sicherheit → Notfallkit
+anzeigen**. Könnte jemand das alte Kit gefunden haben, starte eine
+[Schlüsselrotation](07-sync-and-devices.md#schlüsselrotation): Danach öffnet
+das alte Kit das Konto nicht mehr.
 
 ### Kann ich mich nur mit dem Account Secret Key anmelden?
 
-In der Alpha nicht. Der echte Client braucht den vollständigen Kit-Link
+Nein. PassReach braucht den vollständigen Kit-Link
 (`passreach:kit?…`), der auch den Server, die Account ID und den Genesis-Hash
 enthält.
 
@@ -74,22 +79,22 @@ verschlüsselten Export: `passreach export --out <datei>` und
 
 ### Unterstützt PassReach Codes (TOTP), Passkeys, Anhänge oder Teilen?
 
-In der Alpha nicht. Alles davon ist geplant; siehe
-[Roadmap](../../../ROADMAP.md). Der Passkey-Authenticator selbst ist gebaut
-(ES256 und Ed25519, gespeichert in Login-Einträgen, siehe
-[Passkeys](06-extension.md#passkeys)); Webseiten können ihn noch nicht
-benutzen, weil die Brücke im Browser noch fehlt.
-Anhänge: ja, in der CLI (`passreach attach`, bis 100 MiB) und in der
-Eintragsansicht der Erweiterung (bis 40 MiB), verschlüsselt auf deinem Gerät.
-Der Rest ist nicht in der Alpha; alles davon ist geplant; siehe
-[Roadmap](../../../ROADMAP.md).
-
+- **Einmal-Codes:** ja, in der CLI und der Erweiterung.
+- **Passkeys:** ja, auf Websites über die Erweiterung, wenn du es einschaltest
+  ([Passkeys](06-extension.md#passkeys)). PassReach selbst mit einem Passkey zu
+  entsperren ist geplant.
+- **Anhänge:** ja, verschlüsselt auf deinem Gerät, bis 100 MiB mit
+  `passreach attach` und bis 40 MiB in der Erweiterung. Eine Sicherung des
+  Servers fasst insgesamt höchstens 64 MiB; bewahre große Dateien vorerst
+  anderswo auf.
+- **Teilen:** noch nicht, siehe [Roadmap](../../../ROADMAP.md).
 
 ### Welche Browser werden unterstützt?
 
 Chrome/Chromium ab Version 121 und Firefox ab Version 140, wie im Manifest der
-Erweiterung angegeben. Die Alpha wurde in Chromium getestet; Firefox mit dem
-echten Client wurde nicht erneut getestet.
+Erweiterung angegeben. Beide haben den automatischen Test mit dem echten
+Client bestanden. In Firefox lässt sich die Erweiterung vorerst nur als
+temporäres Add-on laden.
 
 ### Welche Version melden die Programme?
 

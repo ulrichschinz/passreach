@@ -82,6 +82,10 @@ device-pair-waiting = Waiting for the new device…
 device-pair-compare = Does "{ $name }" show the same safety number?
 device-pair-match = They match, add it
 device-pair-mismatch = They differ
+device-rename-title = Rename device
+device-rename-body = All devices of your account show the new name. First update { -brand-name } on all of them: an older version cannot sync after a rename.
+device-rename-invalid = Enter a name of 1 to 64 characters, without control characters. Umlauts and emoji count more than once.
+device-renamed = This device is now called { $name }.
 device-revoke-title = Revoke device
 device-revoke-body = The server refuses the device from now on. Type its name to confirm.
 # $name – name of the device as shown in the device list.

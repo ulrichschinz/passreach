@@ -434,6 +434,7 @@ fn passkey_counters_are_zero() {
             item_id: None,
             user_verification: UserVerification::Discouraged,
             proof: None,
+            replace: Vec::new(),
         },
         origin.clone(),
     ))
@@ -544,4 +545,35 @@ fn a_recovery_login_offline_fails_before_the_code_is_tried() {
         ClientError::Offline
     );
     assert_eq!(fresh.status().lock, LockState::NoAccount);
+}
+
+#[test]
+fn items_with_password_names_the_holders_only_while_unlocked() {
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let draft = |name: &str, reprompt: bool| pr_client::ItemDraft {
+        template: "login".to_owned(),
+        name: name.to_owned(),
+        fields: vec![pr_client::FieldDraft::new(
+            FieldKind::Password,
+            "Password",
+            "only-here-1",
+        )],
+        reprompt,
+        ..pr_client::ItemDraft::default()
+    };
+    block_on(c.vault().create(draft("One", false))).unwrap();
+    block_on(c.vault().create(draft("Asks again", true))).unwrap();
+    let gone = block_on(c.vault().create(draft("Trashed", false))).unwrap();
+    block_on(c.vault().trash(gone.summary.id)).unwrap();
+    let mut names: Vec<String> = c
+        .items_with_password("only-here-1")
+        .unwrap()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Asks again", "One"]);
+    assert!(c.items_with_password("").unwrap().is_empty());
+    block_on(c.lock()).unwrap();
+    assert!(c.items_with_password("only-here-1").is_err());
 }

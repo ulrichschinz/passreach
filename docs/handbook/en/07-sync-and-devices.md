@@ -17,19 +17,17 @@ in [`spec/protocol.md`](../../../spec/protocol.md); a summary for readers is
 
 ### Sync in the alpha
 
-The alpha keeps the replicas **in memory only**:
-
-- **Unlocking fetches** the vaults from the server. Without a running server
-  you cannot unlock, and the CLI cannot even show `status`.
+- **Unlocking** opens the copy stored on the device and, when the server is
+  reachable, fetches what is new.
 - **The CLI sends** each change right after `add`, `edit` or `rm`, and
   `sync` fetches and sends on request.
-- **The extension sends** each change right after you save it and fetches
-  on unlock; **Sync now** or `> sync` does both at once. While unlocked it also
-  **follows the server live**: when another device changes the vault, the
-  server sends a short hint and the extension fetches and checks the change
-  within about a second; open vault views update by themselves. If the
-  connection drops, it tries again after 1 s, then waits longer each time
-  (up to 60 s).
+- **The extension sends** each change right after you save it. **Sync now** or
+  `> sync` sends and fetches at once. If the server cannot be reached, it
+  tries again after 1 s, then waits longer each time (up to 60 s). While
+  unlocked it also **follows the server live**: when another device changes
+  the vault, the server sends a short hint and the extension fetches and
+  checks the change within about a second; open vault views update by
+  themselves.
 - **`passreach sync --watch`** does the same in a terminal until you press
   Ctrl-C (see [chapter 5](05-cli.md#sync)).
 - A change is stored on the device (signed and encrypted, as it will be
@@ -51,11 +49,10 @@ database.
 ## Adding a second device
 
 A new device joins either by **pairing** from a device that is already
-signed in (CLI: `passreach pair start` / `passreach pair join`), or with the
-**kit link** from your emergency kit and your master password. The
-extension cannot pair yet; its popup command `> add device` answers "This
-pre-release build cannot do that yet." A QR code for the pairing link is
-planned.
+signed in, or with the **kit link** from your emergency kit and your master
+password. Afterwards sync the new device once; before that it does not unlock
+[offline](#offline). Pairing works in the CLI (`passreach pair start` / `passreach pair
+join`) and in the extension. A QR code for the pairing link is planned.
 
 ### Pairing a CLI device
 
@@ -93,6 +90,17 @@ The new device verifies the account chain from the genesis hash in the
 link, waits until it finds itself in it, and fetches the vaults. Later it
 unlocks with the master password, like any device.
 
+### Pairing with the extension
+
+- **Signed-in browser, new device elsewhere:** vault → **Devices** → **Add a
+  device** (or `> add device` in the popup). Bring the link shown there to the
+  new device, compare the safety number and confirm with your master password.
+- **New browser:** on the setup page choose **Join with a pairing code**, paste
+  the link from the signed-in device and compare the safety number.
+
+The CLI side of pairing is covered by tests; the extension's dialogs have not
+been tested in a browser run yet. If pairing fails, use the kit link.
+
 ### A second CLI device
 
 On the second device (or in a second data directory on the same machine):
@@ -125,9 +133,9 @@ to the chain as a new device, and fetches the vaults.
 
 Sign in on the extension's setup page with **I already have an account**,
 the server address, the kit link and the master password
-([chapter 6](06-extension.md#sign-in)). Because the alpha extension forgets
-the account at every browser restart, each sign-in after a restart adds the
-browser as a **new** device to the account.
+([chapter 6](06-extension.md#sign-in)). The browser stays signed in across
+restarts and keeps its place in the device list. If you remove the extension
+and sign in again, it joins as a **new** device; revoke the old entry.
 
 ### Your device list
 
@@ -136,6 +144,13 @@ with its name and platform (Chromium browser, Firefox browser, Command line);
 the CLI shows the same list with `passreach devices`. Names and status come
 from the signed chain; only "last seen" comes from the server (empty when
 it cannot be reached).
+
+**Renaming a device** (extension: **Rename device** on the card of this
+device; CLI: `passreach devices rename <name>`) changes the name on every
+device after its next sync. A device can only rename itself, so nobody can
+relabel another of your devices. Update PassReach on all your devices before
+you rename one: an older version does not know the new chain entry and refuses
+to sync.
 
 **Revoking a device** (extension: **Revoke device** on the device's card; CLI:
 `passreach devices revoke <device>`) needs the master password, not a PIN
@@ -146,8 +161,9 @@ the server then refuses that device
 has them from the device can still read what they copied. If it **may have been
 unlocked**, the account keys are rotated as well (see below), so the device cannot read
 anything written from now on; you then see the logins whose passwords it
-could have read, to change them on their sites. If a recovery code is set up and was ever typed on the
-revoked device, replace it (see [chapter 8](08-security-guide.md#if-a-device-is-lost)).
+could have read, to change them on their sites. A key rotation also makes an
+existing recovery code useless: create a new one (see
+[chapter 8](08-security-guide.md#if-a-device-is-lost)).
 
 Before you confirm, you see every device that stays, with the date it was
 added and the device that added it, and you can remove more of them. Devices
@@ -171,8 +187,11 @@ master password and then:
 1. writes new account keys, a new Account Secret Key and the list of
    devices that stay into the account's chain, in one step on the server;
 2. re-encrypts every item under the new keys on this device;
-3. shows the **new emergency kit**. Print or save it, then destroy the old
-   kit: it no longer opens your account. A recovery code stops working too.
+3. shows the **new emergency kit**. Print or save it. The old kit no longer
+   opens your account, but server backups made before the rotation open only
+   with it: destroy it once a new backup is stored off the server
+   ([chapter 12](12-live-phase.md#8-if-a-device-is-lost)). A recovery code
+   stops working too.
 4. After you confirm that the new kit is printed or saved (**New kit
    printed or saved**; CLI: answer the question, or later
    `passreach rotate confirm-kit`), the rotation is finished. Until then
@@ -208,7 +227,7 @@ If you emptied a value, the other value of the conflict is "empty". If you
 removed a field or an address that was changed elsewhere, it stays, and you
 are told so when you save.
 
-How conflicts show in the alpha:
+How conflicts show:
 
 - `passreach ls` marks an item with a conflict with `!`; `passreach get`
   prints `Conflicts:   N (see: passreach conflicts)`; `passreach status` (in
@@ -222,17 +241,16 @@ How conflicts show in the alpha:
 - For an item with "ask again", showing a hidden value of a conflict and
   choosing one ask for the master password.
 
-Since the CLI syncs after every change, conflicts arise in the alpha mainly when
-the extension holds unsynced edits while a CLI device changes the same item.
+Conflicts arise when two devices change the same item while one of them is
+offline or locked.
 
 ## Offline
 
-The design lets you keep working offline: read your vault, change items,
+You can keep working offline: read your vault, change items,
 and have the changes sent when the server is reachable again ("offline —
 changes will be sent later").
 
-Since the F round this works on both the CLI and the extension
-(ADR 0680 step 4):
+This works on both the CLI and the extension (ADR 0680):
 
 - With the server unreachable, the client loads the account from the
   stored chain (verified again from the Genesis hash pinned in your kit;
@@ -240,8 +258,22 @@ Since the F round this works on both the CLI and the extension
   unlocks with the master password from the stored commit pages and
   unsent changes. Items are readable and editable; changes go into the
   stored outbox and are sent at the next sync that reaches the server.
-- `status` (CLI) shows `Connection: Offline`; `sync` fails with
+- **A newly added device must sync once first (known gap).** After signing in
+  with the kit link, pairing or recovery, the device cannot unlock offline until
+  it has synced: the CLI then says `Internal: "no vault-keys item for the personal
+  vault"`. Listing items online is not enough. Run `passreach sync` once on
+  every added device (adding or changing an item does it too); in the extension
+  press **Sync now**. The device that created the account is not affected. Seen
+  with the CLI on 2026-12-22 for all three ways; the extension uses the same code
+  but was not tried. Nothing is lost: with the server reachable, the device
+  unlocks normally.
+- `status` (CLI) shows `Connection: offline`; `sync` fails with
   `Offline` and changes nothing.
+- **Offline means that nothing answers at the server's address.** If the
+  server is stopped but `tailscale serve` still answers in its place, clients
+  report "The server responds, but it is not yours." and do not unlock (seen
+  with the CLI on 2026-12-22). Disconnect Tailscale on the device; then it works
+  offline.
 - The stored chain is refreshed when an account is created and at each
   load or unlock with the server reachable. If another device changed the
   account chain since then, the offline load may refuse it (rollback

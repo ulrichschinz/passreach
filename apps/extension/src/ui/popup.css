@@ -136,6 +136,14 @@
   margin-block-start: var(--pr-space-3);
 }
 
+/* The reuse warning in the save card (spec/protocol.md §13). */
+.pr-prompt__reuse {
+  display: grid;
+  gap: var(--pr-space-2);
+  padding-inline-start: var(--pr-space-3);
+  border-inline-start: var(--pr-line-selected) solid var(--pr-vermilion);
+}
+
 .pr-prompt__quiet {
   display: flex;
   flex-wrap: wrap;

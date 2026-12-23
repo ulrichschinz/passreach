@@ -1,6 +1,6 @@
 # SCR-06 — Key holding in the browser extension (F-03g)
 
-- Status: applied by SCR-08 (2026-12-14). Open point 2 (PIN policy, Z8) is an owner decision; SCR-08's default: PIN unlock not offered in the extension until decided, and if offered at least 8 digits or a 4-word passphrase
+- Status: applied by SCR-08 (2026-12-14). Open point 2 (PIN policy, Z8) and the PRF question are **decided** for this version: the owner allows only the master password, so neither PIN nor PRF unlock is offered (2026-12-22, SCR-12 section 3). If a later version offers a PIN: at least 8 digits or a 4-word passphrase (SCR-08)
 - Date: 2026-12-12, revised 2026-12-13 after security critique rounds 3 and 4
 - Origin: spike F-03g (BX-1), security critiques rounds 1 to 4; decision note ADR 0310
 - Evidence: `spikes/f03g/RESULTS.md`, `spikes/f03g/results/round3/`

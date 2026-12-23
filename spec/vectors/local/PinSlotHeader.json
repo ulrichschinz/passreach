@@ -3,9 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "none",
- "provisional": [
-  "F-03g/F-03i: key holding and unlock paths in the extension"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {

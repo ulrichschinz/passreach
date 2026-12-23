@@ -129,13 +129,13 @@ pub const SERVER_RESPONSE: SignatureLabel =
     SignatureLabel::registered("passreach/v1/server-response");
 /// Signature label: release manifests (reserved, SEC-05).
 pub const RELEASE: SignatureLabel = SignatureLabel::registered("passreach/v1/release");
-/// Signature label: member log entries (protocol §12, provisional).
+/// Signature label: member log entries (protocol §12, reserved).
 pub const MEMBER_LOG: SignatureLabel = SignatureLabel::registered("passreach/v1/member-log");
-/// Signature label: vault key grants (protocol §12, provisional).
+/// Signature label: vault key grants (protocol §12, reserved).
 pub const VAULT_GRANT: SignatureLabel = SignatureLabel::registered("passreach/v1/vault-grant");
-/// Signature label: contact cards (protocol §12, provisional).
+/// Signature label: contact cards (protocol §12, reserved).
 pub const CONTACT_CARD: SignatureLabel = SignatureLabel::registered("passreach/v1/contact-card");
-/// Signature label: identity login of a recovery (protocol §4.4, provisional).
+/// Signature label: identity login of a recovery (protocol §4.4).
 pub const RECOVERY_LOGIN: SignatureLabel =
     SignatureLabel::registered("passreach/v1/recovery-login");
 

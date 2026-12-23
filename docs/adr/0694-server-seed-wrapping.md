@@ -1,6 +1,6 @@
 # 0694 — passreachd wraps its server key seed at rest
 
-- Status: accepted (interim; see open points); AAD purpose and file mode rule superseded by 0739
+- Status: accepted; the AAD is registered since 2026-12-22 (SCR-12), one open point left; AAD purpose and file mode rule superseded by 0739
 - Date: 2026-12-14
 - Work package: H-4 part 2 (H4B), item (c)
 
@@ -17,11 +17,12 @@ Anyone with a copy of the database or a backup can impersonate the server.
 - The seed is sealed with the suite-0 `aead_seal_bounded` (commit + XChaCha20-
   Poly1305, protocol §3.2), bound to `SIGNING_SEED_LEN`, and stored as
   `commit ‖ nonce ‖ ct` in `meta.server_sig_seed_wrapped`. The key is uniformly
-  random and used for nothing else (key separation). The spec has no
-  server-local AAD structure, and `spec/` is not ours to change, so the AAD
-  reuses the `LocalSealedHeader` shape:
+  random and used for nothing else (key separation). The AAD is
   `[0, "local-sealed", h("passreachd/server-seed"), "device-keys"]`. This
-  value never leaves the server; it is not a wire format.
+  value never leaves the server; it is not a wire format. When this ADR was
+  written the spec had no server-local AAD structure and the AAD borrowed the
+  `LocalSealedHeader` shape; SCR-12 registered the same bytes as
+  `ServerSealHeader` with purpose `device-keys` (`spec/protocol.md` §11.7).
 - **Migration:** with a wrap key, a plaintext seed is wrapped and the
   plaintext row deleted in one SQLite transaction with `secure_delete=ON`.
   The server identity (`server_id`) does not change.
@@ -48,7 +49,8 @@ Anyone with a copy of the database or a backup can impersonate the server.
   a new one. Back the key up separately.
 
 ## Open points
-- Register a server-local purpose (for example `"server-seed"`) in
-  `spec/cddl/50-local.cddl` and switch the AAD in a later migration.
+- ~~Register a server-local AAD in `spec/cddl/50-local.cddl`.~~ Closed by
+  SCR-12: `ServerSealHeader` (`spec/protocol.md` §11.7) registers the AAD as
+  it is. The bytes are unchanged, so no migration is needed.
 - Decide whether a new install without a key should be refused (strict
   fail-closed) once the systemd unit (O-01) ships the credential by default.

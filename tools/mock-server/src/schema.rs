@@ -23,6 +23,8 @@ pub enum Ty {
     LimitBytes(usize, usize),
     /// Text with a byte length in `min..=max`.
     Text(usize, usize),
+    /// A device name: 1 to 64 bytes, rule `device-name-text`.
+    DeviceName,
     /// `false` or `true`.
     Bool,
     /// `null`.
@@ -131,6 +133,18 @@ fn check_at(ty: &Ty, v: &Value, path: &str) -> Result<(), SchemaError> {
         Ty::Null => match v {
             Value::Null => Ok(()),
             _ => Err(err(path, "expected null")),
+        },
+        // Rule `device-name-text` (protocol.md §5.2, SCR-10).
+        Ty::DeviceName => match v {
+            Value::Text(t) if !(1..=64).contains(&t.len()) => {
+                Err(err(path, "text length outside 1..64"))
+            }
+            Value::Text(t) if t.chars().any(refused_in_device_name) => Err(err(
+                path,
+                "control or bidirectional character in a device name",
+            )),
+            Value::Text(_) => Ok(()),
+            _ => Err(err(path, "expected text")),
         },
         Ty::TextIn(options) => match v {
             Value::Text(t) if options.contains(&t.as_str()) => Ok(()),
@@ -280,6 +294,7 @@ fn lit(s: &'static str) -> Ty {
         "device_add" => &["device_add"],
         "device_add_recovery" => &["device_add_recovery"],
         "device_revoke" => &["device_revoke"],
+        "device_rename" => &["device_rename"],
         "pw_envelope_hash" => &["pw_envelope_hash"],
         "security_state" => &["security_state"],
         "identity_rotate" => &["identity_rotate"],
@@ -319,7 +334,13 @@ fn map_opt(fields: Vec<(u64, Ty, bool)>) -> Ty {
     Ty::Map(fields)
 }
 fn device_name() -> Ty {
-    Ty::Text(1, 64)
+    Ty::DeviceName
+}
+/// The characters rule `device-name-text` refuses.
+fn refused_in_device_name(c: char) -> bool {
+    matches!(c,
+        '\0'..='\x1f' | '\x7f'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 fn platform_name() -> Ty {
     Ty::Text(1, 32)
@@ -497,6 +518,13 @@ fn single_signed_entry() -> Ty {
             id16(),
         ),
         entry("rotation_end", map(vec![(1, u32t())]), seq_pos(), id16()),
+        // SCR-10
+        entry(
+            "device_rename",
+            map(vec![(1, id16()), (2, device_name())]),
+            seq_pos(),
+            id16(),
+        ),
     ])
 }
 

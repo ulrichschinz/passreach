@@ -61,6 +61,16 @@ if (runtime !== undefined && eligible && g.__passreachPasskeyBridge !== true) {
       return;
     }
     if (typeof parsed.message !== "object" || parsed.message === null) return;
+    // Without a click or key press in the page just now, always the same
+    // answer: the browser's own dialog. Otherwise a page could ask on load,
+    // unseen, and learn from the answer whether the vault holds a passkey
+    // for it, or that the vault is locked (ADR 0718). Read in this isolated
+    // world, where the page cannot fake it.
+    if (!navigator.userActivation.isActive) {
+      answer(parsed.nonce, { ack: true });
+      answer(parsed.nonce, { outcome: { use: "browser" } });
+      return;
+    }
     answer(parsed.nonce, { ack: true });
     void forward(parsed.nonce, parsed.message);
   });

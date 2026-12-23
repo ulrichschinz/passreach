@@ -160,7 +160,14 @@ pub(super) fn view(id: &[u8; 16], revision: u64, b: &ItemBody) -> ItemView {
                 label: f.label.expose().to_owned(),
                 section: f.section.clone().flatten().map(|s| s.expose().to_owned()),
                 sensitive: f.sensitive,
-                value: if f.sensitive {
+                value: if is_kind(f, KnownKind::Linked) {
+                    let target = f.linked_target();
+                    FieldValue::Linked {
+                        broken: !target
+                            .is_some_and(|t| b.fields.iter().flatten().any(|x| x.field_id == t)),
+                        target: target.map(FieldId::from_bytes),
+                    }
+                } else if f.sensitive {
                     FieldValue::Hidden {
                         handle: SecretHandle {
                             item_id: item_id.clone(),
@@ -701,7 +708,7 @@ impl crate::Vault for RealClient {
             let names: BTreeMap<[u8; 16], String> = a
                 .chain
                 .devices()
-                .map(|d| (d.cert.device_id, d.cert.name.clone()))
+                .map(|d| (d.cert.device_id, d.name.clone()))
                 .collect();
             Ok(item_history(&v.personal, &id, a.device_id, &names)?.0)
         }))
@@ -946,6 +953,26 @@ impl RealClient {
                 })
                 .collect();
             Ok(crate::health::build(logins, now_secs(), pr_gen::is_weak))
+        })
+    }
+
+    /// The items, trashed ones left out, that hold `password` in a password
+    /// field: the reuse warning for a submitted login (`spec/protocol.md`
+    /// §13, "Reuse warning"). The caller already has the password; it learns
+    /// only where it is stored. Nothing is revealed, so nothing is logged,
+    /// and items that ask again before they are shown count too.
+    pub fn items_with_password(&self, password: &str) -> ClientResult<Vec<ItemSummary>> {
+        self.read_items(|r| {
+            Ok(r.visible()
+                .filter(|(_, b)| !password.is_empty() && b.trashed_at.flatten().is_none())
+                .filter(|(_, b)| {
+                    b.fields.as_deref().unwrap_or_default().iter().any(|f| {
+                        is_kind(f, KnownKind::Password)
+                            && matches!(&f.value, pr_format::FieldValue::Text(s) if s.expose() == password)
+                    })
+                })
+                .map(|(id, b)| summary(id, b))
+                .collect())
         })
     }
 }

@@ -1,16 +1,18 @@
 # PassReach-Handbuch
 
 Dieses Handbuch erklärt, wie du PassReach in seinem heutigen Stand baust,
-betreibst und benutzt: die **Alpha 0.1.0-alpha.1** vom 14.12.2026. Es
+betreibst und benutzt: die **Alpha 0.2.0-alpha.1**. Es
 beschreibt den Server (`passreachd`), den Kommandozeilen-Client (`passreach`)
 und die Browser-Erweiterung.
 
-> **Warnung zur Alpha.** PassReach 0.1.0-alpha.1 wurde **nicht extern
-> geprüft** (kein Audit), und der im Alpha-Sprint zusammengeführte Code hatte
-> **keine Sicherheitsprüfung**. Mehrere Schutzmechanismen aus dem Entwurf sind
-> noch nicht gebaut (siehe
-> [Was die Alpha nicht kann](01-introduction.md#was-die-alpha-nicht-kann)).
-> **Benutze nur Testdaten.** Speichere keine echten Passwörter darin.
+> **Warnung zur Alpha.** PassReach hatte **kein externes Audit**, und der
+> größte Teil des Codes hatte noch **keine Sicherheitsprüfung**. Die bekannten
+> Lücken stehen unter
+> [Was die Alpha nicht kann](01-introduction.md#was-die-alpha-nicht-kann).
+> Probiere PassReach zuerst mit Testdaten aus. Willst du danach echte
+> Passwörter speichern, geh nach [Kapitel 12](12-live-phase.md) vor: Pflege
+> deinen bisherigen Passwort-Manager daneben weiter, damit du jederzeit
+> zurückkannst.
 
 Dies ist die deutsche Fassung. Das englische Original liegt in
 [`docs/handbook/en/`](../en/); bei Abweichungen gilt die englische Fassung.
@@ -44,6 +46,9 @@ sie, wo sie mehr Details enthalten.
    Erweiterung mit Ursache und Abhilfe
 10. [Häufige Fragen](10-faq.md)
 11. [Glossar](11-glossary.md)
+12. [Mit echten Passwörtern starten](12-live-phase.md): installieren, die
+    Schlüssel sicher aufbewahren, erste Sicherung und Probe-Rückspielung,
+    Umzug von Bitwarden, verlorene Geräte, der Weg zurück
 
 ## Schnellstart
 
@@ -68,8 +73,7 @@ derselben Schritte steht in [`docs/START.md`](../../START.md).
 
 - Zeilen mit `$` und Code-Blöcke sind Befehle für eine POSIX-Shell (zsh oder
   bash).
-- `<repository-url>` steht für die Adresse des öffentlichen Repositorys, die
-  noch nicht feststeht.
+- `<repository-url>` steht für die Adresse des Repositorys, aus dem du baust.
 - **Geplant** kennzeichnet eine Funktion, die entworfen, aber noch nicht
   gebaut ist. Die [Roadmap](../../../ROADMAP.md) (Englisch) sagt, wann sie
   erwartet wird.

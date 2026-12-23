@@ -76,6 +76,7 @@ export function failureText(l10n: Localizer, e: unknown): string {
     const text = l10n.tryFormat(e.failure.message.id, args);
     if (text !== undefined) return text;
   }
+  if (e instanceof RequestFailed && e.failure.code === "pageChanged") return l10n.format("popup-page-changed");
   return l10n.format("common-error");
 }
 

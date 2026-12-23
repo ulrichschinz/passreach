@@ -13,7 +13,8 @@ pub enum Mode {
     Domain,
     /// Same host ignoring a leading `www.`, same scheme and port (default).
     Host,
-    /// Same origin and the page address starts with the stored address.
+    /// Same origin and the page address starts with the stored address, up
+    /// to a boundary (`/app` covers `/app/login`, not `/application`).
     Prefix,
     /// Same origin.
     Exact,
@@ -96,14 +97,14 @@ impl SimpleOrigin {
             let close = authority.find(']')?;
             let after = &authority[close + 1..];
             let port = match after.strip_prefix(':') {
-                Some(p) => Some(p.parse().ok()?),
+                Some(p) => Some(parse_port(p)?),
                 None if after.is_empty() => None,
                 None => return None,
             };
             (&authority[..=close], port)
         } else {
             match authority.rsplit_once(':') {
-                Some((h, p)) => (h, Some(p.parse().ok()?)),
+                Some((h, p)) => (h, Some(parse_port(p)?)),
                 None => (authority, None),
             }
         };
@@ -115,21 +116,64 @@ impl SimpleOrigin {
     }
 }
 
+/// The host without a leading `www.`, unless what remains is a public suffix:
+/// `www.github.io` is a site of its own, not another name of `github.io`.
+/// A port: digits only (`u16::from_str` would also take `+8443`).
+fn parse_port(s: &str) -> Option<u16> {
+    s.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| s.parse().ok())
+        .flatten()
+}
+
 fn strip_www(host: &str) -> &str {
-    host.strip_prefix("www.").unwrap_or(host)
+    host.strip_prefix("www.")
+        .filter(|rest| registrable_domain(rest).is_some())
+        .unwrap_or(host)
+}
+
+/// Path, query and fragment of an address (`/` when it names none).
+fn after_origin(url: &str) -> &str {
+    let rest = url.find("://").map_or(url, |i| &url[i + 3..]);
+    rest.find(['/', '?', '#']).map_or("/", |i| &rest[i..])
+}
+
+/// Mode `prefix`, for two addresses of the same origin: the page address
+/// goes on from the stored one only at a boundary, so `/app` covers
+/// `/app/login` and `/app?x`, never `/application`.
+fn prefix_hit(stored: &str, url: &str) -> bool {
+    let stored = after_origin(stored.trim());
+    let Some(rest) = after_origin(url).strip_prefix(stored) else {
+        return false;
+    };
+    // Inside a query only a further parameter or the fragment may follow.
+    let next: &[char] = if stored.contains('#') {
+        &[]
+    } else if stored.contains('?') {
+        &['&', '#']
+    } else {
+        &['/', '?', '#']
+    };
+    rest.is_empty()
+        || stored.ends_with('/') && !stored.contains(['?', '#'])
+        || rest.starts_with(next)
 }
 
 /// Whether `pattern` matches the whole of `url` (mode `regex`). The
-/// pattern is anchored; an invalid or oversized pattern never matches.
+/// pattern is anchored; an invalid or oversized pattern never matches. It
+/// must be a valid expression by itself, or it could close the group that
+/// anchors it: `a)|(?:x` would match every address with an `x` in it.
 fn regex_hit(pattern: &str, url: &str) -> bool {
     if pattern.len() > 1024 {
         return false;
     }
-    regex::RegexBuilder::new(&format!("^(?:{pattern})$"))
-        .size_limit(1 << 20)
-        .dfa_size_limit(1 << 20)
-        .build()
-        .is_ok_and(|r| r.is_match(url))
+    let build = |p: &str| {
+        regex::RegexBuilder::new(p)
+            .size_limit(1 << 20)
+            .dfa_size_limit(1 << 20)
+            .build()
+    };
+    build(pattern).is_ok() && build(&format!("^(?:{pattern})$")).is_ok_and(|r| r.is_match(url))
 }
 
 /// The small built-in list of equivalent domains (C-08): sites that sign
@@ -238,7 +282,7 @@ pub fn level(
     let same_domain = saved_domain.is_some() && saved_domain == page_domain;
     let hit = match mode {
         Mode::Exact => exact,
-        Mode::Prefix => exact && url.is_some_and(|u| u.starts_with(stored.trim())),
+        Mode::Prefix => exact && url.is_some_and(|u| prefix_hit(stored, u)),
         _ if ip => exact,
         Mode::Host => same_scheme && same_host && same_port,
         Mode::Domain => same_scheme && same_domain && same_port,
@@ -408,6 +452,104 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    /// `www.` below a public suffix is another registrant's name.
+    #[test]
+    fn www_below_a_public_suffix_is_no_hit() {
+        for suffix in ["github.io", "co.uk", "ts.net"] {
+            let stored = format!("https://{suffix}");
+            let page = format!("https://www.{suffix}/");
+            assert_eq!(lv(&stored, Mode::Host, &page).0, Level::Unrelated, "{page}");
+            assert_eq!(lv(&page, Mode::Host, &stored).0, Level::Unrelated, "{page}");
+        }
+        assert_eq!(
+            lv(
+                "https://www.alice.github.io",
+                Mode::Host,
+                "https://alice.github.io/"
+            )
+            .0,
+            Level::Hit
+        );
+    }
+
+    /// Fuzz finding match-regex-anchor-escape: a pattern that closes the
+    /// anchoring group itself matched foreign addresses.
+    #[test]
+    fn a_regex_cannot_leave_its_anchors() {
+        let hit = |pattern: &str, page: &str| lv(pattern, Mode::Regex, page).0 == Level::Hit;
+        for pattern in ["a)|(?:x", "x)|(x", ")|(", "a)|(?:.*"] {
+            assert!(!hit(pattern, "https://other.test/?x"), "{pattern}");
+        }
+        assert!(!hit("x|https://a", "https://other.test/?x"));
+        assert!(hit(r"https://(a|b)\.test/.*", "https://a.test/x"));
+        assert!(!hit(r"https://(a|b)\.test/", "https://a.test/x"));
+        assert!(!hit(r"(?m)https://a\.test/", "https://a.test/\nx"));
+    }
+
+    /// Fuzz finding match-port-plus: `u16::from_str` takes a sign.
+    #[test]
+    fn a_port_has_digits_only() {
+        for url in [
+            "https://x.test:+8443",
+            "https://[::1]:+8443",
+            "x.test:-1",
+            "x.test:",
+        ] {
+            assert_eq!(SimpleOrigin::parse(url), None, "{url}");
+        }
+        assert_eq!(
+            SimpleOrigin::parse("https://x.test:8443").and_then(|o| o.port),
+            Some(8443)
+        );
+    }
+
+    #[test]
+    fn prefix_ends_at_a_boundary() {
+        let hit = |stored: &str, page: &str| lv(stored, Mode::Prefix, page).0 == Level::Hit;
+        for page in ["", "/", "/login", "?next=1", "#top"] {
+            assert!(
+                hit("https://x.test/app", &format!("https://x.test/app{page}")),
+                "{page}"
+            );
+        }
+        assert!(!hit("https://x.test/app", "https://x.test/application"));
+        assert!(!hit("https://x.test/app", "https://x.test/app.evil"));
+        assert!(!hit("https://x.test/app/", "https://x.test/app"));
+        assert!(hit("https://x.test/app/", "https://x.test/app/login"));
+        // Without a path: the whole origin, however the address is written.
+        assert!(hit("https://x.test", "https://x.test/anything"));
+        assert!(hit("https://X.test:443/app", "https://x.test/app/login"));
+        assert!(!hit("https://x.test", "https://x.test.evil.test/"));
+        // A query goes on only with another parameter.
+        assert!(hit("https://x.test/l?t=a", "https://x.test/l?t=a&s=1"));
+        assert!(!hit("https://x.test/l?t=a", "https://x.test/l?t=ab"));
+        assert!(!hit(
+            "https://x.test/l?next=/",
+            "https://x.test/l?next=/evil"
+        ));
+    }
+
+    /// Look-alikes and suffix neighbours are unrelated in every mode.
+    #[test]
+    fn lookalikes_are_unrelated() {
+        for (stored, page) in [
+            ("https://paypal.com", "https://paypa1.com/"),
+            ("https://paypal.com", "https://paypal.com.evil.test/"),
+            ("https://paypal.com", "https://xn--pypal-4ve.com/"),
+            ("https://paypal.com", "https://notpaypal.com/"),
+            ("https://a.co.uk", "https://b.co.uk/"),
+            ("https://nas.tail1.ts.net", "https://nas.tail2.ts.net/"),
+        ] {
+            for mode in [Mode::Host, Mode::Domain, Mode::Exact, Mode::Prefix] {
+                assert_eq!(
+                    lv(stored, mode, page).0,
+                    Level::Unrelated,
+                    "{stored} {page}"
+                );
+            }
+        }
     }
 
     #[test]

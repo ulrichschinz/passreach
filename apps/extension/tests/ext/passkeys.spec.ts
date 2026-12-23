@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// Passkeys in the browser (E-09), Chromium: a minimal WebAuthn demo page
+// Passkeys in the browser (E-09), Chromium (the replacement warning of
+// SCR-17 also in Firefox): a minimal WebAuthn demo page
 // on https://passkey.test (served by the test through request routing)
 // calls navigator.credentials.create and get; the choice dialog opens, the
 // user saves the passkey in PassReach and signs in with it, and the page
@@ -15,16 +16,21 @@
 // the test makes its account from an invitation of `passreachd
 // --test-control` and needs PR_MOCK_URL and PR_MOCK_SERVER_ID (as real.spec.ts).
 
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
 import process from "node:process";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { CHROMIUM_BUILD, send, type ExtDriver } from "./driver";
+import { CHROMIUM_BUILD, FIREFOX_BUILD, send, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
 
 const SITE = "https://passkey.test";
+/** Longer than motion.guard: the warning ignores answers that come sooner. */
+const GUARD_MS = 700;
 
 const DEMO = `<!doctype html><html><head><meta charset="utf-8"><title>WebAuthn demo</title></head><body>
 <button id="reg">Register</button><button id="login">Sign in</button><pre id="out"></pre>
@@ -96,9 +102,9 @@ async function unlockedVault(d: ExtDriver): Promise<void> {
   expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "unlocked" } } });
 }
 
-function devHosts(): boolean {
+function devHosts(build = CHROMIUM_BUILD): boolean {
   try {
-    const m = JSON.parse(readFileSync(join(CHROMIUM_BUILD, "manifest.json"), "utf8")) as { host_permissions?: string[] };
+    const m = JSON.parse(readFileSync(join(build, "manifest.json"), "utf8")) as { host_permissions?: string[] };
     return m.host_permissions?.includes("https://*/*") === true;
   } catch {
     return false;
@@ -167,12 +173,17 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   // The dialog meets the same accessibility bar as the other views (axe.spec.ts).
   const axe = await new AxeBuilder({ page: dlgAgain }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
-  await press(dlgAgain, ".pr-button--filled");
+  await dlgAgain.locator(".pr-button--filled").click();
+  // That login has a passkey for this account: the warning comes first
+  // (SCR-17) and meets the accessibility bar as well.
+  await expect(dlgAgain.getByTestId("passkey-replace")).toBeVisible();
+  const axeWarning = await new AxeBuilder({ page: dlgAgain }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axeWarning.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
+  await dlgAgain.waitForTimeout(GUARD_MS);
+  await press(dlgAgain, "[data-testid=passkey-replace-confirm]");
   const reg2 = await again;
   expect(reg2["type"]).toBe("public-key");
-  // Saved into the existing login: the real client keeps one passkey per
-  // item, so the new credential replaces the first one there. The steps
-  // below use the newest credential, which every client still holds.
+  // The steps below use the new credential; the first one is gone.
   const current = String(reg2["id"]);
 
   // Cancel: the page gets NotAllowedError.
@@ -258,4 +269,244 @@ test("attack pages get the browser, never the PassReach dialog", async ({ driver
   expect(await call("key.test")).not.toBe("created");
   expect(await call("test")).not.toBe("created");
   expect(dialogs).toBe(0);
+});
+
+// --- Replacing a stored passkey (SCR-17), in both browsers ----------------------
+
+/** The demo site in its own tab and the dialog window, in either browser. */
+interface Bench {
+  /** Calls register() on the demo page and leaves it running. */
+  register(): Promise<void>;
+  /** What the running register() came to: the credential id or the error's name. */
+  registered(): Promise<string>;
+  /** Waits for the dialog and for `selector` in it. */
+  dialog(selector: string): Promise<void>;
+  /** Text of the dialog. */
+  text(): Promise<string>;
+  /** Presses the dialog's element `selector`. */
+  press(selector: string): Promise<void>;
+  /** Presses `first` and, as soon as it shows, `second`: a double click. */
+  pressTwice(first: string, second: string): Promise<void>;
+  /** Sends a request from the extension's own page. */
+  ask(kind: string, params: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+interface DemoWindow {
+  demo: { register(): Promise<{ id: string }> };
+  outcome?: Promise<string>;
+}
+
+function startRegister(): void {
+  const w = window as unknown as DemoWindow;
+  w.outcome = w.demo.register().then((c) => c.id, (e: unknown) => (e as DOMException).name);
+}
+
+function registerOnClick(): void {
+  document.getElementById("reg")?.addEventListener("click", () => {
+    const w = window as unknown as DemoWindow;
+    w.outcome = w.demo.register().then((c) => c.id, (e: unknown) => (e as DOMException).name);
+  }, { once: true });
+}
+
+async function clickTwice([first, second]: string[]): Promise<void> {
+  document.querySelector<HTMLElement>(first ?? "")?.click();
+  for (;;) {
+    const next = document.querySelector<HTMLElement>(second ?? "");
+    if (next !== null) {
+      next.click();
+      return;
+    }
+    await new Promise((ok) => setTimeout(ok, 0));
+  }
+}
+
+async function chromiumBench(d: ExtDriver): Promise<Bench> {
+  const own = d.page;
+  if (own === undefined) throw new Error("no page");
+  const context = own.context();
+  await context.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: DEMO }));
+  const site = await context.newPage();
+  await expect.poll(async () => {
+    await site.goto(`${SITE}/`);
+    return site.evaluate(() => navigator.credentials.create.toString().includes("[native code]"));
+  }, { timeout: 10000 }).toBe(false);
+  let dlg: Page | undefined;
+  const open = () => {
+    if (dlg === undefined) throw new Error("no dialog");
+    return dlg;
+  };
+  return {
+    register: () => site.evaluate(startRegister),
+    registered: () => site.evaluate(() => (window as unknown as DemoWindow).outcome ?? ""),
+    async dialog(selector) {
+      if (dlg === undefined || dlg.isClosed()) dlg = await dialog(site);
+      await dlg.locator(selector).first().waitFor({ timeout: 10000 });
+    },
+    text: () => open().evaluate(() => document.body.innerText),
+    press: (selector) => press(open(), selector),
+    pressTwice: (first, second) => open().evaluate(clickTwice, [first, second]),
+    ask: async (kind, params) => (await send(d, kind, params)).value,
+    close: () => site.close(),
+  };
+}
+
+async function firefoxBench(d: ExtDriver): Promise<Bench> {
+  const m = d.marionette;
+  if (m === undefined) throw new Error("no Marionette");
+  // Firefox gets the site from a real https server with a throwaway certificate.
+  const dir = mkdtempSync(join(tmpdir(), "pr-passkey-tls-"));
+  const files = { key: join(dir, "key.pem"), cert: join(dir, "cert.pem") };
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=passkey.test", "-addext", "subjectAltName=DNS:passkey.test", "-keyout", files.key, "-out", files.cert], { stdio: "ignore" });
+  const server = createServer({ key: readFileSync(files.key), cert: readFileSync(files.cert) }, (_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(DEMO);
+  });
+  rmSync(dir, { recursive: true, force: true });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const address = server.address();
+  const url = `${SITE}:${String(typeof address === "object" && address !== null ? address.port : 0)}/`;
+
+  const own = (await m.command("WebDriver:GetWindowHandle")) as string;
+  const site = ((await m.command("WebDriver:NewWindow", { type: "tab", focus: true })) as { handle: string }).handle;
+  const to = (handle: string) => m.command("WebDriver:SwitchToWindow", { handle });
+  await to(site);
+  await expect.poll(async () => {
+    await m.command("WebDriver:Navigate", { url });
+    return d.evaluate(() => navigator.credentials.create.toString().includes("[native code]"), null);
+  }, { timeout: 10000 }).toBe(false);
+  let dlg = "";
+  return {
+    async register() {
+      await to(site);
+      // Only a call after a user gesture reaches PassReach (ADR 0718), so it
+      // hangs on a real click here; in Chromium evaluate counts as one.
+      await d.evaluate(registerOnClick, null);
+      const button = (await m.command("WebDriver:FindElement", { using: "css selector", value: "#reg" })) as Record<string, string>;
+      await m.command("WebDriver:ElementClick", { id: Object.values(button)[0] ?? "" });
+    },
+    async registered() {
+      await to(site);
+      return d.evaluate(() => (window as unknown as DemoWindow).outcome ?? "", null);
+    },
+    async dialog(selector) {
+      await expect.poll(async () => {
+        const handles = (await m.command("WebDriver:GetWindowHandles")) as string[];
+        for (const h of handles.filter((x) => x !== own && x !== site)) {
+          await to(h).catch(() => undefined);
+          const found = await d.evaluate((s) => location.pathname === "/passkey.html" && document.body.dataset["ready"] === "passkey" && document.querySelector(s) !== null, selector).catch(() => false);
+          if (found) {
+            dlg = h;
+            return true;
+          }
+        }
+        return false;
+      }, { timeout: 15000 }).toBe(true);
+    },
+    async text() {
+      await to(dlg);
+      return d.evaluate(() => document.body.innerText, null);
+    },
+    async press(selector) {
+      await to(dlg);
+      // The answer may close the window before the script returns.
+      await d.evaluate((s) => {
+        const el = Array.from(document.querySelectorAll<HTMLElement>(s)).at(-1);
+        if (el === undefined) throw new Error(`nothing to press: ${s}`);
+        setTimeout(() => {
+          el.click();
+        }, 0);
+      }, selector);
+    },
+    async pressTwice(first, second) {
+      await to(dlg);
+      await d.evaluate(clickTwice, [first, second]);
+    },
+    async ask(kind, params) {
+      await to(own);
+      return (await send(d, kind, params)).value;
+    },
+    async close() {
+      server.closeAllConnections();
+      await new Promise<void>((ok) => server.close(() => { ok(); }));
+      await to(own);
+    },
+  };
+}
+
+test("a second passkey for the same account: warned, kept, saved as new, replaced", async ({ driver: d, extBrowser }) => {
+  test.skip(!devHosts(extBrowser === "chromium" ? CHROMIUM_BUILD : FIREFOX_BUILD), "build with PR_DEV_HOSTS=1 only");
+  // Five ceremonies, each with a new window: about 25 s in Firefox on a busy machine.
+  test.setTimeout(90_000);
+  await unlockedVault(d);
+  const b = extBrowser === "chromium" ? await chromiumBench(d) : await firefoxBench(d);
+  /** Item id → credential ids, of every login with a passkey for the site. */
+  const stored = async (): Promise<Record<string, string[]>> => {
+    const list = (await b.ask("vault.list", { filter: { view: "passkeys", sort: "name" } })) as { id: string; name: string }[];
+    const out: Record<string, string[]> = {};
+    for (const s of list.filter((x) => x.name === "Passkey Demo")) {
+      const v = (await b.ask("vault.get", { id: s.id })) as { item: { passkeys: { credentialId: string }[] } };
+      out[s.id] = v.item.passkeys.map((p) => p.credentialId);
+    }
+    return out;
+  };
+  const SAVE = ".pr-button--filled";
+  const WARNING = "[data-testid=passkey-replace]";
+  /** Registers again up to the warning: the login with the same account name is preselected. */
+  const upToWarning = async () => {
+    await b.register();
+    await b.dialog("input[name=target]");
+    await b.press(SAVE);
+    await b.dialog(WARNING);
+  };
+  try {
+    await b.register();
+    await b.dialog(SAVE);
+    await b.press(SAVE);
+    const first = await b.registered();
+    const before = await stored();
+    expect(Object.values(before)).toEqual([[first]]);
+    const login = Object.keys(before)[0] ?? "";
+
+    // The warning names the login and the account; a double click on "Save"
+    // does not answer it; cancelling keeps the old passkey.
+    await b.register();
+    await b.dialog("input[name=target]");
+    await b.pressTwice(SAVE, "[data-testid=passkey-replace-confirm]");
+    await b.dialog(WARNING);
+    expect(await stored()).toEqual(before);
+    const text = await b.text();
+    expect(text).toContain("Passkey Demo");
+    expect(text).toContain("ada@passkey.test");
+    await b.press("[data-testid=passkey-replace-cancel]");
+    expect(await b.registered()).toBe("NotAllowedError");
+    expect(await stored()).toEqual(before);
+
+    // Back leads to the choice again; nothing is saved by it.
+    await upToWarning();
+    await b.press("[data-testid=passkey-replace-back]");
+    await b.dialog("input[name=target]");
+    expect(await stored()).toEqual(before);
+    await b.press(SAVE);
+    await b.dialog(WARNING);
+
+    // As a new login: both passkeys stay.
+    await new Promise((ok) => setTimeout(ok, GUARD_MS));
+    await b.press("[data-testid=passkey-replace-new]");
+    const second = await b.registered();
+    const both = await stored();
+    expect(both[login]).toEqual([first]);
+    expect(Object.values(both).flat().sort()).toEqual([first, second].sort());
+
+    // Replace: only after its own button, and only in the chosen login.
+    await upToWarning();
+    await new Promise((ok) => setTimeout(ok, GUARD_MS));
+    await b.press("[data-testid=passkey-replace-confirm]");
+    const third = await b.registered();
+    const after = Object.values(await stored()).flat();
+    expect(after).toHaveLength(2);
+    expect(after).toContain(third);
+    expect(after.filter((id) => id === first || id === second)).toHaveLength(1);
+  } finally {
+    await b.close();
+  }
 });

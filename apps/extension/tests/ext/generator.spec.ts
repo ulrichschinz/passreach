@@ -54,7 +54,7 @@ test("E-07: user names, the session history (unlocked only) and fill-and-save fr
   expect(history.ok).toBe(true);
   expect((history.value as { value: string }[])[0]?.value).toBe(pw.value);
   // The vault page may not fill a tab: only the popup's click does.
-  expect((await send(d, "gen.fillAndSave", { options: { length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, easyToType: false } })).ok).toBe(false);
+  expect((await send(d, "gen.fillAndSave", { options: { length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, easyToType: false }, page: { origin: "https://login.shop.test", tabId: null } })).ok).toBe(false);
 });
 
 test("E-07: the vault's Generator page lists this session's values", async ({ driver: d }) => {

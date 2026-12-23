@@ -1,0 +1,582 @@
+{
+ "encrypted": false,
+ "folders": [
+  {
+   "id": "f-1",
+   "name": "Private/Money"
+  },
+  {
+   "id": "f-2",
+   "name": "Empty folder"
+  }
+ ],
+ "collections": [
+  {
+   "id": "c-1",
+   "organizationId": "o-1",
+   "name": "Team/Ops",
+   "externalId": null
+  }
+ ],
+ "items": [
+  {
+   "passwordHistory": [
+    {
+     "lastUsedDate": "2022-05-06T07:08:09.000Z",
+     "password": "older-secret-1"
+    },
+    {
+     "lastUsedDate": "2023-05-06T07:08:09.000Z",
+     "password": "newer-secret-2"
+    }
+   ],
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000001",
+   "organizationId": null,
+   "folderId": "f-1",
+   "type": 1,
+   "reprompt": 0,
+   "name": "Everything Login",
+   "notes": "@LONG@",
+   "favorite": true,
+   "fields": [
+    {
+     "name": "Customer no",
+     "value": "4711",
+     "type": 0,
+     "linkedId": null
+    },
+    {
+     "name": "Recovery",
+     "value": "hidden-secret-3",
+     "type": 1,
+     "linkedId": null
+    },
+    {
+     "name": "Newsletter",
+     "value": "true",
+     "type": 2,
+     "linkedId": null
+    },
+    {
+     "name": "Off switch",
+     "value": "false",
+     "type": 2,
+     "linkedId": null
+    },
+    {
+     "name": "Shows user",
+     "value": null,
+     "type": 3,
+     "linkedId": 100
+    },
+    {
+     "name": "Shows password",
+     "value": null,
+     "type": 3,
+     "linkedId": 101
+    },
+    {
+     "name": "Empty one",
+     "value": "",
+     "type": 0,
+     "linkedId": null
+    },
+    {
+     "name": "Two lines",
+     "value": "a\nb",
+     "type": 0,
+     "linkedId": null
+    },
+    {
+     "name": "password",
+     "value": "decoy-text",
+     "type": 0,
+     "linkedId": null
+    },
+    {
+     "name": "Same name",
+     "value": "1",
+     "type": 0,
+     "linkedId": null
+    },
+    {
+     "name": "Same name",
+     "value": "2",
+     "type": 0,
+     "linkedId": null
+    }
+   ],
+   "collectionIds": [
+    "c-1"
+   ],
+   "login": {
+    "uris": [
+     {
+      "match": null,
+      "uri": "https://default.example.test/login"
+     },
+     {
+      "match": 0,
+      "uri": "https://domain.example.test"
+     },
+     {
+      "match": 1,
+      "uri": "https://host.example.test:8443"
+     },
+     {
+      "match": 2,
+      "uri": "https://prefix.example.test/app"
+     },
+     {
+      "match": 3,
+      "uri": "https://exact.example.test/x?y=1"
+     },
+     {
+      "match": 4,
+      "uri": "^https://[a-z]+\\.regex\\.test/$"
+     },
+     {
+      "match": 5,
+      "uri": "https://never.example.test"
+     },
+     {
+      "match": null,
+      "uri": "androidapp://test.example.app"
+     }
+    ],
+    "fido2Credentials": [
+     {
+      "credentialId": "01234567-89ab-cdef-0123-456789abcdef",
+      "keyType": "public-key",
+      "keyAlgorithm": "ECDSA",
+      "keyCurve": "P-256",
+      "keyValue": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgCMFWWz0JZULHgA4vHug3bd4uivOgy-RP83M01bP7Gl6hRANCAASdjrztTBVxtUMELbjRSlICqJZ3dT5TicAw6Hto5fqBXqYIwG54fEADWh2jZp5-FxVxFcrE_RJ5t6O8MWVKysm2",
+      "rpId": "example.test",
+      "userHandle": "dXNlci1oYW5kbGU",
+      "userName": "alice",
+      "counter": "0",
+      "rpName": "Example",
+      "userDisplayName": "Alice Ä",
+      "discoverable": "true",
+      "creationDate": "2023-01-01T00:00:00.000Z"
+     },
+     {
+      "credentialId": "b64.AQIDBAUGBwg",
+      "keyType": "public-key",
+      "keyAlgorithm": "ECDSA",
+      "keyCurve": "P-256",
+      "keyValue": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgCMFWWz0JZULHgA4vHug3bd4uivOgy-RP83M01bP7Gl6hRANCAASdjrztTBVxtUMELbjRSlICqJZ3dT5TicAw6Hto5fqBXqYIwG54fEADWh2jZp5-FxVxFcrE_RJ5t6O8MWVKysm2",
+      "rpId": "counted.example.test",
+      "userHandle": "dTI",
+      "userName": "bob",
+      "counter": "7",
+      "rpName": null,
+      "userDisplayName": null,
+      "discoverable": "true",
+      "creationDate": "2023-01-02T00:00:00.000Z"
+     },
+     {
+      "credentialId": "b64.AQID",
+      "keyType": "public-key",
+      "keyAlgorithm": "RSA",
+      "keyCurve": "",
+      "keyValue": "AAAA",
+      "rpId": "rsa.example.test",
+      "userHandle": "dTI",
+      "userName": "bob",
+      "counter": "0",
+      "discoverable": "true",
+      "creationDate": "2023-01-02T00:00:00.000Z"
+     }
+    ],
+    "username": "alice@example.test",
+    "password": " pa\"ss\\wörd-4 ",
+    "totp": "otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example",
+    "passwordRevisionDate": "2023-05-06T07:08:09.000Z"
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000002",
+   "organizationId": null,
+   "folderId": null,
+   "type": 1,
+   "reprompt": 1,
+   "name": "Reprompt Login",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "login": {
+    "uris": [
+     {
+      "match": 9,
+      "uri": "https://odd.example.test"
+     }
+    ],
+    "fido2Credentials": [],
+    "username": "bob",
+    "password": "reprompt-secret-5",
+    "totp": "JBSW Y3DP EHPK 3PXP",
+    "passwordRevisionDate": null
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000003",
+   "organizationId": null,
+   "folderId": null,
+   "type": 2,
+   "reprompt": 0,
+   "name": "Sichere Notiz – ünïcode 日本語 🔐",
+   "notes": "Zeile 1\r\nZeile 2\t‫עברית‬ 👩‍👩‍👧 é",
+   "favorite": false,
+   "fields": [
+    {
+     "name": "Hidden in note",
+     "value": "note-secret-6",
+     "type": 1,
+     "linkedId": null
+    }
+   ],
+   "collectionIds": null,
+   "secureNote": {
+    "type": 0
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000004",
+   "organizationId": null,
+   "folderId": null,
+   "type": 3,
+   "reprompt": 0,
+   "name": "Card",
+   "notes": null,
+   "favorite": false,
+   "fields": [
+    {
+     "name": "PIN",
+     "value": "card-pin-7",
+     "type": 1,
+     "linkedId": null
+    },
+    {
+     "name": "Shows number",
+     "value": null,
+     "type": 3,
+     "linkedId": 305
+    },
+    {
+     "name": "Shows month",
+     "value": null,
+     "type": 3,
+     "linkedId": 301
+    }
+   ],
+   "collectionIds": null,
+   "card": {
+    "cardholderName": "Alice Example",
+    "brand": "Visa",
+    "number": "4111111111111111",
+    "expMonth": "4",
+    "expYear": "2031",
+    "code": "987"
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000005",
+   "organizationId": null,
+   "folderId": null,
+   "type": 4,
+   "reprompt": 0,
+   "name": "Identity",
+   "notes": null,
+   "favorite": false,
+   "fields": [
+    {
+     "name": "Shows full name",
+     "value": null,
+     "type": 3,
+     "linkedId": 418
+    }
+   ],
+   "collectionIds": null,
+   "identity": {
+    "title": "Dr",
+    "firstName": "Alice",
+    "middleName": "M",
+    "lastName": "Example",
+    "address1": "Street 1",
+    "address2": "Floor 2",
+    "address3": "Door 3",
+    "city": "Town",
+    "state": "State",
+    "postalCode": "12345",
+    "country": "AT",
+    "company": "Example Ltd",
+    "email": "alice@example.test",
+    "phone": "+43 1 234",
+    "ssn": "ssn-secret-8",
+    "username": "alice.id",
+    "passportNumber": "pass-secret-9",
+    "licenseNumber": "lic-secret-10"
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000006",
+   "organizationId": null,
+   "folderId": null,
+   "type": 5,
+   "reprompt": 0,
+   "name": "SSH key",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "sshKey": {
+    "privateKey": "SYNTHETIC-PRIVATE-KEY-11\nline 2\n",
+    "publicKey": "ssh-ed25519 AAAASYNTHETIC alice",
+    "keyFingerprint": "SHA256:synthetic"
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": "2024-04-05T06:07:08.000Z",
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000007",
+   "organizationId": null,
+   "folderId": null,
+   "type": 1,
+   "reprompt": 0,
+   "name": "In the trash",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "login": {
+    "uris": [],
+    "fido2Credentials": [],
+    "username": "carol",
+    "password": "trash-secret-12",
+    "totp": null,
+    "passwordRevisionDate": null
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": "2024-04-05T06:07:08.000Z",
+   "id": "00000000-0000-4000-8000-000000000008",
+   "organizationId": null,
+   "folderId": null,
+   "type": 1,
+   "reprompt": 0,
+   "name": "Archived",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "login": {
+    "uris": [],
+    "fido2Credentials": [],
+    "username": "dave",
+    "password": "archive-secret-13",
+    "totp": null,
+    "passwordRevisionDate": null
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000009",
+   "organizationId": null,
+   "folderId": null,
+   "type": 1,
+   "reprompt": 0,
+   "name": "Twin",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "login": {
+    "uris": [],
+    "fido2Credentials": [],
+    "username": "t",
+    "password": "twin-secret-14",
+    "totp": null,
+    "passwordRevisionDate": null
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000010",
+   "organizationId": null,
+   "folderId": null,
+   "type": 1,
+   "reprompt": 0,
+   "name": "Twin",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "login": {
+    "uris": [],
+    "fido2Credentials": [],
+    "username": "t",
+    "password": "twin-secret-14",
+    "totp": null,
+    "passwordRevisionDate": null
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000011",
+   "organizationId": null,
+   "folderId": null,
+   "type": 1,
+   "reprompt": 0,
+   "name": "Has files",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "login": {
+    "uris": [],
+    "fido2Credentials": [],
+    "username": "erin",
+    "password": "files-secret-15",
+    "totp": null,
+    "passwordRevisionDate": null
+   },
+   "attachments": [
+    {
+     "id": "a1",
+     "url": "https://files.example.test/a1",
+     "fileName": "contract.pdf",
+     "size": "1234",
+     "sizeName": "1.2 KB",
+     "key": null
+    }
+   ]
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000012",
+   "organizationId": null,
+   "folderId": null,
+   "type": 9,
+   "reprompt": 0,
+   "name": "From the future",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "newThing": {
+    "plate": "future-secret-16",
+    "tags": [
+     "x"
+    ]
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000013",
+   "organizationId": null,
+   "folderId": null,
+   "type": 1,
+   "reprompt": 0,
+   "name": "Unknown keys",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "brandNew": {
+    "k": "unknown-secret-17"
+   },
+   "login": {
+    "uris": [],
+    "fido2Credentials": [],
+    "username": "frank",
+    "password": "p-secret-18",
+    "totp": null,
+    "passwordRevisionDate": null,
+    "loginExtra": "unknown-secret-19"
+   }
+  },
+  {
+   "passwordHistory": null,
+   "revisionDate": "2024-03-02T10:00:00.000Z",
+   "creationDate": "2020-01-02T03:04:05.678Z",
+   "deletedDate": null,
+   "archivedDate": null,
+   "id": "00000000-0000-4000-8000-000000000014",
+   "organizationId": null,
+   "folderId": null,
+   "type": 1,
+   "reprompt": 0,
+   "name": "",
+   "notes": null,
+   "favorite": false,
+   "fields": [],
+   "collectionIds": null,
+   "login": {
+    "uris": [],
+    "fido2Credentials": [],
+    "username": null,
+    "password": "nameless-secret-20",
+    "totp": null,
+    "passwordRevisionDate": null
+   }
+  }
+ ]
+}

@@ -3,10 +3,7 @@
  "format": "cbor",
  "schema": "closed",
  "crypto": "placeholder",
- "provisional": [
-  "F-03e / ADR 0305: AEAD key-commitment construction (commit/nonce/ct layout)",
-  "F-03b/F-03c: ciphertext length follows the private-key seed sizes"
- ],
+ "provisional": [],
  "rules": [],
  "vectors": [
   {

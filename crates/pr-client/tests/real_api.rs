@@ -403,8 +403,8 @@ async fn sigils_and_home_seal() {
 async fn unsupported_calls_fail_closed() {
     use pr_client::{
         CapturedLogin, ConflictId, ExportFormat, ExportRequest, FillMode, FillRequest, FillTarget,
-        ImportChoice, ImportPlanId, ImportRequest, PairingId, PendingSaveId, PlatformKeyAssertion,
-        Resolution, SecretBytes,
+        ImportFormat, ImportRequest, PairingId, PendingSaveId, PlatformKeyAssertion, Resolution,
+        SecretBytes,
     };
     let mock = mock().await;
     let c = account(&mock, Arc::new(HyperHttp::new())).await;
@@ -479,10 +479,6 @@ async fn unsupported_calls_fail_closed() {
     unsupported(ps.accept(psid.clone()).await.map(drop), "accept");
     unsupported(ps.dismiss(psid.clone()).await, "dismiss");
     unsupported(ps.never_for_site(psid).await, "never_for_site");
-    unsupported(
-        c.devices().rename_this_device("x").await,
-        "rename_this_device",
-    );
     unsupported(c.sharing().vaults().await.map(drop), "vaults");
     unsupported(c.sharing().contacts().await.map(drop), "contacts");
     let t = c.transfer();
@@ -490,7 +486,6 @@ async fn unsupported_calls_fail_closed() {
         ExportFormat::BitwardenJson,
         ExportFormat::BitwardenCsv,
         ExportFormat::Cxf,
-        ExportFormat::PassReachEncrypted,
     ] {
         unsupported(
             t.export(ExportRequest {
@@ -503,35 +498,17 @@ async fn unsupported_calls_fail_closed() {
             "export",
         );
     }
-    unsupported(
-        t.detect(SecretBytes::new(b"name,password\n".to_vec()))
-            .await
-            .map(drop),
-        "detect",
-    );
+    // PRX1, Bitwarden JSON and CSV work (tests/real_transfer.rs).
     unsupported(
         t.plan_import(ImportRequest {
-            content: SecretBytes::new(b"{}".to_vec()),
-            format: None,
+            content: SecretBytes::new(b"PK".to_vec()),
+            format: Some(ImportFormat::OnePux),
             password: None,
         })
         .await
         .map(drop),
         "plan_import",
     );
-    let plan = ImportPlanId::from_bytes([2; 8]);
-    unsupported(
-        t.apply_import(
-            plan.clone(),
-            ImportChoice {
-                include_duplicates: false,
-            },
-        )
-        .await
-        .map(drop),
-        "apply_import",
-    );
-    unsupported(t.discard_import(plan).await, "discard_import");
     // Conflicts are offered: none open, and an unknown one is not found.
     assert!(c.conflicts().list().await.unwrap().is_empty());
     assert_eq!(
@@ -854,6 +831,68 @@ async fn account_changes_refuse_wrong_proofs() {
     mock.stop().await;
 }
 
+/// SCR-17, as the contract test of the fake: a second passkey for the same
+/// account replaces the stored one only if the request names it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passkey_is_replaced_only_when_the_request_names_it() {
+    let mock = mock().await;
+    let c = account(&mock, Arc::new(HyperHttp::new())).await;
+    let origin = Origin::new("https", "login.example.com", None).unwrap();
+    let pk = c.passkeys();
+    let req = |handle: u8, item_id: Option<&ItemId>, replace: &[&String]| PasskeyCreateRequest {
+        rp_id: "example.com".into(),
+        rp_name: "Example".into(),
+        user_name: format!("user{handle}"),
+        user_handle: vec![handle; 16],
+        challenge: b"challenge".to_vec(),
+        item_id: item_id.cloned(),
+        user_verification: UserVerification::Discouraged,
+        proof: None,
+        replace: replace.iter().map(|s| (*s).clone()).collect(),
+    };
+    let stored = || async {
+        let mut v: Vec<String> = pk
+            .list("example.com", origin.clone())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|p| p.credential_id)
+            .collect();
+        v.sort();
+        v
+    };
+    let first = pk.create(req(1, None, &[]), origin.clone()).await.unwrap();
+    let id = &first.item_id;
+    let listed = pk.list("example.com", origin.clone()).await.unwrap();
+    assert_eq!(listed[0].user_handle, vec![1; 16]);
+
+    let wrong = "AAAA".to_owned();
+    for replace in [&[][..], &[&wrong][..]] {
+        assert!(matches!(
+            pk.create(req(1, Some(id), replace), origin.clone()).await,
+            Err(ClientError::InvalidState { .. })
+        ));
+        assert_eq!(stored().await, std::slice::from_ref(&first.credential_id));
+    }
+    let other = pk
+        .create(req(2, Some(id), &[]), origin.clone())
+        .await
+        .unwrap();
+    let copy = pk.create(req(1, None, &[]), origin.clone()).await.unwrap();
+    assert_ne!(&copy.item_id, id);
+    let new = pk
+        .create(
+            req(1, Some(id), &[&first.credential_id, &other.credential_id]),
+            origin.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(&new.item_id, id);
+    let mut want = [new.credential_id, other.credential_id, copy.credential_id];
+    want.sort();
+    assert_eq!(stored().await, want);
+}
+
 /// Passkey ceremonies refuse bad input and wrong proofs before anything
 /// is stored, and honour the item's re-prompt flag.
 #[tokio::test(flavor = "multi_thread")]
@@ -870,6 +909,7 @@ async fn passkey_ceremonies_fail_closed() {
         item_id: None,
         user_verification: uv,
         proof,
+        replace: Vec::new(),
     };
     let pk = c.passkeys();
     let mut r = req(None, UserVerification::Preferred);

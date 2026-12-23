@@ -11,6 +11,8 @@ dist/
 .claude/
 /fuzz/artifacts/
 coverage/
+# Core dumps of the abort tests of pr-store and of killed browsers.
+core.[0-9]*
 test-results/
 playwright-report/
 /supply-chain/.cache/

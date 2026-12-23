@@ -7,7 +7,8 @@
 use crate::api::EmptyBody;
 use crate::cbor::{Reader, Writer};
 use crate::codec::{
-    Embedded, List, Schema, Signature, TextLen, U32, UintIn, head_len, largest, string_max, sum,
+    DeviceNameText, Embedded, List, Schema, Signature, TextLen, U32, UintIn, head_len, largest,
+    string_max, sum,
 };
 use crate::common::{
     Hash32, Id16, KemPriv, KemPub, Key32, SealedIdentity, SealedKey, SigPriv, SigPub, VaultHeads,
@@ -129,7 +130,7 @@ closed_array! {
 }
 
 closed_array! {
-    /// AAD of the recovery envelope (PROVISIONAL, R-01).
+    /// AAD of the recovery envelope.
     pub struct RecoveryEnvelopeHeader: "recovery-envelope" {
         /// Account.
         pub account_id: Id16,
@@ -139,7 +140,7 @@ closed_array! {
 }
 
 closed_array! {
-    /// The recovery envelope: URK under the recovery code (PROVISIONAL, R-01).
+    /// The recovery envelope: URK under the recovery code.
     pub struct RecoveryEnvelope: "recovery-envelope" {
         /// Account.
         pub account_id: Id16,
@@ -176,7 +177,7 @@ closed_map! {
         /// `DK_kem_pub`.
         req 3 => pub kem_pub: KemPub,
         /// Device name, 1 … 64 bytes.
-        req 4 => pub name: String as TextLen<1, 64>,
+        req 4 => pub name: String as DeviceNameText,
         /// Platform name, 1 … 32 bytes.
         req 5 => pub platform: String as TextLen<1, 32>,
     }
@@ -207,6 +208,16 @@ closed_map! {
         req 1 => pub device_id: Id16,
         /// Vault heads fixed at revocation.
         req 2 => pub vault_heads: VaultHeads,
+    }
+}
+
+closed_map! {
+    /// Payload of `device_rename` (SCR-10).
+    pub struct DeviceRenamePayload {
+        /// The renamed device; equals the signer of the entry.
+        req 1 => pub device_id: Id16,
+        /// Its new display name, 1 … 64 bytes, as in `DeviceCert`.
+        req 2 => pub name: String as DeviceNameText,
     }
 }
 
@@ -307,6 +318,8 @@ pub enum ChainPayload {
     DeviceAddRecovery(Box<DeviceCert>),
     /// `device_revoke`.
     DeviceRevoke(DeviceRevokePayload),
+    /// `device_rename` (SCR-10).
+    DeviceRename(DeviceRenamePayload),
     /// `pw_envelope_hash`.
     PwEnvelopeHash(PwEnvelopeHashPayload),
     /// `security_state`.
@@ -329,6 +342,7 @@ impl ChainPayload {
         <GenesisPayload as Schema>::MAX,
         <DeviceCert as Schema>::MAX,
         <DeviceRevokePayload as Schema>::MAX,
+        <DeviceRenamePayload as Schema>::MAX,
         <PwEnvelopeHashPayload as Schema>::MAX,
         <SecurityStatePayload as Schema>::MAX,
         <IdentityRotatePayload as Schema>::MAX,
@@ -346,6 +360,7 @@ impl ChainPayload {
             Self::DeviceAdd(_) => "device_add",
             Self::DeviceAddRecovery(_) => "device_add_recovery",
             Self::DeviceRevoke(_) => "device_revoke",
+            Self::DeviceRename(_) => "device_rename",
             Self::PwEnvelopeHash(_) => "pw_envelope_hash",
             Self::SecurityState(_) => "security_state",
             Self::IdentityRotate(_) => "identity_rotate",
@@ -373,6 +388,7 @@ impl ChainPayload {
             "device_add" => Self::DeviceAdd(Box::new(Schema::read(r)?)),
             "device_add_recovery" => Self::DeviceAddRecovery(Box::new(Schema::read(r)?)),
             "device_revoke" => Self::DeviceRevoke(Schema::read(r)?),
+            "device_rename" => Self::DeviceRename(Schema::read(r)?),
             "pw_envelope_hash" => Self::PwEnvelopeHash(Schema::read(r)?),
             "security_state" => Self::SecurityState(Schema::read(r)?),
             "identity_rotate" => Self::IdentityRotate(Box::new(Schema::read(r)?)),
@@ -392,6 +408,7 @@ impl ChainPayload {
             Self::Genesis(p) => p.write(w),
             Self::DeviceAdd(p) | Self::DeviceAddRecovery(p) => p.write(w),
             Self::DeviceRevoke(p) => p.write(w),
+            Self::DeviceRename(p) => p.write(w),
             Self::PwEnvelopeHash(p) => p.write(w),
             Self::SecurityState(p) => p.write(w),
             Self::IdentityRotate(p) => p.write(w),
@@ -408,8 +425,8 @@ impl ChainPayload {
 ///
 /// Decoding enforces the per-type shape of the CDDL (genesis has `seq` 0,
 /// every other type 1 … 9999; `device_add_recovery` has no signer, every
-/// other type a device id) and the rules `chain-prev-hash` and
-/// `chain-genesis-signer`. Signer validity, signatures and hash links need
+/// other type a device id) and the rules `chain-prev-hash`,
+/// `chain-genesis-signer` and `chain-rename-self`. Signer validity, signatures and hash links need
 /// the chain and belong to `pr-account` (ADR 0521).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainEntry {
@@ -487,7 +504,7 @@ impl Schema for ChainEntry {
     }
 }
 
-/// `chain-prev-hash` and `chain-genesis-signer`.
+/// `chain-prev-hash`, `chain-genesis-signer` and `chain-rename-self`.
 fn check_chain_entry(e: &ChainEntry) -> Result<(), DecodeError> {
     if (e.seq == 0) != (e.prev_hash == [0; 32]) {
         return Err(DecodeError::Rule(Rule::ChainPrevHash));
@@ -496,6 +513,11 @@ fn check_chain_entry(e: &ChainEntry) -> Result<(), DecodeError> {
         && e.signer != Some(g.device.device_id)
     {
         return Err(DecodeError::Rule(Rule::ChainGenesisSigner));
+    }
+    if let ChainPayload::DeviceRename(p) = &e.payload
+        && e.signer != Some(p.device_id)
+    {
+        return Err(DecodeError::Rule(Rule::ChainRenameSelf));
     }
     Ok(())
 }
@@ -550,6 +572,8 @@ chain_variant! {
     ChainDeviceAddRecovery => DeviceAddRecovery,
     /// `ChainDeviceRevoke`.
     ChainDeviceRevoke => DeviceRevoke,
+    /// `ChainDeviceRename` (SCR-10).
+    ChainDeviceRename => DeviceRename,
     /// `ChainPwEnvelopeHash`.
     ChainPwEnvelopeHash => PwEnvelopeHash,
     /// `ChainSecurityState`.

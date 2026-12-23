@@ -15,6 +15,8 @@ export interface ExtOptions {
   extBrowser: BrowserName;
   extLocale: Locale;
   extScheme: Scheme;
+  /** Comma-separated host names served by the test itself (sites.ts). */
+  extSites: string;
 }
 
 export function extPort(parallelIndex: number): number {
@@ -26,8 +28,9 @@ export const test = base.extend<ExtOptions & { driver: ExtDriver }>({
   extBrowser: ["chromium", { option: true }],
   extLocale: ["de-DE", { option: true }],
   extScheme: ["dark", { option: true }],
-  driver: async ({ extBrowser, extLocale, extScheme }, use, info) => {
-    const driver = await launch(extBrowser, { locale: extLocale, scheme: extScheme, port: extPort(info.parallelIndex) });
+  extSites: ["", { option: true }],
+  driver: async ({ extBrowser, extLocale, extScheme, extSites }, use, info) => {
+    const driver = await launch(extBrowser, { locale: extLocale, scheme: extScheme, port: extPort(info.parallelIndex), ...(extSites === "" ? {} : { sites: extSites.split(",") }) });
     try {
       await use(driver);
     } finally {

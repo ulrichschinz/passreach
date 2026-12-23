@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! Sharing structures (`spec/cddl/60-sharing.cddl`, PROVISIONAL, Phase 4).
+//! Sharing structures (`spec/cddl/60-sharing.cddl`, reserved, Phase 4).
 
 use crate::codec::{Signed, TextLen, U32};
 use crate::common::{ChainSeqAny, Hash32, Id16, KemPub, SealedVaultKey, SigPub};

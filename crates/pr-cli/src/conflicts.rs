@@ -133,7 +133,10 @@ pub fn conflicts(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 }));
                 continue;
             }
-            let dev = x.device_name.as_deref().unwrap_or("another device");
+            let dev = x
+                .device_name
+                .as_deref()
+                .map_or("another device".to_owned(), cmd::shown);
             say!(ctx, "  {:>2}. {}", i + 1, x.label);
             say!(ctx, "      now:    {}", text(now.as_ref(), now_text));
             say!(ctx, "      other:  {}", text(Some(&x.other), other));

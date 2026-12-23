@@ -4,23 +4,30 @@
 demselben Konto wie die Browser-Erweiterung und spricht mit deinem
 `passreachd`.
 
-> Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md).
+> PassReach ist eine Alpha. Lies die [Warnung zur Alpha](index.md), bevor du
+> echte Passwörter speicherst.
 
 ## Wie sich die Alpha-CLI verhält
 
 Lies das zuerst; es erklärt die meisten Überraschungen.
 
 - **Jeder Befehl ist eine eigene Sitzung.** Ein Befehl, der den Tresor
-  braucht (`ls`, `get`, `add`, …), fragt nach dem Master-Passwort, meldet sich
-  beim Server an, holt den Tresor, erledigt seine Arbeit und vergisst am Ende
-  alles. Mit [`passreach shell`](#shell) bleibst du über mehrere Befehle
-  hinweg entsperrt.
-- **Der Server muss laufen**, sogar für `status`: Die CLI lädt beim Start das
-  gespeicherte Konto und prüft den Server.
+  braucht (`ls`, `get`, `add`, …), fragt nach dem Master-Passwort, öffnet den
+  Tresor, holt Neues, erledigt seine Arbeit und vergisst am Ende die Schlüssel.
+  Mit [`passreach unlock`](#unlock) oder [`passreach shell`](#shell) bleibst du
+  über mehrere Befehle hinweg entsperrt.
+- **Sie arbeitet auch ohne Server.** Der Tresor bleibt verschlüsselt auf diesem
+  Gerät. Ist der Server aus, zeigt `status` `offline`, und du kannst Einträge
+  weiter lesen und ändern. Ein Konto anlegen, ein neues Gerät anmelden, Pairing
+  und Anhänge brauchen den Server. **Ausnahme:** Ein Gerät, das du mit `login`,
+  `pair join` oder `recover` hinzugefügt hast, öffnet sich ohne Server erst, wenn
+  es einmal synchronisiert hat. Führe gleich nach dem Hinzufügen `passreach sync`
+  aus ([Kapitel 7](07-sync-and-devices.md#offline)).
 - **Änderungen werden sofort synchronisiert.** Nach `add`, `edit` und `rm`
-  synchronisiert die CLI, bevor sie endet, denn die Alpha hält keine lokale
-  Kopie des Tresors. Scheitert diese Synchronisation, sagt sie das und endet
-  mit Status 1 (siehe [Exit-Status](#exit-status)).
+  synchronisiert die CLI, bevor sie endet. Scheitert das, ist die Änderung
+  schon auf diesem Gerät gespeichert; die CLI gibt einen Hinweis aus, endet mit
+  Status 0 und sendet die Änderung bei der nächsten Synchronisation (siehe
+  [Exit-Status](#exit-status)).
 - **`passreach unlock` öffnet eine Sitzung** für Lesebefehle und einfache
   Änderungen, damit sie sich nicht neu anmelden und der Server seine Standard-Ratenlimits behält
   ([unlock](#unlock)). Starte den Server nicht mit `--no-rate-limits`.
@@ -56,6 +63,8 @@ Account
   pair join [--link-file PATH]    join an account from another device's
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
+  devices rename <name>           give this device a new name, shown on all
+                                  devices (update passreach on them first)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
                                   needs the master password. Rotates the keys
                                   unless the device was surely locked; --yes
@@ -69,16 +78,23 @@ Account
                                   the new emergency kit (--out: as a file)
   rotate status                   whether a key rotation waits for its kit
   rotate confirm-kit              the new kit is printed or saved: finish
-  unlock                          start a CLI session (15 min idle): read
-                                  commands then need no password
+  recovery-code [status]          whether a recovery code is set up
+  recovery-code create [--yes]    create (or replace) the recovery code; shown
+                                  once; needs the master password
+  recovery-code remove [--yes]    remove the recovery code (master password)
+  passwd                          change the master password (asks for the
+                                  current and the new one; other devices then
+                                  unlock with the new one)
+  kit [--out PATH]                show the emergency kit again (master
+                                  password); --out writes it as a text file
+                                  (mode 600) to print and then delete
+  recover [--kit-file PATH]       forgot the master password: recovery code +
+                                  new password (a new device also needs the kit)
+  unlock                          start a CLI session (15 min idle): reads
+                                  and simple changes then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
-  sync                            sync now
-  emergency-kit [--out PATH]      show the emergency kit again (master password)
-  change-password                 change the master password
-  recovery-code [status|create|remove]
-                                  second way in if the master password is lost
   log [--limit N]                 security log: devices added/revoked, password,
                                   recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
@@ -97,6 +113,16 @@ Items
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
+  open <item> [--copy]            open the item's web address in the browser;
+                                  --copy also copies the password (30 s)
+  ssh-add <item> [--lifetime S] [--confirm]
+                                  add an SSH key item to the running ssh-agent
+                                  (through ssh-add's stdin, never a file)
+  ssh-key <item>                  print the public key of an SSH key item
+  add <name> --type ssh_key --key-file PATH
+                                  store an SSH key from its file (and PATH.pub);
+                                  asks nothing: other fields only from --field
+  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
                                   add a login; asks for the password, empty = generate;
@@ -132,19 +158,6 @@ Items
   health                          weak, reused and old passwords, logins without 2FA
                                   (and sites that offer it), logins without address;
                                   offline, nothing is sent
-  attach ls <item>                attachments of an item
-  attach add <item> --file PATH [--name N]
-  attach get <item> --name N --out PATH   save one (new file, mode 0600)
-  attach rm <item> --name N
-  open <item> [--copy]            open the item's web address in the browser;
-                                  --copy also copies the password (30 s)
-  ssh-add <item> [--lifetime S] [--confirm]
-                                  add an SSH key item to the running ssh-agent
-                                  (through ssh-add's stdin, never a file)
-  ssh-key <item>                  print the public key of an SSH key item
-  add <name> --type ssh_key --key-file PATH
-                                  store an SSH key from its file (and PATH.pub)
-  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   run --env VAR=<item>[#field]… -- <command> [args]
                                   run a command with secrets in its environment
                                   (password unless #field names another field)
@@ -156,7 +169,11 @@ Items
   import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
-  export --out <file>             encrypted export of all items (PRX1, export password)
+                                  every import leaves out what the vault already has and
+                                  says so (--include-duplicates imports it anyway), and
+                                  names everything it could not take over
+  export --out <file>             encrypted export of all items with history, passkeys and
+                                  trash (PRX1); asks for master and export password
   export --format bitwarden --out <file>
                                   password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
@@ -210,7 +227,7 @@ Befehl.
 | Option | Bedeutung |
 |---|---|
 | `--data-dir DIR` | Wo dieses Gerät seine Daten ablegt. Standard: `$PASSREACH_DIR`, sonst `~/.passreach`. Wird mit den Rechten 0700 angelegt, falls es fehlt. |
-| `--lang en\|de` | Sprache der Meldungen aus dem Client-Kern (Fehlertexte). Standard: aus `LC_ALL`, `LC_MESSAGES` oder `LANG`, sonst Englisch. Die eigenen Texte der CLI sind in der Alpha Englisch. |
+| `--lang en\|de` | Sprache der Meldungen aus dem Client-Kern (Fehlertexte). Standard: aus `LC_ALL`, `LC_MESSAGES` oder `LANG`, sonst Englisch. Die meisten eigenen Texte der CLI gibt es nur auf Englisch. |
 | `--fake` | Statt deines Servers das eingebaute Demo-Backend verwenden: ein Beispiel-Tresor mit 200 Einträgen, Master-Passwort `correct horse battery staple`, nach dem Ende des Prozesses bleibt nichts erhalten. |
 | `--empty` | Mit `--fake`: ohne Konto starten (um `init` und `login` auszuprobieren). |
 | `--seed N` | Mit `--fake`: Startwert für den erzeugten Beispiel-Tresor. |
@@ -287,7 +304,7 @@ gibt das Kit aus und wartet, bis du `saved` tippst. Ausführlich:
 | `--yes` | Nicht fragen, ob der Fingerabdruck übereinstimmt. |
 | `--device-name NAME` | Name dieses Geräts (Standard `PassReach CLI on <host name>`, höchstens so lang, wie der Client erlaubt). |
 
-Ohne Link greift der Alpha-Build auf die Einladung des Demo-Backends zurück
+Ohne Link greift diese Version auf die Einladung des Demo-Backends zurück
 (`(no invitation given; using the fake server's demo invitation)`), die mit
 einem echten Server nichts nützt. Gib den Link immer an.
 
@@ -326,10 +343,13 @@ Account: de2025ec…3d4669  Device: 0879ea07…416e0c
 | `--kit-file PATH` | Den Kit-Link aus einer Datei lesen (Leerraum davor und dahinter wird ignoriert). |
 | `--device-name NAME` | Name dieses Geräts. |
 
-In der Alpha funktioniert nur der vollständige Kit-Link; ein bloßer Account
+Nur der vollständige Kit-Link funktioniert; ein bloßer Account
 Secret Key scheitert mit `InvalidInput: kit (Malformed)`, auch wenn die
 Abfrage ihn noch anbietet. Siehe
 [Kapitel 7](07-sync-and-devices.md#ein-zweites-gerät-hinzufügen).
+
+Führe danach einmal `passreach sync` aus; vorher öffnet sich das Gerät nicht ohne
+Server.
 
 ### pair
 
@@ -352,12 +372,21 @@ vorhandene Gerät erst, wenn beide Ja gesagt haben. Siehe
 
 ```
 passreach devices
+passreach devices rename <name>
 passreach devices revoke <gerät> [--yes] [--revoke-only]
                   [--keep <gerät>]... [--drop <gerät>]... [--out PFAD]
 ```
 
 `devices` listet die Geräte des Kontos: Id-Präfix, Name, Plattform, wann der
-Server es zuletzt gesehen hat und welches dieses Gerät oder widerrufen ist. `devices revoke` entfernt ein
+Server es zuletzt gesehen hat und welches dieses Gerät oder widerrufen ist.
+`devices rename` gibt **diesem** Gerät einen neuen Namen (1 bis 64 Byte, keine
+Steuerzeichen; einen Namen mit Leerzeichen in Anführungszeichen setzen). Der Name wird in die
+Kontokette signiert, und jedes Gerät zeigt ihn nach seinem nächsten Sync. Ein
+Gerät kann nur sich selbst umbenennen. **Aktualisiere PassReach vorher auf
+allen deinen Geräten**: Eine Version ohne diesen Befehl verweigert den Sync,
+sobald ein Gerät umbenannt wurde.
+
+`devices revoke` entfernt ein
 anderes Gerät (Name, Id oder Id-Präfix mit mindestens 4 Ziffern). Es fragt,
 ob das Gerät sicher gesperrt war, zeigt jedes Gerät, das bleibt (wann und von
 wem hinzugefügt), und fragt nach dem Master-Passwort. Geräte, die das
@@ -385,7 +414,8 @@ Mit einem Wiederherstellungs-Code setzt du ein neues Master-Passwort, wenn
 du es vergessen hast (auf einem neuen Gerät zusammen mit dem Notfallkit).
 `status` sagt, ob einer eingerichtet ist. `create` fragt nach dem
 Master-Passwort und zeigt einmalig einen neuen Code, als `RC-` und 13
-Gruppen zu 4 Zeichen: schreib ihn auf und bewahre ihn beim Notfallkit auf.
+Gruppen zu 4 Zeichen: Schreib ihn auf und bewahre ihn **getrennt** vom
+Notfallkit auf, denn beide zusammen öffnen deinen Tresor.
 War schon ein Code eingerichtet, ersetzt `create` ihn (es fragt vorher;
 `--yes` überspringt die Frage), und der alte Code gilt nicht mehr. `remove`
 fragt nach dem Master-Passwort und entfernt den Code; ein vergessenes
@@ -432,8 +462,10 @@ fragt zuerst (`--yes` überspringt die Fragen), zeigt jedes Gerät, das bleibt
 verschlüsselt jeden Eintrag neu, zeigt das neue Notfallkit (mit `--out` als
 Datei mit Modus 600) und fragt, ob es gedruckt oder gespeichert ist. Ja
 schließt die Rotation ab; Nein lässt sie offen bis
-`passreach rotate confirm-kit`. Vernichte das alte Kit: Es öffnet das Konto
-nicht mehr, und ein Wiederherstellungscode wird ungültig. `status` meldet,
+`passreach rotate confirm-kit`. Das alte Kit öffnet das Konto nicht mehr, und
+ein Wiederherstellungscode wird ungültig. Vernichte das alte Kit, sobald eine neue
+Sicherung des Servers außerhalb des Servers liegt; ältere Sicherungen öffnen sich
+nur damit. `status` meldet,
 ob eine Rotation offen ist und wie viele Einträge neu verschlüsselt sind.
 Solange eine Rotation offen ist, schließt `rotate` diese ab: Ihre Geräteliste
 steht fest, deshalb werden `--keep` und `--drop` abgelehnt.
@@ -540,13 +572,13 @@ Last sync:    5 minutes ago
 Conflicts:    none
 ```
 
-`Last sync` zählt ab der letzten erfolgreichen Synchronisation seit dem Start
-von CLI oder Agent (vorher `not yet on this device (since the last start)`).
+`Last sync` ist die letzte erfolgreiche Synchronisation dieses Geräts; sie
+bleibt gespeichert, wenn das Programm endet.
 
 | Feld | Werte |
 |---|---|
 | Vault (Tresor) | `no account`, `locked`, `unlocked` |
-| Server trust (Vertrauen in den Server) | `ok`; `server behind (re-uploading)`; `restoring`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`; `key grant rejected` |
+| Server trust (Vertrauen in den Server) | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. Die Zustände `server behind (re-uploading)`, `restoring` und `key grant rejected` sind geplant; der echte Client meldet sie noch nicht. `status` prüft den Tresor nicht und kann deshalb `ok` zeigen, während `ls` und `sync` mit `[ServerUntrusted]` scheitern; dann zählt der Fehler. |
 | Connection (Verbindung) | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 Was die Vertrauenszustände bedeuten:
@@ -566,7 +598,7 @@ dieses Geräts:
 Synced: 0 received, 0 sent, 0 new conflict(s).
 ```
 
-Da jeder einzelne Befehl beim Entsperren den Tresor holt, ist `sync` vor allem
+Da jeder einzelne Befehl beim Entsperren Neues holt, ist `sync` vor allem
 in der Shell nützlich oder um die Verbindung zu prüfen.
 
 ```
@@ -591,13 +623,10 @@ Live-Verbindungen je Gerät.
 
 ## Befehle für Einträge
 
-Die Alpha-CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen,
-Tags, Notizen, Favorit) und hängt an jeden Eintrag **Anhänge** an (`attach`).
-Andere Arten von Einträgen sind geplant; Einmal-Codes importierter Einträge
-funktionieren (`totp`, `get`).
 Die CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen, Tags,
-Notizen, Favorit, Einmal-Code) und **sichere Notizen** (`add --note`).
-Anhänge verwaltet `attach`; andere Arten von Einträgen kommen aus Importen.
+Notizen, Favorit, Einmal-Code), **sichere Notizen** (`add --note`) und jede
+andere Art von Eintrag (`add --type`, siehe [add](#add)). Dateien hängst du mit
+[`attach`](#attach-alias-attachment) an.
 
 
 ### ls (Alias: list)
@@ -624,7 +653,7 @@ Eine leere Liste gibt `(no items)` aus.
 |---|---|
 | (keine) | alle Einträge, die nicht archiviert und nicht im Papierkorb sind |
 | `--favorites` | Favoriten |
-| `--archive` | archivierte Einträge (die Alpha-CLI kann nichts archivieren) |
+| `--archive` | archivierte Einträge (siehe [`archive`](#weitere-befehle-für-einträge)) |
 | `--trash` | Einträge im Papierkorb |
 | `--codes` | Einträge mit Einmal-Code |
 | `--tag TAG` | nur Einträge mit diesem Tag; lässt sich mit den Optionen oben kombinieren |
@@ -651,6 +680,9 @@ die Extension füllt: „Here“ (Treffer) und „Related sites“ (ein anderer 
 derselben Website; die Extension füllt diese nur nach einer Bestätigung).
 Eine Adresse ohne `https://` gilt als `https`. Beispiel:
 `passreach match login.shop.co.uk`.
+
+#### Suchbegriffe und Filter
+
 Alle Begriffe müssen passen. Durchsucht werden Namen, Adressen,
 Benutzernamen, Notizen, Feldbezeichnungen und die übrigen nicht geheimen
 Felder; Passwörter und andere verborgene Werte nie. Ab fünf Zeichen wird ein
@@ -982,17 +1014,31 @@ Bitwarden-*Kontoschlüssel* verschlüsselter Export ist außerhalb von
 Bitwarden nicht lesbar; exportiere dann passwortgeschützt oder
 unverschlüsselt.
 
-Übernommen werden: Logins (Benutzername, Passwort, TOTP, alle URIs mit
-ihrer Abgleichsregel), sichere Notizen, Notizen, eigene Felder (versteckte
-bleiben versteckt), der Ordner als Tag, die Favoriten-Markierung und die
-erneute Abfrage des Master-Passworts. Karten und Identitäten werden zu
-typisierten Karten- und Identitätseinträgen (Kartennummer, Prüfnummer,
-Ablauf als Monat/Jahr, Adresse in einem Feld), sodass die Erweiterung sie
-wie hier angelegte Einträge ausfüllt. Nicht übernommen und im Bericht am Ende aufgeführt (nur Titel und
-Feldnamen, nie Werte): verknüpfte Felder, Passwortverlauf,
-Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
-unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im
-Klartext.
+Übernommen werden alle Eintragsarten: Logins (Benutzername, Passwort, TOTP,
+alle URIs mit ihrer Abgleichsregel, Passkeys), sichere Notizen, Karten,
+Identitäten und SSH-Schlüssel, dazu eigene Felder jeder Art (versteckte
+bleiben versteckt, verknüpfte bleiben verknüpft), der Passwortverlauf mit
+Datum, Anlage- und Änderungsdatum, Ordner und Sammlungen als Tags, die
+Favoriten-Markierung, die erneute Abfrage des Master-Passworts, Archiv und
+Papierkorb. Karten und Identitäten werden zu typisierten Einträgen
+(Kartennummer, Prüfnummer, Ablauf als Monat/Jahr, Adresse in einem Feld),
+sodass die Erweiterung sie wie hier angelegte Einträge ausfüllt. Nennt der
+Bericht Einträge mit erneuter Abfrage, deren Geheimnisse diese Version noch
+nicht öffnen kann, behalte deren Bitwarden-Kopie, bis sie sich hier öffnen
+lassen.
+
+Was PassReach nicht übernehmen kann, steht im Bericht am Ende (nur Titel und
+Namen, nie Werte), zum Beispiel Dateianhänge, die Bitwarden nur aufzählt,
+oder Angaben, die PassReach nicht kennt. Lies den Bericht, bevor du
+Bitwarden aufgibst. Lösche die unverschlüsselte Exportdatei danach; sie
+enthält alle Passwörter im Klartext.
+
+Derselbe Import ein zweites Mal legt nichts doppelt an: Einträge, die mit
+gleichem Inhalt schon im Tresor sind, zählt der Bericht als „already in the
+vault“. Mit `--include-duplicates` werden sie trotzdem importiert. Gibt es
+einen Eintrag mit gleichem Namen, Benutzernamen und Adressen, aber anderem
+Inhalt (etwa einem anderen Passwort), bleiben beide, und der Bericht nennt
+sie. Bricht ein Import ab, ist kein Eintrag angelegt.
 
 ```
 passreach import --csv <datei> [--map title=Name,url=URL,username=User,password=Pass]
@@ -1011,8 +1057,14 @@ Website. Nicht zugeordnete Spalten nennt der Bericht mit Namen.
 KeePass XML (2.x)*). Gruppen werden zu einem Tag (`Arbeit/Shop`),
 KeePass-Tags bleiben Tags, Titel, Benutzername, Passwort, URL, Notizen und
 TOTP (`otp`) landen in ihren Feldern, weitere Einträge werden eigene Felder
-(geschützte bleiben versteckt). Papierkorb und Eintragsverlauf werden
-übersprungen; Anhänge nennt der Bericht.
+(geschützte bleiben versteckt). Einträge im Papierkorb, ältere Fassungen,
+Ablaufdaten, Anhänge, URL-Überschreibungen, Auto-Type-Sequenzen,
+Plugin-Daten und Notizen von Gruppen werden nicht übernommen; der Bericht
+nennt sie je Eintrag oder Gruppe.
+
+Eine Bitwarden-CSV trennt mehrere Adressen mit Kommas und kennzeichnet ein
+Komma innerhalb einer Adresse nicht. Ist nicht klar, welches gemeint ist,
+nennt der Bericht den Eintrag; der JSON-Export hat dieses Problem nicht.
 
 CSV- und KeePass-XML-Dateien enthalten alle Passwörter im Klartext; die CLI
 erinnert daran, die Datei nach dem Import zu löschen.
@@ -1024,23 +1076,25 @@ passreach export --out <datei>
 passreach import --passreach <datei>
 ```
 
-`export` schreibt alle Einträge außerhalb des Papierkorbs (Felder mit
-Werten, Adressen mit Abgleichsregel, Tags, Notizen, Favorit, erneute
-Abfrage, Archiv-Status, den Passwortverlauf sowie Namen und Größen der
-Anhänge) in eine verschlüsselte Datei. Die CLI fragt zweimal nach einem
-Exportpasswort (mindestens 8 Zeichen) und, falls ein Eintrag das
-Master-Passwort erneut verlangt, einmal nach dem Master-Passwort. Die Datei
-wird mit Argon2id (256 MiB) und XChaCha20-Poly1305 versiegelt (Format PRX1,
-`spec/cddl/50-local.cddl`), immer neu angelegt (nie überschrieben) und ist
-nur für dich lesbar. Bewahre das Exportpasswort auf: ohne es lässt sich die
-Datei nicht öffnen.
+`export` schreibt alle Einträge samt Archiv und Papierkorb in eine
+verschlüsselte Datei: Felder mit Werten, Adressen mit Abgleichsregel, Tags,
+Notizen, Markierungen, Datumsangaben, Passwortverlauf und Passkeys. Von
+Anhängen stehen nur Name und Größe darin; das und alles andere, was fehlt,
+nennt die CLI am Ende. Sie fragt immer nach dem Master-Passwort, auch in
+einem entsperrten Tresor, und zweimal nach einem Exportpasswort (mindestens
+8 Zeichen). Die Datei wird mit Argon2id (256 MiB) und XChaCha20-Poly1305
+versiegelt (Format PRX1, `spec/cddl/50-local.cddl`), vor dem Schreiben einmal
+zur Probe geöffnet, immer neu angelegt (nie überschrieben) und ist nur für
+dich lesbar. Bewahre das Exportpasswort auf: ohne es lässt sich die Datei
+nicht öffnen.
 
-`import --passreach` liest eine solche Datei in den geöffneten Tresor und
-gibt einen Bericht aus. Ein falsches Passwort oder jede Änderung an der
-Datei bricht den Import ab, bevor etwas geschrieben wird. Nicht
-wiederhergestellt und im Bericht genannt: der Passwortverlauf (bleibt in der
-Datei), Inhalte von Anhängen (nur die Namen stehen in der Datei),
-verknüpfte Felder. Ein zweiter Import legt die Einträge doppelt an.
+`import --passreach` liest eine solche Datei in den geöffneten Tresor, auch
+in den eines anderen, leeren Kontos, und stellt jeden Eintrag vollständig
+wieder her. Ein falsches Passwort oder jede Änderung an der Datei bricht den
+Import ab, bevor etwas geschrieben wird. Einträge, die schon da sind, werden
+wie oben übersprungen. Anhänge musst du von Hand neu anlegen. Dateien aus
+älteren Versionen bleiben lesbar. Dieselbe Datei liest und schreibt auch die
+Erweiterung (*Einstellungen → Daten*).
 
 ### export --format bitwarden
 
@@ -1053,11 +1107,15 @@ schreibt dies Bitwardens **passwortgeschützten** JSON-Export: Argon2id
 (3 Durchläufe, 64 MiB, 4 Spuren) mit zufälligem Salt, AES-256-CBC mit
 HMAC-SHA256. In einer Bitwarden-App *Daten importieren* wählen, Format
 *Bitwarden (json)*, und das Export-Passwort eingeben. Logins behalten
-Benutzername, Passwort, Einmal-Code und Adressen; alle anderen Einträge werden
-sichere Notizen; weitere Felder werden benutzerdefinierte Felder (verborgene
-bleiben verborgen); Tags stehen als letzte Zeile `Tags: …` in den Notizen.
-Anhänge und der Passwortverlauf sind nicht enthalten. Einen unverschlüsselten
-Export gibt es nicht.
+Benutzername, Passwort, Einmal-Code, Adressen mit Abgleichsregel und
+Passwortverlauf, Karten bleiben Karten; alle anderen Einträge werden sichere
+Notizen. Weitere Felder werden benutzerdefinierte Felder (verborgene bleiben
+verborgen). Der erste Tag wird der Ordner, weitere stehen als letzte Zeile
+`Tags: …` in den Notizen. Passkeys, Anhänge und der Papierkorb sind nicht
+enthalten. Eintragsarten, Abschnittstitel, eigene Namen für Benutzername,
+Passwort oder Code, Feldarten wie Datum oder E-Mail und Abgleichsregeln
+außerhalb von Logins gibt es in Bitwarden nicht. Die CLI nennt das bei jedem
+Eintrag, den es betrifft. Einen unverschlüsselten Export gibt es nicht.
 
 ### generate (Alias: gen)
 
@@ -1146,9 +1204,14 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 
 ## Kontoeinstellungen: settings
 
-`passreach settings` zeigt und ändert die **kontoweiten** Einstellungen,
-dieselben, die die Einstellungsseite der Erweiterung zeigt; Änderungen
-erreichen deine anderen Geräte mit der nächsten Synchronisation.
+`passreach settings` zeigt und ändert die Einstellungen, die auch die
+Einstellungsseite der Erweiterung zeigt.
+
+> **Noch nicht dauerhaft.** In dieser Version liegen die Einstellungen nur im
+> Arbeitsspeicher. Eine Änderung mit der CLI ist weg, sobald der Befehl endet
+> (in `passreach shell`: sobald die Shell endet), und erreicht deine anderen
+> Geräte nicht, obwohl die CLI „account-wide, synced to your other devices“
+> ausgibt.
 
 ```
 passreach settings                                  # anzeigen (auch --json)
@@ -1180,7 +1243,7 @@ passreach config path                 # wo die Datei liegt
 | Schlüssel | Bedeutung |
 |---|---|
 | `lock-minutes` | Minuten ohne Nutzung, bis eine CLI-Sitzung (`unlock`) sperrt; 1 bis 480, Standard 15. `PASSREACH_AGENT_IDLE_SECS` hat Vorrang. |
-| `server` | Eine Server-Adresse, die `passreach doctor` prüft, solange es noch kein Konto gibt. Sie muss mit `https://` beginnen (`http://` nur für `localhost`). Sie leitet kein Konto um: Die Endpunkte des Kontos setzt `passreach settings set servers`. |
+| `server` | Eine Server-Adresse, die `passreach doctor` prüft, solange es noch kein Konto gibt. Sie muss mit `https://` beginnen (`http://` nur für `localhost`). Sie leitet kein Konto um: Ein Konto bleibt bei der Serveradresse, mit der es angelegt wurde. |
 
 Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
 

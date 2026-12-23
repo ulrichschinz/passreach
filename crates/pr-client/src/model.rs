@@ -264,7 +264,7 @@ wire! {
     }
 }
 
-// --- Passkeys (provisional until C-11) ----------------------------------------
+// --- Passkeys ----------------------------------------
 
 wire! {
     /// The relying party's wish for user verification (WebAuthn
@@ -308,6 +308,21 @@ wire! {
         /// password, PIN or passkey). Only this sets the UV flag; the
         /// "confirm again" window does not ([`crate::Passkeys`]).
         pub proof: Option<AccessProof>,
+        /// Credential ids of the passkeys in `item_id` the user agreed to
+        /// replace (SCR-17). An item keeps one passkey per relying party
+        /// and user handle; if one is stored already and is not named here,
+        /// the registration fails and changes nothing.
+        #[cfg_attr(feature = "wasm", serde(default))]
+        pub replace: Vec<String>,
+    }
+}
+
+/// The refusal of a registration that would replace a passkey the request
+/// does not name; the same in the fake and the real client.
+#[cfg(any(feature = "fake", feature = "real"))]
+pub(crate) fn would_replace() -> crate::ClientError {
+    crate::ClientError::InvalidState {
+        reason: "the item already has a passkey for this account".to_owned(),
     }
 }
 
@@ -376,6 +391,10 @@ wire! {
         pub credential_id: String,
         /// The user name.
         pub user_name: String,
+        /// The user handle: a registration for the same handle in the same
+        /// item replaces this passkey ([`PasskeyCreateRequest::replace`]).
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
+        pub user_handle: Vec<u8>,
     }
 }
 
@@ -478,8 +497,8 @@ wire! {
     /// `device_add` records. Other devices show them in their device list.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct DeviceInfo {
-        /// The name, 1–64 characters after trimming, no control characters
-        /// (`spec/api.md` §2.3 `PairingHello`).
+        /// The name, 1–64 bytes after trimming, without the characters
+        /// [`DeviceInfo::name_char_ok`] refuses (`spec/protocol.md` §5.2).
         pub name: String,
         /// The platform.
         pub platform: DevicePlatform,
@@ -487,28 +506,47 @@ wire! {
 }
 
 impl DeviceInfo {
-    /// The longest name the pairing hello carries.
-    pub const MAX_NAME_CHARS: usize = 64;
+    /// The longest device name in UTF-8 bytes.
+    pub const MAX_NAME_BYTES: usize = 64;
+
+    /// Whether a device name may contain `c` (`spec/protocol.md` §5.2, rule
+    /// `device-name-text`): no control characters, line separators or
+    /// bidirectional formatting characters.
+    #[must_use]
+    pub const fn name_char_ok(c: char) -> bool {
+        !matches!(c,
+            '\0'..='\x1f' | '\x7f'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    }
+
+    /// The device name in `name`: trimmed and checked.
+    ///
+    /// # Errors
+    /// `Empty` for a blank name, `OutOfRange` above 64 bytes, `Malformed`
+    /// with a character [`DeviceInfo::name_char_ok`] refuses.
+    pub fn parse_name(name: &str) -> Result<&str, crate::InvalidReason> {
+        let name = name.trim();
+        if name.is_empty() {
+            Err(crate::InvalidReason::Empty)
+        } else if name.len() > Self::MAX_NAME_BYTES {
+            Err(crate::InvalidReason::OutOfRange)
+        } else if name.chars().all(Self::name_char_ok) {
+            Ok(name)
+        } else {
+            Err(crate::InvalidReason::Malformed)
+        }
+    }
 
     /// Checks the name as every API function that takes a `DeviceInfo`
     /// does.
     ///
     /// # Errors
-    /// [`ClientError::InvalidInput`] (`device`): `Empty` for a blank name,
-    /// `OutOfRange` above 64 characters, `Malformed` with control
-    /// characters.
+    /// [`ClientError::InvalidInput`] (`device`) with the reason of
+    /// [`DeviceInfo::parse_name`].
     pub fn check(&self) -> Result<(), ClientError> {
-        let name = self.name.trim();
-        let bad = |reason| ClientError::invalid("device", reason);
-        if name.is_empty() {
-            Err(bad(crate::InvalidReason::Empty))
-        } else if name.chars().count() > Self::MAX_NAME_CHARS {
-            Err(bad(crate::InvalidReason::OutOfRange))
-        } else if name.chars().any(char::is_control) {
-            Err(bad(crate::InvalidReason::Malformed))
-        } else {
-            Ok(())
-        }
+        Self::parse_name(&self.name)
+            .map(|_| ())
+            .map_err(|reason| ClientError::invalid("device", reason))
     }
 }
 
@@ -1097,7 +1135,7 @@ wire! {
     }
 }
 
-// --- Sharing (phase 4, provisional) ----------------------------------------------
+// --- Sharing (phase 4, reserved) ----------------------------------------------
 
 wire! {
     /// Kinds of vault.

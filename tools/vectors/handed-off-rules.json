@@ -18,7 +18,7 @@
       "owner": "C-03",
       "part": "all: the signer is a known device, not revoked and not excluded by an earlier rotation_begin (chain state)",
       "pr_format_part": null,
-      "vectors": ["ChainListResponse/excluded-device-adds", "ChainListResponse/excluded-device-revokes", "ChainListResponse/revoked-device-signs"]
+      "vectors": ["ChainListResponse/excluded-device-adds", "ChainListResponse/excluded-device-renames", "ChainListResponse/excluded-device-revokes", "ChainListResponse/revoked-device-signs", "ChainListResponse/revoked-device-renames"]
     },
     {
       "rule_id": "chain-device-unique",
@@ -39,7 +39,7 @@
       "owner": "C-03",
       "part": "all: every signature of a chain entry is by the key the entry type requires (signature)",
       "pr_format_part": null,
-      "vectors": ["ChainListResponse/wrong-device-key", "SignedChainEntry/genesis-wrong-ik-signature", "SignedChainEntry/rotate-new-ik-not-signing"]
+      "vectors": ["ChainListResponse/wrong-device-key", "ChainListResponse/rename-forged-signer", "SignedChainEntry/genesis-wrong-ik-signature", "SignedChainEntry/rotate-new-ik-not-signing"]
     },
     {
       "rule_id": "chain-page-linked",

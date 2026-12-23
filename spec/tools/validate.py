@@ -131,10 +131,27 @@ def rule_rotation_begin_payload(p):
     sorted_unique(p[2], "rotation-devices-sorted-unique")
 
 
+# Characters a device name must not contain (protocol.md 5.2, rule device-name-text): C0 and C1
+# controls and DEL, the line and paragraph separators, and the bidirectional formatting characters.
+DEVICE_NAME_REFUSED = re.compile("[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
+
+
+def rule_device_name(name):
+    need(not DEVICE_NAME_REFUSED.search(name),
+         "device-name-text: a device name contains a control, line-separator or bidirectional character")
+
+
 def rule_chain(e):
     need((e[3] == 0) == (e[4] == ZERO32), "chain-prev-hash: zero prev_hash if and only if seq is 0")
     if e[5] == "rotation_begin":
         rule_rotation_begin_payload(e[6])
+    if e[5] == "device_rename":
+        need(e[6][1] == e[8], "chain-rename-self: a device renames only itself (device_id must equal the signer)")
+        rule_device_name(e[6][2])
+    elif e[5] == "genesis":
+        rule_device_name(e[6][3][4])
+    elif e[5] in ("device_add", "device_add_recovery"):
+        rule_device_name(e[6][4])
 
 
 def rule_item(b):
@@ -467,7 +484,7 @@ def rule_snapshot(b):
 
 # Entry types POST /v1/account/chain takes; the others have their own endpoint (api.md 2.6, SCR-03).
 CHAIN_APPEND_TYPES = ("device_add", "device_add_recovery", "device_revoke", "security_state", "recovery_revoke",
-                      "rotation_end")
+                      "rotation_end", "device_rename")
 
 
 def rule_chain_append(b):
@@ -501,6 +518,15 @@ RULES = {
     "SignedCommit": rule_signed_commit,
     "StateList": rule_state_list,
     "RotationBeginPayload": rule_rotation_begin_payload,
+    "DeviceCert": lambda b: rule_device_name(b[4]),
+    "GenesisPayload": lambda b: rule_device_name(b[3][4]),
+    "DeviceRenamePayload": lambda b: rule_device_name(b[2]),
+    "PairingMacInput": lambda b: rule_device_name(b[5]),
+    "PairingTranscript": lambda b: rule_device_name(b[8]),
+    "PairingHello": lambda b: rule_device_name(b[4]),
+    "PairingStatusResponse": lambda b: b[1] is None or rule_device_name(b[1][4]),
+    "DeviceInfo": lambda b: rule_device_name(b[2]),
+    "DevicesResponse": lambda b: [rule_device_name(d[2]) for d in b[1]],
     "ChainEntry": rule_chain,
     "SignedChainEntry": rule_signed_chain,
     "ItemBody": rule_item,
@@ -525,7 +551,7 @@ RULES = {
 }
 for _name in ("ChainGenesis", "ChainDeviceAdd", "ChainDeviceAddRecovery", "ChainDeviceRevoke", "ChainPwEnvelopeHash",
               "ChainSecurityState", "ChainIdentityRotate", "ChainRecoverySet", "ChainRecoveryRevoke",
-              "ChainRotationBegin", "ChainRotationEnd"):
+              "ChainRotationBegin", "ChainRotationEnd", "ChainDeviceRename"):
     RULES[_name] = rule_chain
 
 
@@ -574,6 +600,24 @@ def check_ask_text(text):
     if len(groups) != 13 or any(len(g) != 4 for g in groups):
         raise FormatError("expected 13 groups of 4 characters separated by '-'")
     ask_decode("".join(groups))
+
+
+def recovery_code_typed(text):
+    """The reader for typed recovery codes (protocol.md 4.4): spaces and '-' ignored, any case, RC optional."""
+    compact = "".join(c for c in text if c not in "- ").upper()
+    if len(compact) == 54 and compact.startswith("RC"):
+        compact = compact[2:]
+    return b32_decode(compact, 32)
+
+
+def check_recovery_code_text(text):
+    """The printed form, and that the lenient reader takes it too."""
+    prefix, _, rest = text.partition("-")
+    groups = rest.split("-")
+    if prefix != "RC" or len(groups) != 13 or any(len(g) != 4 for g in groups):
+        raise FormatError("expected RC- and 13 groups of 4 characters separated by '-'")
+    if b32_decode("".join(groups), 32) != recovery_code_typed(text):
+        raise FormatError("printed and typed reading differ")
 
 
 URL_RE = re.compile(r"^https://(\[[0-9a-f:]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:[1-9][0-9]{0,4})?$")
@@ -661,6 +705,7 @@ def check_padded_plaintext(hex_text):
 
 FORMATS = {
     "ask-text": ("text", check_ask_text),
+    "recovery-code-text": ("text", check_recovery_code_text),
     "pairing-link": ("text", check_pairing_link),
     "invite-link": ("text", check_invite_link),
     "kit-link": ("text", check_kit_link),
@@ -923,6 +968,10 @@ def main():
                         continue
                     try:
                         checker(v[field])
+                        if "code" in v:     # decoded bytes and typed forms (RecoveryCodeText)
+                            for typed in [v[field]] + v["typed"]:
+                                if recovery_code_typed(typed) != bytes.fromhex(v["code"]):
+                                    raise FormatError("typed form does not give the code: %r" % typed)
                         outcome[i] = (None, "")
                     except (FormatError, ValueError) as exc:
                         outcome[i] = ("format", str(exc))

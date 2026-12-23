@@ -346,6 +346,12 @@
   color: var(--pr-text-secondary);
 }
 
+/* An address with scheme, port or path around the host. */
+.pr-hostname--site {
+  color: var(--pr-text-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* The differing part of two hostnames: colour, weight and underline. */
 .pr-hostname__diff {
   background: none;

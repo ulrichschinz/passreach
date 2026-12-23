@@ -6,13 +6,14 @@
 // client and shape its answers for the pages (sigils rendered here, so a
 // page needs one round trip).
 
-import type { Candidate, ItemSummary, ItemView, Settings, Status } from "../shared/core";
-import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, Result, SaveOffer, ShownItem } from "../shared/protocol";
+import type { ItemSummary, ItemView, Settings, Status } from "../shared/core";
+import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, Result, ReusedLogin, SaveOffer, ShownItem } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
 import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
 import type { ClipboardClearer } from "./clipboard";
-import { fillItem, generateAndFill } from "./fill";
+import { fillItem, generateAndFill, relationTo, siteOf } from "./fill";
+import { activePage, samePage, type ActivePage } from "./page";
 import { syncCapture } from "./capture";
 import { passkeyOffer, PASSKEYS_OFF_KEY, syncPasskeyScripts, type Ceremonies } from "../passkeys/ceremony";
 import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, type FillRecords, type Held, type Known } from "./saving";
@@ -94,27 +95,6 @@ function invalid(field: string): Error {
   const e = new Error(`invalid ${field}`);
   (e as Error & { code: string }).code = "invalid";
   return e;
-}
-
-/**
- * Stand-in for the client's autofill candidates while it has none (sprint
- * real client): items whose host is the page's host are hits, items on the
- * same last-two-labels domain are related. Shown only, never filled.
- */
-function hostMatches(page: PageInfo, items: readonly ItemSummary[]): { hits: Candidate[]; related: Candidate[] } {
-  const hits: Candidate[] = [];
-  const related: Candidate[] = [];
-  // Fallback only for a client without `autofillCandidates`; the real and
-  // fake clients classify with the full rules of `pr-match` (C-08).
-  const reg = page.registrable;
-  const strip = (h: string) => (h.startsWith("www.") ? h.slice(4) : h);
-  for (const item of items) {
-    const h = item.host?.toLowerCase();
-    if (h === undefined) continue;
-    if (strip(h) === strip(page.host)) hits.push({ item, level: "hit", matchedUri: h });
-    else if (reg !== page.host && registrableDomain(h) === reg) related.push({ item, level: "related", matchedUri: h });
-  }
-  return { hits, related };
 }
 
 export function createHandlers(ctx: Context): Handlers {
@@ -300,21 +280,38 @@ export function createHandlers(ctx: Context): Handlers {
     return s;
   };
 
-  async function pageInfo(): Promise<PageInfo | undefined> {
-    const [tab] = await ctx.api.tabs.query({ active: true, lastFocusedWindow: true });
-    let url = tab?.url;
-    if (url === undefined || !/^https?:/.test(url)) url = ctx.demoPage.url ?? undefined;
-    if (url === undefined) return undefined;
-    try {
-      const u = new URL(url);
-      const origin = parseOrigin(u.origin);
-      // Public Suffix List with private entries (`pr-match`, C-08); an IP
-      // address or `localhost` stands for itself.
-      const registrable = registrableDomain(origin.host) ?? origin.host;
-      return { origin: u.origin, host: origin.host, registrable, sigilSvg: sigil("web", origin.host) };
-    } catch {
-      return undefined;
+  const demoUrl = () => ctx.demoPage.url;
+  function pageInfo(page: ActivePage): PageInfo {
+    const origin = parseOrigin(page.origin);
+    // Public Suffix List with private entries (`pr-match`, C-08); an IP
+    // address or `localhost` stands for itself.
+    const registrable = registrableDomain(origin.host) ?? origin.host;
+    return { origin: page.origin, host: origin.host, registrable, sigilSvg: sigil("web", origin.host), tabId: page.tabId };
+  }
+
+  /**
+   * The items of other sites that hold the password of the held question
+   * `id` (spec/protocol.md §13, "Reuse warning"): on a copy of a bank's page
+   * the user is told that the password belongs to the bank. Runs only when
+   * the popup opens, like every comparison with stored passwords.
+   */
+  async function reusedElsewhere(id: string, page: ActivePage): Promise<ReusedLogin[]> {
+    const password = ctx.pending.get(id)?.password;
+    if (password === undefined) return [];
+    const out: ReusedLogin[] = [];
+    for (const item of await c().itemsWithPassword(password)) {
+      const r = await relationTo(ctx.core, page, item.id);
+      if (!r.match) out.push({ item: shown(item), current: r.current, ...(r.saved === undefined ? {} : { saved: r.saved }) });
     }
+    return out;
+  }
+
+  /** The save offer, with the other sites its password already belongs to. */
+  async function offerWithWarning(page: PageInfo, hits: readonly ShownItem[], active: ActivePage): Promise<SaveOffer | undefined> {
+    const offer = await saveOffer(page, hits);
+    if (offer === undefined || offer.kind === "already") return offer;
+    const reused = await reusedElsewhere(offer.id, active);
+    return reused.length > 0 ? { ...offer, reused } : offer;
   }
 
   return {
@@ -361,21 +358,20 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "popup.open": async () => {
       const s = c().status();
-      const page = await pageInfo();
+      const active = await activePage(ctx.api, demoUrl());
+      const page = active === undefined ? undefined : pageInfo(active);
       const data: PopupData = { status: s, page, hits: [], related: [], recent: [], save: undefined };
       if (s.lock !== "unlocked") return data;
       const seen = new Set<string>();
-      if (page !== undefined) {
-        const found = await orUnsupported(() => c().autofillCandidates({ kind: "web", origin: parseOrigin(page.origin), url: undefined }), undefined).then(
-          async (f) => f ?? hostMatches(page, await c().vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined })),
-        );
+      if (active !== undefined && page !== undefined) {
+        const found = await c().autofillCandidates(siteOf(active));
         data.hits = found.hits.map((x) => shown(x.item));
         data.related = found.related.map((x) => shown(x.item));
         for (const x of [...found.hits, ...found.related]) seen.add(x.item.id);
         const known = [...found.hits, ...found.related].find((x) => x.item.sigil.kind === "web");
         if (known !== undefined) page.registrable = known.item.sigil.key;
         // The list must open even if the offer cannot be made; it stays held.
-        data.save = await saveOffer(page, data.hits).catch(() => undefined);
+        data.save = await offerWithWarning(page, data.hits, active).catch(() => undefined);
       }
       const recent = await c().vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
       data.recent = recent.filter((x) => !seen.has(x.id)).slice(0, RECENT).map(shown);
@@ -404,9 +400,8 @@ export function createHandlers(ctx: Context): Handlers {
       return out;
     },
     "vault.get": async ({ id }) => detail(await c().vaultGet(id)),
-    "gen.save": async ({ password }) => {
-      const page = await pageInfo();
-      if (page === undefined) throw invalid("page");
+    "gen.save": async ({ password, page: seen }) => {
+      const page = await samePage(ctx.api, demoUrl(), seen);
       return detail(await c().vaultCreate(newLoginDraft(page.origin, undefined, password, { username: "Username", password: "Password" })));
     },
     "totp.capture": async () => {
@@ -467,21 +462,18 @@ export function createHandlers(ctx: Context): Handlers {
     "totp.code": async ({ id }) => c().totpCode(id),
     "devices.list": async () => {
       // The fake's sample names this device "Firefox on this computer" in
-      // every browser; a real device is named at setup (ADR 0603).
+      // every browser; a real device is named at setup (ADR 0603) and keeps
+      // that name until the user changes it (`devices.rename`, SCR-10):
+      // listing the devices never writes a chain entry.
       const list = await c().devicesList();
       const own = list.find((d) => d.thisDevice);
-      const name = ctx.browser === "firefox" ? "Firefox" : "Chromium";
-      if (own !== undefined && own.name !== name) {
-        // The real client has no rename yet: it keeps the name the chain
-        // signed at pairing or setup (F-pairing).
-        const renamed = await orUnsupported(async () => {
-          await c().devicesRenameThisDevice(name);
-          return true;
-        }, false);
-        if (renamed) own.name = name;
-      }
+      if (ctx.core.demo && own?.name === "Firefox on this computer") own.name = ctx.browser === "firefox" ? "Firefox" : "Chromium";
       if (own !== undefined) own.platform = ctx.browser;
       return list;
+    },
+    "devices.rename": async ({ name }) => {
+      await c().devicesRenameThisDevice(name);
+      return null;
     },
     "devices.stayPreview": async ({ removing }) => c().devicesStayPreview(removing ?? undefined),
     "devices.revoke": async ({ id, wasUnlocked, stay, password }) => {
@@ -531,13 +523,10 @@ export function createHandlers(ctx: Context): Handlers {
       }
       return status(s);
     },
-    "transfer.import": async ({ kind, text, password }) =>
-      c().importFile(kind, new TextEncoder().encode(text), password === "" ? undefined : password, undefined),
-    "transfer.export": async ({ password }) => {
-      const file = await c().exportFile(password);
-      let bin = "";
-      for (const b of file) bin += String.fromCharCode(b);
-      return btoa(bin);
+    "transfer.import": async ({ kind, data, password }) => c().importFile(kind, fromBase64(data), password === "" ? undefined : password),
+    "transfer.export": async ({ master, password }) => {
+      const { file, items, leftOut } = await c().exportFile(master, password);
+      return { file: toBase64(file), items, leftOut };
     },
     "settings.get": async () => orUnsupported(() => c().settingsGet(), { ...DEFAULT_SETTINGS, serverUrls: c().status().account?.serverUrls ?? [] }),
     "settings.set": async ({ settings }) => {
@@ -607,7 +596,7 @@ export function createHandlers(ctx: Context): Handlers {
     "gen.passphrase": async ({ options }) => c().generatorPassphrase(options),
     "gen.username": async ({ options }) => c().generatorUsername(options),
     "gen.history": async () => c().generatorHistory(),
-    "gen.fillAndSave": async ({ options }) => generateAndFill(ctx.core, ctx.api, options, { username: "Username", password: "Password" }, ctx.fills),
+    "gen.fillAndSave": async ({ options, page }) => generateAndFill(ctx.core, ctx.api, page, options, { username: "Username", password: "Password" }, ctx.fills),
     "setup.suggest": async () => c().generatorPassphrase({ words: 5, separator: "-", capitalize: false, includeNumber: true }),
     "mode.set": async ({ mode }) => {
       await ctx.api.storage.local.set({ [MODE_KEY]: mode });
@@ -700,14 +689,14 @@ export function createHandlers(ctx: Context): Handlers {
       c().fakeSetConnection(connection);
       return Promise.resolve(status(c().status()));
     },
-    "fill.remember": async ({ id }) => {
-      const page = await pageInfo();
-      if (page === undefined) throw invalid("page");
+    "fill.remember": async ({ id, page: seen }) => {
+      const page = await samePage(ctx.api, demoUrl(), seen);
       // The client refuses anything but a Related item (08 §6: no quick remember for unrelated sites).
-      await c().autofillRememberSite({ kind: "web", origin: parseOrigin(page.origin), url: undefined }, id);
-      return { host: page.host };
+      await c().autofillRememberSite(siteOf(page), id);
+      return { host: parseOrigin(page.origin).host };
     },
-    "fill.item": async ({ id, confirm, frameOrigin }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills, frameOrigin),
+    "fill.relation": async ({ id, page: seen, frameOrigin }) => relationTo(ctx.core, await samePage(ctx.api, demoUrl(), seen), id, frameOrigin),
+    "fill.item": async (ask) => fillItem(ctx.core, ctx.api, ask, ctx.fills),
     "passkey.request": async (ask, sender) => {
       if (sender.kind !== "content" || ctx.passkeys === undefined) return { use: "browser" };
       return ctx.passkeys.request(ask, sender);
@@ -717,9 +706,9 @@ export function createHandlers(ctx: Context): Handlers {
       if (ctx.passkeys === undefined) throw invalid("id");
       return ctx.passkeys.pending(id);
     },
-    "passkey.decide": async ({ id, choice, credentialId, itemId, password }) => {
+    "passkey.decide": async ({ id, choice, credentialId, itemId, replace, password }) => {
       if (ctx.passkeys === undefined) throw invalid("id");
-      const r = await ctx.passkeys.decide(id, choice, credentialId, itemId, password);
+      const r = await ctx.passkeys.decide(id, choice, credentialId, itemId, replace, password);
       if (choice === "passreach") ctx.changed(ctx.core.client.status());
       return r;
     },

@@ -475,6 +475,39 @@ impl WasmClient {
     }
 }
 
+#[cfg(any(feature = "fake", all(feature = "real", target_arch = "wasm32")))]
+#[wasm_bindgen]
+impl WasmClient {
+    /// The items that hold `password` in a password field, for the reuse
+    /// warning of a submitted login (`spec/protocol.md` §13). Reveals and
+    /// logs nothing. Not part of the client API (frozen, ADR 0719).
+    #[wasm_bindgen(js_name = itemsWithPassword, unchecked_return_type = "Promise<ItemSummary[]>")]
+    pub fn items_with_password(&self, password: String) -> Promise {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        let live = self.live.clone();
+        #[cfg(feature = "fake")]
+        let fake = Rc::clone(&self.fake);
+        future_to_promise(async move {
+            let password = SecretString::from(password);
+            #[cfg(all(feature = "real", target_arch = "wasm32"))]
+            if let Some(live) = live {
+                let out = live.items_with_password(password.expose());
+                return to_js(&out.map_err(|e| error_to_js(&e))?);
+            }
+            #[cfg(feature = "fake")]
+            return to_js(
+                &fake
+                    .items_with_password(password.expose())
+                    .map_err(|e| error_to_js(&e))?,
+            );
+            #[cfg(not(feature = "fake"))]
+            Err(error_to_js(&ClientError::InvalidState {
+                reason: "no client".into(),
+            }))
+        })
+    }
+}
+
 /// Defines one asynchronous API method: arguments arrive as JS values with
 /// the given TypeScript types and are deserialized; the result is a Promise
 /// of the serialized value.

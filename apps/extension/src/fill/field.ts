@@ -3,12 +3,13 @@
 
 // One value into the focused field (E-05: context menu and keyboard
 // commands). The user right-clicked or focused the field, so the target is
-// the focused element, followed into open shadow roots. Fail closed: the
-// value goes only into an enabled, writable input whose type fits it; a
-// password never lands in a field that shows its text.
+// the focused element, followed into open shadow roots. Fail closed, with
+// the same checks as the login fill (detect.ts): the value goes only into a
+// field the user can see, whose type fits it, in a form that submits to
+// this site; a password never lands in a field that shows its text.
 
 import type { FieldRole } from "../shared/protocol";
-import { setValue } from "./detect";
+import { focusedElement, foreignTargets, setValue, usable } from "./detect";
 
 const FIT: Record<FieldRole, readonly string[]> = {
   username: ["text", "email", "tel", ""],
@@ -16,26 +17,24 @@ const FIT: Record<FieldRole, readonly string[]> = {
   otp: ["text", "tel", "number", "password", ""],
 };
 
-/** The focused element of `doc`, through open shadow roots (not into frames). */
-export function focusedElement(doc: Document): Element | null {
-  let el: Element | null = doc.activeElement;
-  for (let inner = el?.shadowRoot?.activeElement; inner !== undefined && inner !== null; inner = el.shadowRoot?.activeElement) el = inner;
-  return el;
-}
-
-/** Whether `el` may take a value of `role`. */
+/** Whether `el` may take a value of `role`: a visible, writable input of a fitting type. */
 export function fits(el: Element | null, role: FieldRole): el is HTMLInputElement {
-  if (el === null || el.tagName !== "INPUT") return false;
+  if (el === null || el.localName !== "input") return false;
   const input = el as HTMLInputElement;
-  if (input.disabled || input.readOnly) return false;
   const type = (input.getAttribute("type") ?? "").toLowerCase();
-  return FIT[role].includes(type);
+  return FIT[role].includes(type) && usable(input);
 }
 
-/** Writes `value` into the focused field if it fits `role`; reports whether it did. */
-export function fillFocused(doc: Document, role: FieldRole, value: string, repeat = false): boolean {
+/**
+ * Writes `value` into the focused field if it fits `role`; reports whether
+ * it did, or in `blocked` the foreign origins the form would send it to
+ * (`targets`: those the background accepted).
+ */
+export function fillFocused(doc: Document, role: FieldRole, value: string, repeat = false, targets: readonly string[] = []): { filled: boolean; blocked?: string[] } {
   const el = focusedElement(doc);
-  if (!fits(el, role)) return false;
+  if (!fits(el, role)) return { filled: false };
+  const blocked = foreignTargets(doc, el, undefined, targets);
+  if (blocked.length > 0) return { filled: false, blocked };
   setValue(el, value);
   // A new password: the form's empty "repeat" field gets it too (sign-up, change).
   if (repeat && el.form !== null) {
@@ -44,5 +43,5 @@ export function fillFocused(doc: Document, role: FieldRole, value: string, repea
     }
     el.focus();
   }
-  return true;
+  return { filled: true };
 }

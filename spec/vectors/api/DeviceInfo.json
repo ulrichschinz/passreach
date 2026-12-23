@@ -4,7 +4,9 @@
  "schema": "closed",
  "crypto": "none",
  "provisional": [],
- "rules": [],
+ "rules": [
+  "device-name-text"
+ ],
  "vectors": [
   {
    "id": "active",
@@ -38,6 +40,14 @@
    "fails": "cddl",
    "reason": "name is a tag-24 item around an encoded text (the pinned cddl tool ignores the tag; validate.py's shadow check refuses it, ADR 0528 item 5)",
    "cbor": "a501508961b64870db0048bc2a1106ad30888902d81847664c6170746f700363636c69041a6b1b3d0005f4"
+  },
+  {
+   "id": "name-bidi-override",
+   "valid": false,
+   "fails": "rule",
+   "reason": "name contains the right-to-left override (U+202E)",
+   "cbor": "a501508961b64870db0048bc2a1106ad30888902694c6170746f70e280ae0363636c69041a6b1b3d0005f4",
+   "rule_id": "device-name-text"
   },
   {
    "id": "unknown-key",

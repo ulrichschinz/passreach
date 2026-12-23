@@ -662,6 +662,12 @@ fn check_passkey_item(s: &State, id: &ItemId, verified: bool) -> ClientResult<()
     s.check_reprompt(id)
 }
 
+/// Whether `p` is for the account (relying party and user handle) that
+/// `request` registers.
+fn same_account(p: &PasskeyData, request: &PasskeyCreateRequest) -> bool {
+    p.rp_id == request.rp_id && p.user_handle == request.user_handle
+}
+
 impl Passkeys for FakeClient {
     fn list(&self, rp_id: &str, origin: Origin) -> ApiFuture<'_, Vec<PasskeyCandidate>> {
         let rp_id = rp_id.to_owned();
@@ -675,6 +681,7 @@ impl Passkeys for FakeClient {
                         item: r.summary(),
                         credential_id: p.credential_id.clone(),
                         user_name: p.user_name.clone(),
+                        user_handle: p.user_handle.clone(),
                     });
                 }
             }
@@ -696,6 +703,12 @@ impl Passkeys for FakeClient {
             let uv = user_verified(s, request.proof.as_ref(), request.user_verification)?;
             if let Some(id) = &request.item_id {
                 check_passkey_item(s, id, uv)?;
+                let unconfirmed = s.item(id)?.data.passkeys.iter().any(|p| {
+                    same_account(p, &request) && !request.replace.contains(&p.credential_id)
+                });
+                if unconfirmed {
+                    return Err(crate::model::would_replace());
+                }
             }
             let credential_id = base64url(&s.rng.bytes::<16>());
             let passkey = PasskeyData {
@@ -705,9 +718,11 @@ impl Passkeys for FakeClient {
                 user_handle: request.user_handle.clone(),
                 created_at: s.now,
             };
-            let item_id = match request.item_id {
+            let item_id = match request.item_id.clone() {
                 Some(id) => {
                     let mut data = s.item(&id)?.data.clone();
+                    // One passkey per relying party and account in an item.
+                    data.passkeys.retain(|p| !same_account(p, &request));
                     data.passkeys.push(passkey);
                     write(s, &id, data)?;
                     id

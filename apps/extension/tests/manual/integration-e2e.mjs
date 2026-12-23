@@ -54,6 +54,11 @@ try {
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   const base = /^chrome-extension:\/\/[a-p]{32}/.exec(worker.url())[0];
   const send = (page, kind, params) => page.evaluate(([k, p]) => chrome.runtime.sendMessage({ v: 1, kind: k, params: p }), [kind, params]);
+  /** The page the popup shows, as every request about it must name it (ADR 0715). */
+  const pageOf = async (page) => {
+    const { origin, tabId } = (await send(page, "popup.open", {})).value.page;
+    return { origin, tabId };
+  };
 
   // Setup page -> "I already have an account" -> server URL, kit link, password.
   const setup = await context.newPage();
@@ -105,7 +110,7 @@ try {
     const p2 = await context.newPage();
     await p2.goto(`${base}/popup.html`);
     await site.bringToFront();
-    const r = await send(p2, "fill.item", { id, confirm: "none" });
+    const r = await send(p2, "fill.item", { id, confirm: "none", page: await pageOf(p2) });
     console.log("fill.item by message:", JSON.stringify(r));
   }
 } catch (e) {

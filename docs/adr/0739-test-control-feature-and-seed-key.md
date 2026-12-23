@@ -20,7 +20,7 @@ wrapped seed used the purpose `device-keys` of the clients.
    start refuses it, and `--test-control` refuses a real one.
 3. A seed key file directly in `$CREDENTIALS_DIRECTORY` may be readable by
    its group. Elsewhere the old rule stays: nobody but the owner.
-4. New wrapped seeds use the purpose `server-seed` (`ServerSeedHeader`,
+4. New wrapped seeds use the purpose `server-seed` (`ServerSealHeader`,
    SCR-13). An old one still opens and is sealed again at the next start.
 
 ## Consequences
