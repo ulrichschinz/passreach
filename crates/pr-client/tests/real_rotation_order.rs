@@ -557,6 +557,44 @@ async fn a_cut_sync_never_makes_items_unreadable() {
     assert_eq!(failed, 0);
 }
 
+/// A device was away during a whole rotation, and the next one has only just
+/// begun: it gets the newest account key, but the item with the vault keys is
+/// still under the one it missed. Until that changes it keeps what it has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_missed_a_rotation_keeps_its_items_during_the_next() {
+    let (mock, link) = server().await;
+    let (da, db) = (Dev::new("a"), Dev::new("b"));
+    let (a, kit) = da.create(&link).await;
+    let id = add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = db.join(&kit).await;
+    b.sync().now().await.unwrap();
+    rotate(&a).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    add(&a, "two").await;
+    a.sync().now().await.unwrap();
+    da.net.hold(Hold::Push);
+    let a2 = a.clone();
+    let rotation = tokio::spawn(async move { rotate(&a2).await });
+    da.settled(&rotation).await;
+    for _ in 0..2 {
+        b.sync().now().await.unwrap();
+        assert_eq!(content(&b).await, items(&["one"]));
+    }
+    set_password(&b, &id, "new").await;
+    drop(b);
+    let b = db.reopen().await;
+    let changed = Content::from([("one".to_owned(), "new".to_owned())]);
+    assert_eq!(content(&b).await, changed);
+    da.net.hold(Hold::None);
+    da.net.release(Fate::Arrives);
+    soon(rotation).await.unwrap().unwrap();
+    let mut want = items(&["one", "two"]);
+    want.extend(changed);
+    all_have(&[&da, &db], vec![a, b], 0, &want).await;
+    mock.stop().await;
+}
+
 // ------------------------------------------------- the device is lost --
 
 /// The rotating device is lost right after the server took the rotation,

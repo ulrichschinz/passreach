@@ -856,7 +856,9 @@ impl RealClient {
         let (mut cuts, mut chain_loads) = (reupload::Cuts::new(), 0u32);
         // Rounds of a re-upload in which the server's head did not move.
         let (mut server_at, mut stuck) = (None, 0u32);
-        let mut asked_for_keys = false;
+        // Epochs whose personal key was looked for. One pull may see several
+        // rotations; a key that nobody has is looked for once.
+        let mut asked_for = std::collections::BTreeSet::new();
         loop {
             let (api, vault_id, after, authors) = self.with_account(|a| {
                 let v = a.vaults.as_ref().ok_or(ClientError::Locked)?;
@@ -872,15 +874,32 @@ impl RealClient {
             // A key was uploaded after this device had read the account
             // vault: first the key, then what needs it, so that no item is
             // unreadable in between, even if the connection ends here.
-            if personal && !asked_for_keys {
+            if personal {
                 let missing = self.with_vaults(|v, _| {
-                    let mut records = page.records.iter();
-                    Ok(records.any(|r| v.personal_keys.key(r.epoch).is_none()))
+                    let epochs = page.records.iter().map(|r| r.epoch);
+                    let mut new = false;
+                    for e in epochs.filter(|e| v.personal_keys.key(*e).is_none()) {
+                        new |= asked_for.insert(e);
+                    }
+                    Ok(new)
                 })?;
                 if missing {
-                    asked_for_keys = true;
                     Box::pin(self.pull_vault(false)).await?;
                     self.with_vaults(|v, a| Self::load_personal_keys(v, &a.personal_vault_id))?;
+                }
+                // This device missed a rotation and the next one has just
+                // begun: the item with the keys is still under an account
+                // key it never got. Another device re-encrypts it; until
+                // then what is here stays readable, and nothing is sent.
+                let too_early = self.with_vaults(|v, _| {
+                    let mut records = page.records.iter();
+                    let mut account = v.account.items().values();
+                    Ok(records.any(|r| v.personal_keys.key(r.epoch).is_none())
+                        && account
+                            .any(|i| matches!(i.status(), pr_vault::ItemStatus::Locked { .. })))
+                })?;
+                if too_early {
+                    return Ok((pulled, split));
                 }
             }
             // Another process may have sent a commit since the last look.

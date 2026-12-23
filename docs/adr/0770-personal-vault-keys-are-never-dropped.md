@@ -33,7 +33,10 @@ could begin.
 6. The account vault's old key comes from the old URK and is still deleted, on
    each device, by a sync that ends with no record below the epoch.
 7. A pull that meets a record of the personal vault under an unknown key reads
-   the account vault first and takes the record over after that.
+   the account vault first and takes the record over after that. If the item with
+   the keys itself is still under an account key this device never got (it missed
+   a rotation and the next has just begun), the pull stops there: what is here
+   stays readable, and the sync goes on once another device has re-encrypted it.
 8. A record under a key that is still unknown is listed with its last readable content and
    `damaged_by`. It does not keep a rotation open, nor does a damaged record;
    only unreadable records of the account vault do.
@@ -46,7 +49,7 @@ revision of the item contains `(e, key)`: every edit starts from the current
 content and only adds (1); if two edits meet, the merge takes one side's whole
 map, that of the revision the server took first, and the other side adds what is
 missing again; two new keys for one epoch end the same way, and the loser was
-never used (2). So whoever opens the current item opens R. The argument uses only
+never used (2). So whoever opens the current item opens R (who can open the item: see the limit below). The argument uses only
 "the key was there before R was sealed". When R arrives does not matter, and
 neither does the order of rekey, new key, re-encryption, confirmation and end:
 
@@ -67,6 +70,13 @@ after `identity_rotate`, so the device knows the new epoch and by (3) does not
 seal below it. Hence all records under the old key come before F or are in F's
 past, and a device that has pulled to the head sees all of them. It deletes the
 key only when none is left (6).
+
+**Limit, not solved here.** Opening the `vault-keys` item takes the account key
+of its epoch, and a grant carries only the newest one. If a device is lost
+between the acceptance of its rotation and its first upload, *and* every other
+device missed the whole rotation before, nobody left can open the item. One
+device that took over the earlier rotation is enough to prevent it. A cure needs
+a grant (or a chain-bound record) that also carries the previous account key.
 
 **Older programs.** An old device that uploads under the old key is covered: its
 key is in the item. An old device that *ends* its rotation removes the old keys.
