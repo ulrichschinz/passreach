@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! The rules of ADR 0790 when the server was restored from a backup
+//! The rules of ADR 0785 and 0802 when the server was restored from a backup
 //! (`spec/protocol.md` §6.9): in the restore phase, on the server's branch
 //! that a late device joins, and on the branch it leaves (ADR 0795).
 
@@ -10,7 +10,9 @@ use pr_evil_server::{Reply, attacks};
 use pr_format::{ErrorBody, Wire};
 
 use crate::rogue::Rogue;
-use crate::vault_keys::{Kind, begin, end, ids, names, new_kit, restart, told, write};
+use crate::vault_keys::{
+    Kind, SETTINGS, begin, end, ids, names, new_kit, restart, settings, told, write,
+};
 use crate::world::{Device, PW, World, ends, login};
 
 /// A sync in the restore phase: refused without a fault of anyone.
@@ -56,9 +58,9 @@ fn no_uploads(w: &World) {
     }));
 }
 
-/// The right keys are on the server again, `d` names only the hostile
-/// device, and a device that joins now reads `want`.
-async fn all_well(w: &World, r: &mut Rogue, d: &Device, right: &Keys, want: &[&str]) {
+/// The account's own item can be read again (or is `gone`), `d` names only
+/// the hostile device, and a device that joins now reads `want`.
+async fn all_well(w: &World, r: &mut Rogue, d: &Device, gone: bool, want: &[&str]) {
     let devices = w.victim.client.devices().list().await.unwrap();
     let rogues = devices.into_iter().filter(|d| d.name == "rogue");
     let rogues: Vec<_> = rogues.map(|d| d.id).collect();
@@ -70,7 +72,7 @@ async fn all_well(w: &World, r: &mut Rogue, d: &Device, right: &Keys, want: &[&s
         assert_eq!(names(d).await, want);
     }
     r.catch_up(w).await;
-    assert_eq!(r.vault_keys().keys, *right, "the keys on the server");
+    assert_eq!(r.account.current(&SETTINGS).is_none(), gone);
     for d in [d, &w.victim] {
         let named = told(d).await;
         assert!(named.iter().all(|d| rogues.contains(d)), "{named:?}");
@@ -80,12 +82,10 @@ async fn all_well(w: &World, r: &mut Rogue, d: &Device, right: &Keys, want: &[&s
     assert_eq!(names(&new).await, want);
 }
 
-type Keys = std::collections::BTreeMap<u64, pr_format::Secret<32>>;
-
-/// The others went on without a late device, and on their branch the item
-/// with the vault keys and an item of the user were overwritten, so long ago
-/// that the server does not give the revision before any more. The late
-/// device joins with the keys and contents it has read before, stays readable
+/// The others went on without a late device, and on their branch an item of
+/// the account and one of the user were overwritten, so long ago that the
+/// server does not give the revision before any more. The late device joins
+/// with the contents it has read before, stays readable
 /// over a stop before its first upload, and puts both in order for everyone.
 /// A second process of it, still on the old branch, loses nothing either.
 ///
@@ -100,13 +100,13 @@ async fn late(kind: Kind, item: bool, forked: bool) {
     joined.unwrap();
     w.victim.sync().await.unwrap();
     r.catch_up(&w).await;
-    let right = r.vault_keys().keys;
-    assert_eq!(right.len(), 2);
+    settings(&w, &mut r).await;
+    late.sync().await.unwrap();
     let all = ids(&late).await;
     let mail = all.iter().find(|i| i.0 == "Mail").unwrap().1.clone();
     w.backup();
     if forked {
-        write(&w, &mut r, Kind::WrongKey).await;
+        r.garbage(true, SETTINGS, 1).await;
     }
     add(&late, "From late").await;
     late.sync().await.unwrap();
@@ -145,10 +145,11 @@ async fn late(kind: Kind, item: bool, forked: bool) {
     assert_eq!(names(&second).await, want);
     w.evil.honest();
     second.sync().await.expect("sync");
-    all_well(&w, &mut r, &late, &right, &want).await;
+    let gone = kind != Kind::WrongKey;
+    all_well(&w, &mut r, &late, gone, &want).await;
     restart(&mut late).await;
     let rogue = DeviceId::from_bytes(r.device.device_id);
-    assert!(told(&late).await.contains(&rogue), "the user is not told");
+    assert!(gone || told(&late).await.contains(&rogue), "not told");
     assert_eq!(names(&second).await, want);
 }
 
@@ -162,11 +163,10 @@ macro_rules! late {
 }
 
 late! {
-    a_late_device_and_damaged_vault_keys: WrongKey, true, false;
-    a_late_device_and_vault_keys_without_the_known_ones: Missing, false, true;
-    a_late_device_and_exchanged_vault_keys: Exchanged, false, true;
-    a_late_device_and_deleted_vault_keys: Deleted, false, true;
-    a_late_device_and_purged_vault_keys: Purged, false, true;
+    a_late_device_and_damaged_records: WrongKey, true, false;
+    a_late_device_and_damaged_records_on_both_branches: WrongKey, true, true;
+    a_late_device_and_a_deleted_item_of_the_account: Deleted, false, true;
+    a_late_device_and_a_purged_item_of_the_account: Purged, false, true;
     a_late_device_that_has_seen_the_purge: Purged, false, false;
 }
 
@@ -175,14 +175,14 @@ late! {
 /// changes wait. The repair comes with the end of the phase, once.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_repair_waits_for_the_end_of_the_restore_phase() {
-    for kind in [Kind::WrongKey, Kind::Exchanged, Kind::Deleted] {
+    for kind in [Kind::WrongKey, Kind::NextEpoch] {
         let mut w = World::new().await;
         let mut r = w.rogue().await;
         begin(&mut w).await;
         end(&w).await;
         new_kit(&mut w).await;
         r.catch_up(&w).await;
-        let right = r.vault_keys().keys;
+        settings(&w, &mut r).await;
         write(&w, &mut r, kind).await;
         w.backup();
         w.restore();
@@ -201,7 +201,7 @@ async fn the_repair_waits_for_the_end_of_the_restore_phase() {
         r.sign_in_again(&w).await;
         let (d, joined) = w.kit_login().await;
         joined.unwrap();
-        all_well(&w, &mut r, &d, &right, &["Bank", "Late", "Mail"]).await;
+        all_well(&w, &mut r, &d, false, &["Bank", "Late", "Mail"]).await;
     }
 }
 
@@ -212,17 +212,16 @@ async fn the_repair_waits_for_the_end_of_the_restore_phase() {
 async fn a_lost_repair_comes_back_and_is_not_repeated() {
     let mut w = World::new().await;
     let mut r = w.rogue().await;
+    settings(&w, &mut r).await;
     let (other, joined) = w.kit_login().await;
     joined.unwrap();
     w.victim.sync().await.unwrap();
     r.catch_up(&w).await;
-    let right = r.vault_keys().keys;
-    let id = r.vault_keys_id();
     write(&w, &mut r, Kind::WrongKey).await;
     w.backup();
     other.sync().await.unwrap();
     r.pull_account().await;
-    let revision = |r: &Rogue| r.account.item(&id).unwrap().record().revision;
+    let revision = |r: &Rogue| r.account.item(&SETTINGS).unwrap().record().revision;
     let repaired = revision(&r);
     w.restore();
     waits(&w.victim).await;
@@ -230,7 +229,7 @@ async fn a_lost_repair_comes_back_and_is_not_repeated() {
     waits(&w.victim).await;
     finish(&w.victim).await;
     r.sign_in_again(&w).await;
-    all_well(&w, &mut r, &other, &right, &["Bank", "Mail"]).await;
+    all_well(&w, &mut r, &other, false, &["Bank", "Mail"]).await;
     assert_eq!(revision(&r), repaired);
 }
 
@@ -241,18 +240,17 @@ async fn a_repair_on_the_branch_of_the_late_device() {
     for before in [true, false] {
         let mut w = World::new().await;
         let mut r = w.rogue().await;
+        settings(&w, &mut r).await;
         let (mut late, joined) = w.kit_login().await;
         joined.unwrap();
         w.victim.sync().await.unwrap();
         r.catch_up(&w).await;
-        let right = r.vault_keys().keys;
         let all = ids(&late).await;
         let mail = all.iter().find(|i| i.0 == "Mail").unwrap().1.clone();
         if !before {
             w.backup();
         }
         write(&w, &mut r, Kind::WrongKey).await;
-        r.garbage(false, mail.to_bytes(), 0).await;
         if before {
             w.backup();
         }
@@ -282,6 +280,6 @@ async fn a_repair_on_the_branch_of_the_late_device() {
             assert_eq!(d.client.status().conflicts, 0, "before: {before}");
         }
         r.catch_up(&w).await;
-        assert_eq!(r.vault_keys().keys, right);
+        assert!(r.account.current(&SETTINGS).is_some(), "before: {before}");
     }
 }

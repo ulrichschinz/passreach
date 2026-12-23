@@ -843,63 +843,43 @@ async fn a_late_sync_write_does_not_erase_an_acknowledged_save() {
     );
 }
 
-// ----------------------------------------------- disk format version 1 --
+// ----------------------------------------------- store of a test version --
 
-/// A store that version 1 wrote (commit e9d5a668), offline: an account with
-/// the items "Mail" and "Gone", then without a sync a new user name for
-/// "Mail", the deletion of "Gone" and the new item "New". Everything is
-/// taken over once and written in the new format; an older client cannot
-/// open the store any more.
+/// A store that an older test version wrote (commit e9d5a668), with unsent
+/// changes: the client says what it is and touches nothing, so that version
+/// can still export it (ADR 0804).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_version_1_outbox_is_taken_over() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let tmp = std::env::temp_dir().join(format!("pr-outbox-v1-{}", std::process::id()));
+async fn a_store_of_an_older_test_version_is_refused_untouched() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/client-v1.sqlite3"
+    );
+    let tmp = std::env::temp_dir().join(format!("pr-old-store-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     let db = tmp.join("store.sqlite3");
-    std::fs::copy(dir.join("client-v1.sqlite3"), &db).unwrap();
+    std::fs::copy(file, &db).unwrap();
     let store = Arc::new(pr_store::SqliteStore::open(&db).unwrap());
     let d = Dev {
         store: store.clone(),
         ..Dev::new()
     };
-    d.net.offline.store(true, SeqCst);
-    d.slots.1.store(true, SeqCst);
-    for line in std::fs::read_to_string(dir.join("client-v1.slots"))
-        .unwrap()
-        .lines()
-    {
-        let (name, hex) = line.split_once(' ').unwrap();
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect();
-        d.slots.0.lock().unwrap().insert(name.to_owned(), bytes);
-    }
-    let old_rows = || async {
-        let rows = store.scan(pr_store::Table::Outbox, b"").await.unwrap();
-        rows.iter().filter(|(k, _)| k.len() == 24).count()
+    let rows = || async {
+        let mut all = Vec::new();
+        for t in [
+            pr_store::Table::Meta,
+            pr_store::Table::Commits,
+            pr_store::Table::Outbox,
+        ] {
+            all.push(store.scan(t, b"").await.unwrap());
+        }
+        all
     };
-    assert_eq!(old_rows().await, 1);
-    let mut want = vec!["Mail", "New"];
-    // The first round is a kill before anything was written.
-    for round in 0..3 {
-        let c = d.reopen().await.unwrap();
-        assert_eq!(names(&c).await, want, "round {round}");
-        let items = c.vault().list(ListFilter::default()).await.unwrap();
-        for (name, user, pw) in [("Mail", "u1", "pw-0"), ("New", "n", "pw-new")] {
-            let id = &items.iter().find(|i| i.name == name).unwrap().id;
-            let v = c.vault().get(id.clone()).await.unwrap();
-            assert_eq!(plain(&v, "Username"), user);
-            assert_eq!(secret(&c, id, "Password").await, pw);
-        }
-        assert_eq!(c.status().pending_writes as usize, want.len() + 1);
-        if round == 1 {
-            c.vault().create(login("Zoo", "u", "pw")).await.unwrap();
-            want.push("Zoo");
-            assert_eq!(old_rows().await, 0);
-        }
-    }
+    let before = rows().await;
+    assert!(before.iter().all(|t| !t.is_empty()));
+    let r = d.reopen().await;
+    assert_eq!(r.err(), Some(ClientError::AccountFormatOld));
+    assert!(rows().await == before);
     drop(d);
     let _ = std::fs::remove_dir_all(&tmp);
 }

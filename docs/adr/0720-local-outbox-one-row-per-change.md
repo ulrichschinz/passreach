@@ -1,6 +1,7 @@
 # 0720 — Local outbox: one sealed row per change, the commit in flight
 
-- Status: accepted; supersedes step 3 (outbox) of ADR 0680
+- Status: accepted; supersedes step 3 (outbox) of ADR 0680. The section
+  "Migration" is superseded by ADR 0804 (a store of version 1 is refused)
 - Date: 2026-12-22
 - Work package: C-05, C-07 (findings B1, B2, B5 to B7, M5 to M7 of the vault review)
 

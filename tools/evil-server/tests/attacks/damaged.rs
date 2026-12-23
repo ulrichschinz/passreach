@@ -5,14 +5,11 @@
 //! what the user still has to be able to do afterwards (ADR 0785, 0787,
 //! 0788).
 
-use pr_client::{
-    AccessProof, Client, ClientError, DeviceId, ItemId, ItemSummary, ListFilter, ListView,
-    SecurityEventKind, TrustState, WasUnlocked,
-};
+use pr_client::{Client, ClientError, ItemId, ItemSummary, ListFilter, ListView, WasUnlocked};
 
 use crate::commits::throw_out;
 use crate::rogue::Rogue;
-use crate::world::{Device, PW, World, login};
+use crate::world::{Device, World, login};
 
 fn names(items: &[(String, u64)]) -> Vec<&str> {
     items.iter().map(|i| i.0.as_str()).collect()
@@ -24,69 +21,6 @@ async fn all(d: &Device, view: ListView) -> Vec<ItemSummary> {
         ..ListFilter::default()
     };
     d.client.vault().list(filter).await.unwrap()
-}
-
-/// The devices the security log names for a repair.
-async fn repaired(d: &Device) -> Vec<DeviceId> {
-    let log = d.client.account().security_log().await.unwrap();
-    log.into_iter()
-        .filter(|e| e.kind == SecurityEventKind::AccountDataRepaired)
-        .map(|e| e.device_id)
-        .collect()
-}
-
-/// The whole way: a device ruins the record with the personal vault key and
-/// is thrown out with new keys. Everything goes on afterwards, also for a new
-/// device with the new kit.
-async fn thrown_out_after_ruining_the_vault_keys(delete: bool) {
-    let mut w = World::new().await;
-    let r = w.rogue().await;
-    r.ruin_vault_keys(delete).await;
-    w.victim.sync().await.expect("one record closes nothing");
-    // The user is told, and by whom it was.
-    let writer = DeviceId::from_bytes(r.device.device_id);
-    assert_eq!(repaired(&w.victim).await, [writer]);
-    // Repaired at once: a new device can join, and a restart changes nothing.
-    let (_, login_before) = w.kit_login().await;
-    login_before.expect("a new device can join");
-    w.victim.restart();
-    w.victim.load().await.unwrap();
-    w.victim.unlock().await.unwrap();
-    w.victim.sync().await.unwrap();
-    assert_eq!(repaired(&w.victim).await.len(), 1, "repaired once");
-
-    throw_out(&w, &r, WasUnlocked::Yes).await.expect("new keys");
-    let vault = w.victim.client.vault();
-    vault.create(login("After")).await.unwrap();
-    w.victim.sync().await.unwrap();
-    let status = w.victim.client.status();
-    assert_eq!((status.trust, status.pending_writes), (TrustState::Ok, 0));
-
-    let account = w.victim.client.account();
-    let proof = AccessProof::Password(PW.into());
-    w.kit = account.emergency_kit(proof).await.expect("new kit").link;
-    account.confirm_rotation_kit().await.expect("rotation ends");
-    let (new, joined) = w.kit_login().await;
-    joined.expect("the new kit opens the account");
-    assert_eq!(names(&new.items().await), ["After", "Bank", "Mail"]);
-    new.client.vault().create(login("New")).await.unwrap();
-    new.sync().await.unwrap();
-    w.victim.restart();
-    w.victim.load().await.unwrap();
-    w.victim.unlock().await.unwrap();
-    w.victim.sync().await.unwrap();
-    let items = w.victim.items().await;
-    assert_eq!(names(&items), ["After", "Bank", "Mail", "New"]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn vault_keys_damaged() {
-    thrown_out_after_ruining_the_vault_keys(false).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn vault_keys_deleted() {
-    thrown_out_after_ruining_the_vault_keys(true).await;
 }
 
 /// A rotation re-encrypts the last readable revision of a damaged item. One

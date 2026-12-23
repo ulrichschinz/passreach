@@ -829,10 +829,6 @@ fn names(r: &Replica) -> Vec<String> {
     v
 }
 
-fn records_of(built: &[BuiltCommit]) -> Vec<Record> {
-    built.iter().flat_map(|b| b.records.clone()).collect()
-}
-
 /// What format version 1 wrote to the outbox: every commit the outbox
 /// needs, each built on the state the previous one leaves.
 fn prepare_all(r: &Replica, author: &pr_vault::Author<'_>, keys: &Keyring) -> Vec<BuiltCommit> {
@@ -873,81 +869,6 @@ fn prepare_all_chains_every_commit_of_the_outbox() {
     assert_eq!(b.replica.visible().count(), 520);
     // Nothing pending: nothing prepared.
     assert!(prepare_all(&b.replica, &fx.author(1, 1), &b.keys).is_empty());
-}
-
-#[test]
-fn restored_outbox_after_a_restart_is_pushed_as_edits() {
-    let fx = fixture();
-    let mut server = Server::default();
-    let mut a = Device::new(0);
-    let x = a.replica.create(note("x")).unwrap();
-    a.sync(&fx, &mut server, T0);
-    a.replica.edit(&x, note("x2")).unwrap();
-    a.replica.create(note("y")).unwrap();
-    let stored = prepare_all(&a.replica, &fx.author(0, 0), &a.keys);
-    // Restart: a fresh replica, the verified pages, then the stored outbox.
-    let mut a2 = Device::new(0);
-    a2.pull(&fx, &server);
-    assert_eq!(
-        a2.replica
-            .restore_pending(&records_of(&stored), None, &a2.keys),
-        Ok(2)
-    );
-    assert_eq!(names(&a2.replica), ["x2", "y"]);
-    a2.sync(&fx, &mut server, T0);
-    let mut b = Device::new(1);
-    b.sync(&fx, &mut server, T0);
-    assert_eq!(names(&b.replica), ["x2", "y"]);
-    assert_eq!(b.replica.state(), a2.replica.state());
-}
-
-#[test]
-fn restored_outbox_never_overwrites_a_newer_revision() {
-    let fx = fixture();
-    let mut server = Server::default();
-    let mut a = Device::new(0);
-    let x = a.replica.create(note("x")).unwrap();
-    a.sync(&fx, &mut server, T0);
-    let mut b = Device::new(1);
-    b.sync(&fx, &mut server, T0);
-    a.replica.edit(&x, note("from-a")).unwrap();
-    let stored = prepare_all(&a.replica, &fx.author(0, 0), &a.keys);
-    b.replica.edit(&x, note("from-b")).unwrap();
-    b.sync(&fx, &mut server, T0);
-    // A restarts after it had already pulled B's change.
-    let mut a2 = Device::new(0);
-    a2.pull(&fx, &server);
-    assert_eq!(
-        a2.replica
-            .restore_pending(&records_of(&stored), None, &a2.keys),
-        Ok(1)
-    );
-    assert_eq!(names(&a2.replica), ["from-a", "from-b"]);
-    a2.sync(&fx, &mut server, T0);
-    b.sync(&fx, &mut server, T0);
-    assert_eq!(names(&b.replica), ["from-a", "from-b"]);
-}
-
-#[test]
-fn restore_fails_closed_on_a_foreign_or_damaged_record() {
-    let fx = fixture();
-    let mut a = Device::new(0);
-    a.replica.create(note("x")).unwrap();
-    let stored = prepare_all(&a.replica, &fx.author(0, 0), &a.keys);
-    let mut recs = records_of(&stored);
-    let mut a2 = Device::new(0);
-    // Wrong vault key.
-    assert_eq!(
-        a2.replica.restore_pending(&recs, None, &keyring(&[1])),
-        Err(ReplicaError::Unverified)
-    );
-    // Damaged ciphertext.
-    recs[0].sealed_body.ct[0] ^= 1;
-    assert_eq!(
-        a2.replica.restore_pending(&recs, None, &a2.keys),
-        Err(ReplicaError::Unverified)
-    );
-    assert_eq!(a2.replica.pending_count(), 0);
 }
 
 // ------------------------------------------- commit in flight, disk rows --

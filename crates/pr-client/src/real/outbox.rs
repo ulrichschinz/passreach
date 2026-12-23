@@ -15,9 +15,7 @@
 //! Rows of the `outbox` table (keys start with the vault id):
 //! - `vault ‖ order (u64) ‖ random (16)`: one change of one item
 //!   ([`OutboxEntry`]), written once and never altered;
-//! - `vault ‖ ff×8 ‖ 00×16`: the commit in flight ([`InFlight`]);
-//! - `vault ‖ index (u64)`: a prepared commit of format version 1 (ADR
-//!   0680), converted at the first unlock.
+//! - `vault ‖ ff×8 ‖ 00×16`: the commit in flight ([`InFlight`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,7 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use pr_account::DeviceKeys;
 use pr_format::{CommitsResponse, Hash32, Id16, VaultHead, Wire};
 use pr_store::{Entries, Guard, StoreOp, Table};
-use pr_vault::{AuthorTable, InFlight, Keyring, OutboxEntry, Replica, ReplicaError};
+use pr_vault::{AuthorTable, InFlight, Keyring, OutboxEntry, Replica};
 
 use super::{AccountState, RealClient, internal, local_seal};
 use crate::*;
@@ -35,7 +33,6 @@ const META_GENERATION: &[u8] = b"outbox-generation/";
 /// `meta`: the newest verified head whose page was stored.
 const META_HEAD: &[u8] = b"vault-head/";
 const ROW_LEN: usize = 40;
-const V1_ROW_LEN: usize = 24;
 const PAGE_LEN: usize = 24;
 /// Rounds of losing against another writer before giving up.
 const MAX_ROUNDS: usize = 50;
@@ -117,8 +114,6 @@ pub(super) struct VaultDisk {
     /// not reached, with their stamp: still shown, but no longer on disk.
     passed_on: BTreeMap<Id16, u64>,
     marker: Option<Hash32>,
-    /// Rows of format version 1 whose changes are in the replica now.
-    converted: Vec<Vec<u8>>,
     /// Rows that do not open. They stay on disk and are reported
     /// (`Diagnostics`), never deleted.
     unreadable: BTreeSet<Vec<u8>>,
@@ -144,7 +139,6 @@ impl VaultDisk {
             saved: BTreeMap::new(),
             passed_on: BTreeMap::new(),
             marker: None,
-            converted: Vec::new(),
             unreadable: BTreeSet::new(),
             pages: Vec::new(),
             order: 0,
@@ -231,7 +225,6 @@ pub(super) struct Plan {
     deleted: Vec<Vec<u8>>,
     marker: Option<Hash32>,
     pages: usize,
-    converted: usize,
 }
 
 impl Plan {
@@ -259,7 +252,6 @@ pub(super) fn replace(
     d.generation.clone_from(&old.generation);
     d.rows.clone_from(&old.rows);
     d.marker = old.marker;
-    d.converted.clone_from(&old.converted);
     d.unreadable.clone_from(&old.unreadable);
     d.order = old.order;
     for page in pages {
@@ -318,13 +310,12 @@ fn plan(
     }
     // The rows a newer row replaces, and those of changes that are done.
     let rewritten: BTreeSet<&Id16> = written.iter().map(|(id, _, _)| id).collect();
-    let mut deleted: Vec<Vec<u8>> = d
+    let deleted: Vec<Vec<u8>> = d
         .rows
         .iter()
         .filter(|(_, id)| rewritten.contains(id) || !pending.contains(*id))
         .map(|(k, _)| k.clone())
         .collect();
-    deleted.extend(d.converted.iter().cloned());
     ops.extend(deleted.iter().map(|key| StoreOp::Delete {
         table: Table::Outbox,
         key: key.clone(),
@@ -383,7 +374,6 @@ fn plan(
         deleted,
         marker,
         pages: d.pages.len(),
-        converted: d.converted.len(),
     }))
 }
 
@@ -409,7 +399,6 @@ pub(super) fn done(r: &mut Replica, d: &mut VaultDisk, p: Plan) {
     {
         d.head = Some(h);
     }
-    d.converted.drain(..p.converted);
 }
 
 /// The part of a stored page after `head`. Two processes store the same
@@ -522,16 +511,7 @@ pub(super) fn take_over(
     let mut flight = None;
     d.unreadable.clear();
     for (key, value) in &s.rows {
-        if d.rows.contains_key(key) || d.converted.contains(key) {
-            continue;
-        }
-        if key.len() == V1_ROW_LEN {
-            match convert_v1(r, keys, value) {
-                Ok(()) => d.converted.push(key.clone()),
-                Err(_) => {
-                    d.unreadable.insert(key.clone());
-                }
-            }
+        if d.rows.contains_key(key) {
             continue;
         }
         let plain = (key.len() == ROW_LEN)
@@ -586,16 +566,6 @@ pub(super) fn take_over(
     }
     d.generation = s.generation;
     d.loaded = true;
-}
-
-/// Takes the changes of a version 1 row over.
-fn convert_v1(r: &mut Replica, keys: &Keyring, value: &[u8]) -> Result<(), ReplicaError> {
-    let page = CommitsResponse::decode(value).map_err(|_| ReplicaError::Unverified)?;
-    let built_on = page
-        .commits
-        .first()
-        .and_then(|c| c.content.value().counter.checked_sub(1));
-    r.restore_pending(&page.records, built_on, keys).map(|_| ())
 }
 
 /// A client without storage locks: its unsent changes, sealed as they would

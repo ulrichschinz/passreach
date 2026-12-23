@@ -17,8 +17,8 @@ use common::*;
 use pr_crypto::{SymmetricKey, aead_seal, pad};
 use pr_format::{ItemBody, KnownKind, Record, RecordBodyAad, RecordKind, Wire};
 use pr_vault::{
-    BuildError, Damage, Keyring, Language, OpenError, RecordContent, RecordMeta, VaultKeys,
-    open_record, seal_record, template, templates,
+    BuildError, Damage, Keyring, Language, OpenError, RecordContent, RecordMeta, open_record,
+    seal_record, template, templates,
 };
 
 fn meta(revision: u64, base: Option<u64>, epoch: u32) -> RecordMeta {

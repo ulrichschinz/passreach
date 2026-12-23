@@ -86,7 +86,8 @@ migration (ADR 0699, CONTRIBUTING "Persisted formats"):
 | Structure | Version carrier | Migration |
 |---|---|---|
 | Local store (`pr-store`, SQLite) | `PRAGMA user_version` (`SCHEMA_VERSION`), `application_id` "PRst" | `MIGRATIONS` in `crates/pr-store/src/sqlite.rs`, fixtures `store-v1.sqlite3` and `store-v2.sqlite3` in `crates/pr-store/tests/fixtures/` |
-| Local outbox (rows of `outbox`, `pr-client`) | version byte of each sealed row and of its plaintext; key length for version 1 (ADR 0720) | `convert_v1` in `crates/pr-client/src/real/outbox.rs`, fixture `crates/pr-client/tests/fixtures/client-v1.sqlite3` |
+| Local outbox (rows of `outbox`, `pr-client`) | version byte of each sealed row and of its plaintext (ADR 0720) | none yet. Version 1 only exists beside an account row of version 1, which is refused |
+| Account row and key rows (rows of `meta`, `pr-client`) | first byte of `account` (`ACCOUNT_VERSION` in `crates/pr-client/src/real/persist.rs`); `vault-roots`, `rekey-grant` and `rekey-pending/…` hold structures of `pr-format` or sealed rows with a version byte | version 1 (before SCR-22) is refused with `AccountFormatOld` and left untouched (ADR 0804), fixture `crates/pr-client/tests/fixtures/client-v1.sqlite3` |
 | Server database (`passreachd.sqlite3`) | `PRAGMA user_version`, `application_id` "PRsv" | `MIGRATIONS` in `crates/pr-server/src/store.rs`, fixtures `passreachd-v0-alpha.sqlite3`, `passreachd-v1.sqlite3` and (schema 2) `backup-v1.prdbak` |
 | Server state snapshot (row in `state`) | `SNAPSHOT_VERSION`, element 0 of the CBOR array (`tools/mock-server/src/persist.rs`) | version 1 is converted by schema step 3 (`convert_snapshot`), fixture `backup-v1.prdbak`; an unknown version is refused, the server does not start |
 | Server backup (`*.prbak`) | magic `PRDBAK2` (`crates/pr-server/src/backup.rs`) | `PRDBAK1` can still be restored, fixture `backup-v1.prdbak` |

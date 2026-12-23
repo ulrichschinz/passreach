@@ -12,9 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use pr_account::{AccountSecretKey, ChainState, Composite, DerivedPassword, Password, PasswordKey};
-use pr_crypto::SymmetricKey;
-use pr_format::{CommitsResponse, Id16, ItemBody, PwEnvelope, RecordKind, VaultKeysBody, Wire};
+use pr_account::{
+    AccountSecretKey, ChainState, Composite, DerivedPassword, Password, PasswordKey, VaultRoots,
+};
+use pr_format::{CommitsResponse, Id16, ItemBody, KeyEnvelope, PwEnvelope, RecordKind, Wire};
 use pr_store::{SqliteStore, Store, Table};
 use pr_sync::Api;
 use pr_sync::native::HyperHttp;
@@ -131,7 +132,7 @@ impl Auditor {
         })
     }
 
-    fn chain(&self) -> Result<(ChainState, PwEnvelope), String> {
+    fn chain(&self) -> Result<(ChainState, PwEnvelope, KeyEnvelope), String> {
         self.rt.block_on(async {
             // The client pins the server key at its first signed answer.
             self.api
@@ -146,6 +147,7 @@ impl Auditor {
             let (mut chain, _) = ChainState::verify_bootstrap(&boot, &self.genesis, &Composite)
                 .map_err(|e| err("chain")(&e))?;
             let mut env = boot.pw_envelope;
+            let mut key_env = boot.key_envelope;
             while chain.head_seq() < boot.head_seq {
                 let next = self
                     .api
@@ -156,8 +158,9 @@ impl Auditor {
                     .extend(&next.chain, &Composite)
                     .map_err(|e| err("chain")(&e))?;
                 env = next.pw_envelope;
+                key_env = next.key_envelope;
             }
-            Ok((chain, env))
+            Ok((chain, env, key_env))
         })
     }
 
@@ -178,7 +181,7 @@ impl Auditor {
     /// Audits the device whose data directory is `dir` (a worker's or the
     /// CLI's).
     pub fn device(&mut self, dir: &Path) -> Result<Audit, String> {
-        let (chain, env) = self.chain()?;
+        let (chain, env, key_env) = self.chain()?;
         let store = SqliteStore::open(&dir.join(DB)).map_err(|e| err("store")(&e))?;
         let slot = format!("passreach-ask-{}", pr_sync::hex(&self.account_id));
         let ask = std::fs::read(dir.join("slots").join(slot)).map_err(|e| err("slot")(&e))?;
@@ -187,17 +190,18 @@ impl Auditor {
         let urk = pr_account::open_pw_envelope(&chain, &env, self.password(&env)?, &ask)
             .map_err(|e| err("password envelope")(&e))?
             .urk;
-        let mut vk = [0u8; 32];
-        pr_crypto::hkdf(
-            urk.as_bytes(),
-            &[],
-            pr_crypto::labels::ACCOUNT_VAULT,
-            &[],
-            &mut vk,
-        )
-        .map_err(|e| err("vault key")(&e))?;
-        let mut keys = Keyring::new();
-        keys.insert(chain.epoch(), SymmetricKey::from_bytes(&vk));
+        let identity = pr_account::open_key_envelope(&chain, &key_env, &urk)
+            .map_err(|e| err("key envelope")(&e))?;
+        let (roots, _) = VaultRoots::from_envelope(&chain, &urk, &identity)
+            .map_err(|e| err("vault roots")(&e))?;
+        let ring = |vault: &Id16| -> Result<Keyring, String> {
+            let mut keys = Keyring::new();
+            for (epoch, root) in roots.iter() {
+                let key = pr_account::vault_key(root, vault).map_err(|e| err("vault key")(&e))?;
+                keys.insert(epoch, key);
+            }
+            Ok(keys)
+        };
 
         let scan = |table, id: &Id16| -> Result<Vec<Vec<u8>>, String> {
             let rows = self
@@ -211,14 +215,14 @@ impl Auditor {
         replay(
             &mut account,
             &chain,
-            &keys,
+            &ring(&account_vault)?,
             &scan(Table::Commits, &account_vault)?,
         )?;
-        let (personal_id, personal_keys) = personal_keys(&account)?;
+        let personal_id = *chain.personal_vault_id();
         let pages = scan(Table::Commits, &personal_id)?;
         let mut personal = Replica::new([0; 16], personal_id);
         personal.set_history_limit(usize::MAX);
-        let mut past = replay(&mut personal, &chain, &personal_keys, &pages)?;
+        let mut past = replay(&mut personal, &chain, &ring(&personal_id)?, &pages)?;
         let mut items = BTreeMap::new();
         for (id, item) in personal.items() {
             let current = personal.current(id);
@@ -341,23 +345,6 @@ fn replay(
         }
     }
     Ok(past)
-}
-
-fn personal_keys(account: &Replica) -> Result<(Id16, Keyring), String> {
-    for (_, body) in account.visible() {
-        if body.item_type != "vault-keys" {
-            continue;
-        }
-        let bytes = body.encode().map_err(|e| err("vault keys")(&e))?;
-        let vk = VaultKeysBody::decode(&bytes).map_err(|e| err("vault keys")(&e))?;
-        let mut ring = Keyring::new();
-        for (epoch, key) in &vk.keys {
-            let epoch = u32::try_from(*epoch).map_err(|e| err("vault keys")(&e))?;
-            ring.insert(epoch, SymmetricKey::from_bytes(key.expose()));
-        }
-        return Ok((vk.vault_id, ring));
-    }
-    Err("audit: no keys of the personal vault on this device".to_owned())
 }
 
 #[cfg(test)]
