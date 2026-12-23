@@ -70,7 +70,7 @@ restored-link = Dein Server wurde aus einer Sicherung wiederhergestellt. Prüfe,
 ## Ein Gerät, ohne das die anderen weitergemacht haben.
 
 late-title = Dieses Gerät ist zurückgeblieben
-late-body = Der Server wurde aus einer Sicherung wiederhergestellt und kennt den Stand dieses Geräts nicht mehr. Deine Einträge hier sind vollständig und bleiben lesbar, aber es wird nichts mehr gesendet oder empfangen.
+late-body = Die anderen Geräte haben ohne dieses weitergemacht, nachdem der Server aus einer Sicherung wiederhergestellt wurde. Deine Einträge hier sind vollständig und bleiben lesbar, aber es wird nichts mehr gesendet oder empfangen. Hat niemand den Server wiederhergestellt, mach hier nicht weiter: Frag die Person, die ihn betreibt.
 late-help = Übernimm deine Änderungen: Dieses Gerät schließt sich den anderen wieder an und nimmt alles mit, was nur hier vorhanden ist. Wurde ein Eintrag auf beiden Seiten geändert, siehst du beide Werte und wählst aus.
 late-password = Gib das Master-Passwort ein, das deine anderen Geräte verwenden. Es kann ein älteres sein als hier; danach gilt es auch auf diesem Gerät.
 late-confirm = Änderungen übernehmen

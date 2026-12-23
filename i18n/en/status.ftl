@@ -70,7 +70,7 @@ restored-link = Your server was restored from a backup. Check whether a device i
 ## A device the others went on without.
 
 late-title = This device has fallen behind
-late-body = The server was restored from a backup and no longer knows the current state of this device. Your items here are complete and stay readable, but nothing is sent or received any more.
+late-body = The other devices went on without this one after the server was restored from a backup. Your items here are complete and stay readable, but nothing is sent or received any more. If nobody restored the server, do not go on here: ask the person who runs it.
 late-help = Bring your changes over: this device joins the others again and takes along everything that only it has. If an item was changed on both sides, you see both values and choose.
 late-password = Enter the master password your other devices use. It may be an older one than here; afterwards it is the password on this device too.
 late-confirm = Bring changes over

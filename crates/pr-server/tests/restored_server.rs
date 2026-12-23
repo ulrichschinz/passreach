@@ -772,7 +772,7 @@ async fn a_device_that_comes_too_late_brings_its_changes_over() {
 
         add(&b, "unsent").await;
         assert!(b.sync().now().await.is_err());
-        assert_eq!(b.sync().restore_phase().await.is_err(), true);
+        assert!(b.sync().restore_phase().await.is_err());
         let before = content(&b).await;
         let b = db.reopen().await;
         assert_eq!(content(&b).await, before);

@@ -322,20 +322,16 @@ async fn record() -> Fixture {
             )
         })
         .collect();
-    // Then the same request ends the phase without the second device (SCR-20).
-    let second = state.principal(&token_b).unwrap().device.unwrap();
     let mut heads = vec![
         (1, head(Value::Uint(last.seq), &last.hash)),
         (2, Value::Map(vaults)),
     ];
-    for finish in [None, Some(Value::Array(vec![Value::bytes(&second)]))] {
-        heads.extend(finish.map(|f| (3, f)));
-        requests.push(Recorded {
-            method: "POST".to_owned(),
-            target: "/v1/account/reconcile".to_owned(),
-            body: encode(&Value::map(heads.clone())),
-        });
-    }
+    let reconcile = |heads: &[(u64, Value)]| Recorded {
+        method: "POST".to_owned(),
+        target: "/v1/account/reconcile".to_owned(),
+        body: encode(&Value::map(heads.to_vec())),
+    };
+    requests.push(reconcile(&heads));
     // What the client does not ask for (yet).
     let id = |prefix: &str| {
         requests
@@ -359,6 +355,11 @@ async fn record() -> Fixture {
             body: Vec::new(),
         });
     }
+    // The same heads end the phase without the second device (SCR-20). Last,
+    // so that the requests before it keep their numbers in the corpus.
+    let second = state.principal(&token_b).unwrap().device.unwrap();
+    heads.push((3, Value::Array(vec![Value::bytes(&second)])));
+    requests.push(reconcile(&heads));
     Fixture {
         now,
         server_id,
@@ -520,7 +521,7 @@ fn main() {
     let is = |r: &Recorded| r.target == "/v1/account/reconcile";
     let reconcile = u8::try_from(fixture().requests.iter().position(is).unwrap()).unwrap();
     for i in 0..n {
-        let ended = [4, 1, reconcile, 1, 1, reconcile + 1, 0];
+        let ended = [4, 1, reconcile, 1, 1, n - 1, 0];
         for (name, start) in [("phase", &ended[..1]), ("ended", &ended[..])] {
             // With the request before it: a chain entry needs the token of
             // the login it was recorded after.
