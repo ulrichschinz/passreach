@@ -258,6 +258,13 @@ async fn create_account_cross_checks_are_bad_requests() {
     acc.chain = vec![acc.genesis_entry(&ids.id())];
     refuse(&acc, "account vault id differs from the payload").await;
 
+    // The payload names another personal vault (SCR-22).
+    let mut acc = fresh(&mut ids);
+    let mut named = acc.clone();
+    named.personal.id = ids.id();
+    acc.chain = vec![named.genesis_entry(&acc.account_vault.id)];
+    refuse(&acc, "personal vault id differs from the payload").await;
+
     // A vault id that exists already (account vault, personal vault).
     let acc = Account::build_from(ids.id(), ids.id(), existing.account_vault.id, ids.id());
     refuse(&acc, "existing account vault id").await;

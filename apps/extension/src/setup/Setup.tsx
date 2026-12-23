@@ -51,7 +51,7 @@ function openVault(): void {
 
 export function SetupApp() {
   const t = useAppText();
-  const { state } = useAppState();
+  const { state } = useAppState(l10n);
   const [step, setStep] = useState<Step>(0);
   const [started, setStarted] = useState(false);
   const [link, setLink] = useState("");

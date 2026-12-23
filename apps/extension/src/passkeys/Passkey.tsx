@@ -25,7 +25,7 @@ import "./passkey.css";
 const ceremonyId = new URLSearchParams(location.search).get("id") ?? "";
 
 export function Passkey() {
-  const { state, failed, refresh } = useAppState();
+  const { state, failed, refresh } = useAppState(l10n);
   const t = useAppText();
   const [pending, setPending] = useState<PasskeyPending | undefined>(undefined);
   const [gone, setGone] = useState(false);
@@ -102,7 +102,7 @@ export function Passkey() {
     return (
       <main class="pr-popup">
         <div class="pr-popup__body">
-          <p class="pr-empty" role="status">{failed ? t("common-error") : t("common-loading")}</p>
+          <p class="pr-empty" role="status">{failed ?? t("common-loading")}</p>
         </div>
       </main>
     );

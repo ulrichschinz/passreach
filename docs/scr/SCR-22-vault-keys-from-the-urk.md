@@ -48,7 +48,8 @@ computes a second time with its own HKDF. `ChainListResponse/begin-while-open` b
 9.1 and 12; `spec/errors.md` (`GrantRejected`, `AccountFormatOld`); `spec/labels.md`;
 `spec/threat-model.md` §7 no. 20; `docs/08-protokoll-praezisierung.md`.
 
-**Public client API.** `ClientError::AccountFormatOld` in `crates/pr-client/src/error.rs`.
+**Public client API.** `ClientError::AccountFormatOld` is new and `ClientError::GrantRejected`
+gets a message of its own (`crates/pr-client/src/error.rs`).
 
 ## Accounts made before
 There is no installation with real data, so nothing is converted. Such an account is refused

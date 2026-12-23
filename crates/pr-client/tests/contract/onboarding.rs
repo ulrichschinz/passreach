@@ -884,6 +884,32 @@ fn key_of(kit: &str) -> String {
 /// Secret Key, so the old kit stops opening the account; the rotation
 /// stays open until the user confirmed the new kit, which they must see
 /// first.
+/// With another list of devices a new rotation takes the place of the open
+/// one, so a device that began one cannot keep itself from being removed
+/// (ADR 0803).
+#[test]
+fn another_list_of_devices_replaces_the_open_rotation() {
+    let f = fixture();
+    let a = f.sample();
+    block_on(a.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let proof = || AccessProof::Password(SecretString::from(f.password()));
+    block_on(a.account().rotate_keys(stay(&*a, None), proof())).unwrap();
+    let first = block_on(a.account().emergency_kit(proof())).unwrap();
+    let me = a.status().account.unwrap().device_id;
+    let mut fewer = stay(&*a, None);
+    assert!(fewer.remaining.len() > 1);
+    fewer.remaining.retain(|d| *d == me);
+    block_on(a.account().rotate_keys(fewer, proof())).unwrap();
+    let second = block_on(a.account().emergency_kit(proof())).unwrap();
+    assert_ne!(
+        key_of(first.secret_key.expose()),
+        key_of(second.secret_key.expose())
+    );
+    let active = block_on(a.devices().list()).unwrap();
+    let active = active.iter().filter(|d| !d.revoked).count();
+    assert_eq!(active, 1);
+}
+
 #[test]
 fn a_key_rotation_replaces_the_emergency_kit() {
     let f = fixture();
@@ -943,15 +969,6 @@ fn a_key_rotation_replaces_the_emergency_kit() {
         key_of(new.link.expose()).contains(&key_of(new.secret_key.expose())),
         "the QR link carries the new key"
     );
-    // The list of the open rotation is fixed: another one is not ignored.
-    let mut fewer = stay(&*a, None);
-    fewer
-        .remaining
-        .retain(|d| *d == a.status().account.unwrap().device_id);
-    assert!(matches!(
-        block_on(a.account().rotate_keys(fewer, proof())),
-        Err(ClientError::InvalidState { .. })
-    ));
     // Resuming the open rotation makes no second new kit.
     assert!(
         !block_on(a.account().rotate_keys(stay(&*a, None), proof()))

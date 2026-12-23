@@ -380,7 +380,7 @@ async fn all_have(devs: &[&Dev], clients: Vec<Arc<RealClient>>, by: usize, want:
     drop(clients);
     for d in devs {
         // Whatever came in under an old key was re-encrypted (ADR 0770,
-        // decision 5); the vault keys always are.
+        // decision 5).
         let epochs = stored_epochs(d).await;
         let newest = epochs.values().max().unwrap();
         let old = epochs.values().filter(|e| *e < newest).count();
@@ -780,12 +780,17 @@ async fn a_device_is_paired_during_an_open_rotation() {
     all_have(&[&db, &dc, &dd], vec![b, c, d], 0, &all).await;
 }
 
-/// B missed a whole rotation, and A is lost after the next request and
-/// before its first upload. That was out of reach for ever once (ADR 0770);
+/// B missed whole rotations, and A is lost after the last request and before
+/// its first upload. That was out of reach for ever once (ADR 0770);
 /// now B follows, with what it had not sent, and removes A.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_device_that_missed_two_rotations_goes_on_without_the_lost_one() {
-    for (restart, was) in [(false, WasUnlocked::No), (true, WasUnlocked::Yes)] {
+async fn a_device_that_missed_rotations_goes_on_without_the_lost_one() {
+    for (missed, restart, was) in [
+        (1, true, WasUnlocked::No),
+        (2, false, WasUnlocked::No),
+        (2, true, WasUnlocked::Yes),
+        (5, true, WasUnlocked::Yes),
+    ] {
         let (_mock, link) = server().await;
         let (da, db) = (Dev::new("a"), Dev::new("b"));
         let (a, kit) = da.create(&link).await;
@@ -793,8 +798,10 @@ async fn a_device_that_missed_two_rotations_goes_on_without_the_lost_one() {
         a.sync().now().await.unwrap();
         let mut b = db.join(&kit).await;
         b.sync().now().await.unwrap();
-        rotate(&a).await.unwrap();
-        a.account().confirm_rotation_kit().await.unwrap();
+        for _ in 1..missed {
+            rotate(&a).await.unwrap();
+            a.account().confirm_rotation_kit().await.unwrap();
+        }
         add(&a, "two").await;
         a.sync().now().await.unwrap();
         da.net.no_push.store(true, SeqCst);

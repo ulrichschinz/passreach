@@ -143,7 +143,7 @@ export function commandRows(value: string, locale: "de" | "en"): number[] {
 }
 
 export function Popup() {
-  const { state, failed, refresh } = useAppState();
+  const { state, failed, refresh } = useAppState(l10n);
   const t = useAppText();
   if (state === undefined) {
     return (

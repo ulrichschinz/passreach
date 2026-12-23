@@ -58,6 +58,7 @@ pub fn rekey_request_with(
             (3, b(&h(&encode(&pw)))),
             (4, b(&h(&encode(&key)))),
             (5, u(acc.epoch + 1)),
+            (6, b(&filler(32, b"vault-root-new"))),
         ]),
         Some(&me),
     );

@@ -111,7 +111,7 @@ pub fn key_env(account: &Id, epoch: u64) -> Value {
         Value::Array(vec![
             b(&filler(32, &tag)),
             b(&filler(24, &tag)),
-            b(&filler(182, &tag)),
+            b(&filler(183, &tag)),
         ]),
     ])
 }
@@ -465,6 +465,8 @@ impl Account {
             (4, b(&h(&encode(&self.pw_env)))),
             (5, b(&h(&encode(&self.key_env)))),
             (6, b(payload_avid)),
+            (7, b(&self.personal.id)),
+            (8, b(&filler(32, &[&id[..], b"vault-root"].concat()))),
         ]);
         let g = Value::Array(vec![
             u(0),

@@ -63,7 +63,7 @@ export type Say = (text: string, kind?: Notice["kind"]) => void;
 
 export function VaultApp() {
   const t = useAppText();
-  const { state, failed, refresh } = useAppState();
+  const { state, failed, refresh } = useAppState(l10n);
   const [section, setSection] = useState<Section>(() => sectionOf(window.location.hash));
   const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash));
   const [notice, setNotice] = useState<Notice | null>(null);
