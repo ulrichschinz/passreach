@@ -395,7 +395,10 @@ async fn one(op: Op, at: u32, lost: bool, restart: bool) -> bool {
 
 /// Every step of `op`; reports all that fail.
 async fn all(op: Op) {
-    let gate = Arc::new(tokio::sync::Semaphore::new(6));
+    // Each run derives keys from passwords; more of them at once than the
+    // machine can carry run into the client's 20 s limit for an answer.
+    let cores = std::thread::available_parallelism().map_or(2, usize::from);
+    let gate = Arc::new(tokio::sync::Semaphore::new((cores / 2).clamp(1, 6)));
     let mut failed = Vec::new();
     let mut at = 1;
     let mut end = false;
