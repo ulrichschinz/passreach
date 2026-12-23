@@ -1637,6 +1637,38 @@ async fn a_grant_that_was_read_is_kept() {
     }
 }
 
+/// A device that knows a rotation but has neither its keys nor its grant
+/// does not bring the rotation back to a server that lost it: that would take
+/// its own grant from the server. It leaves this to one that has the keys
+/// (ADR 0803).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rotation_without_its_keys_is_not_uploaded() {
+    let mut s = Server::start("nokeys");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "mail").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    a.sync().now().await.unwrap();
+    s.copy_backup();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    s.copy_restore();
+    a.sync().now().await.unwrap();
+    // The grant is lost, the chain is there.
+    let r = b.sync().now().await;
+    assert_eq!(r.err(), Some(ClientError::GrantRejected));
+    s.copy_restore();
+    let uploads = db.net.count("/v1/account/restore");
+    for _ in 0..2 {
+        assert!(b.sync().now().await.is_err());
+    }
+    assert_eq!(db.net.count("/v1/account/restore"), uploads);
+    a.sync().now().await.unwrap();
+    assert_eq!(content(&a).await, items(&["mail"]));
+    assert_eq!(content(&b).await, items(&["mail"]));
+}
+
 /// A lost grant after two rotations, the backup in between: the server has only
 /// the grant of the first. That is no broken grant. The device says what to
 /// do, its status stays, also after a restart, and the way it names works:

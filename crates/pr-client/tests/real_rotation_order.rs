@@ -880,6 +880,39 @@ async fn a_request_for_new_keys_that_arrives_late() {
     }
 }
 
+/// An upload from before a rotation arrives while the rotating device
+/// re-encrypts. It counts for the next pass, not for this one (ADR 0803: one
+/// full pass is enough, or a device that keeps writing could hold a rotation
+/// open), and nothing of it is lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_arrives_during_a_pass_does_not_count_against_it() {
+    let (_mock, link) = server().await;
+    let (da, db) = (Dev::new("a"), Dev::new("b"));
+    let (a, kit) = da.create(&link).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = db.join(&kit).await;
+    a.sync().now().await.unwrap();
+    add(&b, "two").await;
+    db.net.hold(Hold::Push);
+    let b2 = b.clone();
+    let upload = tokio::spawn(async move { b2.sync().now().await });
+    db.settled(&upload).await;
+    da.net.hold(Hold::Push);
+    let a2 = a.clone();
+    let pass = tokio::spawn(async move { rotate(&a2).await });
+    da.settled(&pass).await;
+    assert!(da.net.waiting() && db.net.waiting());
+    db.net.release(Fate::AnswerLost);
+    assert!(soon(upload).await.unwrap().is_err());
+    da.net.release(Fate::Arrives);
+    let p = soon(pass).await.unwrap().unwrap();
+    assert_eq!(content(&a).await, items(&["one", "two"]));
+    assert_eq!(p.done, p.total, "{p:?}");
+    let all = items(&["one", "two"]);
+    all_have(&[&da, &db], vec![a, b], 0, &all).await;
+}
+
 /// The records go once nothing can need them: afterwards there is none.
 #[tokio::test(flavor = "multi_thread")]
 async fn write_ahead_records_go_when_they_are_settled() {
