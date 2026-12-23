@@ -64,6 +64,11 @@ path = "tests/real_outbox.rs"
 required-features = ["real"]
 
 [[test]]
+name = "real_push_steps"
+path = "tests/real_push_steps.rs"
+required-features = ["real"]
+
+[[test]]
 name = "real_recovery"
 path = "tests/real_recovery.rs"
 required-features = ["real"]
