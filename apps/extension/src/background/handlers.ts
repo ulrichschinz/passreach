@@ -7,7 +7,7 @@
 // page needs one round trip).
 
 import type { ItemSummary, ItemView, Settings, Status } from "../shared/core";
-import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, Result, ReusedLogin, SaveOffer, ShownItem } from "../shared/protocol";
+import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, OfferSite, Params, PopupData, Result, ReusedLogin, SaveOffer, ShownItem } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
 import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
@@ -16,7 +16,8 @@ import { fillItem, generateAndFill, relationTo, siteOf } from "./fill";
 import { activePage, samePage, type ActivePage } from "./page";
 import { syncCapture } from "./capture";
 import { passkeyOffer, PASSKEYS_OFF_KEY, syncPasskeyScripts, type Ceremonies } from "../passkeys/ceremony";
-import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, type FillRecords, type Held, type Known } from "./saving";
+import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, type FillRecords, type Known } from "./saving";
+import type { Held, HeldLogins } from "./held";
 import { CAPTURE_MS } from "../shared/limits";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
@@ -27,19 +28,7 @@ const RECENT = 500;
 const STARTED = Date.now();
 /** Sigil size the pages get; SVG scales, 32 is the popup row (09 §5). */
 const SIGIL_SIZE = 32;
-/** 07 §4.3: the background holds a captured login at most 5 minutes. */
 const MODE_KEY = "mode";
-
-/** A submitted login as the content script reports it (E-05; in E-00 the demo switch). */
-export interface Capture {
-  origin: string;
-  username: string | undefined;
-  /** The current password of a change-password form (identifies the item to update). */
-  current?: string;
-  password: string;
-  /** Dropped after this time (ms since 1970). */
-  until: number;
-}
 
 export interface Context {
   core: Core;
@@ -48,16 +37,14 @@ export interface Context {
   changed: (status: Status) => void;
   /** Demo switch: the page the popup shows when the active tab is no web page. */
   demoPage: { url: string | null };
-  /** The submitted login waiting for the popup, if any (memory only, never stored). */
-  capture: { value: Capture | undefined };
+  /** Submitted logins that wait for the user's answer (memory only, dropped on lock). */
+  held: HeldLogins;
   /** Why the vault locked on its own (set by the key hold, cleared at unlock). */
   lockedBy?: { value: AppState["lockedBy"] };
   /** Called when a save card appears or goes (the toolbar badge). */
   saveChanged: () => void;
   /** The browser this background runs in. */
   browser: "chromium" | "firefox";
-  /** Logins the user was offered in the popup and has not answered (memory only, dropped on lock). */
-  pending: Map<string, Held>;
   /** What PassReach filled per tab (the no-badge exception). */
   fills: FillRecords;
   /** A username step per tab, carried to the password step (07 §4.3: two-step logins). */
@@ -113,57 +100,96 @@ export function createHandlers(ctx: Context): Handlers {
   };
   const shown = (s: ItemSummary): ShownItem => ({ ...s, sigilSvg: sigil(s.sigil.kind, s.sigil.key) });
   const detail = (item: ItemView): ItemDetail => ({ item, sigilSvg: sigil(item.summary.sigil.kind, item.summary.sigil.key) });
-  /** The capture, unless it has expired; an expired one is dropped. */
-  const capture = (): Capture | undefined => {
-    const c = ctx.capture.value;
-    if (c !== undefined && Date.now() > c.until) {
-      ctx.capture.value = undefined;
-      ctx.saveChanged();
-      return undefined;
-    }
-    return c;
-  };
   const readMode = async (): Promise<ExtMode | undefined> => {
     const v = (await ctx.api.storage.local.get(MODE_KEY))[MODE_KEY];
     return v === "comfort" || v === "strict" ? v : undefined;
   };
-  /** The last capture hand-over of `saveOffer`; the next one waits for it. */
-  let converting: Promise<unknown> = Promise.resolve();
+  /** The last `saveOffer`; the next one waits for it. */
+  let offering: Promise<unknown> = Promise.resolve();
+
+  /** The save card and how many more logins wait. */
+  interface Offered {
+    save: SaveOffer | undefined;
+    more: number;
+  }
 
   /**
-   * The save card for this page (07 §4.3): the capture is handed to the
-   * client only now, when the user opened the popup; the client decides
-   * between save, update and "already saved" and keeps the question.
+   * The save card (07 §4.3): a submitted login is compared with the vault
+   * only now, when the user opened the popup. One submitted on this page's
+   * site comes first, then those of other sites, newest first (ADR 0781).
    */
-  async function saveOffer(page: PageInfo, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
-    // One capture is turned into a held question at a time: a second
-    // `popup.open` (the popup page's own and another one at once) must not
-    // find the capture already taken but the question not yet held, and
-    // then answer "no offer".
-    const step = converting.then(() => holdCapture(page, hits));
-    converting = step.catch(() => undefined);
-    const already = await step;
-    if (already !== undefined) return already;
-    const mine = [...ctx.pending.values()].find((p) => p.origin === page.origin);
-    if (mine !== undefined) {
-      if (mine.kind === "new" || mine.itemId === undefined) return { kind: "save", id: mine.id, username: mine.username };
-      const itemId = mine.itemId;
-      const item = hits.find((h) => h.id === itemId) ?? (await stillThere(itemId));
-      if (item !== undefined) return { kind: "update", id: mine.id, username: mine.username, item };
+  function saveOffer(active: ActivePage | undefined, hits: readonly ShownItem[]): Promise<Offered> {
+    // One at a time: "already saved" is told once, and a second `popup.open`
+    // must not find a login half decided.
+    const step = offering.then(() => offers(active, hits));
+    offering = step.catch(() => undefined);
+    return step;
+  }
+
+  async function offers(active: ActivePage | undefined, hits: readonly ShownItem[]): Promise<Offered> {
+    const found: SaveOffer[] = [];
+    for (const held of ctx.held.all()) {
+      // One that cannot be offered now stays held and hides no other.
+      const offer = await offerOf(held, active, hits).catch(() => undefined);
+      if (offer !== undefined) found.push(offer);
+    }
+    const pick = found.find((o) => o.from.here) ?? (await clientOffer(active, hits).catch(() => undefined)) ?? found.find((o) => o.kind !== "already") ?? found[0];
+    const more = found.filter((o) => o !== pick && o.kind !== "already").length;
+    if (pick === undefined || pick.kind === "already") return { save: pick, more };
+    const password = ctx.held.get(pick.id)?.password;
+    const reused = password === undefined ? [] : await reusedElsewhere(password, pageOf(pick.from.origin, active));
+    return { save: reused.length > 0 ? { ...pick, reused } : pick, more };
+  }
+
+  /** The page a login was submitted on, as the matching needs it. */
+  function pageOf(origin: string, active: ActivePage | undefined): ActivePage {
+    return active?.origin === origin ? active : { tabId: null, origin, url: `${origin}/`, https: origin.startsWith("https:") };
+  }
+
+  function offerSite(origin: string, active: ActivePage | undefined): OfferSite {
+    const { host, registrable, sigilSvg } = pageInfo(pageOf(origin, active));
+    return { origin, host, registrable, sigilSvg, here: active?.origin === origin };
+  }
+
+  /** The offer for one held login: always about the site it was submitted on, never about the open page. */
+  async function offerOf(held: Held, active: ActivePage | undefined, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
+    const from = offerSite(held.origin, active);
+    const own = async () => (from.here ? hits : (await c().autofillCandidates(siteOf(pageOf(held.origin, active)))).hits.map((x) => shown(x.item)));
+    if (held.verdict === undefined) {
+      // The comparison runs only now, when the user opened the popup (prompt-no-oracle item 3).
+      const matches = await own();
+      const verdict = decide(held.username, held.password, await knownOf(matches), held.current);
+      // A lock or a newer submission meanwhile wins.
+      if (ctx.held.get(held.id) !== held) return undefined;
+      if (verdict.kind === "already") {
+        ctx.held.drop(held.id);
+        ctx.saveChanged();
+        const item = matches.find((h) => h.id === verdict.id);
+        return item === undefined ? undefined : { kind: "already", item, from };
+      }
+      held.verdict = verdict.kind === "update" ? { kind: "update", itemId: verdict.id } : { kind: "new" };
+    }
+    if (held.verdict.kind === "update") {
+      const item = await stillThere(held.verdict.itemId);
+      if (item !== undefined) return { kind: "update", id: held.id, username: held.username, item, from };
       // The item to update is gone (deleted here or on another device): the
       // password is still the only copy, so it is offered as a new login.
-      mine.kind = "new";
-      mine.itemId = undefined;
-      return { kind: "save", id: mine.id, username: mine.username };
+      held.verdict = { kind: "new" };
     }
-    // Pending saves the client keeps itself (the fake client's demo data).
-    const here = parseOrigin(page.origin);
+    return { kind: "save", id: held.id, username: held.username, from };
+  }
+
+  /** Pending saves the client keeps itself (the fake client's demo data), for this page only. */
+  async function clientOffer(active: ActivePage | undefined, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
+    if (active === undefined) return undefined;
+    const here = parseOrigin(active.origin);
     const pending = (await orUnsupported(() => c().pendingSaveList(), [])).find((p) => p.origin.scheme === here.scheme && p.origin.host === here.host && p.origin.port === here.port);
     if (pending === undefined) return undefined;
-    if (pending.kind.kind === "new") return { kind: "save", id: pending.id, username: pending.username };
+    const from = offerSite(active.origin, active);
+    if (pending.kind.kind === "new") return { kind: "save", id: pending.id, username: pending.username, from };
     const itemId = pending.kind.itemId;
     const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
-    return { kind: "update", id: pending.id, username: pending.username, item };
+    return { kind: "update", id: pending.id, username: pending.username, item, from };
   }
 
   /** An item that is neither deleted nor in the trash. */
@@ -175,32 +201,6 @@ export function createHandlers(ctx: Context): Handlers {
       if (codeOf(e) === "NotFound") return undefined;
       throw e;
     }
-  }
-
-  /** Hands this page's capture, if any, to `decide`; "already saved" is answered at once, the rest is held in `ctx.pending`. */
-  async function holdCapture(page: PageInfo, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
-    const now = Date.now();
-    for (const [k, p] of ctx.pending) if (now > p.until) ctx.pending.delete(k);
-    const held = capture();
-    if (held !== undefined && held.origin === page.origin) {
-      // The comparison runs only now, when the user opened the popup (prompt-no-oracle item 3).
-      const verdict = decide(held.username, held.password, await knownOf(hits), held.current);
-      // The capture is given up only now that it has a verdict: an error
-      // above keeps it. A lock or a newer submission meanwhile wins.
-      if (ctx.capture.value !== held) return undefined;
-      ctx.capture.value = undefined;
-      ctx.saveChanged();
-      if (verdict.kind === "already") {
-        const item = hits.find((h) => h.id === verdict.id);
-        if (item !== undefined) return { kind: "already", item };
-      } else {
-        for (const [k, p] of ctx.pending) if (p.origin === held.origin && p.username === held.username) ctx.pending.delete(k);
-        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
-        const itemId = verdict.kind === "update" ? verdict.id : undefined;
-        ctx.pending.set(id, { id, origin: held.origin, username: held.username, password: held.password, kind: verdict.kind, itemId, until: held.until });
-      }
-    }
-    return undefined;
   }
 
   /** The Match items' usernames and passwords, for `decide` (popup open only, memory only). */
@@ -248,27 +248,31 @@ export function createHandlers(ctx: Context): Handlers {
    * worked on it cannot be given twice; if it fails, the question is back
    * with its password (a lock drops both).
    */
-  async function answerHeld(held: Held, answer: "save" | "notNow" | "never"): Promise<void> {
-    ctx.pending.delete(held.id);
+  async function answerHeld(id: string, answer: "save" | "notNow" | "never"): Promise<boolean> {
+    const taken = ctx.held.take(id);
+    if (taken === undefined) return false;
     try {
-      await carryOut(held, answer);
+      await carryOut(taken.held, answer);
     } catch (e) {
-      if (c().status().lock === "unlocked") ctx.pending.set(held.id, held);
+      taken.back();
       throw e;
     }
+    return true;
   }
 
   async function carryOut(held: Held, answer: "save" | "notNow" | "never"): Promise<void> {
     if (answer === "save") {
-      if (held.kind === "update" && held.itemId !== undefined) {
-        const item = await c().vaultGet(held.itemId);
-        await c().vaultUpdate(held.itemId, item.revision, passwordDraft(item, held.password, "Password"));
+      if (held.verdict?.kind === "update") {
+        const { itemId } = held.verdict;
+        const item = await c().vaultGet(itemId);
+        await c().vaultUpdate(itemId, item.revision, passwordDraft(item, held.password, "Password"));
       } else {
         await c().vaultCreate(newLoginDraft(held.origin, held.username, held.password, { username: "Username", password: "Password" }));
       }
     } else if (answer === "never") {
       const settings = await orUnsupported(() => c().settingsGet(), undefined);
       const host = new URL(held.origin).hostname;
+      ctx.held.dropHost(host);
       const hosts = settings === undefined || settings.neverSaveHosts.includes(host) ? settings?.neverSaveHosts ?? [] : [...settings.neverSaveHosts, host];
       if (settings !== undefined && hosts !== settings.neverSaveHosts) await orUnsupported(() => c().settingsSet({ ...settings, neverSaveHosts: hosts }), undefined);
       // Kept in the hashed list even where the client has no settings yet.
@@ -292,28 +296,18 @@ export function createHandlers(ctx: Context): Handlers {
   }
 
   /**
-   * The items of other sites that hold the password of the held question
-   * `id` (spec/protocol.md §13, "Reuse warning"): on a copy of a bank's page
+   * The items of other sites than `page` that hold this submitted password
+   * (spec/protocol.md §13, "Reuse warning"): on a copy of a bank's page
    * the user is told that the password belongs to the bank. Runs only when
    * the popup opens, like every comparison with stored passwords.
    */
-  async function reusedElsewhere(id: string, page: ActivePage): Promise<ReusedLogin[]> {
-    const password = ctx.pending.get(id)?.password;
-    if (password === undefined) return [];
+  async function reusedElsewhere(password: string, page: ActivePage): Promise<ReusedLogin[]> {
     const out: ReusedLogin[] = [];
     for (const item of await c().itemsWithPassword(password)) {
       const r = await relationTo(ctx.core, page, item.id);
       if (!r.match) out.push({ item: shown(item), current: r.current, ...(r.saved === undefined ? {} : { saved: r.saved }) });
     }
     return out;
-  }
-
-  /** The save offer, with the other sites its password already belongs to. */
-  async function offerWithWarning(page: PageInfo, hits: readonly ShownItem[], active: ActivePage): Promise<SaveOffer | undefined> {
-    const offer = await saveOffer(page, hits);
-    if (offer === undefined || offer.kind === "already") return offer;
-    const reused = await reusedElsewhere(offer.id, active);
-    return reused.length > 0 ? { ...offer, reused } : offer;
   }
 
   return {
@@ -327,7 +321,7 @@ export function createHandlers(ctx: Context): Handlers {
         since: STARTED,
         mode: await readMode(),
         ...(s.lock === "locked" && ctx.lockedBy?.value !== undefined ? { lockedBy: ctx.lockedBy.value } : {}),
-        saveWaiting: capture() !== undefined || ctx.pending.size > 0 || (s.lock === "unlocked" && (await orUnsupported(() => c().pendingSaveList(), [])).length > 0),
+        saveWaiting: ctx.held.size > 0 || (s.lock === "unlocked" && (await orUnsupported(() => c().pendingSaveList(), [])).length > 0),
       };
       return state;
     },
@@ -347,8 +341,7 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "lock.lock": async () => {
       const s = await c().lock();
-      ctx.capture.value = undefined;
-      ctx.pending.clear();
+      ctx.held.clear();
       await ctx.clipboard?.clearNow().catch(() => undefined);
       await ctx.core.noteLock(false).catch(() => undefined);
       return status(s);
@@ -362,7 +355,7 @@ export function createHandlers(ctx: Context): Handlers {
       const s = c().status();
       const active = await activePage(ctx.api, demoUrl());
       const page = active === undefined ? undefined : pageInfo(active);
-      const data: PopupData = { status: s, page, hits: [], related: [], recent: [], save: undefined };
+      const data: PopupData = { status: s, page, hits: [], related: [], recent: [], save: undefined, saveMore: 0 };
       if (s.lock !== "unlocked") return data;
       const seen = new Set<string>();
       if (active !== undefined && page !== undefined) {
@@ -372,9 +365,11 @@ export function createHandlers(ctx: Context): Handlers {
         for (const x of [...found.hits, ...found.related]) seen.add(x.item.id);
         const known = [...found.hits, ...found.related].find((x) => x.item.sigil.kind === "web");
         if (known !== undefined) page.registrable = known.item.sigil.key;
-        // The list must open even if the offer cannot be made; it stays held.
-        data.save = await offerWithWarning(page, data.hits, active).catch(() => undefined);
       }
+      // The list must open even if the offer cannot be made; it stays held.
+      const offered = await saveOffer(active, data.hits).catch(() => undefined);
+      data.save = offered?.save;
+      data.saveMore = offered?.more ?? 0;
       const recent = await c().vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
       data.recent = recent.filter((x) => !seen.has(x.id)).slice(0, RECENT).map(shown);
       return data;
@@ -642,9 +637,7 @@ export function createHandlers(ctx: Context): Handlers {
       return status(s);
     },
     "save.answer": async ({ id, answer }) => {
-      const held = ctx.pending.get(id);
-      if (held !== undefined) {
-        await answerHeld(held, answer);
+      if (await answerHeld(id, answer)) {
         ctx.saveChanged();
         return null;
       }
@@ -674,12 +667,12 @@ export function createHandlers(ctx: Context): Handlers {
       // SCR-03 item 2 (a): exactly what PassReach filled raises no badge.
       // Compared with the fill record only, never with stored passwords.
       if (await ctx.fills.filled(tabId, origin, user, password, now)) return null;
-      ctx.capture.value = { origin, username: user, password, until: now + CAPTURE_MS, ...(current === null ? {} : { current }) };
+      ctx.held.add({ origin, username: user, password, ...(current === null ? {} : { current }) });
       ctx.saveChanged();
       return null;
     },
     "save.edit": ({ id, username }) => {
-      const held = ctx.pending.get(id);
+      const held = ctx.held.get(id);
       if (held === undefined) return Promise.reject(invalid("id"));
       held.username = username === null || username.trim() === "" ? undefined : username.trim();
       return Promise.resolve(null);
@@ -687,8 +680,7 @@ export function createHandlers(ctx: Context): Handlers {
     "demo.reset": async ({ scenario, extraItems }) => {
       await ctx.core.reset(scenario, extraItems);
       sigils.clear();
-      ctx.capture.value = undefined;
-      ctx.pending.clear();
+      ctx.held.clear();
       return status(c().status());
     },
     "demo.trust": ({ trust }) => {
@@ -735,7 +727,7 @@ export function createHandlers(ctx: Context): Handlers {
     "demo.capture": ({ url, username, password }) => {
       const origin = new URL(url).origin;
       if (!/^https?:/.test(origin)) return Promise.reject(new Error("not a web page"));
-      ctx.capture.value = { origin, username, password, until: Date.now() + CAPTURE_MS };
+      ctx.held.add({ origin, username, password });
       ctx.saveChanged();
       return Promise.resolve(null);
     },

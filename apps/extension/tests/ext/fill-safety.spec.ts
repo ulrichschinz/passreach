@@ -26,7 +26,8 @@ test.beforeEach(async ({ driver: d }) => {
   expect(await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 })).toMatchObject({ ok: true });
 });
 test.afterEach(() => {
-  sites.close();
+  // Runs also for a skipped test, which has started nothing.
+  (sites as Sites | undefined)?.close();
 });
 
 const O = (host: string) => sites.origin(host);

@@ -80,6 +80,15 @@ popup-copied-other-site = Copied. Cleared from the clipboard in 30 seconds. The 
 ## Saving and updating
 
 popup-save-question = Save?
+# The site a login was submitted on; its save is for this site only.
+popup-save-site = Entered on
+# Above it when the open page belongs to another site.
+popup-save-elsewhere = You entered this login on a different site from the one open now. It is saved only for the site where you entered it.
+# $count (number) – more logins that wait for an answer.
+popup-save-more = { $count ->
+    [one] One more login is waiting for your answer.
+   *[other] { $count } more logins are waiting for your answer.
+}
 # $name – name of the item.
 popup-update-question = Update password for { $name }?
 popup-save = Save

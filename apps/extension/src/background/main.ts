@@ -7,17 +7,19 @@
 // WASM core loads behind them and every request waits for it.
 
 import type { Status } from "../shared/core";
-import { type AppState, type Push } from "../shared/protocol";
-import { requireWebext, type Port } from "../shared/webext";
-import { Core } from "./core";
-import { createHandlers, type Capture } from "./handlers";
+import { type AppState } from "../shared/protocol";
+import { requireWebext } from "../shared/webext";
+import { Core, registrableDomain } from "./core";
+import { createHandlers } from "./handlers";
+import { HeldLogins } from "./held";
 import { KeyHold } from "./hold";
 import { Outbox } from "./outbox";
 import { indicate } from "./indicator";
+import { brought, Pushes, writes } from "./pushes";
 import { createRouter, type Route } from "./router";
 import { acceptsEventPort, originOf } from "./senders";
 import { fillByCommand } from "./fill";
-import { FillRecords, type Held } from "./saving";
+import { FillRecords } from "./saving";
 import { syncCapture } from "./capture";
 import { ClipboardClearer } from "./clipboard";
 import { isAction, registerMenus, registerOmnibox, runAction } from "./menus";
@@ -29,20 +31,13 @@ const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
 if (ownOrigin === undefined) throw new Error("the extension has no origin");
 const self = { id: api.runtime.id, origin: ownOrigin };
-const ports = new Set<Port>();
+const pushes = new Pushes();
 
-function push(message: Push): void {
-  for (const port of ports) {
-    try {
-      port.postMessage(message);
-    } catch {
-      ports.delete(port);
-    }
-  }
-}
-
-const capture: { value: Capture | undefined } = { value: undefined };
-const pending = new Map<string, Held>();
+/** Submitted logins that wait for the popup (memory only, ADR 0781). */
+const held = new HeldLogins(
+  (host) => registrableDomain(host) ?? host,
+  () => void ready.then(({ core }) => showState(core)),
+);
 const fills = new FillRecords(5 * 60 * 1000);
 const carried = new Map<number, { origin: string; username: string; until: number }>();
 const browserName = api.runtime.getURL("").startsWith("moz-extension:") ? "firefox" : "chromium";
@@ -50,10 +45,9 @@ const clipboard = new ClipboardClearer(api, browserName);
 
 /** The toolbar button follows the lock state and a waiting save (09 §5). */
 async function showState(core: Core): Promise<void> {
-  const held = pending;
   const status = core.client.status();
   const waiting = status.lock === "unlocked" ? (await core.client.pendingSaveList().catch(() => [])).length > 0 : false;
-  await indicate(api, status.lock, capture.value !== undefined || held.size > 0 || waiting);
+  await indicate(api, status.lock, held.size > 0 || waiting);
 }
 
 /** Why the vault locked on its own; the lock screen says it (I-01). */
@@ -68,11 +62,10 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
       const status = await core.client.lock();
       lockedBy.value = by;
       // A captured login goes with the lock (07 §4.3); then tell the pages.
-      capture.value = undefined;
-      pending.clear();
+      held.clear();
       await clipboard.clearNow().catch(() => undefined);
       await core.noteLock(false).catch(() => undefined);
-      push({ kind: "status", status });
+      pushes.status(status);
       void showState(core);
     },
     async () => (await core.client.settingsGet()).lockTimeoutSecs,
@@ -82,18 +75,17 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
     api,
     changed: (status: Status) => {
       if (status.lock !== "locked") lockedBy.value = undefined;
-      push({ kind: "status", status });
+      pushes.status(status);
       void hold.follow(status.lock);
       void showState(core);
     },
     demoPage: { url: null },
-    capture,
+    held,
     lockedBy,
     saveChanged: () => {
       void showState(core);
     },
     browser: browserName,
-    pending,
     fills,
     carried,
     clipboard,
@@ -101,8 +93,9 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
   });
   const outbox = new Outbox({
     client: () => core.client,
-    done: () => {
-      push({ kind: "status", status: core.client.status() });
+    done: (report) => {
+      pushes.status(core.client.status());
+      if (brought(report)) pushes.items();
     },
     retry: timer.syncRetry,
     retryMax: timer.syncRetryMax,
@@ -133,7 +126,7 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
 function sendChanges(): void {
   void ready.then(({ core, outbox }) => {
     if (core.client.status().pendingWrites === 0) return;
-    push({ kind: "status", status: core.client.status() });
+    pushes.status(core.client.status());
     outbox.kick();
   });
 }
@@ -168,8 +161,8 @@ async function live(core: Core): Promise<void> {
       delay = timer.syncRetry;
       if (generation !== core.generation) break;
       if (report !== undefined) {
-        push({ kind: "status", status: core.client.status() });
-        if (report.pulled > 0 || report.newConflicts > 0) push({ kind: "items" });
+        pushes.status(core.client.status());
+        if (brought(report)) pushes.items();
       }
     } catch {
       await new Promise((r) => setTimeout(r, delay));
@@ -185,18 +178,17 @@ async function pump(core: Core, hold: KeyHold): Promise<void> {
   for (;;) {
     const event = await events.next();
     if (event === undefined || generation !== core.generation) break;
-    if (event.kind === "statusChanged") push({ kind: "status", status: event.status });
+    if (event.kind === "statusChanged") pushes.status(event.status);
     else if (event.kind === "locked") {
       // 07 §4.3: captured values go with the lock.
-      capture.value = undefined;
-      pending.clear();
-      push({ kind: "status", status: core.client.status() });
+      held.clear();
+      pushes.status(core.client.status());
     }
     if (event.kind === "statusChanged" || event.kind === "locked") {
       void hold.follow(core.client.status().lock);
       void showState(core);
     }
-    else if (event.kind === "itemsChanged") push({ kind: "items" });
+    else if (event.kind === "itemsChanged") pushes.items();
   }
   events.free();
 }
@@ -213,6 +205,8 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // report keys and clicks, and the popup opens because of one. The
       // router has checked that the sender may send this.
       if ((reply as { ok?: unknown }).ok === true && (kind === "activity" || kind === "popup.open")) hold.touch();
+      const { ok, value } = reply as { ok?: unknown; value?: unknown };
+      if (ok === true && (writes(kind) || (kind === "sync.now" && brought(value)))) pushes.items();
       sendChanges();
       return reply;
     })
@@ -229,12 +223,12 @@ api.runtime.onConnect.addListener((port) => {
     port.disconnect();
     return;
   }
-  ports.add(port);
+  pushes.add(port);
   port.onDisconnect.addListener(() => {
-    ports.delete(port);
+    pushes.remove(port);
   });
   void ready.then(({ core }) => {
-    if (ports.has(port)) port.postMessage({ kind: "status", status: core.client.status() } satisfies Push);
+    pushes.greet(port, core.client.status());
   });
 });
 

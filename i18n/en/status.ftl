@@ -20,6 +20,14 @@ status-conflicts = { $count ->
     [one] 1 conflict to check
    *[other] { $count } conflicts to check
 }
+# After a restore from a backup (docs/adr/0765): changes wait until all devices have connected.
+status-restoring = Server restored, waiting for your other devices
+# $count (number) – changes on this device that wait with it.
+status-restoring-pending = Server restored, waiting for your other devices — { $count ->
+    [one] 1 change waits
+   *[other] { $count } changes wait
+} here
+status-behind = Sending the restored server what it is missing
 status-untrusted = Server responses are being rejected
 status-untrusted-short = Server not trusted
 status-untrusted-action = What can I do?

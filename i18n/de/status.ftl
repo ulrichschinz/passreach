@@ -20,6 +20,14 @@ status-conflicts = { $count ->
     [one] 1 Konflikt zu prüfen
    *[other] { $count } Konflikte zu prüfen
 }
+# Nach dem Zurückspielen einer Sicherung (docs/adr/0765): Änderungen warten, bis sich alle Geräte gemeldet haben.
+status-restoring = Server wiederhergestellt, wartet auf deine anderen Geräte
+# $count (number) – Änderungen auf diesem Gerät, die mitwarten.
+status-restoring-pending = Server wiederhergestellt, wartet auf deine anderen Geräte — { $count ->
+    [one] 1 Änderung wartet
+   *[other] { $count } Änderungen warten
+} hier
+status-behind = Sendet dem wiederhergestellten Server, was ihm fehlt
 status-untrusted = Server-Antworten werden abgelehnt
 status-untrusted-short = Server nicht vertrauenswürdig
 status-untrusted-action = Was tun?

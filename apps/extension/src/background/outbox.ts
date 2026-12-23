@@ -17,8 +17,8 @@ export interface OutboxClient {
 export interface OutboxOptions {
   /** The current client: it changes when the account does. */
   client: () => OutboxClient;
-  /** Called after every attempt, so open pages show the new state. */
-  done: () => void;
+  /** Called after every attempt with the sync's report (none after a failure), so open pages show the new state. */
+  done: (report?: unknown) => void;
   /** First and longest pause after a failed attempt, in ms (doubling in between). */
   retry: number;
   retryMax: number;
@@ -63,12 +63,13 @@ export class Outbox {
       while (this.#waiting() > 0) {
         const before = this.#waiting();
         let failed = false;
+        let report: unknown;
         try {
-          await this.#o.client().syncNow();
+          report = await this.#o.client().syncNow();
         } catch {
           failed = true;
         }
-        this.#o.done();
+        this.#o.done(report);
         // Also when a sync "worked" but sent nothing: never spin.
         if (!failed && this.#waiting() < before) {
           pause = this.#o.retry;

@@ -432,7 +432,8 @@ ext-test: ext-build ext-browsers
     failed=0
     PR_DEV_HOSTS=1 npm run build
     PR_EXPECT_DEV_HOSTS=1 npx playwright test --project ext-chromium --project ext-firefox \
-        tests/ext/fill-safety.spec.ts tests/ext/passkeys.spec.ts tests/ext/passkeys-privacy.spec.ts || failed=1
+        tests/ext/fill-safety.spec.ts tests/ext/passkeys.spec.ts tests/ext/passkeys-privacy.spec.ts \
+        tests/ext/save-offer.spec.ts tests/ext/daily-offline.spec.ts || failed=1
     npm run build
     npm test || failed=1
     exit "$failed"

@@ -83,7 +83,7 @@ The new kit after a rotation (`Account::emergency_kit`,
 
 | Case | Proposed id | Variables | en | de |
 |---|---|---|---|---|
-| New kit shown after a rotation | `rotate-kit-new` | – | Your keys have changed, so you need a new emergency kit. Print or save it now. Then destroy the old kit and the old recovery code: they no longer open your vault. | Deine Schlüssel wurden gewechselt, deshalb brauchst du ein neues Notfallkit. Drucke oder speichere es jetzt. Vernichte danach das alte Kit und den alten Wiederherstellungscode: Sie öffnen deinen Tresor nicht mehr. |
+| New kit shown after a rotation | `rotate-kit-new` | – | Your keys have changed, so you need a new emergency kit. Print or save it now. The old kit no longer opens your account, but server backups made before this open only with it. Mark it as old and keep it until a new backup is stored away from the server; then destroy it. | Deine Schlüssel haben sich geändert, darum brauchst du ein neues Notfallkit. Drucke oder speichere es jetzt. Das alte Kit öffnet dein Konto nicht mehr, aber frühere Sicherungen des Servers öffnen sich nur damit. Markiere es als alt und behalte es, bis eine neue Sicherung außerhalb des Servers liegt; vernichte es erst dann. |
 | `rotation_state()` is open at unlock | `rotate-kit-reminder` | – | The key change is not finished: confirm that you printed or saved the new emergency kit. | Der Schlüsselwechsel ist noch nicht abgeschlossen: Bestätige, dass du das neue Notfallkit gedruckt oder gespeichert hast. |
 
 ## Status line and items

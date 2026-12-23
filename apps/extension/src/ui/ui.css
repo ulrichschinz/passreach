@@ -1001,6 +1001,8 @@
 }
 
 .pr-thread--pending,
+.pr-thread--restoring,
+.pr-thread--behind,
 .pr-thread--conflicts {
   --pr-thread-color: var(--pr-brass-ink);
 }
@@ -1025,7 +1027,9 @@
   border-block-start: var(--pr-line-thread) solid var(--pr-thread-color);
 }
 
-.pr-thread--pending .pr-thread__bar {
+.pr-thread--pending .pr-thread__bar,
+.pr-thread--restoring .pr-thread__bar,
+.pr-thread--behind .pr-thread__bar {
   border-block-start-style: dashed;
 }
 
@@ -1059,6 +1063,8 @@
 
 /* Pending and offline: a ring, not a filled dot. */
 .pr-thread--pending .pr-thread__dot,
+.pr-thread--restoring .pr-thread__dot,
+.pr-thread--behind .pr-thread__dot,
 .pr-thread--offline .pr-thread__dot {
   background: transparent;
   border: var(--pr-line-thread) solid var(--pr-thread-color);

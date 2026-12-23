@@ -150,17 +150,31 @@ export interface ReusedLogin {
   current: string;
 }
 
+/** The page a login was submitted on: the only site its save is for (ADR 0781). */
+export interface OfferSite {
+  /** `scheme://host[:port]`, from the browser. */
+  origin: string;
+  /** Host in A-label form. */
+  host: string;
+  /** For the bold part of the hostname, as in PageInfo. */
+  registrable: string;
+  sigilSvg: string;
+  /** The popup's page is of this origin; else the card says that the login is of another site. */
+  here: boolean;
+}
+
 /**
- * The save card the popup shows instead of "Hier" (09 §6.2, 07 §4.3),
- * decided only when the popup opens: "already" when the login is saved
- * as it is, "update" only for a hit of this page, else "save". `reused`:
+ * The save card of the popup (09 §6.2, 07 §4.3), decided only when the
+ * popup opens: "already" when the login is saved as it is, "update" only
+ * for a hit of the site it was submitted on, else "save". `from` is that
+ * site, which the card names; the open page may be another one. `reused`:
  * items of other sites that hold the submitted password; the card warns
- * that this page may be a copy of one of them (spec/protocol.md §13).
+ * that the site may be a copy of one of them (spec/protocol.md §13).
  */
 export type SaveOffer =
-  | { kind: "save"; id: string; username: string | undefined; reused?: ReusedLogin[] }
-  | { kind: "update"; id: string; username: string | undefined; item: ShownItem; reused?: ReusedLogin[] }
-  | { kind: "already"; item: ShownItem };
+  | { kind: "save"; id: string; username: string | undefined; from: OfferSite; reused?: ReusedLogin[] }
+  | { kind: "update"; id: string; username: string | undefined; item: ShownItem; from: OfferSite; reused?: ReusedLogin[] }
+  | { kind: "already"; item: ShownItem; from: OfferSite };
 
 export interface PopupData {
   status: Status;
@@ -168,8 +182,10 @@ export interface PopupData {
   hits: ShownItem[];
   related: ShownItem[];
   recent: ShownItem[];
-  /** A save card for this page, if a login submitted on it waits. */
+  /** The save card: a login submitted on this page's site first, else one of another site. */
   save: SaveOffer | undefined;
+  /** How many more logins wait for an answer after this card. */
+  saveMore: number;
 }
 
 export interface ItemDetail {

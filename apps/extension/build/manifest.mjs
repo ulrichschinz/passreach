@@ -88,8 +88,9 @@ export function manifest(browser, version) {
     optional_host_permissions: OPTIONAL_HOSTS,
     // Test builds only (PR_DEV_HOSTS=1): the local mock server without a
     // permission prompt, which a test cannot answer; all https sites for
-    // the passkey bridge test (E-09, tests/ext/passkeys.spec.ts).
-    ...(process.env["PR_DEV_HOSTS"] === "1" ? { host_permissions: ["http://127.0.0.1/*", "https://*/*"] } : {}),
+    // the passkey bridge test (E-09, tests/ext/passkeys.spec.ts), and http
+    // too, which together are what the capture script of Komfort mode needs.
+    ...(process.env["PR_DEV_HOSTS"] === "1" ? { host_permissions: ["http://127.0.0.1/*", "https://*/*", "http://*/*"] } : {}),
     // No content scripts, no web-accessible resources, no external
     // messaging in E-00: nothing outside the extension can reach it.
     // E-05 sprint cut: the fill content script (fill.js) is injected on
