@@ -13,9 +13,10 @@ import { Core, registrableDomain } from "./core";
 import { createHandlers } from "./handlers";
 import { HeldLogins } from "./held";
 import { KeyHold } from "./hold";
+import { Live } from "./live";
 import { Outbox } from "./outbox";
 import { indicate } from "./indicator";
-import { brought, Pushes, writes } from "./pushes";
+import { Pushes } from "./pushes";
 import { createRouter, type Route } from "./router";
 import { acceptsEventPort, originOf } from "./senders";
 import { fillByCommand } from "./fill";
@@ -52,6 +53,9 @@ async function showState(core: Core): Promise<void> {
 
 /** Why the vault locked on its own; the lock screen says it (I-01). */
 const lockedBy: { value: AppState["lockedBy"] } = { value: undefined };
+
+/** The live sync of the current client. */
+let following: Live | undefined;
 
 const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }> = Core.start(api).then((core) => {
   const hold = new KeyHold(
@@ -94,8 +98,7 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
   const outbox = new Outbox({
     client: () => core.client,
     done: (report) => {
-      pushes.status(core.client.status());
-      if (brought(report)) pushes.items();
+      pushes.synced(core.client.status(), report);
     },
     retry: timer.syncRetry,
     retryMax: timer.syncRetryMax,
@@ -111,10 +114,10 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
   void resync();
   core.onNewClient = () => {
     void pump(core, hold);
-    void live(core);
+    live(core);
   };
   void pump(core, hold);
-  void live(core);
+  live(core);
   return { route: createRouter(handlers, self), core, hold, outbox };
 });
 
@@ -125,12 +128,15 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
  */
 function sendChanges(): void {
   void ready.then(({ core, outbox }) => {
-    if (core.client.status().pendingWrites === 0) return;
+    // Also what this answer has just told one page (pushes.ts).
     pushes.status(core.client.status());
     outbox.kick();
   });
 }
-globalThis.addEventListener("online", () => void ready.then(({ outbox }) => { outbox.online(); }));
+globalThis.addEventListener("online", () => void ready.then(({ outbox }) => {
+  outbox.online();
+  following?.online();
+}));
 
 /** Komfort mode with the permission for all sites: capture.js on every page (E-06). */
 async function resync(): Promise<void> {
@@ -142,33 +148,20 @@ async function resync(): Promise<void> {
 api.permissions?.onAdded?.addListener(() => void resync());
 api.permissions?.onRemoved?.addListener(() => void resync());
 
-/**
- * Live sync (S-07): follows the server's event stream while unlocked and
- * syncs on every change hint, so a change on another device shows up here
- * at once. Errors (offline, locked, session gone) back off from 1 s to 60 s;
- * ends when the client is replaced.
- */
-async function live(core: Core): Promise<void> {
-  const generation = core.generation;
-  let delay: number = timer.syncRetry;
-  while (generation === core.generation && core.client.liveSync()) {
-    if (core.client.status().lock !== "unlocked") {
-      await new Promise((r) => setTimeout(r, timer.syncLocked));
-      continue;
-    }
-    try {
-      const report = await core.client.watchOnce();
-      delay = timer.syncRetry;
-      if (generation !== core.generation) break;
-      if (report !== undefined) {
-        pushes.status(core.client.status());
-        if (brought(report)) pushes.items();
-      }
-    } catch {
-      await new Promise((r) => setTimeout(r, delay));
-      delay = Math.min(delay * 2, timer.syncRetryMax);
-    }
-  }
+/** Live sync (live.ts) with the current client; ends when the client is replaced. */
+function live(core: Core): void {
+  const { client, generation } = core;
+  following = new Live({
+    client,
+    current: () => generation === core.generation,
+    done: (report) => {
+      pushes.synced(client.status(), report);
+    },
+    retry: timer.syncRetry,
+    retryMax: timer.syncRetryMax,
+    locked: timer.syncLocked,
+  });
+  void following.run();
 }
 
 /** Forwards the events of the current client to the open pages until the client is replaced. */
@@ -195,7 +188,7 @@ async function pump(core: Core, hold: KeyHold): Promise<void> {
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   ready
-    .then(async ({ route, hold }) => {
+    .then(async ({ route, hold, core }) => {
       // The guard comes first (spec/protocol.md §11.4): after a sleep the
       // first message must not find the vault still open.
       const kind = typeof message === "object" && message !== null ? (message as { kind?: unknown }).kind : undefined;
@@ -205,8 +198,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // report keys and clicks, and the popup opens because of one. The
       // router has checked that the sender may send this.
       if ((reply as { ok?: unknown }).ok === true && (kind === "activity" || kind === "popup.open")) hold.touch();
-      const { ok, value } = reply as { ok?: unknown; value?: unknown };
-      if (ok === true && (writes(kind) || (kind === "sync.now" && brought(value)))) pushes.items();
+      pushes.answered(kind, reply, core.client.status());
       sendChanges();
       return reply;
     })

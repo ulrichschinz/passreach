@@ -99,3 +99,45 @@ test("never for a host drops what waits of it", () => {
   expect(what(h)).toEqual(["https://login.a.test mara 3"]);
   h.clear();
 });
+
+test("two accounts that share a password both wait, by user name or by current password", () => {
+  const h = make();
+  h.add(login("https://a.test", "mara", "same"));
+  h.add(login("https://a.test", "jonas", "same"));
+  expect(what(h)).toEqual(["https://a.test jonas same", "https://a.test mara same"]);
+  // Again without a name: it is the latest one, and the other stays.
+  h.add(login("https://a.test", undefined, "same"));
+  expect(what(h)).toEqual(["https://a.test jonas same", "https://a.test mara same"]);
+  h.clear();
+  h.add(login("https://a.test", undefined, "new", "old1"));
+  h.add(login("https://a.test", undefined, "new", "old2"));
+  expect(h.all().map((x) => x.current)).toEqual(["old2", "old1"]);
+  // The sign-in afterwards names the account; the current password stays with it.
+  h.add(login("https://a.test", "mara", "new"));
+  expect(h.all().map((x) => [x.username, x.current])).toEqual([["mara", "old2"], [undefined, "old1"]]);
+  h.clear();
+});
+
+test("a lock or a newer submission during the comparison wins", async () => {
+  const h = make();
+  const first = () => {
+    const [held] = h.all();
+    if (held === undefined) throw new Error("nothing is held");
+    return held;
+  };
+  h.add(login("https://a.test", "mara", "1"));
+  expect(await h.judge(first(), () => { h.clear(); return Promise.resolve({ kind: "new" }); })).toBeUndefined();
+  expect(h.size).toBe(0);
+
+  h.add(login("https://a.test", "mara", "1"));
+  const older = first();
+  // "Already saved" is about the older one; the newer one is still to be asked about.
+  expect(await h.judge(older, () => { h.add(login("https://a.test", "mara", "2")); return Promise.resolve({ kind: "already", id: "x" }); })).toBeUndefined();
+  expect(older.verdict).toBeUndefined();
+  expect(what(h)).toEqual(["https://a.test mara 2"]);
+
+  expect(await h.judge(first(), () => Promise.resolve({ kind: "update", id: "x" }))).toEqual({ kind: "update", id: "x" });
+  expect(first().verdict).toEqual({ kind: "update", itemId: "x" });
+  await h.judge(first(), () => Promise.resolve({ kind: "already", id: "x" }));
+  expect(h.size).toBe(0);
+});

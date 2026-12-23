@@ -6,7 +6,7 @@
 // set while unlocked applies at once, and a key press counts as activity.
 // About two minutes: the shortest lock time is 60 s.
 
-import { send, waitFor, waitReady, type ExtDriver } from "./driver";
+import { jump, send, waitFor, waitReady, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
 
 const lockOf = async (d: ExtDriver) => ((await send(d, "app.state", {})) as { value: { status: { lock: string } } }).value.status.lock;
@@ -39,25 +39,6 @@ test("an open item with a code locks when idle; a key press postpones it", async
   expect(await lockOf(d)).toBe("locked");
   expect(await send(d, "app.state", {})).toMatchObject({ value: { lockedBy: "idle" } });
 });
-
-/** Moves the wall clock of the running background, as a sleep of the machine does. */
-async function jump(d: ExtDriver, ms: number): Promise<void> {
-  if (d.page !== undefined) {
-    const worker = d.page.context().serviceWorkers().find((w) => w.url().startsWith(d.base));
-    if (worker === undefined) throw new Error("no service worker");
-    await worker.evaluate((by) => {
-      const now = Date.now;
-      Date.now = () => now() + by;
-    }, ms);
-    return;
-  }
-  await d.evaluate(async (by) => {
-    const { runtime } = (globalThis as unknown as { browser: { runtime: { getBackgroundPage(): Promise<{ Date: DateConstructor }> } } }).browser;
-    const date = (await runtime.getBackgroundPage()).Date;
-    const now = date.now;
-    date.now = () => now() + by;
-  }, ms);
-}
 
 for (const [what, ms] of [["two minutes later", 120_000], ["with the clock set back", -30_000]] as const) {
   test(`after a sleep the first request finds the vault locked (${what})`, async ({ driver: d }) => {

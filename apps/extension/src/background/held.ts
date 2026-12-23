@@ -26,16 +26,24 @@ export interface Held extends Submission {
   verdict?: { kind: "new" } | { kind: "update"; itemId: string };
 }
 
+/** What the comparison with the vault found (saving.ts `decide`). */
+type Found = { kind: "new" } | { kind: "update" | "already"; id: string };
+
 /**
- * Whether two submissions of one origin are the same login typed again: the
- * later one then replaces the earlier. Compares only what pages submitted,
- * never anything stored. Without a user name the current password of a
- * change-password form tells accounts apart.
+ * Whether `a` and `b`, two submissions of one origin, are the same login
+ * typed again: the later one then replaces the earlier. Compares only what
+ * pages submitted, never anything stored. The user name tells accounts apart,
+ * without one the current password of a change-password form; the password
+ * does not, two accounts can share it. "maybe": the same password, but one of
+ * the two did not say the name (or the current password).
  */
-function sameLogin(a: Submission, b: Submission): boolean {
+function sameLogin(a: Submission, b: Submission): boolean | "maybe" {
   if (a.origin !== b.origin) return false;
-  if (a.password === b.password) return true;
-  return a.username === b.username && (a.username !== undefined || a.current === b.current);
+  if (a.username !== undefined && b.username !== undefined) return a.username === b.username;
+  const currents = a.current === b.current;
+  if (a.username === b.username && currents) return true;
+  if (a.password !== b.password) return false;
+  return currents || a.current === undefined || b.current === undefined ? "maybe" : false;
 }
 
 export class HeldLogins {
@@ -58,11 +66,13 @@ export class HeldLogins {
 
   add(s: Submission, now = Date.now()): void {
     const until = now + CAPTURE_MS;
-    const same = this.#list.filter((h) => sameLogin(h, s));
+    // Of several accounts it may be, only the latest: the others keep waiting.
+    const maybe = this.#list.filter((h) => sameLogin(h, s) === "maybe").at(-1);
+    const same = this.#list.filter((h) => h === maybe || sameLogin(h, s) === true);
     this.#list = this.#list.filter((h) => !same.includes(h));
-    const last = same.at(-1);
+    const last = same.filter((h) => h.password === s.password).at(-1);
     const next: Held = { ...s, id: newId(), until };
-    if (last?.password === s.password) {
+    if (last !== undefined) {
       // The same password again, perhaps without the name the first form had.
       if (s.username === undefined && last.username !== undefined) next.username = last.username;
       if (s.current === undefined && last.current !== undefined) next.current = last.current;
@@ -112,12 +122,25 @@ export class HeldLogins {
     return {
       held,
       back: () => {
-        if (cleared !== this.#cleared || this.#list.some((h) => sameLogin(h, held))) return;
+        if (cleared !== this.#cleared || this.#list.some((h) => sameLogin(h, held) !== false)) return;
         this.#list.unshift(held);
         this.#limit();
         this.#schedule();
       },
     };
+  }
+
+  /**
+   * Compares one with the vault and keeps the verdict; one that is stored
+   * already goes. Undefined if it is no longer held afterwards: a lock or a
+   * newer submission during the comparison wins.
+   */
+  async judge(held: Held, compare: () => Promise<Found>): Promise<Found | undefined> {
+    const found = await compare();
+    if (this.get(held.id) !== held) return undefined;
+    if (found.kind === "already") this.drop(held.id);
+    else held.verdict = found.kind === "update" ? { kind: "update", itemId: found.id } : { kind: "new" };
+    return found;
   }
 
   /** The vault locks: nothing stays (07 §4.3). */

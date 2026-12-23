@@ -75,8 +75,7 @@ test("a lock pushed while the state is under way is not lost; other changes need
   f.ask();
   current = status({ lock: "locked" });
   f.pushed(current);
-  await wait(30);
-  expect(shown.map((s) => s.status.lock)).toEqual(["unlocked", "locked"]);
+  await expect.poll(() => shown.map((s) => s.status.lock)).toEqual(["unlocked", "locked"]);
   expect(asked).toBe(2);
   f.pushed(status({ lock: "locked", pendingWrites: 7 }));
   expect(shown.at(-1)?.status.pendingWrites).toBe(7);
@@ -136,6 +135,61 @@ test("the background tells a status once, not each time somebody asked", () => {
   p.add(other);
   p.greet(other, status({}));
   expect(late).toHaveLength(1);
+});
+
+const listener = () => {
+  const got: Push[] = [];
+  return { got, port: { postMessage: (m: unknown) => { got.push(m as Push); } }, kinds: () => got.splice(0).map((m) => (m.kind === "status" ? m.status.connection : m.kind)) };
+};
+
+test("a page greeted with a status that was never pushed hears when it ends, and so do the others", () => {
+  const p = new Pushes();
+  const [open, late] = [listener(), listener()];
+  p.add(open.port);
+  p.status(status({ connection: "online" }));
+  // The client went offline without an event; a page connects now.
+  p.add(late.port);
+  p.greet(late.port, status({ connection: "offline" }));
+  p.status(status({ connection: "online" }));
+  expect(late.kinds()).toEqual(["offline", "online"]);
+  expect(open.kinds()).toEqual(["online", "offline", "online"]);
+});
+
+test("a sync that failed may have brought something: told at once if the server answers, else after the next one", () => {
+  const p = new Pushes();
+  const page = listener();
+  p.add(page.port);
+  const [on, off] = [status({ connection: "online" }), status({ connection: "offline" })];
+  const nothing = { pulled: 0, pushed: 0, newConflicts: 0 };
+  p.synced(on, nothing);
+  expect(page.kinds()).toEqual(["online"]);
+  p.synced(on);
+  expect(page.kinds()).toEqual(["items"]);
+  p.synced(off);
+  p.synced(off);
+  expect(page.kinds()).toEqual(["offline"]);
+  p.synced(on, nothing);
+  expect(page.kinds()).toEqual(["online", "items"]);
+  p.synced(on, nothing);
+  expect(page.kinds()).toEqual([]);
+  p.synced(on, { ...nothing, pulled: 1 });
+  expect(page.kinds()).toEqual(["items"]);
+  p.synced(status({ lock: "locked", connection: "online" }));
+  expect(page.kinds()).toEqual(["online"]);
+});
+
+test("a writing request is told also when it failed, not when it was refused", () => {
+  const p = new Pushes();
+  const page = listener();
+  p.add(page.port);
+  const failed = (code: string) => ({ ok: false as const, failure: { code } });
+  p.answered("vault.emptyTrash", failed("Offline"), status({}));
+  p.answered("transfer.import", failed("internal"), status({}));
+  expect(page.kinds()).toEqual(["items", "items"]);
+  for (const code of ["forbidden", "invalid"]) for (const kind of ["vault.trash", "sync.now"]) p.answered(kind, failed(code), status({}));
+  p.answered("vault.get", failed("NotFound"), status({}));
+  p.answered("vault.list", { ok: true, value: [] }, status({}));
+  expect(page.kinds()).toEqual([]);
 });
 
 test("a request that only reads never counts as a change of the items", () => {

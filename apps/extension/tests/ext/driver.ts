@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, firefox, type BrowserContext, type Page } from "@playwright/test";
+import { chromium, firefox, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { terminateFirefoxBackground } from "./launch";
 import { Marionette } from "./marionette";
 
@@ -95,6 +95,68 @@ export async function send(d: ExtDriver, kind: string, params: Record<string, un
     },
     { kind, params },
   );
+}
+
+/** Chromium: the service worker of the extension. */
+function worker(d: ExtDriver): Worker {
+  const found = d.page?.context().serviceWorkers().find((w) => w.url().startsWith(d.base));
+  if (found === undefined) throw new Error("no service worker");
+  return found;
+}
+
+/** Moves the wall clock of the running background, as a sleep of the machine does. */
+export async function jump(d: ExtDriver, ms: number): Promise<void> {
+  if (d.page !== undefined) {
+    await worker(d).evaluate((by) => {
+      const now = Date.now;
+      Date.now = () => now() + by;
+    }, ms);
+    return;
+  }
+  await d.evaluate(async (by) => {
+    const { runtime } = (globalThis as unknown as { browser: { runtime: { getBackgroundPage(): Promise<{ Date: DateConstructor }> } } }).browser;
+    const date = (await runtime.getBackgroundPage()).Date;
+    const now = date.now;
+    date.now = () => now() + by;
+  }, ms);
+}
+
+/**
+ * The background's event stream stays silent from its next start on: what a
+ * page then shows did not come from there. Not across a load of the page
+ * (Firefox takes the replaced function from it).
+ */
+export async function silenceEvents(d: ExtDriver): Promise<void> {
+  if (d.page !== undefined) {
+    await worker(d).evaluate(() => {
+      const real = globalThis.fetch;
+      globalThis.fetch = (url, init) => {
+        if (!(url as string).endsWith("/v1/events")) return real(url, init);
+        (globalThis as { eventsAsked?: number }).eventsAsked = 1;
+        return new Promise<Response>(() => undefined);
+      };
+    });
+    return;
+  }
+  await d.evaluate(async () => {
+    const { runtime } = (globalThis as unknown as { browser: { runtime: { getBackgroundPage(): Promise<{ fetch: typeof fetch; eventsAsked?: number }> } } }).browser;
+    const g = await runtime.getBackgroundPage();
+    const real = g.fetch.bind(g);
+    g.fetch = (url, init) => {
+      if (!(url as string).endsWith("/v1/events")) return real(url, init);
+      g.eventsAsked = 1;
+      return new Promise<Response>(() => undefined);
+    };
+  }, null);
+}
+
+/** Whether the background waits on the silent stream of `silenceEvents`. */
+export async function eventsAsked(d: ExtDriver): Promise<boolean> {
+  if (d.page !== undefined) return worker(d).evaluate(() => (globalThis as { eventsAsked?: number }).eventsAsked === 1);
+  return d.evaluate(async () => {
+    const { runtime } = (globalThis as unknown as { browser: { runtime: { getBackgroundPage(): Promise<{ eventsAsked?: number }> } } }).browser;
+    return (await runtime.getBackgroundPage()).eventsAsked === 1;
+  }, null);
 }
 
 /** Clicks the first element matching `selector` (and containing `text`, if given). */

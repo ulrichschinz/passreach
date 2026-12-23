@@ -13,9 +13,11 @@ existed only in a sign-up form could be lost.
 ## Decision
 - **Several wait** (`background/held.ts`), in memory only, each at most five
   minutes, all dropped on lock. A later submission on the same origin replaces
-  an earlier one if the password or the user name is the same (without a user
-  name: the current password of the change form). This compares submissions
-  with each other, never with the vault.
+  an earlier one of the same user name (without a user name: of the same
+  current password in the change form). The same password alone does not make
+  two logins one, accounts can share it; only if one of the two did not say
+  the name or the current password, it is taken for the latest login with that
+  password. This compares submissions with each other, never with the vault.
 - **Limits:** 5 per registrable domain, 20 in all. The site that holds the
   most gives its oldest, so a page that submits by script pushes out its own.
 - **The popup offers them on every page**, first one of the open page's

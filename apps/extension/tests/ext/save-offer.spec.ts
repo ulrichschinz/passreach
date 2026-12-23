@@ -7,9 +7,9 @@
 // for that site only.
 // Needs the build with PR_DEV_HOSTS=1 (host permission for the test sites).
 
-import { click, devHosts, send, waitFor, type ExtDriver } from "./driver";
+import { click, devHosts, jump, send, waitFor, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
-import { unlockedVault, type World } from "./daily-world";
+import { PW, unlockedVault, type World } from "./daily-world";
 import { addLogin, openTab, serve, STORED, type Pages, type Sites } from "./sites";
 
 const SHOP = "www.laden-save.test";
@@ -197,4 +197,40 @@ test("a change-password form updates the right one of two accounts; a two-step l
   await submit(d, `${O(BANK)}/1`, { "#u": "mara@example.test" }, "/2", tab);
   await submit(d, `${O(BANK)}/2`, { "#p": "Two-Step-1" }, "/in", tab);
   expect(await popup(d)).toMatchObject({ offer: { kind: "save", username: "mara@example.test", from: { origin: O(BANK) } } });
+});
+
+test("'never for this site' drops every login of that site that waits", async ({ driver: d }) => {
+  const tab = await submit(d, `${O(LOGIN)}/login`, { "#u": "mara", "#p": "First-4-pass" }, "/in");
+  await submit(d, `${O(LOGIN)}/login`, { "#u": "jonas", "#p": "Second-4-pass" }, "/in", tab);
+  expect(await popup(d)).toMatchObject({ offer: { username: "jonas" }, more: 1 });
+  await card(d, O(LOGIN));
+  await answer(d, "Never for this site");
+  await expect.poll(() => waiting(d)).toBe(false);
+  expect((await popup(d)).offer).toBeUndefined();
+});
+
+test("the item to update was deleted meanwhile: the password is offered as a new login and saved", async ({ driver: d }) => {
+  const id = await addLogin(d, "Shop", O(SHOP));
+  await submit(d, `${O(SHOP)}/login`, { "#u": "mara", "#p": "Changed-5-pass" }, "/in");
+  expect(await popup(d)).toMatchObject({ offer: { kind: "update", item: { name: "Shop" } } });
+  // The popup may not delete; the vault page may.
+  await d.open("vault.html");
+  expect(await send(d, "vault.trash", { id })).toMatchObject({ ok: true });
+  expect(await send(d, "vault.deleteForever", { id })).toMatchObject({ ok: true });
+  await d.open("popup.html");
+  const { offer } = await popup(d);
+  expect(offer).toMatchObject({ kind: "save", username: "mara", from: { origin: O(SHOP) } });
+  expect(await send(d, "save.answer", { id: offer?.id, answer: "save" })).toMatchObject({ ok: true });
+  expect(await stored(d)).toEqual([`${O(SHOP)} mara Changed-5-pass`]);
+});
+
+test("the vault locks on its own: no submitted password stays", async ({ driver: d }) => {
+  await submit(d, `${O(SHOP)}/login`, { "#u": "mara", "#p": "Idle-6-pass" }, "/in");
+  expect(await waiting(d)).toBe(true);
+  // As after a sleep of the machine; less than the time a login may wait.
+  await jump(d, 120_000);
+  expect((await send(d, "app.state", {})).value).toMatchObject({ status: { lock: "locked" }, lockedBy: "idle", saveWaiting: false });
+  if (w === undefined) return; // the demo's master password is not this test's matter
+  expect(await send(d, "lock.password", { password: PW })).toMatchObject({ ok: true });
+  expect((await popup(d)).offer).toBeUndefined();
 });

@@ -221,6 +221,9 @@ impl RealClient {
             Err(e) => {
                 if let Some(t) = trust_after(e) {
                     g.trust = t;
+                    // Judged by what the server answered: it is there, also
+                    // if this device could not reach it before (a restore).
+                    g.connection = Connection::Online;
                 }
                 if matches!(e, ClientError::Offline | ClientError::Connection { .. }) {
                     g.connection = Connection::Offline;

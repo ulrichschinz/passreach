@@ -158,17 +158,15 @@ export function createHandlers(ctx: Context): Handlers {
     if (held.verdict === undefined) {
       // The comparison runs only now, when the user opened the popup (prompt-no-oracle item 3).
       const matches = await own();
-      const verdict = decide(held.username, held.password, await knownOf(matches), held.current);
-      // A lock or a newer submission meanwhile wins.
-      if (ctx.held.get(held.id) !== held) return undefined;
-      if (verdict.kind === "already") {
-        ctx.held.drop(held.id);
+      const found = await ctx.held.judge(held, async () => decide(held.username, held.password, await knownOf(matches), held.current));
+      if (found === undefined) return undefined;
+      if (found.kind === "already") {
         ctx.saveChanged();
-        const item = matches.find((h) => h.id === verdict.id);
+        const item = matches.find((h) => h.id === found.id);
         return item === undefined ? undefined : { kind: "already", item, from };
       }
-      held.verdict = verdict.kind === "update" ? { kind: "update", itemId: verdict.id } : { kind: "new" };
     }
+    if (held.verdict === undefined) return undefined;
     if (held.verdict.kind === "update") {
       const item = await stillThere(held.verdict.itemId);
       if (item !== undefined) return { kind: "update", id: held.id, username: held.username, item, from };

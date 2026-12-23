@@ -18,6 +18,14 @@ of an open vault page, on the other hand, did not follow changes at all.
    after a sync that brought something. Which requests write is a list there;
    a test keeps reading requests out of it and asks for a decision on every
    new `vault.*` request.
+   - The last status sent must be the one the pages show. The real client
+     reports no events, so the background compares after every request, every
+     sync, also a failed one, and when a page connects; a difference goes to
+     all pages, never to one alone.
+   - What failed may have changed something on the way: a writing request that
+     failed counts as one that wrote. A failed sync counts as one that brought
+     something, at once if the server answered (in the restore phase every
+     sync ends that way), else together with the next sync that works.
 2. **A page always shows an answer it gets.** Pushes never discard one
    (`app/follow.ts`). An answer is dropped only if the question changed (other
    view, other item).
@@ -33,10 +41,20 @@ passkey window), item list, tags, open item and open conflicts. When the list
 changes under the user, the keyboard selection and the chosen items stay on
 their items, never on whatever took their place.
 
+**Live sync catches up first** (`background/live.ts`). The event stream only
+says what happens while it is open. So a sync comes before it after every
+unlock, every error and every end of the stream, and its report is told like
+that of any other sync. The pauses grow to 60 s, and shrink again only after a
+stream that lasted; "online" from the browser ends a pause.
+
 The status line has its own words for `Restoring` and `ServerBehind` (ADR
-0765, ADR 0725); offline and an untrusted server come first.
+0765, ADR 0725); offline and an untrusted server come first. A server that
+answers is not offline, also if it answers that it was restored or cannot be
+trusted: the client sets the connection by that (`note_outcome`).
 
 ## Consequences
 - A page that relied on a repeated push without a change would not get it; no
   page does.
+- A change that another device makes in the moment between the catch-up and the
+  opening of the stream shows up with the next hint, sync or reconnect.
 - Health report, devices and settings are still read when they are opened.
