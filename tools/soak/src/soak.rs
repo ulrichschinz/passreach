@@ -619,6 +619,9 @@ fn work(d: &mut Device, steps: Vec<Step>) -> Result<(Stats, Vec<Finding>), Strin
 /// Lets all clients sync until none has anything to send or fetch.
 pub fn converge(clients: &mut [&mut ClientProc]) -> Result<(), Finding> {
     let mut last = String::new();
+    // Two quiet rounds: a client may push something and report `pushed: 0`,
+    // and the devices asked before it only see that in the next round.
+    let mut quiet_before = false;
     for _ in 0..40 {
         let mut quiet = true;
         for c in clients.iter_mut() {
@@ -640,9 +643,10 @@ pub fn converge(clients: &mut [&mut ClientProc]) -> Result<(), Finding> {
                 Err(e) => return Err(Finding::new("crash", e)),
             }
         }
-        if quiet {
+        if quiet && quiet_before {
             return Ok(());
         }
+        quiet_before = quiet;
     }
     Err(Finding::new("no-convergence", format!("last: {last}")))
 }
