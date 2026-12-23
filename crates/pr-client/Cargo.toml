@@ -87,6 +87,11 @@ path = "tests/real_lock.rs"
 required-features = ["real", "fake"]
 
 [[test]]
+name = "real_offline"
+path = "tests/real_offline.rs"
+required-features = ["real"]
+
+[[test]]
 name = "real_account_rules"
 path = "tests/real_account_rules.rs"
 required-features = ["real"]

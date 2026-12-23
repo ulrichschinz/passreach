@@ -399,23 +399,7 @@ impl RealClient {
             .2
             .ok_or_else(|| internal("hello missing"))?;
         // ADR 0126: approving needs the master password, checked here.
-        let AccessProof::Password(pw) = proof else {
-            return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
-        };
-        let (salt, kdf) = self.with_account(|a| {
-            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
-            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
-            Ok((a.pw_envelope.salt, kdf))
-        })?;
-        let pw = super::derive_password(self.platform(), &pw, salt, &kdf).await?;
-        self.with_account(|a| {
-            pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
-                .map(|_| ())
-                .map_err(|e| match e {
-                    pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
-                    other => internal(other),
-                })
-        })?;
+        drop(self.prove(proof, false).await?);
         let api = self.ensure_session().await?;
         // Wait for the new device's decision (ADR 0124).
         let decision = loop {

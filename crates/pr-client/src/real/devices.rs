@@ -18,7 +18,7 @@ use pr_format::{Id16, VaultHead, VaultHeads};
 use super::{RealClient, internal, now_secs, sync_err};
 use crate::*;
 
-/// A revocation has to wait for the open rotation: `rotate_impl` would only
+/// A revocation has to wait for the open rotation: `rotate_in_gate` would only
 /// resume it and leave the device in its fixed `remaining`.
 pub(super) fn rotation_open() -> ClientError {
     ClientError::InvalidState {
@@ -141,36 +141,18 @@ impl RealClient {
         stay: StayChoice,
         proof: AccessProof,
     ) -> ClientResult<RevokeOutcome> {
-        // ADR 0126: the master password, checked before anything else.
-        let AccessProof::Password(pw) = proof else {
+        let AccessProof::Password(password) = &proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
         };
-        let password = pw.clone();
-        let (salt, kdf) = self.with_account(|a| {
-            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
-            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
-            Ok((a.pw_envelope.salt, kdf))
-        })?;
-        let pw = super::derive_password(self.platform(), &pw, salt, &kdf).await?;
-        self.with_account(|a| {
-            pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
-                .map(|_| ())
-                .map_err(|e| match e {
-                    pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
-                    other => internal(other),
-                })
-        })?;
+        let password = password.clone();
         let target = id.to_bytes();
-        // "Revoke only" works on the current chain and vault heads, like a
-        // rotation (which syncs in `rotate_impl`): a list from before
-        // another device joined is refused here, not by the server.
-        let _pass = if was_unlocked == WasUnlocked::No {
-            let pass = self.sync_gate.enter().await;
-            self.sync_in_gate().await?;
-            Some(pass)
-        } else {
-            None
-        };
+        // On the current chain and vault heads: a list from before another
+        // device joined is refused here, not by the server.
+        let _pass = self.sync_gate.enter().await;
+        self.sync_in_gate().await?;
+        // ADR 0126: the master password (the current one, so after the
+        // sync), before anything changes.
+        let old = self.open_with_password(proof).await?;
         let (chain, device, heads, recovery) = self.with_vaults(|v, a| {
             check_target(&a.chain, &a.device_id, &target)?;
             let mut heads = BTreeMap::new();
@@ -200,7 +182,7 @@ impl RealClient {
                 return Err(rotation_open());
             }
             drop((chain, device, heads));
-            self.rotate_impl(AccessProof::Password(password), Some(target), stay)
+            self.rotate_in_gate(&password, &old, Some(target), &stay)
                 .await?;
             // Every password the revoked device could have read.
             let change_passwords = self.with_vaults(|v, _| {

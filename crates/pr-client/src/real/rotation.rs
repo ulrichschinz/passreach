@@ -107,39 +107,38 @@ impl RealClient {
     }
 
     /// Starts a key rotation, or resumes the open one (re-encrypting what is
-    /// left) if it keeps exactly the confirmed devices. `stay`: the devices the user confirmed (SCR-15); `removing`:
-    /// the device being revoked, if any.
+    /// left) if it keeps exactly the confirmed devices. `stay`: the devices
+    /// the user confirmed (SCR-15).
     pub(super) async fn rotate_impl(
         &self,
         proof: AccessProof,
-        removing: Option<pr_format::Id16>,
         stay: StayChoice,
     ) -> ClientResult<RotationProgress> {
-        let AccessProof::Password(password) = proof else {
+        let AccessProof::Password(password) = &proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
         };
-        // ADR 0126: the master password first, before anything changes.
-        let (salt, kdf) = self.with_account(|a| {
-            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
-            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
-            Ok((a.pw_envelope.salt, kdf))
-        })?;
-        let old_pw = derive_password(self.platform(), &password, salt, &kdf).await?;
-        let old = self.with_account(|a| {
-            pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &old_pw, &a.ask).map_err(|e| {
-                match e {
-                    pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
-                    other => internal(other),
-                }
-            })
-        })?;
-        drop(old_pw);
-
-        // Current chain and vault heads (`HeadsStale` otherwise).
-        // The gate stays held: no other sync sees a half-done rotation.
+        let password = password.clone();
+        // Current chain and vault heads (`HeadsStale` otherwise). The gate
+        // stays held: no other sync sees a half-done rotation.
         let _pass = self.sync_gate.enter().await;
         self.sync_in_gate().await?;
+        // ADR 0126: the master password, before anything changes. After the
+        // sync, because the new envelope is sealed under it: if it was
+        // changed on another device, the old one must not come back.
+        let old = self.open_with_password(proof).await?;
+        self.rotate_in_gate(&password, &old, None, &stay).await
+    }
 
+    /// The rotation itself, for a caller that holds the gate, has synced and
+    /// has opened the current envelope with `password` (`old`). `removing`:
+    /// the device being revoked, if any.
+    pub(super) async fn rotate_in_gate(
+        &self,
+        password: &SecretString,
+        old: &pr_account::Unlocked,
+        removing: Option<pr_format::Id16>,
+        stay: &StayChoice,
+    ) -> ClientResult<RotationProgress> {
         if self.with_account(|a| Ok(a.chain.rotation().is_some()))? {
             // Its list is fixed. Resume only if that list is the confirmed
             // one; otherwise a device the user removed would keep access.
@@ -148,7 +147,7 @@ impl RealClient {
                 if pr_account::open_rotation_matches(&a.chain, stay.head_seq, &ids) {
                     return Ok(());
                 }
-                super::devices::confirmed(&a.chain, &a.device_id, removing, &stay)?;
+                super::devices::confirmed(&a.chain, &a.device_id, removing, stay)?;
                 Err(super::devices::rotation_open())
             })?;
             // The keys are new already; re-encrypt what is left.
@@ -159,7 +158,7 @@ impl RealClient {
         let mut new_salt = [0u8; 32];
         pr_crypto::random_bytes(&mut new_salt).map_err(internal)?;
         let new_kdf = pr_crypto::KdfParams::DEFAULT;
-        let new_pw = derive_password(self.platform(), &password, new_salt, &new_kdf).await?;
+        let new_pw = derive_password(self.platform(), password, new_salt, &new_kdf).await?;
 
         let prepared = self.with_vaults(|v, a| {
             let device = a.device.clone().ok_or(ClientError::Locked)?;
@@ -182,7 +181,7 @@ impl RealClient {
                     );
                 }
             }
-            let remaining = super::devices::confirmed(&a.chain, &a.device_id, removing, &stay)?;
+            let remaining = super::devices::confirmed(&a.chain, &a.device_id, removing, stay)?;
             pr_account::prepare_rekey(
                 RekeyInput {
                     state: &a.chain,

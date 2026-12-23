@@ -129,7 +129,7 @@ fn recover_keys(f: &Fetched, code: &RecoveryCode) -> ClientResult<pr_account::Ac
 impl RealClient {
     /// ADR 0126: the master password opens the anchored password envelope;
     /// any other proof is refused before anything changes.
-    async fn open_with_password(&self, proof: AccessProof) -> ClientResult<Unlocked> {
+    pub(super) async fn open_with_password(&self, proof: AccessProof) -> ClientResult<Unlocked> {
         let AccessProof::Password(pw) = proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
         };
@@ -148,13 +148,35 @@ impl RealClient {
         })
     }
 
+    /// [`Self::open_with_password`] for a password that another device may
+    /// have changed since the last sync: if it does not fit, this device
+    /// syncs, and tries again if there is a new envelope. `in_gate`: the
+    /// caller holds the sync gate.
+    pub(super) async fn prove(&self, proof: AccessProof, in_gate: bool) -> ClientResult<Unlocked> {
+        let first = self.open_with_password(proof.clone()).await;
+        if !matches!(first, Err(ClientError::WrongPassword { .. })) {
+            return first;
+        }
+        let current = || self.with_account(|a| Ok(a.pw_envelope.salt));
+        let before = current()?;
+        let synced = if in_gate {
+            self.sync_in_gate().await
+        } else {
+            self.sync_impl().await
+        };
+        if synced.is_err() || current()? == before {
+            return first;
+        }
+        self.open_with_password(proof).await
+    }
+
     /// "Confirm again" (`07` §1.1): the master password opens the window in
     /// which items with `reprompt` give their values. Neither a PIN nor a
     /// passkey does (owner decision: only the master password unlocks).
     pub(super) async fn confirm_access_impl(&self, proof: AccessProof) -> ClientResult<()> {
         let generation = self.cut.generation();
         self.with_vaults(|_, _| Ok(()))?;
-        drop(self.open_with_password(proof).await?);
+        drop(self.prove(proof, false).await?);
         let mut g = self.lock_inner();
         // A lock during the key derivation wins.
         if self.cut.generation() != generation {
@@ -180,7 +202,7 @@ impl RealClient {
         // No sync in between: the keys opened here are those of the chain
         // the entry continues.
         let _pass = self.sync_gate.enter().await;
-        let unlocked = self.open_with_password(proof).await?;
+        let unlocked = self.prove(proof, true).await?;
         let api = self.own_ready().await?;
         let (chain, device) = self.with_account(|a| {
             Ok((
@@ -210,7 +232,7 @@ impl RealClient {
     }
 
     pub(super) async fn remove_recovery_code_impl(&self, proof: AccessProof) -> ClientResult<()> {
-        drop(self.open_with_password(proof).await?);
+        drop(self.prove(proof, false).await?);
         let (_pass, api) = self.begin_own().await?;
         let (chain, device) = self.with_account(|a| {
             if a.chain.recovery_envelope_hash().is_none() {
@@ -249,7 +271,7 @@ impl RealClient {
         // No sync in between: an envelope with the keys of an older epoch
         // than the chain's would lock everyone out.
         let _pass = self.sync_gate.enter().await;
-        let unlocked = self.open_with_password(AccessProof::Password(old)).await?;
+        let unlocked = self.prove(AccessProof::Password(old), true).await?;
         let api = self.own_ready().await?;
         let (chain, device, ask, pw_env) = self.with_account(|a| {
             Ok((
@@ -288,7 +310,7 @@ impl RealClient {
         &self,
         proof: AccessProof,
     ) -> ClientResult<EmergencyKit> {
-        drop(self.open_with_password(proof).await?);
+        drop(self.prove(proof, false).await?);
         let kit = self.with_account(|a| {
             let kit = super::Kit {
                 urls: a.urls.clone(),
