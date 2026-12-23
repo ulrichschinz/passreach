@@ -48,13 +48,6 @@ fn lost_vault_keys<'a>(r: &'a Replica, vault_id: &Id16) -> Option<(Id16, &'a Ite
         .find(|(_, b)| vault_keys_of(b, vault_id).is_some())
 }
 
-/// The keys of the vault `vault_id`, whatever state their item is in.
-pub(super) fn vault_keys(r: &Replica, vault_id: &Id16) -> Option<VaultKeysBody> {
-    vault_keys_item(r, vault_id)
-        .map(|(_, k)| k)
-        .or_else(|| vault_keys_of(lost_vault_keys(r, vault_id)?.1, vault_id))
-}
-
 /// Writes the personal vault key of `epoch` into the `vault-keys` item,
 /// over a damaged record of it too, and returns the item's id.
 pub(super) fn put_personal_key(

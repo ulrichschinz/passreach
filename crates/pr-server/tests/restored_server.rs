@@ -1225,6 +1225,71 @@ async fn a_lost_rotation_grant_does_not_close_the_local_vault() {
     }
 }
 
+/// The same after two rotations, the backup in between: the server has only
+/// the grant of the first. That is no broken grant. The device says what to
+/// do, its status stays, also after a restart, and the way it names works:
+/// export, sign in again, import.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_of_an_earlier_rotation_tells_the_way_out() {
+    let mut s = Server::start("oldgrant");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "mail").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    drop(b);
+    a.sync().now().await.unwrap();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    s.copy_backup();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    s.copy_restore();
+    a.sync().now().await.unwrap();
+    db.net.set(Fault::Offline);
+    let b = db.reopen().await;
+    add(&b, "unsent").await;
+    drop(b);
+    db.net.set(Fault::None);
+    let b = db.reopen().await;
+    assert_eq!(b.status().trust, TrustState::GrantRejected);
+    for _ in 0..2 {
+        let r = b.sync().now().await;
+        let Err(ClientError::InvalidState { reason }) = r else {
+            panic!("{r:?}")
+        };
+        assert!(reason.contains("export your vault first"), "{reason}");
+        assert_eq!(b.status().trust, TrustState::GrantRejected);
+    }
+    let everything = items(&["mail", "unsent"]);
+    assert_eq!(content(&b).await, everything);
+    let request = ExportRequest {
+        format: ExportFormat::PassReachEncrypted,
+        proof: pw_proof(PW),
+        export_password: Some("export password 1".into()),
+    };
+    let mut wrong = request.clone();
+    wrong.proof = pw_proof(PW2);
+    let r = b.transfer().export(wrong).await;
+    assert!(matches!(r, Err(ClientError::WrongPassword { .. })), "{r:?}");
+    let file = b.transfer().export(request).await.unwrap();
+    // Unlocking has set A's sign-in verifier again.
+    drop(da.reopen().await);
+    let kit = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    let c = join(&dc, &kit, "b again").await;
+    let request = ImportRequest {
+        content: SecretBytes::from(file.content.expose().to_vec()),
+        format: None,
+        password: Some("export password 1".into()),
+    };
+    let plan = c.transfer().plan_import(request).await.unwrap();
+    let choice = ImportChoice::default();
+    let r = c.transfer().apply_import(plan.id, choice).await.unwrap();
+    assert_eq!((r.imported, r.duplicates_skipped), (1, 1));
+    sync_all(&[&c, &a]).await;
+    assert_eq!(content(&a).await, everything);
+}
+
 /// The answer to an upload is lost, another device writes on top, and the
 /// first one gets both commits in one pull (ADR 0720). After a restore it
 /// has every record of both for the server, also after a restart.

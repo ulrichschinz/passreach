@@ -533,7 +533,10 @@ Was sich sonst ändert:
 - Anhänge, die nach der Sicherung hochgeladen wurden, kommen nicht von selbst
   zurück.
 - Ein Gerät, das eine Schlüsselrotation nach der Sicherung noch nicht übernommen
-  hatte, muss sich vielleicht mit dem neuen Notfallkit neu anmelden.
+  hatte, kann ihr vielleicht nicht mehr folgen. Sein Status sagt dann, dass neue
+  Schlüssel nicht übernommen wurden, und seine nicht gesendeten Änderungen gibt es
+  nur auf diesem Gerät: **zuerst exportieren**, dann mit dem neuen Notfallkit neu
+  anmelden und die Datei importieren (Schritte 1 bis 5 unten).
 
 **Nimm immer `passreachd restore`.** Wer das Datenverzeichnis kopiert oder die
 Maschine auf einen früheren Stand zurücksetzt, startet diese Phase nicht. Speichert

@@ -118,13 +118,30 @@ impl RealClient {
         self.open_with_password(proof).await
     }
 
+    /// [`Self::prove`] for what this device does without the server, such as
+    /// an export. A device that cannot take a key rotation over still opens
+    /// with the password it knew (ADR 0726). The same password must be
+    /// enough to get the unsent changes out of it (ADR 0771).
+    pub(super) async fn prove_here(&self, proof: AccessProof) -> ClientResult<()> {
+        let AccessProof::Password(password) = &proof else {
+            return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
+        };
+        let password = password.clone();
+        match self.prove(proof, false).await {
+            Err(ClientError::WrongPassword { .. }) if self.opens_kept_keys(&password).await? => {
+                Ok(())
+            }
+            r => r.map(drop),
+        }
+    }
+
     /// "Confirm again" (`07` §1.1): the master password opens the window in
     /// which items with `reprompt` give their values. Neither a PIN nor a
     /// passkey does (owner decision: only the master password unlocks).
     pub(super) async fn confirm_access_impl(&self, proof: AccessProof) -> ClientResult<()> {
         let generation = self.cut.generation();
         self.with_vaults(|_, _| Ok(()))?;
-        drop(self.prove(proof, false).await?);
+        self.prove_here(proof).await?;
         let mut g = self.lock_inner();
         // A lock during the key derivation wins.
         if self.cut.generation() != generation {

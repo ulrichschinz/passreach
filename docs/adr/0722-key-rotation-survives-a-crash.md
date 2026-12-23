@@ -1,6 +1,6 @@
 # 0722 — A key rotation can be cut off anywhere
 
-- Status: accepted
+- Status: accepted; decision 3 and the end of a rotation whose device is lost are superseded by ADR 0770
 - Date: 2026-12-22
 - Work package: C-07, R-02 (finding B1 of the vault review)
 

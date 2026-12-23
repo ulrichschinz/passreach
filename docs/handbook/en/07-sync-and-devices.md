@@ -212,6 +212,12 @@ device once with the last password it knew; from the next sync on it wants
 the new one. The revoked device is refused by the server from the rotation
 on.
 
+If the device that started the rotation is lost or stays away before it was
+done, finish the rotation on another one: print the new kit there and confirm
+it (`passreach kit`, then `passreach rotate confirm-kit`). Until then new changes
+may wait on your devices as "pending". After that you can remove the lost
+device.
+
 ## Conflicts
 
 A conflict happens when two devices change the same item before either has
