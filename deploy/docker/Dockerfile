@@ -33,4 +33,6 @@ USER 10001:10001
 # Loopback only (the server refuses anything else); the tailscale container
 # shares this network namespace and proxies HTTPS to it.
 ENTRYPOINT ["/usr/local/bin/passreachd"]
-CMD ["--data", "/data", "--seed-key", "/run/secrets/seed-key", "--listen", "127.0.0.1:8787"]
+# --trusted-proxy: rate limits and the log use the client address that
+# `tailscale serve` puts into X-Forwarded-For.
+CMD ["--data", "/data", "--seed-key", "/run/secrets/seed-key", "--listen", "127.0.0.1:8787", "--trusted-proxy"]

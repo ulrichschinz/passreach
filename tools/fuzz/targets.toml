@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Every fuzz target of the repository (SEC-01, ADR 0760), read by
+# tools/fuzz/fuzz.py. `targets` maps a target to its largest input
+# (-max_len). `flags` are further libFuzzer flags, `prepare` names the step
+# that writes seeds before a run. A crates/*/fuzz directory or a target that
+# is missing here fails every run.
+
+[pr-account]
+prepare = "seeds-bin"
+targets = { tamper = 65536, verify = 65536 }
+
+[pr-client]
+targets = { local_state = 4096 }
+
+[pr-crypto]
+targets = { aead_open = 4096, kem_decap = 4096, open_mut = 4096, open_raw = 4096, pk_parse = 4096, unpad = 4096, verify = 8192 }
+
+[pr-format]
+prepare = "format-seeds"
+flags = ["-malloc_limit_mb=64", "-dict=crates/pr-format/fuzz/cbor.dict", "-use_value_profile=1"]
+targets = { common = 8192, account = 65536, vault = 32768, item = 8192, session = 32768, api = 65536, differential = 32768, structured = 4096 }
+
+[pr-import]
+targets = { bitwarden = 8192, csv = 8192, keepass = 8192, prx1 = 16384 }
+
+[pr-match]
+targets = { origin = 1024, level = 1024 }
+
+[pr-server]
+targets = { open_api = 16384, auth_api = 32768, snapshot = 32768 }
+
+[pr-store]
+targets = { ops = 4096, sqlite_file = 4096 }
+
+[pr-totp]
+targets = { otpauth = 1024 }
+
+[pr-vault]
+prepare = "vault-seeds"
+targets = { merge = 65536, tamper = 65536, verify = 65536 }

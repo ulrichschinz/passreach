@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-fuzz targets of pr-client (SEC-01, ADR 0760): the client's stored state (metadata, chain, pages, outbox).
+# Not a workspace member: cargo-fuzz needs the dated nightly and its own
+# lockfile. Run with `crates/pr-client/fuzz/run.sh SECONDS` or `just fuzz-long`.
+
+[package]
+name = "pr-client-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pr-fuzz-support = { path = "../../../tools/fuzz/support" }
+pr-client = { path = "..", features = ["real"] }
+pr-crypto = { path = "../../pr-crypto" }
+pr-format = { path = "../../pr-format" }
+pr-mock-server = { path = "../../../tools/mock-server", features = ["in-process"] }
+pr-store = { path = "../../pr-store" }
+pr-sync = { path = "../../pr-sync" }
+axum = { version = "=0.8.9", default-features = false }
+http = "=1.6.0"
+tokio = { version = "=1.54.2", default-features = false, features = ["rt", "time"] }
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "local_state"
+path = "fuzz_targets/local_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fixture"
+path = "src/bin/fixture.rs"
+test = false
+doc = false
+bench = false

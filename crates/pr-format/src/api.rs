@@ -19,7 +19,7 @@ use crate::cbor::{Reader, Writer};
 use crate::codec::{List, Nullable, Schema, Secret, Signature, TextLen, U32, UintIn};
 use crate::common::{
     ChainHead, ChainSeqAny, Id16, KemCt, KemPub, Key32, SealedPairingPayload, SealedRekeyGrant,
-    SigPub, VaultHead,
+    SigPub, VaultHead, VaultHeads,
 };
 use crate::error::{DecodeError, Rule};
 use crate::limits::MAX_PAGE;
@@ -520,6 +520,25 @@ fn check_verifier_update(v: &VerifierUpdateRequest) -> Result<(), DecodeError> {
         Ok(())
     } else {
         Err(DecodeError::Rule(Rule::VerifierUpdate))
+    }
+}
+
+closed_map! {
+    /// The heads a device has verified itself, stated while the account is in
+    /// the restore phase (SCR-18, ADR 0765).
+    pub struct ReconcileRequest {
+        /// Head of the account chain.
+        req 1 => pub chain_head: ChainHead,
+        /// Heads of the vaults the device holds.
+        req 2 => pub vault_heads: VaultHeads,
+    }
+}
+
+closed_map! {
+    /// Response to `ReconcileRequest`.
+    pub struct ReconcileResponse {
+        /// Whether the account is still in the restore phase.
+        req 1 => pub restoring: bool,
     }
 }
 

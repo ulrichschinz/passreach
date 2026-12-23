@@ -6,7 +6,7 @@
 //! 1. `decode(encode(x)) == x` for generated values of every family
 //!    (common, account, vault, item, pairing, local, sharing, api);
 //! 2. `encode(decode(b)) == b` for every byte string a decoder accepts:
-//!    mutated encodings of generated values, mutated spec vectors of all 133
+//!    mutated encodings of generated values, mutated spec vectors of all 137
 //!    structures, arbitrary CBOR and random bytes;
 //! 3. arbitrary profile-valid CBOR survives as an unknown `ItemBody` value
 //!    through decode → modify → encode, byte for byte;
@@ -1112,7 +1112,10 @@ proptest! {
     }
 
     #[test]
-    fn api_values(c in commit_push_request(), a in audit_response(), v in verifier_update()) {
+    fn api_values(c in commit_push_request(), a in audit_response(), v in verifier_update(),
+                  (seq, entry_hash, vault_heads) in (0u64..=9999, hash(), heads())) {
+        let chain_head = ChainHead { seq, entry_hash };
+        value_roundtrip(&ReconcileRequest { chain_head, vault_heads })?;
         value_roundtrip(&c)?;
         value_roundtrip(&a)?;
         value_roundtrip(&v)?;

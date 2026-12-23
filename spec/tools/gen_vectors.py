@@ -1020,6 +1020,18 @@ add("ExportFile", "local", [("basic", "one 4096-byte padded payload", EXPORT_FIL
     ("sealed-is-bytes", "sealed is a bare byte string", "cddl", put(EXPORT_FILE, [4], b"\x00" * 64)),
     ("too-many-iterations", "t above 16", "cddl", put(EXPORT_FILE, [2, 2], 17)),
 ])
+SERVER_SEED_HEADER = [0, "local-sealed", H(b"passreachd/server-seed"), "server-seed"]
+add("ServerSeedHeader", "local", [("basic", "AAD of the server's sealed signing seed", SERVER_SEED_HEADER)], [
+    ("client-purpose", "a purpose of LocalSealedHeader", "cddl", put(SERVER_SEED_HEADER, [3], "device-keys")),
+    ("account-id", "a 16-byte account id instead of the hash", "cddl", put(SERVER_SEED_HEADER, [2], AID)),
+])
+BACKUP_CHUNK = [0, "server-backup", R("server-id", 32), R("backup-id", 16), 0, False]
+add("ServerBackupChunkHeader", "local", [("first", "chunk 0 of several", BACKUP_CHUNK),
+                                         ("last", "the final chunk 300", put(put(BACKUP_CHUNK, [4], 300), [5], True))], [
+    ("final-as-int", "final flag is the integer 1 instead of true", "cddl", put(BACKUP_CHUNK, [5], 1)),
+    ("negative-index", "chunk index -1", "cddl", put(BACKUP_CHUNK, [4], -1)),
+    ("short-backup-id", "backup_id is 8 bytes", "cddl", put(BACKUP_CHUNK, [3], bytes(8))),
+])
 DEVICE_KEYS = [0, "device-keys", DID, P("key", "dk-sig-priv", 80), P("key", "dk-kem-priv", 32)]
 add("DeviceKeys", "local", [("basic", "seeds of DK_sig and DK_kem", DEVICE_KEYS)], [
     ("short-kem-seed", "DK_kem seed has the wrong length", "cddl", put(DEVICE_KEYS, [4], bytes(64))),
@@ -1466,6 +1478,19 @@ add("VerifierUpdateRequest", "api", [
     ("recovery-code-itself", "the raw recovery code is sent as text instead of recovery_auth", "cddl",
      {2: "ABCD-EFGH"}),
 ], auto=("unknown",), rules=["verifier-update"])
+RECONCILE = {1: CHAIN_LIST[2], 2: HEADS}
+add("ReconcileRequest", "api", [
+    ("basic", "the chain head and vault heads a device has verified", RECONCILE),
+    ("no-vaults", "a device that holds no vault yet", {1: CHAIN_LIST[2], 2: {}}),
+], [
+    ("no-vault-heads", "vault heads are missing (must be present, possibly empty)", "cddl", drop(RECONCILE, [2])),
+    ("short-vault-id", "a vault id has 15 bytes", "encoding", {1: CHAIN_LIST[2], 2: {VID[:15]: [3, bytes(32)]}}),
+    ("head-is-counter", "a vault head without its hash", "cddl", {1: CHAIN_LIST[2], 2: {VID: 1}}),
+], auto=("unknown", "drop"))
+add("ReconcileResponse", "api", [("open", "no restore phase", {1: False}),
+                                 ("restoring", "the account is in the restore phase", {1: True})], [
+    ("number", "restoring is 0 instead of false", "cddl", {1: 0}),
+], auto=("unknown", "drop"))
 DGRANT = {1: DID, 2: sealed_to("rekey")}
 add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DGRANT)], [
     ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),

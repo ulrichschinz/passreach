@@ -12,6 +12,10 @@ use std::collections::{BTreeMap, HashMap};
 
 #[path = "persist.rs"]
 mod persist;
+pub use persist::{SNAPSHOT_VERSION, begin_restoring_in, convert_snapshot, snapshot_version};
+#[path = "restoring.rs"]
+mod restoring;
+use restoring::Restoring;
 
 use crate::cbor::{Value, encode};
 use crate::error::{ApiError, ApiResult};
@@ -250,10 +254,15 @@ struct Account {
     epoch: u64,
     rotation_open: bool,
     grants: HashMap<Id, (u64, Value)>,
-    last_rekey: Option<Vec<u8>>,
+    /// `H` of the last applied rekey request, for its byte-identical replay
+    /// (never the request: it carries `k_auth`, ADR 0737).
+    last_rekey: Option<Hash>,
     vaults: Vec<Id>,
     quota_limit: u64,
     pairing_creates: HashMap<Id, Vec<u64>>,
+    /// Set after a restore from a backup, until its devices have reconciled
+    /// (protocol.md §6.9).
+    restoring: Option<Restoring>,
 }
 
 impl Account {
@@ -289,6 +298,8 @@ struct StoredCommit {
     ops: Vec<(Id, u64, Hash)>,
     purged: Vec<Id>,
     epoch: u64,
+    /// When the server accepted it (retention, protocol.md §6.7).
+    accepted: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -301,6 +312,9 @@ struct Vault {
     state: BTreeMap<Id, (u64, Hash)>,
     records: HashMap<Hash, (Value, usize)>,
     by_revision: HashMap<(Id, u64), Hash>,
+    /// When the server accepted the commit that superseded or purged a held
+    /// record. Exactly the records that are not current have an entry.
+    superseded: HashMap<Hash, u64>,
     /// `H(request body)` of the `POST /v1/vaults` that created it (none for
     /// the two vaults of `POST /v1/accounts`), for identical repeats.
     create_hash: Option<Hash>,
@@ -391,6 +405,8 @@ struct Blob {
     size: u64,
     chunks: BTreeMap<u64, Vec<u8>>,
     complete: bool,
+    /// Last upload request, to drop abandoned uploads.
+    touched: u64,
 }
 
 /// The whole mutable state of the mock. Cloned for backups (server-behind
@@ -403,7 +419,8 @@ pub struct Domain {
     accounts: HashMap<Id, Account>,
     device_index: HashMap<Id, Id>,
     vaults: HashMap<Id, Vault>,
-    invites: HashMap<[u8; 32], Invite>,
+    /// Keyed by `H(token)`; the token itself is never kept (ADR 0737).
+    invites: HashMap<Hash, Invite>,
     sessions: HashMap<Hash, Session>,
     enrolls: HashMap<Hash, Enroll>,
     challenges: HashMap<[u8; 32], Challenge>,
@@ -446,6 +463,8 @@ pub struct AccountInfo {
     pub note: Option<String>,
     /// Storage quota in bytes.
     pub quota: u64,
+    /// Since when it waits for its devices after a restore, if it does.
+    pub restoring: Option<u64>,
 }
 
 /// What [`Domain::delete_account`] removed.
@@ -479,6 +498,27 @@ pub fn check_note(note: &str) -> Result<String, String> {
 /// The public name of an invitation token.
 pub fn invite_id(token: &[u8; 32]) -> String {
     hex_id(&h(token)[..6])
+}
+
+/// Superseded and purged records are kept this long: the 90 days of
+/// protocol.md §6.7, which are a floor.
+pub const RECORD_RETENTION: u64 = 90 * 86_400;
+/// Commits (without records) are kept this long (protocol.md §6.7).
+pub const COMMIT_RETENTION: u64 = 400 * 86_400;
+/// Audit events are kept as long as commits (ADR 0737).
+pub const AUDIT_RETENTION: u64 = 400 * 86_400;
+/// An upload nobody continued for this long starts again at chunk 0.
+pub const UPLOAD_RETENTION: u64 = 7 * 86_400;
+
+/// What [`Domain::retain`] deleted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Retained {
+    /// Superseded or purged records.
+    pub records: usize,
+    /// Commits.
+    pub commits: usize,
+    /// Audit events.
+    pub audit: usize,
 }
 
 const DUMMY_VERIFIER: [u8; 64] = [0x5a; 64];
@@ -570,6 +610,7 @@ impl Domain {
                     size,
                     chunks: BTreeMap::new(),
                     complete: true,
+                    touched: 0,
                 },
             );
         }
@@ -624,8 +665,8 @@ impl Domain {
         let mut v: Vec<InviteInfo> = self
             .invites
             .iter()
-            .map(|(token, inv)| InviteInfo {
-                id: invite_id(token),
+            .map(|(th, inv)| InviteInfo {
+                id: hex_id(&th[..6]),
                 expires: inv.expires,
                 consumed_by: inv.consumed.map(|(_, acc)| acc),
                 note: inv.note.clone(),
@@ -643,10 +684,10 @@ impl Domain {
         if prefix.len() < 4 {
             return Err("give at least 4 hex digits of the invitation id".into());
         }
-        let hits: Vec<[u8; 32]> = self
+        let hits: Vec<Hash> = self
             .invites
             .keys()
-            .filter(|t| invite_id(t).starts_with(&prefix))
+            .filter(|t| hex_id(&t[..6]).starts_with(&prefix))
             .copied()
             .collect();
         let token = match hits.as_slice() {
@@ -661,11 +702,11 @@ impl Domain {
         {
             return Err(format!(
                 "invitation {} was already used; revoke the account's devices instead",
-                invite_id(&token)
+                hex_id(&token[..6])
             ));
         }
         self.invites.remove(&token);
-        Ok(invite_id(&token))
+        Ok(hex_id(&token[..6]))
     }
 
     /// The accounts, without any secret or envelope, sorted by id.
@@ -687,6 +728,7 @@ impl Domain {
                     .find(|i| i.consumed.is_some_and(|(_, acc)| acc == a.id))
                     .and_then(|i| i.note.clone()),
                 quota: a.quota_limit,
+                restoring: a.restoring.as_ref().map(|r| r.since),
             })
             .collect();
         v.sort_by_key(|a| a.id);
@@ -789,7 +831,7 @@ impl Domain {
     ) -> [u8; 32] {
         let token = token.unwrap_or_else(|| self.rng.array());
         self.invites.insert(
-            token,
+            h(&token),
             Invite {
                 expires,
                 consumed: None,
@@ -838,7 +880,56 @@ impl Domain {
         v.records.retain(|h, _| keep.contains(h));
         let records = &v.records;
         v.by_revision.retain(|_, h| records.contains_key(h));
+        v.superseded.retain(|h, _| records.contains_key(h));
         Ok(())
+    }
+
+    /// Deletes what its retention has passed (protocol.md §6.7): records
+    /// [`RECORD_RETENTION`] after they were superseded or purged, commits
+    /// [`COMMIT_RETENTION`] after they were accepted (never the head), audit
+    /// events after [`AUDIT_RETENTION`], and uploads nobody continued for
+    /// [`UPLOAD_RETENTION`]. A record that is in the current state stays,
+    /// whatever `superseded` says. Without `history` no record and no commit
+    /// goes (`Config::retain_history`).
+    pub fn retain(&mut self, now: u64, history: bool) -> Retained {
+        let over = |since: u64, keep: u64| since.saturating_add(keep) < now;
+        let mut out = Retained::default();
+        for v in self.vaults.values_mut().filter(|_| history) {
+            let n = v.records.len();
+            let superseded = &v.superseded;
+            let current: std::collections::HashSet<Hash> =
+                v.state.values().map(|(_, hash)| *hash).collect();
+            v.records.retain(|hash, _| {
+                current.contains(hash)
+                    || !superseded
+                        .get(hash)
+                        .is_some_and(|t| over(*t, RECORD_RETENTION))
+            });
+            out.records += n - v.records.len();
+            let records = &v.records;
+            v.by_revision.retain(|_, hash| records.contains_key(hash));
+            v.superseded.retain(|hash, _| records.contains_key(hash));
+            let old = v
+                .commits
+                .iter()
+                .take(v.commits.len().saturating_sub(1))
+                .take_while(|c| over(c.accepted, COMMIT_RETENTION))
+                .count();
+            v.commits.drain(..old);
+            if let Some(first) = v.commits.first() {
+                v.base = first.counter;
+            }
+            out.commits += old;
+        }
+        for evs in self.audit.values_mut() {
+            let n = evs.len();
+            evs.retain(|e| !over(e.time, AUDIT_RETENTION));
+            out.audit += n - evs.len();
+        }
+        self.blobs
+            .retain(|_, b| b.complete || !over(b.touched, UPLOAD_RETENTION));
+        self.sweep_expired(now);
+        out
     }
 
     /// Current head of a vault, for the stale-head fault switch.
@@ -887,6 +978,36 @@ impl Domain {
             });
         }
         Err(unauthorized())
+    }
+
+    /// The token hash of an `Authorization` header, if it is well formed.
+    fn token_hash(header: Option<&str>) -> Option<Hash> {
+        let token = crate::util::unb64url(header?.strip_prefix("PassReach ")?)?;
+        (token.len() == 32).then(|| h(&token))
+    }
+
+    /// `true` if `header` carries a token that would authenticate now.
+    /// Changes nothing; [`Domain::authenticate`] decides.
+    pub fn token_known(&self, header: Option<&str>, now: u64) -> bool {
+        Self::token_hash(header).is_some_and(|th| {
+            self.session_live(&th, now)
+                || self
+                    .enrolls
+                    .get(&th)
+                    .is_some_and(|e| !expired(e.expires, now))
+        })
+    }
+
+    /// `true` while the session with this token hash exists, has not expired
+    /// and belongs to an active device.
+    pub fn session_live(&self, token_hash: &Hash, now: u64) -> bool {
+        self.sessions.get(token_hash).is_some_and(|s| {
+            !expired(s.expires, now)
+                && self
+                    .accounts
+                    .get(&s.account)
+                    .is_some_and(|a| a.is_active(&s.device))
+        })
     }
 
     /// Step 4 of api.md §1.7 for a Token (`enroll_ok = false`) or a Token
@@ -1062,6 +1183,9 @@ impl Domain {
         let recovery_auth: [u8; 32] = fixed(field(req, 4)?)?;
         let ch = self.identity_challenges.remove(&nonce);
         if !ch.is_some_and(|c| c.subject == account && !expired(c.expires, ctx.now)) {
+            if self.accounts.contains_key(&account) {
+                self.record_audit(account, None, "auth.identity.fail", ctx);
+            }
             return Err(ApiError::bare("ChallengeExpired"));
         }
         let computed = self.verifier(&recovery_auth);
@@ -1085,8 +1209,12 @@ impl Domain {
             && !is_zero_sig(sig)
             && real_ok;
         if !ok {
+            if self.accounts.contains_key(&account) {
+                self.record_audit(account, None, "auth.identity.fail", ctx);
+            }
             return Err(ApiError::bare("BadCredentials"));
         }
+        self.record_audit(account, None, "auth.identity.ok", ctx);
         done(self.issue_enroll(account, ctx))
     }
 
@@ -1131,7 +1259,7 @@ impl Domain {
         Ok((c, recs))
     }
 
-    fn new_vault(account: Id, kind: &str, c: &Commit, recs: Vec<Record>) -> Vault {
+    fn new_vault(account: Id, kind: &str, c: &Commit, recs: Vec<Record>, now: u64) -> Vault {
         let mut v = Vault {
             account,
             kind: kind.to_owned(),
@@ -1140,9 +1268,10 @@ impl Domain {
             state: BTreeMap::new(),
             records: HashMap::new(),
             by_revision: HashMap::new(),
+            superseded: HashMap::new(),
             create_hash: None,
         };
-        push_commit(&mut v, c, recs);
+        push_commit(&mut v, c, recs, now);
         v
     }
 
@@ -1152,7 +1281,7 @@ impl Domain {
     /// check comes first); any other request with it is `InviteUsed`
     /// (api.md §1.9, §2.2, SCR-03).
     pub fn create_account(&mut self, req: &Value, raw: &[u8], ctx: &Ctx) -> ApiResult<Done> {
-        let invite: [u8; 32] = fixed(field(req, 1)?)?;
+        let invite: Hash = h(&fixed::<32>(field(req, 1)?)?);
         let inv = self
             .invites
             .get(&invite)
@@ -1263,11 +1392,16 @@ impl Domain {
             vaults: vec![ac.vault, pc.vault],
             quota_limit: self.settings.quota_bytes,
             pairing_creates: HashMap::new(),
+            restoring: None,
         };
-        self.vaults
-            .insert(ac.vault, Self::new_vault(account, "account", &ac, arecs));
-        self.vaults
-            .insert(pc.vault, Self::new_vault(account, "personal", &pc, precs));
+        self.vaults.insert(
+            ac.vault,
+            Self::new_vault(account, "account", &ac, arecs, ctx.now),
+        );
+        self.vaults.insert(
+            pc.vault,
+            Self::new_vault(account, "personal", &pc, precs, ctx.now),
+        );
         self.accounts.insert(account, acc);
         self.device_index.insert(first_device, account);
         if let Some(inv) = self.invites.get_mut(&invite) {
@@ -1390,6 +1524,10 @@ impl Domain {
                 "ChainConflict",
                 format!("entry does not extend the head at seq {head}"),
             ));
+        }
+        // `check_heads` is off only for a restore re-upload.
+        if check_heads {
+            acc.refuse_while_restoring()?;
         }
         if acc.chain.len() as u64 >= self.settings.limits.chain_entries {
             return Err(ApiError::new("TooLarge", "account chain is full"));
@@ -1791,7 +1929,7 @@ impl Domain {
             acc.recovery_verifier = None;
             acc.recovery_env = rec;
         }
-        let events = entries
+        let mut events: Vec<Event> = entries
             .iter()
             .map(|e| Event::Chain {
                 account,
@@ -1810,6 +1948,7 @@ impl Domain {
             None => None,
         };
         self.record_audit(account, device, "chain.append", ctx);
+        events.extend(self.settle(&account, ctx));
         Ok(Done {
             body: Value::map([(1, Value::Uint(head))]),
             events,
@@ -1920,12 +2059,7 @@ impl Domain {
         ctx: &Ctx,
     ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
-        if self
-            .accounts
-            .get(&account)
-            .and_then(|a| a.last_rekey.as_deref())
-            == Some(raw)
-        {
+        if self.accounts.get(&account).and_then(|a| a.last_rekey) == Some(h(raw)) {
             return done(empty());
         }
         let begin = Entry::parse(field(req, 1)?)?;
@@ -2002,7 +2136,7 @@ impl Domain {
         for (d, g) in got {
             acc.grants.insert(d, (epoch, g));
         }
-        acc.last_rekey = Some(raw.to_vec());
+        acc.last_rekey = Some(h(raw));
         self.commit_account(acc);
         self.record_audit(account, Some(device), "rekey", ctx);
         Ok(Done {
@@ -2069,6 +2203,10 @@ impl Domain {
         let (account, device) = self.device_caller(header, ctx)?;
         let id: Id = fixed(field(req, 1)?)?;
         self.sweep_expired(ctx.now);
+        // The new device could not be appended to the chain.
+        if let Some(acc) = self.accounts.get(&account) {
+            acc.refuse_while_restoring()?;
+        }
         // The pairing limit (10/hour) was checked in the pipeline, after
         // authentication and before the body ([`Domain::pairing_limit`]).
         match self.pairings.get(&id) {
@@ -2317,6 +2455,7 @@ impl Domain {
             .accounts
             .get(&account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
+        acc.may_upload(&device, &c)?;
         check_author(acc, &c)?;
         real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
         if self
@@ -2331,19 +2470,21 @@ impl Domain {
         }
         let size: u64 = recs.iter().map(|r| r.bytes.len() as u64).sum();
         self.check_quota(&account, size, Some(device), ctx)?;
-        let mut vault = Self::new_vault(account, &kind, &c, recs);
+        let mut vault = Self::new_vault(account, &kind, &c, recs, ctx.now);
         vault.create_hash = Some(h(raw));
         self.vaults.insert(c.vault, vault);
         if let Some(acc) = self.accounts.get_mut(&account) {
             acc.vaults.push(c.vault);
         }
+        let mut events = vec![Event::Vault {
+            account,
+            vault: c.vault,
+            counter: 0,
+        }];
+        events.extend(self.settle(&account, ctx));
         Ok(Done {
             body: empty(),
-            events: vec![Event::Vault {
-                account,
-                vault: c.vault,
-                counter: 0,
-            }],
+            events,
         })
     }
 
@@ -2522,6 +2663,7 @@ impl Domain {
             .accounts
             .get(&v.account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
+        acc.may_upload(&device, &c)?;
         check_author(acc, &c)?;
         real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
         check_revisions(v, &c)?;
@@ -2543,19 +2685,18 @@ impl Domain {
             .vaults
             .get_mut(vault)
             .ok_or_else(|| ApiError::bare("NotFound"))?;
-        push_commit(v, &c, recs);
+        push_commit(v, &c, recs, ctx.now);
         let body = Value::map([(
             1,
             Value::Array(vec![Value::Uint(c.counter), Value::bytes(&c.hash)]),
         )]);
-        Ok(Done {
-            body,
-            events: vec![Event::Vault {
-                account,
-                vault: *vault,
-                counter: c.counter,
-            }],
-        })
+        let mut events = vec![Event::Vault {
+            account,
+            vault: *vault,
+            counter: c.counter,
+        }];
+        events.extend(self.settle(&account, ctx));
+        Ok(Done { body, events })
     }
 
     /// `GET /v1/vaults/{id}/records/{item}/{revision}`.
@@ -2623,6 +2764,7 @@ impl Domain {
                 size,
                 chunks: BTreeMap::new(),
                 complete: false,
+                touched: ctx.now,
             },
         );
         done(Value::map([(1, Value::Uint(0))]))
@@ -2677,6 +2819,7 @@ impl Domain {
             return Err(ApiError::bad(format!("chunk {n} must be {expected} bytes")));
         }
         b.chunks.insert(n, data.to_vec());
+        b.touched = ctx.now;
         done(empty())
     }
 
@@ -2738,9 +2881,17 @@ impl Domain {
 
     // --------------------------------------------------------- events, audit --
 
-    /// Authenticates an event-stream subscriber.
-    pub fn events_auth(&mut self, header: Option<&str>, ctx: &Ctx) -> ApiResult<(Id, Id)> {
-        self.device_caller(header, ctx)
+    /// Authenticates an event-stream subscriber: account, device, token hash
+    /// and the last valid second of the session.
+    pub fn events_auth(
+        &mut self,
+        header: Option<&str>,
+        ctx: &Ctx,
+    ) -> ApiResult<(Id, Id, Hash, u64)> {
+        let (account, device) = self.device_caller(header, ctx)?;
+        let th = Self::token_hash(header).ok_or_else(|| ApiError::bare("Internal"))?;
+        let expires = self.sessions.get(&th).map_or(0, |s| s.expires);
+        Ok((account, device, th, expires))
     }
 
     /// `GET /v1/audit`.
@@ -2832,7 +2983,13 @@ fn apply_ops(state: &mut BTreeMap<Id, (u64, Hash)>, c: &Commit) {
     }
 }
 
-fn push_commit(v: &mut Vault, c: &Commit, recs: Vec<Record>) {
+fn push_commit(v: &mut Vault, c: &Commit, recs: Vec<Record>, now: u64) {
+    let replaced = c.ops.iter().map(|o| &o.0).chain(&c.purged);
+    for item in replaced {
+        if let Some((_, hash)) = v.state.get(item) {
+            v.superseded.insert(*hash, now);
+        }
+    }
     apply_ops(&mut v.state, c);
     for r in recs {
         v.by_revision.insert((r.item, r.revision), r.hash);
@@ -2850,6 +3007,7 @@ fn push_commit(v: &mut Vault, c: &Commit, recs: Vec<Record>) {
         ops: c.ops.clone(),
         purged: c.purged.clone(),
         epoch: c.epoch,
+        accepted: now,
     });
 }
 
@@ -3016,6 +3174,88 @@ mod tests {
 #[cfg(test)]
 mod sweep_tests {
     use super::*;
+
+    /// protocol.md §6.7: superseded records go after 90 days, commits after
+    /// 400, the current record and the head commit never.
+    #[test]
+    fn retention_keeps_what_the_protocol_promises() {
+        const DAY: u64 = 86_400;
+        let settings = Settings {
+            limits: Limits::default(),
+            quota_bytes: 1 << 20,
+            pairing_per_hour: 10,
+        };
+        let mut d = Domain::new(settings, Rng::from_seed(b"retain"));
+        let mut v = Vault {
+            account: [1; 16],
+            kind: "personal".to_owned(),
+            commits: Vec::new(),
+            base: 0,
+            state: BTreeMap::new(),
+            records: HashMap::new(),
+            by_revision: HashMap::new(),
+            superseded: HashMap::new(),
+            create_hash: None,
+        };
+        // Commit n brings revision n of one item.
+        for (n, accepted) in [(1u8, 0), (2, 100 * DAY), (3, 110 * DAY)] {
+            let revision = u64::from(n);
+            let commit = Commit {
+                signed: Value::Uint(0),
+                size: 1,
+                hash: [n; 32],
+                vault: [1; 16],
+                counter: revision,
+                parent: [0; 32],
+                epoch: 0,
+                author_account: [1; 16],
+                author_device: [1; 16],
+                author_chain_seq: 0,
+                ops: vec![([9; 16], revision, [n; 32])],
+                purged: Vec::new(),
+                state_root: [0; 32],
+                sig: Vec::new(),
+            };
+            let record = Record {
+                value: Value::Uint(0),
+                bytes: vec![0],
+                hash: [n; 32],
+                vault: [1; 16],
+                item: [9; 16],
+                revision,
+            };
+            push_commit(&mut v, &commit, vec![record], accepted);
+        }
+        let marked = HashMap::from([([1; 32], 100 * DAY), ([2; 32], 110 * DAY)]);
+        assert_eq!(v.superseded, marked, "all but the current record");
+        // Even a wrong mark does not cost the current record.
+        v.superseded.insert([3; 32], 0);
+        d.vaults.insert([1; 16], v);
+        let left = |d: &Domain| {
+            let v = &d.vaults[&[1; 16]];
+            assert_eq!(v.by_revision.len(), v.records.len());
+            assert_eq!(v.base, v.commits[0].counter);
+            (v.records.len(), v.commits.len())
+        };
+        assert_eq!(d.retain(5_000 * DAY, false), Retained::default());
+        assert_eq!(left(&d), (3, 3), "history is kept unless asked for");
+        d.retain(190 * DAY, true);
+        assert_eq!(left(&d), (3, 3), "ninety days are a floor");
+        assert_eq!(d.retain(190 * DAY + 1, true).records, 1);
+        assert_eq!(left(&d), (2, 3));
+        d.retain(400 * DAY, true);
+        assert_eq!(left(&d), (1, 3));
+        assert_eq!(d.retain(400 * DAY + 1, true).commits, 1);
+        assert_eq!(left(&d), (1, 2));
+        d.retain(5_000 * DAY, true);
+        assert_eq!(left(&d), (1, 1));
+        assert!(d.vaults[&[1; 16]].records.contains_key(&[3; 32]));
+        // The wrong mark is not stored: the loader drops it.
+        if let Some(v) = d.vaults.get_mut(&[1; 16]) {
+            v.superseded.clear();
+        }
+        assert!(d.snapshot_round_trips());
+    }
 
     /// Expired sessions, enroll tokens and challenges are dropped at the next
     /// login start; a pairing mailbox stays a day longer (to answer

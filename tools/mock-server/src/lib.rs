@@ -26,4 +26,6 @@ pub mod server;
 pub mod sign;
 pub mod util;
 
-pub use server::{Config, Faults, ForcedError, MockServer, PersistHook, ResponseSigner};
+#[cfg(feature = "in-process")]
+pub use server::InProcess;
+pub use server::{Config, Faults, ForcedError, MockServer, ResponseSigner, StateStore};

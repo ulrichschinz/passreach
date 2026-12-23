@@ -1686,3 +1686,60 @@ async fn connection_check_steps() {
     assert_eq!(outcome(&r, DiagStep::Auth), DiagOutcome::Ok, "{r:?}");
     assert_eq!(outcome(&r, DiagStep::Vault), DiagOutcome::Ok, "{r:?}");
 }
+
+/// Signs in on a new device `days` after the last change, with the cleaning
+/// that `passreachd` runs every day. Pages of two commits, so that the first
+/// one needs a record that was superseded on a later page.
+async fn new_device_after(days: i64) {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    cfg.limits.page = 2;
+    cfg.retention_every = Some(std::time::Duration::from_millis(20));
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let http = Arc::new(HyperHttp::new());
+    let a = RealClient::new(http.clone());
+    let kit = a
+        .onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+    let mut first = None;
+    for name in ["Mail", "Bank", "Shop"] {
+        let item = a.vault().create(login(name, "alice", "pw")).await.unwrap();
+        a.sync().now().await.expect("sync");
+        first.get_or_insert(item);
+    }
+    let mail = first.unwrap();
+    let draft = login("Mail", "alice2", "pw2");
+    a.vault()
+        .update(mail.summary.id.clone(), mail.revision, draft)
+        .await
+        .unwrap();
+    a.sync().now().await.expect("sync");
+    mock.advance_clock(days * 86_400);
+    // Many rounds of the cleaning.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+    let b = RealClient::new(http);
+    b.onboarding()
+        .login_with_emergency_kit(kit.link.clone(), SecretString::from(PW), device("new"))
+        .await
+        .expect("a new device signs in");
+    let items = b.vault().list(ListFilter::default()).await.unwrap();
+    assert_eq!(items.len(), 3, "after {days} days");
+    let edited = |i: &&pr_client::ItemSummary| i.subtitle.as_deref() == Some("alice2");
+    assert_eq!(items.iter().filter(edited).count(), 1);
+    mock.stop().await;
+}
+
+/// Whoever lost every other device still gets at the vault, however old it
+/// is. If this fails with `SnapshotRequired`, the server deleted history that
+/// the client cannot do without (`Config::retain_history`, ADR 0737).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_device_signs_in_after_the_retention() {
+    new_device_after(91).await;
+    new_device_after(401).await;
+}

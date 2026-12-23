@@ -28,12 +28,12 @@ asks for a fuzzer per structure (134 structures).
   family (8–64 KiB; 4 KiB for `structured`). The 500-op and size limits
   above that are covered by unit tests and spec vectors.
 - Seeds are generated from the spec vectors (`make-seeds.py`, not
-  committed). The corpora are minimised with `cargo fuzz cmin` after a long
-  run and committed under `fuzz/corpus/`; binary files get their licence
-  from `REUSE.toml`. After `cmin`, `make-seeds.py --corpus` adds the valid
-  spec vectors back (`spec-<hash>`), so every target's committed corpus
-  holds a valid instance of each structure of its family;
-  `tests/fuzz_corpus.rs` fails otherwise.
+  committed). The corpora are minimised after a long run with
+  `tools/fuzz/fuzz.py minimise` and committed as one archive per target,
+  `fuzz/corpus/<target>.tar.xz` (ADR 0760); their licence is in
+  `REUSE.toml`. The spec vectors are not in the archives: every run gets
+  them as seeds. Corpus and seeds together hold a valid instance of each
+  structure of the target's family; `tests/fuzz_corpus.rs` fails otherwise.
 - Every run uses `fuzz/cbor.dict` (CBOR heads in every width, indefinite
   lengths, floats, simple values, tags, the spec's struct types) and
   `-use_value_profile=1`. `fuzz/plant-check.sh` weakens the shortest-form

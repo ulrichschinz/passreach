@@ -340,6 +340,15 @@ async fn identity_login_is_gated_by_the_recovery_verifier() {
         .await
         .ok("AuthEmergencyKitResponse");
     assert_eq!(v.get(2).and_then(Value::as_uint), Some(300));
+    // The owner sees this sign-in and the refused ones before it.
+    let audit = client.get("/v1/audit").await.ok("AuditResponse");
+    let kinds = |kind: &str| {
+        let events = audit.get(1).and_then(Value::as_array).unwrap();
+        let of_kind = |e: &&Value| e.get(3).and_then(Value::as_text) == Some(kind);
+        events.iter().filter(of_kind).count()
+    };
+    assert_eq!(kinds("auth.identity.ok"), 1);
+    assert!(kinds("auth.identity.fail") > 0);
     // Nonce reuse.
     let n = challenge(c.clone(), acc.id).await;
     c.post_v(

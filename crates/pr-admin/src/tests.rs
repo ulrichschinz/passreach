@@ -46,6 +46,7 @@ fn every_command_has_help() {
         "accounts quota",
         "accounts delete",
         "accounts export",
+        "accounts reopen",
         "server info",
         "backup",
         "doctor",
@@ -70,13 +71,16 @@ fn utc_dates() {
 #[test]
 fn invite_create_list_revoke() {
     let d = server_dir("invites");
-    let out = cmd(&d, &["invite", "create", "--expires-days", "7"]).unwrap();
+    let out = cmd(&d, &["invite", "create", "--expires-days", "30"]).unwrap();
     let id = field(&out, "id").to_owned();
     let token = field(&out, "invite").to_owned();
     assert_eq!(token.len(), 64);
     assert!(field(&out, "link").starts_with("passreach:invite?u=http%3A%2F%2F127.0.0.1%3A8787&f="));
     let second = cmd(&d, &["invite", "create"]).unwrap();
-    assert_eq!(field(&second, "expires"), "never");
+    // Without --expires-days: a week, never for good.
+    let now = unix_now();
+    let week = utc(now + 7 * 86_400);
+    assert_eq!(field(&second, "expires")[..10], week[..10]);
 
     let list = cmd(&d, &["invite", "list"]).unwrap();
     assert_eq!(list.lines().count(), 3);
@@ -349,5 +353,117 @@ fn doctor_opens_a_wrapped_seed_only_with_its_key() {
     for p in [&good, &other] {
         let _ = std::fs::remove_file(p);
     }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A killed backup leaves the start of one under a temporary name. It is no
+/// backup, and once nobody writes it any more it is reported.
+#[test]
+fn doctor_does_not_take_an_unfinished_backup_for_one() {
+    use doctor::Level;
+    let d = server_dir("doctor-partial");
+    let bak = dir("doctor-partial-bak");
+    std::fs::create_dir_all(&bak).unwrap();
+    let key = d.join("backup.key");
+    backup::keygen(&key).unwrap();
+    let done = bak.join("passreachd-1.prbak");
+    let (key_s, done_s) = (key.display().to_string(), done.display().to_string());
+    cmd(&d, &["backup", "--key", &key_s, "--out", &done_s]).unwrap();
+    let start = std::fs::read(&done).unwrap()[..3000].to_vec();
+    std::fs::remove_file(&done).unwrap();
+    let partial = bak.join("passreachd-2.prbak.tmp-77");
+    std::fs::write(&partial, start).unwrap();
+    let checks = doctor::run(&doctor_opts(&d, Some(bak.clone())));
+    assert_eq!(level(&checks, "backups"), Level::Fail);
+    assert!(
+        checks.iter().all(|c| c.name != "leftovers"),
+        "it may be running"
+    );
+    std::fs::File::options()
+        .write(true)
+        .open(&partial)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
+        .unwrap();
+    let checks = doctor::run(&doctor_opts(&d, Some(bak.clone())));
+    assert_eq!(level(&checks, "backups"), Level::Fail);
+    assert_eq!(level(&checks, "leftovers"), Level::Warn);
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_dir_all(&bak);
+}
+
+/// After `accounts delete` no file of the data directory names the account,
+/// not even in pages that were freed before.
+#[test]
+fn a_deleted_account_is_nowhere_in_the_files() {
+    let d = dir("delete");
+    std::fs::create_dir_all(&d).unwrap();
+    // A server with one account, see `hardening.rs` of pr-server.
+    let key_file = d.with_extension("key");
+    std::fs::write(
+        &key_file,
+        "dead6b53d7f4a8140abbe53870bdd6ae93c67b189d3837d034e99906a92de4e9",
+    )
+    .unwrap();
+    let key = backup::read_key(&key_file).unwrap();
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../pr-server/tests/fixtures/backup-v1.prdbak");
+    backup::restore(&fixture, &key, &d, None).unwrap();
+    let snap = {
+        let db = store::Store::open(&d).unwrap();
+        db.load_snapshot().unwrap().unwrap()
+    };
+    std::fs::remove_file(d.join(store::copy_name())).unwrap();
+    let id = domain(Some(&snap)).unwrap().account_infos()[0].id;
+    // Earlier copies of the state in free pages, as a server before
+    // ADR 0737 left them.
+    {
+        let c = rusqlite::Connection::open(d.join(backup::DB_NAME)).unwrap();
+        c.execute_batch("PRAGMA secure_delete = OFF; CREATE TABLE old (x BLOB);")
+            .unwrap();
+        for _ in 0..3 {
+            c.execute("INSERT INTO old VALUES (?1)", [&snap]).unwrap();
+        }
+        c.execute_batch("DROP TABLE old;").unwrap();
+    }
+    let hits = || -> usize {
+        std::fs::read_dir(&d)
+            .unwrap()
+            .map(|f| std::fs::read(f.unwrap().path()).unwrap())
+            .map(|b| b.windows(id.len()).filter(|w| *w == id).count())
+            .sum()
+    };
+    let live = snap.windows(id.len()).filter(|w| *w == id).count();
+    assert!(hits() > live, "free pages hold it too");
+    let out = cmd(&d, &["accounts", "delete", &hex(&id), "--yes"]).unwrap();
+    assert!(!out.contains("warning"), "{out}");
+    assert_eq!(hits(), 0);
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_file(&key_file);
+}
+
+/// An account of a restored server can be let go without its devices.
+#[test]
+fn a_restored_account_is_reopened() {
+    let d = dir("reopen");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pr-server/tests/fixtures");
+    let key_file = dir("reopen-key");
+    let hex_key = "dead6b53d7f4a8140abbe53870bdd6ae93c67b189d3837d034e99906a92de4e9";
+    std::fs::write(&key_file, hex_key).unwrap();
+    let key = backup::read_key(&key_file).unwrap();
+    std::fs::remove_file(&key_file).unwrap();
+    backup::restore(&fixtures.join("backup-v1.prdbak"), &key, &d, None).unwrap();
+    // The state was made by an older release; the first change migrates it.
+    let state = |d: &Path| cmd(d, &["accounts", "list"]).unwrap();
+    assert!(state(&d).contains("restoring 20"), "{}", state(&d));
+    let shown = cmd(&d, &["accounts", "reopen", "all"]).unwrap();
+    assert!(shown.contains("Nothing changed"), "{shown}");
+    assert!(state(&d).contains("restoring 20"));
+    let id = field(&shown, "restoring").to_owned();
+    let done = cmd(&d, &["accounts", "reopen", &id, "--yes"]).unwrap();
+    assert_eq!(field(&done, "reopened"), id);
+    assert!(!state(&d).contains("restoring 20"), "{}", state(&d));
+    let again = cmd(&d, &["accounts", "reopen", &id, "--yes"]).unwrap();
+    assert!(again.contains("No such account"), "{again}");
     let _ = std::fs::remove_dir_all(&d);
 }

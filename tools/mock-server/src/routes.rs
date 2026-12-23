@@ -113,6 +113,7 @@ pub const ENDPOINTS: &[Endpoint] = &[
     ep("POST", "/v1/account/chain", TokenOrEnroll, &[], Cbor),
     ep("POST", "/v1/account/restore", Pair, &[], Cbor),
     ep("PUT", "/v1/account/verifiers", Token, &[], Cbor),
+    ep("POST", "/v1/account/reconcile", Token, &[], Cbor),
     ep("PUT", "/v1/account/envelope", Token, &[], Cbor),
     ep("PUT", "/v1/account/rekey", Token, &[], Cbor),
     ep("PUT", "/v1/account/recovery", Token, &[], Cbor),

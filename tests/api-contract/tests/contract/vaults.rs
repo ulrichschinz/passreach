@@ -1003,3 +1003,80 @@ async fn pages_and_their_heads_come_from_one_read() {
     writer.await.unwrap();
     assert!(reads >= 3);
 }
+
+/// The retention of protocol.md §6.7, from the commits that supersede and
+/// purge to what is left: exactly the superseded and purged records go after
+/// 90 days and the old commits after 400, and the snapshot returns every
+/// current record all the time.
+#[tokio::test]
+async fn retention_deletes_exactly_the_superseded_records() {
+    const DAY: u64 = 86_400;
+    // In this process: no shared mock runs the retention.
+    let mock = pr_mock_server::MockServer::start(Config {
+        retention_every: Some(std::time::Duration::from_millis(20)),
+        retain_history: true,
+        ..Config::default()
+    })
+    .await
+    .unwrap();
+    let env = Env::with_mock(mock).await;
+    let (mut acc, client) = Account::create(&env).await;
+    let vid = acc.personal.id;
+    let path = commits_path(&vid);
+    let mut ids = Ids::new();
+    let [edited, purged, kept] = [ids.id(), ids.id(), ids.id()];
+    let push = async |acc: &mut Account, recs: Vec<Value>, purge: &[[u8; 16]]| {
+        let c = acc.personal.next(&recs, purge);
+        client
+            .post_v(&path, &VaultModel::push_body(&c, &recs))
+            .await
+            .ok("CommitPushResponse");
+        acc.personal.apply(c, recs);
+    };
+    let first = [edited, purged, kept].map(|i| record(&vid, &i, 1, None, 0, 1));
+    let current = [
+        record(&vid, &edited, 2, Some(1), 0, 2),
+        first[2].clone(),
+        record(&vid, &ids.id(), 1, None, 0, 3),
+    ];
+    push(&mut acc, first.to_vec(), &[]).await;
+    push(&mut acc, vec![current[0].clone()], &[]).await;
+    push(&mut acc, vec![current[2].clone()], &[purged]).await;
+
+    // After so many days: which of (edited 1, purged 1) are still held, and
+    // whether commit 1 is.
+    let mut passed = 0;
+    for (days, held, commits) in [(89, true, true), (91, false, true), (401, false, false)] {
+        env.advance_clock((days - passed) * DAY).await;
+        passed = days;
+        let token = crate::fixtures::login(&env, &acc.device).await;
+        let client = env.client().with_token(&token);
+        let get = async |item: &[u8; 16], rev: u64| {
+            let p = format!("/v1/vaults/{}/records/{}/{rev}", hexs(&vid), hexs(item));
+            client.get(&p).await.status == 200
+        };
+        let from_start = async || client.get(&format!("{path}?after=0")).await.status == 200;
+        // The retention runs beside the requests: wait for what must go,
+        // or give it time for what must not.
+        for _ in 0..if held { 10 } else { 250 } {
+            let gone = !get(&edited, 1).await && !get(&purged, 1).await;
+            if !held && gone && (commits || !from_start().await) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(get(&edited, 1).await, held, "day {days}");
+        assert_eq!(get(&purged, 1).await, held, "day {days}");
+        for (item, rev) in [(&edited, 2), (&kept, 1)] {
+            assert!(get(item, rev).await, "current record, day {days}");
+        }
+        assert_eq!(from_start().await, commits, "day {days}");
+        let snap = client
+            .get(&format!("/v1/vaults/{}/snapshot", hexs(&vid)))
+            .await
+            .ok("SnapshotResponse");
+        let got = snap.get(2).and_then(Value::as_array).unwrap();
+        assert_eq!(got.len(), current.len(), "day {days}");
+        assert!(current.iter().all(|r| got.contains(r)), "day {days}");
+    }
+}

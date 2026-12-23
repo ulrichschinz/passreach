@@ -101,7 +101,8 @@ pub fn run(o: &Options) -> Vec<Check> {
         out.extend(database(&db));
         out.push(seed(&db, o.seed_key.as_deref()));
     }
-    out.push(backups(o.backups.as_deref()));
+    out.extend(leftovers(&o.data));
+    out.extend(backups(o.backups.as_deref()));
     out.push(disk(&o.data));
     out.push(listening(&o.upstream));
     if o.tailscale {
@@ -162,7 +163,7 @@ fn permissions(data: &Path) -> Check {
 
 fn database(db: &Path) -> Vec<Check> {
     let restore = "stop passreachd and restore the newest backup: \
-                   passreachd restore --from FILE --key KEYFILE --data DIR";
+                   passreachd restore --from FILE --key KEYFILE --data NEWDIR --seed-key FILE";
     let conn = match rusqlite::Connection::open_with_flags(
         db,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -226,6 +227,16 @@ fn database(db: &Path) -> Vec<Check> {
     out.push(match snap {
         Ok(None) => ok("state", "empty (no account yet)"),
         Ok(Some(s)) => match crate::domain(Some(&s)) {
+            // The server stores its start state; the installer looks for
+            // this text as well.
+            Ok(d)
+                if d.account_infos().is_empty()
+                    && d.invite_infos()
+                        .iter()
+                        .all(|i| i.expires.is_some_and(|e| crate::unix_now() > e)) =>
+            {
+                ok("state", "empty (no account yet)")
+            }
             Ok(d) => ok(
                 "state",
                 format!(
@@ -238,6 +249,60 @@ fn database(db: &Path) -> Vec<Check> {
         },
         Err(e) => bad("state", Level::Fail, format!("{e}"), restore),
     });
+    out
+}
+
+/// Not written to for an hour: a backup that is running right now is no
+/// leftover.
+fn abandoned(f: &std::fs::DirEntry) -> bool {
+    f.metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age > Duration::from_secs(3600))
+}
+
+/// Files with readable server data beside the database; nothing if there
+/// are none.
+fn leftovers(data: &Path) -> Vec<Check> {
+    let mut out = Vec::new();
+    let copies = store::copies(data);
+    if !copies.is_empty() {
+        let days = store::COPY_KEEP.as_secs() / 86_400;
+        out.push(ok(
+            "old copy",
+            format!(
+                "{} from before the last migration; passreachd deletes it after {days} days",
+                copies
+                    .iter()
+                    .map(|(p, _)| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
+    }
+    let scratch: Vec<String> = std::fs::read_dir(data)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|f| {
+            let name = f.file_name();
+            let name = name.to_string_lossy();
+            abandoned(f) && backup::SCRATCH.iter().any(|p| name.starts_with(p))
+        })
+        .map(|f| f.path().display().to_string())
+        .collect();
+    if !scratch.is_empty() {
+        out.push(bad(
+            "leftovers",
+            Level::Warn,
+            format!(
+                "{}: from an interrupted backup or export",
+                scratch.join(", ")
+            ),
+            "restart passreachd or make a backup; both delete them",
+        ));
+    }
     out
 }
 
@@ -324,33 +389,40 @@ fn seed(db: &Path, key: Option<&Path>) -> Check {
     }
 }
 
-fn backups(dir: Option<&Path>) -> Check {
+fn backups(dir: Option<&Path>) -> Vec<Check> {
     let name = "backups";
     let default = Path::new("/var/backups/passreach");
     let dir = match dir {
         Some(d) => d.to_path_buf(),
         None if default.is_dir() => default.to_path_buf(),
         None => {
-            return bad(
+            return vec![bad(
                 name,
                 Level::Warn,
                 "no backup directory found",
                 "pass --backups DIR, or install the daily backup timer (deploy/install.sh)",
-            );
+            )];
         }
     };
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        return bad(
+        return vec![bad(
             name,
             Level::Fail,
             format!("{}: not readable", dir.display()),
             "run doctor as a user that can read the backups (root or passreach)",
-        );
+        )];
     };
     let mut newest: Option<(SystemTime, PathBuf)> = None;
+    let mut partial = Vec::new();
     for e in entries.flatten() {
         let p = e.path();
-        if !is_backup(&p) {
+        if !backup::is_backup(&p) {
+            continue;
+        }
+        if backup::is_partial(&p) {
+            if abandoned(&e) {
+                partial.push(p.display().to_string());
+            }
             continue;
         }
         if let Ok(t) = e.metadata().and_then(|m| m.modified())
@@ -359,6 +431,22 @@ fn backups(dir: Option<&Path>) -> Check {
             newest = Some((t, p));
         }
     }
+    let mut out = vec![newest_backup(&dir, newest)];
+    if !partial.is_empty() {
+        out.push(bad(
+            "leftovers",
+            Level::Warn,
+            format!("{}: from an interrupted backup", partial.join(", ")),
+            "the next complete backup into this directory deletes them; if they come back: \
+             journalctl -u passreachd-backup",
+        ));
+    }
+    out
+}
+
+/// Whether the newest complete backup in `dir` is recent enough.
+fn newest_backup(dir: &Path, newest: Option<(SystemTime, PathBuf)>) -> Check {
+    let name = "backups";
     let Some((t, p)) = newest else {
         return bad(
             name,
@@ -383,16 +471,6 @@ fn backups(dir: Option<&Path>) -> Check {
     } else {
         ok(name, format!("{detail}; copy it off this machine too"))
     }
-}
-
-/// A file that starts with the backup magic.
-fn is_backup(p: &Path) -> bool {
-    use std::io::Read;
-    let mut head = [0u8; 8];
-    std::fs::File::open(p)
-        .and_then(|mut f| f.read_exact(&mut head))
-        .is_ok()
-        && &head == backup::MAGIC
 }
 
 /// Free bytes on the file system of `dir` (via POSIX `df -Pk`).

@@ -59,6 +59,7 @@ pub const AAD_STRUCT_TYPES: &[&str] = &[
     "prf-slot",
     "attachment-chunk",
     "export",
+    "server-backup",
 ];
 
 /// Whether `aad` starts like an AAD structure of this suite: a CBOR array

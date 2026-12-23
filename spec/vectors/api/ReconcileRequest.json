@@ -1,0 +1,71 @@
+{
+ "structure": "ReconcileRequest",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "the chain head and vault heads a device has verified",
+   "cbor": "a20182025820158609eba2781169527c24678edfc69f65e4fee9fc86d4691e3c18883603ff0b02a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e"
+  },
+  {
+   "id": "no-vaults",
+   "valid": true,
+   "description": "a device that holds no vault yet",
+   "cbor": "a20182025820158609eba2781169527c24678edfc69f65e4fee9fc86d4691e3c18883603ff0b02a0"
+  },
+  {
+   "id": "no-vault-heads",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "vault heads are missing (must be present, possibly empty)",
+   "cbor": "a10182025820158609eba2781169527c24678edfc69f65e4fee9fc86d4691e3c18883603ff0b"
+  },
+  {
+   "id": "short-vault-id",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a vault id has 15 bytes",
+   "cbor": "a20182025820158609eba2781169527c24678edfc69f65e4fee9fc86d4691e3c18883603ff0b02a14f6d8b4dc56cfb441f8323d89e551174820358200000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "id": "head-is-counter",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a vault head without its hash",
+   "cbor": "a20182025820158609eba2781169527c24678edfc69f65e4fee9fc86d4691e3c18883603ff0b02a1506d8b4dc56cfb441f8323d89e5511748801"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a30182025820158609eba2781169527c24678edfc69f65e4fee9fc86d4691e3c18883603ff0b02a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e18fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a102a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b8020182025820158609eba2781169527c24678edfc69f65e4fee9fc86d4691e3c18883603ff0b02a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf0182025820158609eba2781169527c24678edfc69f65e4fee9fc86d4691e3c18883603ff0b02a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960eff"
+  }
+ ]
+}

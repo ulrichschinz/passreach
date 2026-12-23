@@ -195,3 +195,88 @@ async fn at_most_five_event_streams_per_device() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
+
+/// Reads the stream to its end; `None` if it is still open after `limit`.
+async fn until_end(mut body: hyper::body::Incoming, limit: Duration) -> Option<String> {
+    let mut got = String::new();
+    tokio::time::timeout(limit, async {
+        while let Some(Ok(frame)) = body.frame().await {
+            if let Ok(d) = frame.into_data() {
+                got.push_str(&String::from_utf8_lossy(&d));
+            }
+        }
+    })
+    .await
+    .ok()?;
+    Some(got)
+}
+
+/// An event stream ends when its device is revoked, and delivers nothing of
+/// what happens from then on; the stream of the revoking device goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_event_stream_ends_when_its_device_is_revoked() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let d2 = acc.add_device(&client).await;
+    let t2 = crate::fixtures::login(&env, &d2).await;
+    let gone = env.client().with_token(&t2).events().await;
+    assert_eq!(gone.status(), 200);
+    let mut stays = client.events().await.into_body();
+    let revoke = acc.entry(
+        "device_revoke",
+        Value::map([(1, b(&d2)), (2, acc.vault_heads())]),
+        Some(&acc.device.clone()),
+    );
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, revoke.clone())]))
+        .await
+        .ok("ChainAppendResponse");
+    acc.chain.push(revoke);
+    acc.personal.push_new_items(&client, 1, 1).await;
+    let got = until_end(gone.into_body(), Duration::from_secs(5))
+        .await
+        .expect("the stream of the revoked device ends");
+    assert!(!got.contains("event: "), "{got}");
+    let mut buf = String::new();
+    wait_for(&mut stays, &mut buf, Duration::from_secs(5), |e, _| {
+        e == "vault"
+    })
+    .await
+    .expect("the other stream goes on");
+}
+
+/// An event stream ends with its session: by itself once the session has
+/// expired, and at the latest instead of the next event.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_event_stream_ends_when_its_session_expires() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    // Nothing happens in the account: the stream ends by itself. A session
+    // lasts 900 s; the stream opens when about 5 s of it are left.
+    env.advance_clock(895).await;
+    let r = client.events().await;
+    assert_eq!(r.status(), 200);
+    let got = until_end(r.into_body(), Duration::from_secs(15))
+        .await
+        .expect("the stream ends with its session");
+    assert!(!got.contains("event: vault"), "{got}");
+    client.get("/v1/account").await.err("Unauthorized");
+
+    // The clock jumps past the end of the session, and a commit follows from
+    // a session that began later. No sign-in in between: that would drop
+    // the expired session.
+    let token = crate::fixtures::login(&env, &acc.device).await;
+    let r = env.client().with_token(&token).events().await;
+    assert_eq!(r.status(), 200);
+    env.advance_clock(600).await;
+    let token = crate::fixtures::login(&env, &acc.device).await;
+    let client = env.client().with_token(&token);
+    env.advance_clock(301).await;
+    acc.personal.push_new_items(&client, 1, 1).await;
+    let got = until_end(r.into_body(), Duration::from_secs(5))
+        .await
+        .expect("the stream ends instead of the event");
+    assert!(!got.contains("event: "), "{got}");
+}

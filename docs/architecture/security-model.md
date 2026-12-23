@@ -134,7 +134,7 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
 | `pr-crypto` computes the specified primitives correctly | Known-answer vectors (Wycheproof, NIST ACVP, IETF RFC/draft vectors, own vectors) with byte-identical reports natively, in Node, Chromium and Firefox (`just crypto-vectors`) | vectors cover what they cover |
 | `pr-crypto` agrees with independent implementations | 10 000-case differential tests against oracle crates (`ml-kem`, `libcrux-ml-dsa`, `rust-argon2`, and others) (`just crypto-diff`) | an oracle can share a bug |
 | Tampering is rejected | negative tests: every changed byte gives `Error::Decrypt` or `BadSignature` | — |
-| Parsers do not crash on hostile input | cargo-fuzz targets for `pr-crypto` (7) and `pr-format` (8); `pr-format` met the one-hour criterion with 471 M runs and no finding | fuzzing finds bugs, it does not prove absence; `pr-account`/`pr-vault` fuzz targets exist but are not run by CI |
+| Parsers do not crash on hostile input | 33 cargo-fuzz targets in ten crates (`tools/fuzz/targets.toml`), among them the importers and the server's endpoints; all run in CI; `pr-format` met the one-hour criterion with 471 M runs and no finding | fuzzing finds bugs, it does not prove absence; the targets outside `pr-format` have only had short runs |
 | The wire format matches the spec | 136 structures with 221 valid and 1065 invalid vectors, checked by the Python validator and by `pr-format` on four targets; `pr-format` agrees with the reference strict decoder | the spec itself is a draft |
 | No secret-dependent timing above the detection floor | dudect-style timing tests with Arm DIT off and a DIT-on control (ADR 0545, 0547) | a harness bias was found after merge; the fix is a follow-up package; tests cannot prove absence |
 | ML-KEM uses only the portable backend | `just simd-gate` inspects the binary | — |
@@ -151,10 +151,13 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
   extension and basic fill.
 - **`just ci` has not been run on `main` after the sprint merges.** Fuzzing
   and coverage of the sprint code were deferred.
-- **No attack-server tests:** the malicious server (`tools/evil-server`, T-01)
-  is a skeleton. Detection of a malicious server is covered only by unit and
-  vector tests of the verification code.
-- **No soak test** (T-02, 24 hours with three clients).
+- **Attack-server tests (T-01) cover the native client only.** `just
+  attack-test` runs a malicious server against the real client; the browser
+  transport is not covered. The client loads no snapshots yet, so an
+  incomplete snapshot is only checked with `pr_vault::verify_snapshot`. The bugs it found are the ignored tests in
+  `tools/evil-server/tests/attacks/known_failures.rs`.
+- **The 24-hour soak run has not been done.** `just soak` (T-02, three real
+  clients with kills and network trouble) has run for minutes at a time only.
 - **No phase critique** at checkpoint G0 or later; the spec is not frozen.
 - **No memory-residue test** of the real client after `lock()` (C-07
   acceptance criterion).

@@ -235,7 +235,8 @@ Rules:
   protects (ADR 0103). The AAD structures of suite 0 are: `RecordKeyAad`,
   `RecordBodyAad`, `PwEnvelopeHeader`, `KeyEnvelopeHeader`, `RecoveryEnvelopeHeader`,
   `PairingTranscript`, `LocalSealedHeader`, `PinSlotHeader`, `PrfSlotHeader`,
-  `AttachmentChunkAad`.
+  `AttachmentChunkAad`, `ExportHeader`, and, only inside the server's own files,
+  `ServerSeedHeader` and `ServerBackupChunkHeader` (SCR-13).
 - **Who checks the AAD prefix (SCR-07 item 5, ADR 0543).** `aead_seal` MUST refuse an AAD
   that does not begin with `[suite, struct_type]` of a registered AAD structure (the list
   above). `aead_open` does not check the prefix: an AAD other than the one sealed fails the
@@ -848,9 +849,26 @@ Clients keep their verified commits (without old records) and chain entries for 
   contains a chain entry or a commit signed by a device that the local verified chain has
   revoked or excluded (`device_revoke`, `rotation_begin`), and names that device in the UI
   (ADR 0122): re-anchoring must never re-admit a removed device.
-- **Recommendation for S-xx / A-02:** `passreach-admin restore` keeps every restored
-  account read-only (no new chain entries or commits except restore re-uploads) until a
-  client of the account has reconciled (re-uploaded or confirmed its head).
+- **Restore phase (SCR-18, ADR 0765).** After `passreachd restore` every account of the
+  server is in the restore phase: it takes only what brings back lost data. Otherwise a
+  device that never saw the lost commits could write first, and the devices that hold them
+  would find a fork.
+  - **What the client does.** After every device login, before it writes anything, the
+    client sends `POST /v1/account/reconcile` (`api.md` §2.6) with the chain head and the
+    vault heads it has verified itself. The answer `restoring: false` means there is no
+    phase (also `NotFound`, from a server without this endpoint). With `restoring: true` it
+    pulls, re-uploads as above whatever the server lacks, and sends the request again. It
+    keeps its outbox and treats `503 Restoring` as “wait and try again later”, never as
+    `ServerUntrusted`. An `event: chain` announces the end.
+  - **What the server takes.** `POST /v1/account/restore`; commits and vaults of a device
+    up to the head this device has stated for that vault, with exactly the stated hash at
+    that counter. Every other commit, new vault, new chain entry and new pairing gets
+    `503 Restoring`. Reading, logins, verifiers and blobs work as always.
+  - **The end.** The phase ends when **every active device** of the server's chain has
+    stated its heads and the server holds all of them. One device is not enough: it cannot
+    know what another one holds. A device the chain has revoked does not count. If a device
+    is lost, or holds a head nobody can bring back, the administrator ends the phase with
+    `passreach-admin accounts reopen`; what was still missing may then cause a fork.
 
 ---
 
@@ -1164,9 +1182,9 @@ authenticates again (`auth/challenge`, `auth/device`; limited only per pair) bef
 retries, at most once per episode: if the request with the fresh token gets `429` again,
 the client waits `Retry-After` with back-off and does not re-authenticate again until a
 Token request has succeeded; the same back-off applies after transport failures (SCR-03
-fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind `tailscale serve` (setting
-`trusted_proxy = "tailscale-serve"`, effective only on the Unix socket) it is read from
-`X-Forwarded-For`, otherwise that header is ignored.
+fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind a trusted proxy on
+loopback, such as `tailscale serve`, it is read from the last entry of `X-Forwarded-For`
+(SCR-13), otherwise that header is ignored.
 
 ---
 

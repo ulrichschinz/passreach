@@ -139,8 +139,11 @@ says for challenges). Clients do not rely on the last second: they renew a sessi
 | `POST /v1/pairing` | 10/hour (ADR 0115) | device |
 | Failed token authentication (SCR-03 fix round 2) | 30 failures/min | source; refuses only requests whose token fails authentication |
 
-**Source** = peer address. With `trusted_proxy = "tailscale-serve"` and a connection over
-the Unix socket it is taken from `X-Forwarded-For`; otherwise that header is ignored.
+**Source** = peer address. If the operator declares a trusted proxy
+(`passreachd --trusted-proxy`) and the connection comes from a loopback address, it is the
+**last** entry of the last `X-Forwarded-For` field, the one the proxy itself added; if that
+is missing or no IP address, the peer address. In every other case the header is ignored
+(SCR-13).
 Exceeding a limit → `429 RateLimited` with `Retry-After`. Every request counts toward its
 limits, whatever its response, refused requests included. **Window and `Retry-After`
 (SCR-08, ADR 0127):** every limit is a sliding window of its length (60 s, or 3600 s for
@@ -340,6 +343,7 @@ Any request may be repeated after a lost response. The result of a repeat:
   starts pairing again); `POST /v1/pairing` by the same device for an unexpired mailbox;
   `PUT /v1/pairing/{id}/hello` and `PUT /v1/pairing/{id}/payload` with an identical body;
   `PUT /v1/account/rekey` (ADR 0121, 0122); `PUT /v1/account/verifiers`;
+  `POST /v1/account/reconcile`;
   `POST /v1/accounts` (below); `POST /v1/vaults`;
   `POST /v1/blobs` (returns the resume point); `PUT /v1/blobs/{id}/chunks/{n}` before
   completion; `POST /v1/blobs/{id}/complete` with the same hash. A **different** body for
@@ -599,6 +603,22 @@ Errors: `ChainConflict`, `BadSignature`, `NotFound`, `BadRequest`, `TooLarge`,
 (only if the user re-entered the recovery code; requires a valid recovery envelope)}`, at
 least one → `{}`. The server stores only the HMACs. Errors: `BadRequest`, `Forbidden`.
 
+**`POST /v1/account/reconcile`** — auth: Token. SCR-18, ADR 0765; `protocol.md` §6.9.
+`ReconcileRequest {1: chain_head (ChainHead), 2: vault_heads ({vault_id => VaultHead} ≤
+1024)}` → `ReconcileResponse {1: restoring (bool)}`: the heads the calling device has
+verified itself, and whether the account is still in the restore phase. Outside the phase
+the answer is `false` and nothing is compared or stored. In the phase the statement replaces
+an earlier one of the same device. A chain head at or below the server's head with another
+hash → `409 ChainConflict`; a vault head the server holds with another hash →
+`409 HeadMoved`; a vault of another account → `403 Forbidden`; nothing is stored then. A
+head above the server's, or a vault the server does not hold, is what the device is now
+going to upload; one below the oldest commit the server keeps counts as held. Idempotent.
+While the phase lasts, `POST /v1/account/chain`, `PUT /v1/account/envelope`,
+`PUT /v1/account/recovery` and `PUT /v1/account/rekey` answer `503 Restoring` (after the
+link to the head), `POST /v1/pairing` too, and `POST /v1/vaults` and
+`POST /v1/vaults/{id}/commits` (after the compare-and-swap) for everything beyond what the
+calling device has stated. Errors: `ChainConflict`, `HeadMoved`, `Forbidden`, `BadRequest`.
+
 **`PUT /v1/account/envelope`** — auth: Token (password change)
 `EnvelopeUpdateRequest {1: pw_envelope, 2: k_auth (new), 3: chain_entry (SignedChainEntry
 of type pw_envelope_hash, hash = H(field 1))}` → `{}`. Atomic. Errors: `ChainConflict`,
@@ -763,8 +783,10 @@ Events are hints; the client fetches and verifies.
 **`GET /v1/audit?after=<id>`** — auth: Token
 → `AuditResponse {1: [AuditEvent {1: id (ascending), 2: device_id | null, 3: kind (text),
 4: source (text | null), 5: time}] ≤ 500}`. Kinds: `auth.device.ok`, `auth.device.fail`,
-`auth.emergency_kit.ok`, `auth.emergency_kit.fail`, `chain.append`, `envelope.update`,
-`rekey`, `pairing.create`, `session.logout`, `reanchor` (client-reported), `quota.exceeded`.
+`auth.emergency_kit.ok`, `auth.emergency_kit.fail`, `auth.identity.ok`,
+`auth.identity.fail` (SCR-13), `chain.append`, `envelope.update`,
+`rekey`, `pairing.create`, `session.logout`, `reanchor` (client-reported), `quota.exceeded`,
+`restore.reconciled` (the restore phase has ended, SCR-18).
 **Paging (SCR-03):** `after` is an event id, exclusive; without it the listing starts at
 the oldest retained event; ids are unique and strictly ascending (vector rule
 `audit-ascending`) but may have gaps; every page but the last holds exactly key 8 events,
@@ -803,6 +825,7 @@ request before Phase 4.
 | `PUT /v1/account/recovery` | Token | `RecoveryUpdateRequest` → `{}` | `ChainConflict`, `BadSignature` |
 | `POST /v1/account/restore` | — (rate-limited; Token or Enroll for `device_add_recovery`) | `RestoreUploadRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `Forbidden`, `NotFound`, `TooLarge`, `RateLimited` |
 | `PUT /v1/account/verifiers` | Token | `VerifierUpdateRequest` → `{}` | `BadRequest`, `Forbidden` |
+| `POST /v1/account/reconcile` | Token | `ReconcileRequest` → `ReconcileResponse` | `ChainConflict`, `HeadMoved`, `Forbidden` |
 | `GET /v1/account/grants` | Token | → `GrantsResponse` | — |
 | `GET /v1/devices` | Token | → `DevicesResponse` | — |
 | `POST /v1/vaults` | Token | `CreateVaultRequest` → `{}` | `QuotaExceeded`, `BadSignature`, `TooLarge`, `HeadMoved` |

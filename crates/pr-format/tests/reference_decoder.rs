@@ -19,9 +19,13 @@
     reason = "test: a failed expectation is a test failure"
 )]
 
+#[path = "support/corpus.rs"]
+mod corpus;
+
+use corpus::corpus;
 use pr_format::{DecodeError, Rule, validate};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// Mutants per seed; large seeds get fewer so the run stays short.
@@ -58,16 +62,6 @@ fn spec_vectors() -> Vec<Vec<u8>> {
         }
     }
     out
-}
-
-fn corpus(dir: &Path) -> Vec<Vec<u8>> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<PathBuf> = entries.filter_map(|e| Some(e.ok()?.path())).collect();
-    files.sort();
-    // A file a running fuzzer just replaced is skipped, not an error.
-    files.iter().filter_map(|p| std::fs::read(p).ok()).collect()
 }
 
 /// xorshift64*: deterministic, no dependency.
@@ -133,7 +127,7 @@ fn mutate(seed: &[u8], rng: &mut Rng) -> Vec<u8> {
 fn profile_verdicts_match_the_reference_decoder() {
     let mut seeds = spec_vectors();
     let n_vectors = seeds.len();
-    seeds.extend(corpus(&crate_dir().join("fuzz/corpus/differential")));
+    seeds.extend(corpus("differential"));
     let n_corpus = seeds.len() - n_vectors;
     let mut rng = Rng(0x5eed_c02f_0f0f_1234);
     let mut inputs = Vec::new();
@@ -185,7 +179,7 @@ fn profile_verdicts_match_the_reference_decoder() {
         }
     }
     println!(
-        "reference decoder: {} inputs ({n_vectors} spec vectors, {n_corpus} corpus files, {} mutants), {accepted} accepted by both, {id_map_limit} id-map-limit only, {} disagreements",
+        "reference decoder: {} inputs ({n_vectors} spec vectors, {n_corpus} corpus inputs, {} mutants), {accepted} accepted by both, {id_map_limit} id-map-limit only, {} disagreements",
         inputs.len(),
         inputs.len() - seeds.len(),
         disagreements.len()

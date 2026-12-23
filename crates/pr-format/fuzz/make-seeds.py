@@ -4,13 +4,9 @@
 """Write the CBOR vectors of spec/vectors as fuzz seeds, one directory per target.
 
 Usage: python3 make-seeds.py [OUT_DIR]   (default: seeds/ next to this script)
-       python3 make-seeds.py --corpus   (valid vectors into the committed corpus/)
 Valid and invalid vectors both become seeds; the family follows the vector's
 directory (common, account, vault, item, pairing/session/local/sharing, api).
-The `differential` target gets every vector. With --corpus only the valid
-vectors are written, into corpus/<target>/ as spec-<hash>, so the committed
-corpora hold a valid instance of every structure even after `cargo fuzz cmin`
-(tests/fuzz_corpus.rs checks this; rerun this after cmin).
+The `differential` target gets every vector.
 """
 import hashlib
 import json
@@ -23,11 +19,7 @@ FAMILY = {"common": "common", "account": "account", "vault": "vault", "item": "i
           "pairing": "session", "session": "session", "local": "session", "sharing": "session",
           "api": "api"}
 
-corpus = sys.argv[1:] == ["--corpus"]
-if corpus:
-    out = os.path.join(HERE, "corpus")
-else:
-    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "seeds")
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "seeds")
 manifest = json.load(open(os.path.join(SPEC, "manifest.json")))
 count = 0
 for entry in manifest["structures"]:
@@ -35,10 +27,8 @@ for entry in manifest["structures"]:
         continue
     family = FAMILY[entry["file"].split("/")[0]]
     for vector in json.load(open(os.path.join(SPEC, entry["file"])))["vectors"]:
-        if corpus and not vector["valid"]:
-            continue
         data = bytes.fromhex(vector["cbor"])
-        name = ("spec-" if corpus else "") + hashlib.sha256(data).hexdigest()[:16]
+        name = hashlib.sha256(data).hexdigest()[:16]
         for target in (family, "differential"):
             d = os.path.join(out, target)
             os.makedirs(d, exist_ok=True)

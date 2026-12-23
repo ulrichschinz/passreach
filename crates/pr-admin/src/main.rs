@@ -12,6 +12,7 @@
 //! passreach-admin --data DIR accounts quota ID MIB
 //! passreach-admin --data DIR accounts delete ID --yes
 //! passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
+//! passreach-admin --data DIR accounts reopen ID|all --yes
 //! passreach-admin --data DIR server info [--seed-key FILE]
 //! passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
 //! passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
@@ -31,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use pr_mock_server::domain::{Domain, Settings};
+use pr_mock_server::domain::{Ctx, Domain, Settings};
 use pr_mock_server::util::{ExternalRng, Rng, hex};
 use pr_server::{backup, invite_link, lock, seedwrap, store};
 
@@ -51,6 +52,9 @@ commands:
                      deletes an account and all its stored data
   accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
                      encrypted one-account copy of the server, for migration
+  accounts reopen ID|all --yes
+                     lets an account write again after a restore, without
+                     waiting for its devices
   server info [--seed-key FILE]
                      server id, version, database schema version
   backup --key KEYFILE --out FILE [--seed-key FILE]
@@ -77,7 +81,8 @@ fn help(cmd: &[&str]) -> &'static str {
              Registers a new invitation and prints its token and the link clients take\n\
              (passreach:invite?...). The token is shown only now. Each invitation creates\n\
              one account; --for notes whom it is for (shown by invite list and accounts\n\
-             list, never sent to clients, at most 64 characters). --url is the server's\n\
+             list, never sent to clients, at most 64 characters). It expires after 7\n\
+             days, or --expires-days (1 to 3650). --url is the server's\n\
              base URL in the link (default http://127.0.0.1:8787). --seed-key is needed\n\
              if the server key is stored wrapped. Refuses while passreachd runs."
         }
@@ -97,8 +102,9 @@ fn help(cmd: &[&str]) -> &'static str {
             "usage: passreach-admin --data DIR accounts delete ID --yes\n\n\
              Deletes the account ID (or a prefix of at least 4 hex digits) with its\n\
              chain, envelopes, devices, vaults, records, attachments, sessions and\n\
-             audit events, and the invitation that created it. Freed database pages\n\
-             are overwritten. Cannot be undone (except from a backup); without --yes\n\
+             audit events, and the invitation that created it, and rewrites the\n\
+             database file without them. Older backups still hold the account.\n\
+             Cannot be undone (except from a backup); without --yes\n\
              it only shows what would be deleted. Refuses while passreachd runs."
         }
         ["accounts", "quota", ..] => {
@@ -119,10 +125,21 @@ fn help(cmd: &[&str]) -> &'static str {
              additionally sealed with KEYFILE (create it with `passreachd backup-key`).\n\
              Works while the server runs."
         }
+        ["accounts", "reopen", ..] => {
+            "usage: passreach-admin --data DIR accounts reopen ID|all --yes\n\n\
+             After `passreachd restore` an account takes no new changes until every one\n\
+             of its devices has connected and uploaded what the backup lacks. This ends\n\
+             that phase for the account ID (or a prefix of at least 4 hex digits) or for\n\
+             all accounts: use it if a device is lost or no longer in use. A device\n\
+             that connects later with changes the server does not have will refuse the\n\
+             server. Without --yes it only shows what would be reopened.\n\
+             Refuses while passreachd runs."
+        }
         ["accounts", ..] => {
-            "usage: passreach-admin --data DIR accounts list|delete|export ...\n\n\
+            "usage: passreach-admin --data DIR accounts list|quota|delete|export|reopen ...\n\n\
              accounts list shows the accounts: id, created (as the client stated it),\n\
-             devices (active/all), vaults and whom the invitation was for. No keys,\n\
+             devices (active/all), vaults, quota, state (open, or restoring since a\n\
+             date: see `accounts reopen`) and whom the invitation was for. No keys,\n\
              envelopes or verifiers."
         }
         ["server", ..] => {
@@ -322,17 +339,15 @@ fn run(cli: &Cli) -> Result<String, String> {
     };
     match words.as_slice() {
         ["invite", "create"] => {
-            let expires = match cli.opts.get("--expires-days") {
-                None => None,
-                Some(v) => {
-                    let days: u64 = v
-                        .parse()
-                        .ok()
-                        .filter(|d| (1..=3650).contains(d))
-                        .ok_or("--expires-days: a number of days from 1 to 3650")?;
-                    Some(unix_now() + days * 86_400)
-                }
+            let days: u64 = match cli.opts.get("--expires-days") {
+                None => 7,
+                Some(v) => v
+                    .parse()
+                    .ok()
+                    .filter(|d| (1..=3650).contains(d))
+                    .ok_or("--expires-days: a number of days from 1 to 3650")?,
             };
+            let expires = unix_now() + days * 86_400;
             let url = cli
                 .opts
                 .get("--url")
@@ -348,7 +363,7 @@ fn run(cli: &Cli) -> Result<String, String> {
             let mut token = zeroize::Zeroizing::new([0u8; 32]);
             pr_crypto::random_bytes(&mut token[..]).map_err(|e| format!("random: {e:?}"))?;
             change(&data, |d| {
-                d.add_invite_for(Some(*token), expires, note.clone());
+                d.add_invite_for(Some(*token), Some(expires), note.clone());
                 Ok(())
             })?;
             line(format!(
@@ -358,10 +373,7 @@ fn run(cli: &Cli) -> Result<String, String> {
             if let Some(n) = &note {
                 line(format!("for        {n}"));
             }
-            line(format!(
-                "expires    {}",
-                expires.map_or_else(|| "never".to_owned(), utc)
-            ));
+            line(format!("expires    {}", utc(expires)));
             line(format!("invite     {}", hex(&token[..])));
             line(format!(
                 "link       {}",
@@ -397,19 +409,27 @@ fn run(cli: &Cli) -> Result<String, String> {
             line(format!("revoked    {gone}"));
         }
         ["accounts", "list"] => {
-            let d = domain(read_snapshot(&data)?.as_deref())?;
+            let mut d = domain(read_snapshot(&data)?.as_deref())?;
+            if store::is_marked_restored(&read_only(&data)?)? {
+                // Restored, and not started since.
+                d.begin_restoring(unix_now());
+            }
             line(format!(
-                "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  for",
-                "account", "created", "devices", "vaults", "quota"
+                "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  {:<20}  for",
+                "account", "created", "devices", "vaults", "quota", "state"
             ));
             for a in d.account_infos() {
                 line(format!(
-                    "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  {}",
+                    "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  {:<20}  {}",
                     hex(&a.id),
                     a.created_at.map_or_else(|| "-".to_owned(), utc),
                     format!("{}/{}", a.active_devices, a.devices),
                     a.vaults,
                     format!("{} MiB", a.quota / (1024 * 1024)),
+                    a.restoring.map_or_else(
+                        || "open".to_owned(),
+                        |t| format!("restoring {}", utc(t).split(' ').next().unwrap_or("-"))
+                    ),
                     a.note.as_deref().unwrap_or("-")
                 ));
             }
@@ -428,6 +448,43 @@ fn run(cli: &Cli) -> Result<String, String> {
             })?;
             line(format!("account    {}", hex(&acc)));
             line(format!("quota      {mib} MiB"));
+        }
+        ["accounts", "reopen", id] => {
+            let reopen = |d: &mut Domain| {
+                let ids: Vec<[u8; 16]> = if *id == "all" {
+                    d.account_infos().iter().map(|a| a.id).collect()
+                } else {
+                    vec![d.find_account(id)?]
+                };
+                let ctx = Ctx {
+                    now: unix_now(),
+                    source: None,
+                };
+                let mut gone = Vec::new();
+                for acc in ids {
+                    if d.end_restoring(&acc, &ctx)? {
+                        gone.push(acc);
+                    }
+                }
+                Ok(gone)
+            };
+            let (word, gone) = if cli.yes {
+                ("reopened", change(&data, reopen)?)
+            } else {
+                let mut d = domain(read_snapshot(&data)?.as_deref())?;
+                if store::is_marked_restored(&read_only(&data)?)? {
+                    d.begin_restoring(unix_now());
+                }
+                ("restoring", reopen(&mut d)?)
+            };
+            for acc in &gone {
+                line(format!("{word:<10} {}", hex(acc)));
+            }
+            if gone.is_empty() {
+                line("No such account waits for its devices.".to_owned());
+            } else if !cli.yes {
+                line("Nothing changed. Repeat with --yes to let them write again.".to_owned());
+            }
         }
         ["accounts", "delete", id] => {
             db_path(&data)?;
@@ -463,6 +520,20 @@ fn run(cli: &Cli) -> Result<String, String> {
             line(format!("vaults     {}", gone.vaults));
             line(format!("blobs      {blobs}"));
             line(format!("sessions   {}", gone.transient));
+            if let Err(e) = db.compact() {
+                line(format!(
+                    "warning    the database file was not rewritten and may still hold \
+                     deleted data: {e}"
+                ));
+            }
+            if !store::copies(&data).is_empty() {
+                line(format!(
+                    "note       a copy from before the last migration ({}) still holds it; \
+                     passreachd deletes that after {} days",
+                    store::copy_name(),
+                    store::COPY_KEEP.as_secs() / 86_400
+                ));
+            }
         }
         ["accounts", "export", id] => {
             let key = backup::read_key(&opt_path(cli, "--key")?)?;
@@ -475,11 +546,12 @@ fn run(cli: &Cli) -> Result<String, String> {
             let one = d.only_account(&acc)?;
             // A scratch server directory beside the live database (same
             // protection), removed again whatever happens.
-            let tmp = data.join(format!(".export-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&tmp);
+            let _lock = lock::acquire_backup(&data)?;
+            backup::remove_scratch(&data);
+            let tmp = data.join(format!("{}{}", backup::SCRATCH[1], std::process::id()));
             let res = (|| {
                 let blobs = {
-                    let src = store::Store::open(&data)?;
+                    let src = store::Store::open_read_only(&data)?;
                     let dst = store::Store::open(&tmp)?;
                     dst.save_snapshot(&one.to_snapshot())?;
                     src.copy_account_to(&dst, &acc)?

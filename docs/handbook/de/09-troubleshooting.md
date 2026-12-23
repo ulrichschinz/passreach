@@ -57,22 +57,21 @@ eingestellt ist.
 
 | Meldung | Ursache | Abhilfe |
 |---|---|---|
-| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control] [--seed-key FILE]` | `--help` wurde angegeben | (Exit-Status 2 ist Absicht) |
+| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--trusted-proxy] [--no-rate-limits] [--no-request-log] [--seed-key FILE]` | `--help` wurde angegeben | (Exit-Status 2 ist Absicht) |
 | `--data is required` | kein Datenverzeichnis angegeben | `--data DIR` ergänzen |
 | `unknown argument <arg>` | eine vertippte oder unbekannte Option | die Optionen in [Kapitel 3](03-server.md#optionen) prüfen |
 | `<option> needs a value` | `--data`, `--port` oder `--listen` am Ende ohne Wert | den Wert angeben |
 | `--port: invalid digit found in string`, `--port: number too large to fit in target type` | der Port ist keine Zahl von 1 bis 65535 | einen gültigen Port angeben |
 | `--listen: invalid socket address syntax` | die Adresse hat nicht die Form `IP:port` | zum Beispiel `127.0.0.1:8787` oder `[::1]:8787` |
-| `--listen <addr>: the alpha listens on loopback only (no TLS, client signatures not yet verified)` | eine Adresse außerhalb von Loopback, etwa `0.0.0.0` | `127.0.0.1` oder `::1` verwenden; die Alpha darf keinem Netz ausgesetzt werden |
+| `--listen <addr>: passreachd listens on loopback only (…)` | eine Adresse außerhalb von Loopback, etwa `0.0.0.0` | `127.0.0.1` oder `::1` verwenden; die Alpha darf keinem Netz ausgesetzt werden |
 | `passreachd: cannot start: Address already in use (os error 48)` (unter Linux mit anderer Nummer) | ein anderes Programm oder ein anderer `passreachd` belegt den Port | ihn beenden oder `--port` verwenden |
 | `passreachd: <dir>: <reason>` oder `passreachd: sqlite: <reason>` | das Datenverzeichnis lässt sich nicht anlegen oder die Datenbank nicht öffnen | Pfad und Rechte prüfen; prüfen, dass kein zweiter Server dasselbe Verzeichnis nutzt |
 | `passreachd: stored server key has the wrong length`, `passreachd: server key: …` | die Datenbank ist beschädigt oder stammt aus einer inkompatiblen Version | eine Sicherung zurückspielen |
 | `passreachd: database schema <n> is newer than this passreachd (<m>)` | das Datenverzeichnis wurde von einer neueren Version benutzt | wieder die neuere Version starten oder die Sicherung von vor der Aktualisierung einspielen |
 | `passreachd: the database is not a passreachd database` | `--data` zeigt auf ein Verzeichnis, dessen `passreachd.sqlite3` zu etwas anderem gehört | Pfad prüfen; die Datei bleibt unverändert |
-| `passreachd: cannot persist state: <reason>` | das Schreiben des Zustands nach SQLite ist gescheitert (Festplatte voll, Rechte) | Platz schaffen, Rechte prüfen; die letzte Änderung ist eventuell nicht gespeichert |
+| `cannot store the state: <reason>` | das Schreiben des Zustands nach SQLite ist gescheitert (Festplatte voll, Rechte) | Platz schaffen, Rechte prüfen; bestätigt wurde nur, was gespeichert ist, und die Clients senden die Änderung erneut |
 | `passreachd: signing failed: …` | der Server konnte eine Antwort nicht signieren; Clients lehnen sie ab | neu starten; melden, wenn es wieder passiert |
 | `passreachd: the OS random generator failed; stopping` | das Betriebssystem liefert keinen Zufall | der Server bricht absichtlich ab; das System prüfen |
-| `WARNING    --test-control: /mock/* control endpoints are open; contract tests only, never real data` | mit `--test-control` gestartet | beenden und ohne diese Option starten |
 
 ## CLI: Start und Argumente
 

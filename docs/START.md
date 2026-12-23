@@ -32,7 +32,7 @@ Release-Builds verwenden: Argon2id läuft mit 256 MiB und ist im Debug-Build seh
 - Die Ratenlimits des Servers bleiben an (Standard). `--no-rate-limits` ist nicht mehr
   nötig: `passreach unlock` öffnet eine CLI-Sitzung (siehe unten), damit sich nicht
   jeder Befehl neu anmeldet. Verwende `--no-rate-limits` nicht.
-- Strg-C beendet den Server. Niemals `--test-control` mit echten Daten verwenden.
+- Strg-C beendet den Server.
 
 ### Sicherung und Dauerbetrieb
 

@@ -1469,6 +1469,23 @@ dependencies = [
 [[package]]
 name = "pr-evil-server"
 version = "0.2.0-alpha.1"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "pr-account",
+ "pr-client",
+ "pr-crypto",
+ "pr-format",
+ "pr-mock-server",
+ "pr-store",
+ "pr-sync",
+ "pr-vault",
+ "rusqlite",
+ "tokio",
+]
 
 [[package]]
 name = "pr-format"
@@ -1557,6 +1574,21 @@ version = "0.2.0-alpha.1"
 dependencies = [
  "sha2",
  "unicode-properties",
+]
+
+[[package]]
+name = "pr-soak"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "pr-account",
+ "pr-client",
+ "pr-crypto",
+ "pr-format",
+ "pr-store",
+ "pr-sync",
+ "pr-vault",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

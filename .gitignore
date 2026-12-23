@@ -14,3 +14,6 @@ coverage/
 test-results/
 playwright-report/
 /supply-chain/.cache/
+
+# Fuzz corpora are committed packed (ADR 0760), not as loose files.
+/crates/*/fuzz/corpus/*/

@@ -1,6 +1,6 @@
 # 0694 — passreachd wraps its server key seed at rest
 
-- Status: accepted (interim; see open points)
+- Status: accepted (interim; see open points); AAD purpose and file mode rule superseded by 0739
 - Date: 2026-12-14
 - Work package: H-4 part 2 (H4B), item (c)
 

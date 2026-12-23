@@ -32,8 +32,9 @@ pub struct RateLimits {
     /// Responses signed before a token has authenticated, per minute; `None`
     /// keeps no budget (it is a SHOULD, api.md §1.3).
     pub signing_budget: Option<usize>,
-    /// Take the source from `X-Forwarded-For` (a test aid standing in for
-    /// `trusted_proxy`, so that one test can act from several sources).
+    /// Take the source from `X-Forwarded-For` of connections from loopback
+    /// (`passreachd --trusted-proxy`, api.md §1.6; also lets one test act
+    /// from several sources).
     pub trust_forwarded_for: bool,
 }
 
@@ -123,6 +124,16 @@ impl Pair {
     }
 }
 
+/// Above this many windows a table drops the ones that ran empty.
+const SWEEP_AT: usize = 4096;
+
+/// Keeps a table of windows from growing with every source ever seen.
+fn sweep<K: Eq + std::hash::Hash>(table: &mut HashMap<K, Window>, now: u64) {
+    if table.len() >= SWEEP_AT {
+        table.retain(|_, w| w.len_at(now) > 0);
+    }
+}
+
 /// The limiter state.
 #[derive(Clone, Debug, Default)]
 pub struct Limiter {
@@ -166,6 +177,7 @@ impl Limiter {
             return Ok(());
         }
         let limit = self.cfg.per_source;
+        sweep(&mut self.sources, now);
         self.sources
             .entry(source.to_owned())
             .or_default()
@@ -179,6 +191,7 @@ impl Limiter {
             return Ok(());
         }
         let limit = self.cfg.failures;
+        sweep(&mut self.failures, now);
         self.failures
             .entry(source.to_owned())
             .or_default()
@@ -192,6 +205,7 @@ impl Limiter {
             return Ok(());
         }
         let limit = self.cfg.per_device;
+        sweep(&mut self.devices, now);
         self.devices
             .entry(key.to_vec())
             .or_default()

@@ -86,7 +86,8 @@ until Ctrl-C. Options:
 | `--new-invite` | create one invitation (good for exactly one account) and print it |
 | `--no-rate-limits` | tests only; not needed: `passreach unlock` keeps a session for read commands |
 | `--seed-key FILE` | wrap the server seed with the 32-byte key in `FILE` (or a systemd credential) |
-| `--test-control` | contract tests only: opens the mock's `/mock/*` control endpoints and accepts placeholder client signatures. **Never with real data** |
+| `--trusted-proxy` | take the client address from the last entry of `X-Forwarded-For` (behind `tailscale serve`) |
+| `--test-control` | only in a build with `--features test-control` (never a release): opens the mock's `/mock/*` control endpoints and accepts placeholder client signatures; it needs a data directory of its own (ADR 0739) |
 
 Create an account and use it (each command asks for the master password;
 `shell` stays unlocked between commands):
@@ -259,21 +260,22 @@ sigils.
 
 | Recipe | What it does |
 |---|---|
-| `fuzz-short` | every `pr-format` fuzz target for five minutes (as in CI) |
-| `fuzz-long [seconds]` | every `pr-crypto` and `pr-format` target, one hour each by default |
-| `soak` | placeholder: prints that the soak test arrives with T-02 and succeeds |
+| `fuzz-short [seconds] [jobs]` | the known findings (each must still be open), then every fuzz target but those of `pr-crypto` for five minutes (as in CI) |
+| `fuzz-long [seconds] [jobs]` | every fuzz target of every crate (`tools/fuzz/targets.toml`, ADR 0760), one hour each by default; report in `target/fuzz/report.md` |
+| `fuzz-plants [seconds]` | plants the bugs of `tools/fuzz/plants.toml` in a copy of the tree; each must be found |
+| `soak`, `soak-short` | three real clients against a real `passreachd` for 24 hours (continues after an interruption) / the fixed scenarios and ten minutes of it, as in CI (`tools/soak/README.md`, ADR 0761) |
 
 ## Contract tests against a real server
 
 ```sh
-./target/release/passreachd --data ./tmp/contract --port 8799 --test-control
+cargo build --release -p pr-server --features test-control
+./target/release/passreachd --data ./tmp/contract --port 8799 --test-control --no-rate-limits
 just contract http://127.0.0.1:8799
 ```
 
 The suite resets the server through `/mock/*` before each test. On
-2026-12-14 this ran 166 tests against `passreachd`: 158 passed, 8 failed (two
-of them need the mock's test signature and count as skipped). The server is
-not yet contract-clean; fixing that is open work. A skipped test fails the
+2026-12-22 this ran 167 tests against `passreachd`: 165 passed, and the two
+that need the mock's test signature were skipped. A skipped test fails the
 run unless `PASSREACH_CONTRACT_ALLOW_SKIP=1` is set.
 
 ## CI
@@ -414,7 +416,7 @@ accounts), or when a security goal seems unreachable.
 - **Long runs** (24-hour soak, fuzzing for hours) run overnight on a
   developer machine or an own runner (`just soak`, `just fuzz-long`), and their
   report is committed. Hosted CI runs a short version per merge (five minutes
-  per fuzz target; the ten-minute soak arrives with T-02).
+  per fuzz target, ten minutes of soak).
 - **Soak (T-02):** three clients, random operations (create, change, delete,
   go offline, kill the process, restart the server) for 24 hours: the same
   `state_root` everywhere at the end, no lost field value, no crash. Planned.

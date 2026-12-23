@@ -72,7 +72,9 @@ try:
     assert "Phone" in ls_a, ls_a
     print("OK: both devices see all items")
     # Devices management (F-pairing task 2): A lists both devices, revokes B
-    # (master password, ADR 0126); B loses access at its next sync.
+    # (master password, ADR 0126); B loses access at its next sync. --yes:
+    # it was surely locked, so no key rotation (the tests of
+    # pr-client cover that one).
     devs = cli("a", "devices", inp=f"{PW}\n")
     print("A devices:\n" + devs)
     assert "phone" in devs and "(this device)" in devs, devs

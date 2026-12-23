@@ -143,6 +143,13 @@ test:
     cargo nextest run --workspace --all-features --locked
     cargo test --workspace --all-features --locked --doc
 
+# The server as it is released, without the feature `test-control` that
+# --all-features turns on (ADR 0739): it must not answer /mock/*.
+test-release-server:
+    cargo nextest run -p pr-server -p pr-admin --locked
+    cargo build -p pr-server -p pr-cli -p pr-admin --locked
+    ! grep -q /mock/reset "${CARGO_TARGET_DIR:-target}/debug/passreachd"
+
 # Linux with systemd only (not part of `ci`): runs deploy/systemd/* as
 # transient user units against a release passreachd (no root, no system
 # changes); see deploy/README.md.
@@ -180,8 +187,10 @@ audit:
 
 # Every third-party crate needs an audit or exemption in supply-chain/; the
 # pr-crypto and pr-format fuzz workspaces (own lockfiles, ADR 0525) each in
-# their own store at safe-to-run.
+# their own store at safe-to-run. The other fuzz workspaces may only lock
+# packages that one of these three has (ADR 0760).
 vet:
+    python3 -I tools/fuzz/fuzz.py check
     cargo vet --locked
     cargo vet --locked --manifest-path crates/pr-crypto/fuzz/Cargo.toml
     cargo vet --locked --manifest-path crates/pr-format/fuzz/Cargo.toml
@@ -505,6 +514,17 @@ pair-e2e:
     cargo build --release -p pr-cli -p pr-server
     python3 -I tools/ci/pair-e2e.py target/release
 
+# Every attack of a malicious server (T-01) on the real client, with a real
+# passreachd behind tools/evil-server. `just test` runs these tests too.
+attack-test:
+    cargo build --locked -p pr-server --bin passreachd
+    cargo nextest run --locked -p pr-evil-server
+
+# The attack tests that show open bugs (they fail; not part of CI).
+attack-known-failures:
+    cargo build --locked -p pr-server --bin passreachd
+    cargo nextest run --locked -p pr-evil-server --run-ignored only --no-fail-fast
+
 # End-to-end recovery code (R-01) of CLI instances against a real passreachd.
 recovery-e2e:
     cargo build --release -p pr-cli -p pr-server
@@ -512,23 +532,38 @@ recovery-e2e:
 
 # --- Long runs (docs/05 §2.5) -----------------------------------------------------
 
-# 24-hour soak test with three clients (T-02).
-soak:
-    @echo "soak: nothing to run yet (the soak test arrives with work package T-02)."
+# Soak test with three clients against a real passreachd (T-02,
+# tools/soak/README.md): 24 hours by default. An interrupted run continues
+# when started again; report: target/soak/report.jsonl.
+soak seconds="86400" *args="": _soak-build
+    target/release/pr-soak run --seconds {{ seconds }} --dir target/soak {{ args }}
 
-# Fuzz every target for a long time, one hour each by default: the pr-crypto
-# targets (crypto-fuzz), then the pr-format targets in parallel (ADR 0525).
-# Needs the dated nightly and cargo-fuzz (nightly_toolchain at the top); the
-# pr-format logs are in crates/pr-format/fuzz/logs/.
-fuzz-long seconds="3600":
-    just crypto-fuzz {{ seconds }}
-    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-format/fuzz/run-long.sh {{ seconds }}
+# The fixed scenarios (G1, restore, ...) and ten minutes of soak, as in CI.
+soak-short: _soak-build
+    target/release/pr-soak scenario all --dir target/soak-short
+    target/release/pr-soak run --seconds 600 --round 200 --checkpoint 20 --fresh --dir target/soak-short
 
-# Short fuzz run of the pr-format targets for CI (docs/05 §2.5: five minutes
-# per target). The pr-crypto targets get theirs from crypto-fuzz in the CI
-# crypto job and in `just ci`.
-fuzz-short:
-    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-format/fuzz/run-long.sh 300
+_soak-build:
+    cargo build --release --locked -p pr-soak -p pr-server -p pr-cli
+
+# Fuzz every target of every crate (tools/fuzz/targets.toml), one hour each by
+# default, `jobs` at a time (0: one per core); report in target/fuzz/report.md
+# (ADR 0760). Needs the dated nightly and cargo-fuzz (nightly_toolchain above).
+fuzz-long seconds="3600" jobs="0":
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} python3 -I tools/fuzz/fuzz.py run --seconds {{ seconds }} --jobs {{ jobs }}
+
+# Whether the fuzz oracles work: plants the bugs of tools/fuzz/plants.toml one
+# by one in a copy of the tree; its target must find each. After a change to an
+# oracle, a fixture or a corpus (ADR 0760).
+fuzz-plants seconds="120":
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} python3 -I tools/fuzz/fuzz.py plants --seconds {{ seconds }}
+
+# Short fuzz run for CI (docs/05 §2.5: five minutes per target), after the
+# known findings (crates/*/fuzz/known): each must still be open. The pr-crypto
+# targets get theirs from crypto-fuzz in the CI crypto job and in `just ci`.
+fuzz-short seconds="300" jobs="0":
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} python3 -I tools/fuzz/fuzz.py known
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} python3 -I tools/fuzz/fuzz.py run --seconds {{ seconds }} --jobs {{ jobs }} --skip pr-crypto
 
 # Reports new and changed tests that are green without the change since `base`
 # (committed changes, own worktree; a report, never a gate; ADR 0701).
@@ -539,7 +574,7 @@ red-probe base="main":
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test test-release-server contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
 
 # Refreshes the bundled Public Suffix List of pr-match (C-08) from its only

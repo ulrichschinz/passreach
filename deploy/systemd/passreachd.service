@@ -18,9 +18,18 @@ StateDirectoryMode=0700
 UMask=0077
 # Wraps the server key seed at rest (ADR 0694); install.sh creates it.
 LoadCredential=passreachd-seed-key:/etc/passreach/seed-key
-ExecStart=/usr/local/bin/passreachd --data /var/lib/passreach/data --listen 127.0.0.1:8787
+# --trusted-proxy: rate limits and the log use the client address that
+# "tailscale serve" puts into X-Forwarded-For. Leave it out if anything but a
+# proxy that sets this header can reach the port.
+ExecStart=/usr/local/bin/passreachd --data /var/lib/passreach/data --listen 127.0.0.1:8787 --trusted-proxy
 Restart=on-failure
 RestartSec=5s
+# Bounds (ADR 0738): the server holds at most 512 connections and limits what
+# it buffers; these stop it before it could take the machine down.
+MemoryHigh=1536M
+MemoryMax=2G
+TasksMax=256
+LimitNOFILE=4096
 
 # Sandbox (docs/04 §9.5)
 NoNewPrivileges=yes

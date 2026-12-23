@@ -698,6 +698,8 @@ pub fn by_name(name: &str) -> Option<Ty> {
             (4, recovery_envelope(), false),
         ]),
         "VerifierUpdateRequest" => map_opt(vec![(1, key32(), false), (2, key32(), false)]),
+        "ReconcileRequest" => map(vec![(1, chain_head()), (2, vault_heads())]),
+        "ReconcileResponse" => map(vec![(1, Ty::Bool)]),
         "ChainAppendResponse" => map(vec![(1, chain_seq_any())]),
         "EnvelopeUpdateRequest" => map(vec![
             (1, pw_envelope()),

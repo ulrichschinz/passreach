@@ -169,11 +169,10 @@ workspace lints (no `unwrap`/`expect`/`panic` outside tests, ADR 0002).
 | | |
 |---|---|
 | Purpose | The sync server for the `/v1` API of `spec/api.md` |
-| How it is built | The request pipeline and endpoint logic are the F-05 mock's (`tools/mock-server`, used as a library). `passreachd` plugs in a real composite server identity key, real client-signature checks (`pr-account` chain verification, device login signature, commit signatures), OS randomness for tokens and nonces, and persistence (after every non-GET request the durable state is written as one CBOR snapshot into `DIR/passreachd.sqlite3`, WAL, `synchronous=FULL`, mode 0600) |
-| Command line | `passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control]`; listens on `127.0.0.1:8787` by default and refuses non-loopback addresses |
-| Not in the alpha | pairing and blobs are served from memory and not persisted; no Unix socket, no TLS, no admin, no standby, no Tailscale integration; the server key is stored unencrypted |
+| How it is built | The request pipeline and endpoint logic are the F-05 mock's (`tools/mock-server`, used as a library). `passreachd` plugs in a real composite server identity key, real client-signature checks (`pr-account` chain verification, device login signature, commit signatures), OS randomness for tokens and nonces, and persistence (before a change is answered the durable state is written as one CBOR snapshot into `DIR/passreachd.sqlite3`, WAL, `synchronous=FULL`, mode 0600) |
+| Command line | `passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--trusted-proxy] [--no-rate-limits]`; listens on `127.0.0.1:8787` by default and refuses non-loopback addresses |
+| Not in the alpha | no Unix socket, no TLS (`tailscale serve` in front, `--trusted-proxy`), no standby; unfinished attachment uploads are kept in memory only |
 | State | **alpha** (sprint package on top of F-05; covers parts of S-01 to S-08) |
-| Note | The module comment in `src/main.rs` and the `--listen` error message still say client signatures are not verified; `src/verify.rs` and the README show that they are. The comment is stale |
 
 ### pr-admin (`passreach-admin`) — AGPL-3.0-or-later
 
@@ -224,7 +223,7 @@ stop-gaps until these crates exist.
 | Tool | Purpose | State | Package |
 |---|---|---|---|
 | `mock-server` (`pr-mock-server`) | In-memory mock of every endpoint of `spec/api.md`, with fault switches (latency, drop, `HeadMoved`, `SnapshotRequired`) and a `/mock/*` control surface; also the library `passreachd` is built on. `just mock` runs it on `127.0.0.1:8787` | **done** | F-05 |
-| `evil-server` (`pr-evil-server`) | Malicious server to check that clients detect attacks | **skeleton** | T-01 |
+| `evil-server` (`pr-evil-server`) | Malicious proxy in front of a real `passreachd`; signs its changed answers with that server's key. `just attack-test` runs every attack of card T-01 against the real client, except the incomplete snapshot (checked with `pr_vault::verify_snapshot`, since the client loads no snapshots yet); bugs it found are ignored tests (`just attack-known-failures`) | **done** | T-01 |
 | `vectors` (`pr-vectors`) | The one checker for all registered vector suites, run natively and as wasm32-wasip1 in Node, Chromium and Firefox with byte-identical reports; external harness registry `external.json`; hand-off check `handed-off-rules.json` | **done** | F-06 |
 | `test-dit` (`pr-test-dit`) | Test-only: switches Arm DIT for the calling thread, for the timing control of `pr-crypto` | done (with C-01) | C-01 |
 | `ci/` | Shell and Node checks called by `just` (lint config, coverage thresholds, no fake in release WASM, libcrux portable-only, crypto feature gate, npm pins, contract skips, no held-back test pages) | done | F-01 |
@@ -242,11 +241,8 @@ stop-gaps until these crates exist.
 A set of held-back test pages (T-03b) lives on a separate branch on purpose
 and must never reach `main`; `just no-heldback` guards that.
 
-State of the contract suite against the real server: on 2026-12-14,
-`just contract http://127.0.0.1:<port>` against `passreachd --test-control`
-ran 166 tests: 158 passed, 8 failed (two of the failures need the mock's own
-test signature and are reported as skipped by the harness). Making
-`passreachd` pass the whole suite is open work.
+State of the contract suite against the real server: see
+[building-and-testing](building-and-testing.md#contract-tests-against-a-real-server).
 
 ## Specification (`spec/`)
 

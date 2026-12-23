@@ -410,9 +410,6 @@ impl Api {
                     code: "Unavailable".to_owned(),
                 });
             }
-            if resp.status == 429 && !authorized {
-                return Err(rate_limited());
-            }
             if matches!(resp.status, 502..=504) {
                 return Err(self.mismatch(UNSIGNED_GATEWAY));
             }

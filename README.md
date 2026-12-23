@@ -135,7 +135,6 @@ creates exactly one account. Leave it running; Ctrl-C stops it.
   `passreachd backup-key`, `backup` and `restore` make and restore encrypted
   backups; a restore rolls the server back to the backup's state. See the
   [server handbook](docs/handbook/en/03-server.md).
-- Never use `--test-control` with real data.
 
 ### 3. Create an account with the CLI
 

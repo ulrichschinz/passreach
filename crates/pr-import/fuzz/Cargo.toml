@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-fuzz targets of pr-import (SEC-01, ADR 0760): the import parsers.
+# Not a workspace member: cargo-fuzz needs the dated nightly and its own
+# lockfile. Run with `crates/pr-import/fuzz/run.sh SECONDS` or `just fuzz-long`.
+
+[package]
+name = "pr-import-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pr-fuzz-support = { path = "../../../tools/fuzz/support" }
+pr-import = { path = ".." }
+pr-crypto = { path = "../../pr-crypto" }
+pr-format = { path = "../../pr-format" }
+# The harness seals its own password-protected Bitwarden exports: the same
+# primitives and versions as pr-import.
+aes = { version = "=0.9.4", default-features = false }
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+hkdf = { version = "=0.13.0", default-features = false }
+hmac = { version = "=0.13.0", default-features = false }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+sha2 = { version = "=0.11.3", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "bitwarden"
+path = "fuzz_targets/bitwarden.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "csv"
+path = "fuzz_targets/csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keepass"
+path = "fuzz_targets/keepass.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "prx1"
+path = "fuzz_targets/prx1.rs"
+test = false
+doc = false
+bench = false

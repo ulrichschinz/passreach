@@ -71,9 +71,33 @@ services:
       - /srv/passreach/data:/data
     secrets:
       - seed-key
-      - backup-key
+    # Bounds for a server that is being flooded (ADR 0738).
+    mem_limit: 2g
+    pids_limit: 256
     stop_grace_period: 30s
     restart: unless-stopped
+
+  # Never started by `up` (profile): ./passreach-docker runs backups and admin
+  # commands in it. It alone holds the backup key, and it has no network.
+  backup:
+    profiles: [tools]
+    image: passreach/passreachd:local
+    network_mode: none
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    volumes:
+      - /srv/passreach/data:/data
+      - /srv/passreach/backups:/backups
+    secrets:
+      - seed-key
+      - backup-key
 
 secrets:
   ts-authkey:

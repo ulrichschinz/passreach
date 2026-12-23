@@ -14,6 +14,11 @@ use std::path::Path;
 /// File name of the lock in the data directory.
 pub const LOCK_NAME: &str = "passreachd.lock";
 
+/// File name of the lock of backups and exports, which run beside the server
+/// but not beside each other: whoever holds it owns every
+/// [`crate::backup::SCRATCH`] file in the directory.
+pub const BACKUP_LOCK_NAME: &str = "passreachd-backup.lock";
+
 /// A held lock; released on drop.
 #[derive(Debug)]
 pub struct DataLock {
@@ -22,7 +27,20 @@ pub struct DataLock {
 
 /// Takes the lock of `dir` without waiting.
 pub fn acquire(dir: &Path) -> Result<DataLock, String> {
-    let path = dir.join(LOCK_NAME);
+    acquire_as(
+        dir,
+        LOCK_NAME,
+        "in use (passreachd running?); stop the server first",
+    )
+}
+
+/// Takes the lock for a backup or an export of `dir` without waiting.
+pub fn acquire_backup(dir: &Path) -> Result<DataLock, String> {
+    acquire_as(dir, BACKUP_LOCK_NAME, "another backup or export is running")
+}
+
+fn acquire_as(dir: &Path, name: &str, busy: &str) -> Result<DataLock, String> {
+    let path = dir.join(name);
     let mut opts = OpenOptions::new();
     opts.create(true).truncate(false).write(true);
     #[cfg(unix)]
@@ -33,13 +51,24 @@ pub fn acquire(dir: &Path) -> Result<DataLock, String> {
     let file = opts
         .open(&path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    #[cfg(unix)]
+    give_to_owner_of(dir, &file);
     match file.try_lock() {
         Ok(()) => Ok(DataLock { _file: file }),
-        Err(TryLockError::WouldBlock) => Err(format!(
-            "{} is in use (passreachd running?); stop the server first",
-            dir.display()
-        )),
+        Err(TryLockError::WouldBlock) => Err(format!("{}: {busy}", dir.display())),
         Err(TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// A lock file made by root (`sudo passreachd backup`) would keep the
+/// service, the owner of the directory, from ever taking the lock again.
+#[cfg(unix)]
+fn give_to_owner_of(dir: &Path, file: &File) {
+    use std::os::unix::fs::{MetadataExt, fchown};
+    if let (Ok(d), Ok(f)) = (std::fs::metadata(dir), file.metadata())
+        && f.uid() != d.uid()
+    {
+        let _ = fchown(file, Some(d.uid()), Some(d.gid()));
     }
 }
 

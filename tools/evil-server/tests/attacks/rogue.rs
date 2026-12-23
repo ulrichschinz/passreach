@@ -1,0 +1,304 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! A device of the account that works for the attacker: it holds all keys
+//! and signs what the client library never would. It talks to the genuine
+//! server directly.
+
+use std::sync::Arc;
+
+use pr_account::{
+    AccountKeys, AccountSecretKey, ChainState, Composite, DeviceKeys, EmergencyKit, Password,
+    base32_decode,
+};
+use pr_crypto::SymmetricKey;
+use pr_format::{
+    BootstrapResponse, CommitPushRequest, Id16, ItemBody, SecretString, SignedChainEntry,
+    VaultKeysBody, VaultKind, Wire,
+};
+use pr_sync::Api;
+use pr_sync::native::HyperHttp;
+use pr_vault::{Author, BuiltCommit, Changes, Keyring, Replica, build_commit};
+
+use crate::world::{PW, World};
+
+pub const NOW: u64 = 1_700_000_000;
+
+pub struct Rogue {
+    pub api: Api,
+    pub device: DeviceKeys,
+    pub chain: ChainState,
+    pub personal: Replica,
+    pub keys: Keyring,
+}
+
+impl World {
+    /// The rogue joins with the kit; the victim has seen it join.
+    pub async fn rogue(&self) -> Rogue {
+        let r = Rogue::join(self).await;
+        self.victim.sync().await.expect("honest sync");
+        r
+    }
+
+    /// The verified chain at the genuine server.
+    pub async fn chain(&self) -> ChainState {
+        let kit = parse_kit(self.kit.expose());
+        self.bootstrap(&kit).await.0
+    }
+
+    async fn bootstrap(&self, kit: &EmergencyKit) -> (ChainState, BootstrapResponse) {
+        let api = self.genuine_api().await;
+        let boot = api.bootstrap(&kit.account_id, None).await.unwrap();
+        let (chain, _) =
+            ChainState::verify_bootstrap(&boot, &kit.genesis_hash, &Composite).unwrap();
+        (chain, boot)
+    }
+
+    pub async fn genuine_api(&self) -> Api {
+        let http = Arc::new(HyperHttp::new());
+        let api = Api::new(self.genuine_url(), http, self.evil.server_id());
+        api.server_info().await.unwrap();
+        api
+    }
+}
+
+fn parse_kit(link: &str) -> EmergencyKit {
+    let (_, query) = link.split_once('?').unwrap();
+    let get = |key: &str| {
+        query
+            .split('&')
+            .find_map(|p| p.strip_prefix(key)?.strip_prefix('='))
+            .unwrap()
+    };
+    EmergencyKit {
+        server_urls: Vec::new(),
+        server_id: base32_decode(get("f")).unwrap(),
+        account_id: base32_decode(get("a")).unwrap(),
+        genesis_hash: base32_decode(get("g")).unwrap(),
+        ask: AccountSecretKey::from_compact(get("k")).unwrap(),
+    }
+}
+
+impl Rogue {
+    async fn join(w: &World) -> Self {
+        let kit = parse_kit(w.kit.expose());
+        let (chain, boot) = w.bootstrap(&kit).await;
+        let password = Password::new(PW);
+        let (keys, k_auth): (AccountKeys, _) = pr_account::kit_login(
+            &kit,
+            &chain,
+            &boot.pw_envelope,
+            &boot.key_envelope,
+            &password,
+        )
+        .unwrap();
+        let api = w.genuine_api().await;
+        api.login_emergency_kit(&kit.account_id, k_auth.as_bytes())
+            .await
+            .unwrap();
+        let device = DeviceKeys::generate().unwrap();
+        let (entry, chain) = pr_account::device_add_recovery(
+            &chain,
+            &keys.identity_sig,
+            device.cert("rogue", "cli").unwrap(),
+            NOW,
+            &Composite,
+        )
+        .unwrap();
+        api.chain_append(entry).await.unwrap();
+        api.clear_token();
+        api.login_device(&kit.server_id, &device).await.unwrap();
+
+        let personal_id = api
+            .account()
+            .await
+            .unwrap()
+            .vaults
+            .iter()
+            .find(|v| v.kind == VaultKind::Personal)
+            .unwrap()
+            .vault_id;
+        let mut vk = [0u8; 32];
+        let label = pr_crypto::labels::ACCOUNT_VAULT;
+        pr_crypto::hkdf(keys.urk.as_bytes(), &[], label, &[], &mut vk).unwrap();
+        let mut account_keys = Keyring::new();
+        account_keys.insert(0, SymmetricKey::from_bytes(&vk));
+        let account_id = *chain.account_vault_id();
+        let mut account = Replica::account_vault(device.device_id, account_id);
+        pull(&api, &chain, &mut account, &account_keys).await;
+        let vault_keys = account
+            .visible()
+            .filter(|(_, b)| b.item_type == "vault-keys")
+            .map(|(_, b)| VaultKeysBody::decode(&b.encode().unwrap()).unwrap())
+            .find(|k| k.vault_id == personal_id)
+            .unwrap();
+        let mut keys = Keyring::new();
+        keys.insert(
+            0,
+            SymmetricKey::from_bytes(vault_keys.keys.get(&0).unwrap().expose()),
+        );
+        let mut personal = Replica::new(device.device_id, personal_id);
+        pull(&api, &chain, &mut personal, &keys).await;
+        Self {
+            api,
+            device,
+            chain,
+            personal,
+            keys,
+        }
+    }
+
+    pub fn vault_id(&self) -> Id16 {
+        *self.personal.state().vault_id()
+    }
+
+    pub fn author(&self) -> Author<'_> {
+        Author {
+            account_id: *self.chain.account_id(),
+            device_id: self.device.device_id,
+            chain_seq: self.chain.head_seq(),
+            key: &self.device.sig,
+        }
+    }
+
+    pub async fn pull(&mut self) {
+        self.chain = pr_sync::refresh_chain(&self.api, &self.chain)
+            .await
+            .unwrap();
+        pull(&self.api, &self.chain, &mut self.personal, &self.keys).await;
+    }
+
+    /// The item called `name`.
+    pub fn find(&self, name: &str) -> (Id16, ItemBody) {
+        self.personal
+            .visible()
+            .find(|(_, b)| b.name.expose() == name)
+            .map(|(id, b)| (*id, b.clone()))
+            .unwrap()
+    }
+
+    /// Commits a new revision of `name` (called `new` afterwards).
+    pub async fn edit(&mut self, name: &str, new: &str) {
+        let (id, mut body) = self.find(name);
+        body.name = SecretString::from(new);
+        self.personal.edit(&id, body).unwrap();
+        self.commit().await;
+    }
+
+    /// Commits a copy of `name` as a new item called `new`.
+    pub async fn copy(&mut self, name: &str, new: &str) {
+        let (_, mut body) = self.find(name);
+        body.name = SecretString::from(new);
+        self.personal.create(body).unwrap();
+        self.commit().await;
+    }
+
+    async fn commit(&mut self) {
+        let built = self
+            .personal
+            .prepare_commit(&self.author(), &self.keys, 0, NOW)
+            .unwrap()
+            .unwrap();
+        self.push(&built).await;
+        self.personal.commit_accepted(&built, &self.keys).unwrap();
+    }
+
+    pub async fn push(&self, built: &BuiltCommit) {
+        let req = CommitPushRequest {
+            commit: built.commit.clone(),
+            records: built.records.clone(),
+        };
+        self.api.push(&self.vault_id(), &req).await.unwrap();
+    }
+
+    /// A commit on the current head that is only built, not sent.
+    pub fn build(&self, records: Vec<pr_format::Record>) -> BuiltCommit {
+        self.build_on(self.personal.state(), records, NOW)
+    }
+
+    /// A commit on `state`, made at `time`.
+    pub fn build_on(
+        &self,
+        state: &pr_vault::VaultState,
+        records: Vec<pr_format::Record>,
+        time: u64,
+    ) -> BuiltCommit {
+        build_commit(
+            state,
+            Changes {
+                records,
+                purged: Vec::new(),
+                epoch: 0,
+                time,
+                author: &self.author(),
+            },
+        )
+        .unwrap()
+    }
+
+    /// A record of a new item with the content of `name`, sealed under
+    /// `key` (the vault key if `None`).
+    pub fn record(
+        &self,
+        item_id: Id16,
+        revision: u64,
+        name: &str,
+        key: Option<&SymmetricKey>,
+    ) -> pr_format::Record {
+        use pr_vault::VaultKeys;
+        let (_, body) = self.find(name);
+        pr_vault::seal_record(
+            key.unwrap_or_else(|| self.keys.key(0).unwrap()),
+            &pr_vault::RecordMeta {
+                vault_id: self.vault_id(),
+                item_id,
+                revision,
+                base_revision: revision.checked_sub(1).filter(|b| *b > 0),
+                epoch: 0,
+            },
+            &pr_vault::RecordContent::Item(Box::new(body)),
+        )
+        .unwrap()
+    }
+
+    /// A signed `device_add` of a new helper device on `chain`.
+    pub fn helper(&self, chain: &ChainState, name: &str) -> (SignedChainEntry, ChainState) {
+        let helper = DeviceKeys::generate().unwrap();
+        pr_account::device_add(
+            chain,
+            self.device.signer(),
+            helper.cert(name, "cli").unwrap(),
+            NOW,
+            &Composite,
+        )
+        .unwrap()
+    }
+
+    /// Adds a helper device at the genuine server.
+    pub async fn add_helper(&mut self, name: &str) {
+        let (entry, chain) = self.helper(&self.chain, name);
+        self.api.chain_append(entry).await.unwrap();
+        self.chain = chain;
+    }
+
+    /// Something of everything for the victim's next sync: two chain
+    /// entries and three commits.
+    pub async fn be_busy(&mut self) {
+        self.add_helper("tablet").await;
+        self.add_helper("phone").await;
+        self.edit("Mail", "Mail 2").await;
+        self.copy("Bank", "Shop").await;
+        self.copy("Bank", "Forum").await;
+    }
+}
+
+async fn pull(api: &Api, chain: &ChainState, r: &mut Replica, keys: &Keyring) {
+    let id = *r.state().vault_id();
+    loop {
+        let page = api.commits(&id, pr_sync::pull_after(r)).await.unwrap();
+        let authors = pr_sync::authors(chain, &[id]);
+        if pr_sync::apply_commits(r, &page, &authors, keys).unwrap().0 {
+            return;
+        }
+    }
+}

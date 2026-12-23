@@ -105,8 +105,9 @@ German original [`docs/02-bedrohungsmodell.md`](docs/02-bedrohungsmodell.md)):
   channels beyond what the browser isolates. The accepted residual risks of
   the threat model (§7) are out of scope as such.
 - **Test and development tooling that never ships**, used as designed:
-  `passreachd --test-control` (opens the mock control endpoints and accepts
-  placeholder client signatures) and `--no-rate-limits`; the CLI's `--fake`
+  `passreachd` built with `--features test-control` (opens the mock control
+  endpoints and accepts placeholder client signatures) and its option
+  `--no-rate-limits`; the CLI's `--fake`
   demo backend; extension builds with
   `PR_DEV_HOSTS=1` or on the fake client; `tools/mock-server`,
   `tools/evil-server` and the other tools; `spikes/`; and the test sites in

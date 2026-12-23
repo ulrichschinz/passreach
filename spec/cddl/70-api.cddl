@@ -180,6 +180,15 @@ VerifierUpdateRequest = {
   ? 1: key32,                      ; k_auth
   ? 2: key32,                      ; recovery_auth
 }
+
+; Restore phase (SCR-18, ADR 0765): the heads the calling device has verified
+; itself; the answer says whether the account is still in the phase.
+ReconcileRequest = {
+  1: ChainHead,
+  2: vault-heads,
+}
+ReconcileResponse = { 1: bool }  ; restoring
+
 ChainAppendResponse = { 1: chain-seq-any }
 
 EnvelopeUpdateRequest = {

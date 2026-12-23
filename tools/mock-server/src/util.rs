@@ -135,6 +135,14 @@ pub fn unb64url(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Writes one line to standard error and goes on if that fails, where
+/// `eprintln!` would panic, which ends a release build: a log on a full disk
+/// must not stop the server.
+pub fn log_line(line: &str) {
+    use std::io::Write;
+    let _ = std::io::stderr().write_all(format!("{line}\n").as_bytes());
+}
+
 /// Seconds since 1970-01-01 UTC of the host clock.
 pub fn unix_now() -> u64 {
     SystemTime::now()

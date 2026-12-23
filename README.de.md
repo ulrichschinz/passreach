@@ -148,7 +148,6 @@ ihn.
   spielen verschlüsselte Sicherungen zurück; ein Restore setzt den Server auf
   den Stand der Sicherung zurück. Siehe das
   [Server-Handbuch](docs/handbook/de/03-server.md).
-- Verwende `--test-control` niemals mit echten Daten.
 
 ### 3. Konto mit der CLI anlegen
 

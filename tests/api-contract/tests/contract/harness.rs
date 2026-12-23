@@ -347,6 +347,13 @@ impl Env {
         self.control(&format!("/mock/restore?id={id}")).await;
     }
 
+    /// [`Env::restore`] as `passreachd restore` does it: every account is in
+    /// the restore phase afterwards (protocol.md §6.9).
+    pub async fn restore_with_phase(&self, id: u64) {
+        self.control(&format!("/mock/restore?id={id}&phase=1"))
+            .await;
+    }
+
     /// Moves the server clock forward.
     pub async fn advance_clock(&self, secs: u64) {
         self.control(&format!("/mock/clock?advance={secs}")).await;

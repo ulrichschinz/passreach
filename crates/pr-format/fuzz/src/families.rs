@@ -92,6 +92,8 @@ pub const SESSION: &[&str] = &[
     "LocalSealed",
     "ExportHeader",
     "ExportFile",
+    "ServerSeedHeader",
+    "ServerBackupChunkHeader",
     "DeviceKeys",
     "PinSlotHeader",
     "PinSlot",
