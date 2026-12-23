@@ -157,7 +157,7 @@ fuzz_target!(|data: &[u8]| {
                     sealed_identity: pr_format::Sealed {
                         commit: [0; 32],
                         nonce: [0; 24],
-                        ct: vec![0; 182],
+                        ct: vec![0; 183],
                     },
                 };
                 for own_epoch in [0, 1] {

@@ -247,6 +247,7 @@ pub fn model_accepts(entries: &[SignedChainEntry], pinned: &Hash32) -> bool {
     if g.seq != 0
         || g.prev_hash != [0; 32]
         || g.signer != Some(gp.device.device_id)
+        || gp.account_vault_id == gp.personal_vault_id
         || first.signatures.len() != 2
         || !by(first, 0, &gp.ik_sig_pub)
         || !by(first, 1, &gp.device.sig_pub)
@@ -323,8 +324,9 @@ pub fn model_accepts(entries: &[SignedChainEntry], pinned: &Hash32) -> bool {
             ChainPayload::RotationBegin(p) => {
                 let signer = e.signer.unwrap_or_default();
                 let remaining: BTreeSet<Id16> = p.remaining.iter().copied().collect();
-                if rot.is_some()
-                    || p.epoch != epoch.wrapping_add(1)
+                // An open rotation is replaced (SCR-22); one without its
+                // identity_rotate was refused above.
+                if p.epoch != epoch.wrapping_add(1)
                     || epoch == u32::MAX
                     || !remaining
                         .iter()

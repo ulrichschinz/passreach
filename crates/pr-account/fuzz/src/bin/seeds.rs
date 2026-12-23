@@ -81,7 +81,7 @@ fn main() {
         sealed_identity: Sealed {
             commit: [0; 32],
             nonce: [0; 24],
-            ct: vec![0; 182],
+            ct: vec![0; 183],
         },
     };
     for to in [0, 7, n - 1] {

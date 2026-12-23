@@ -45,6 +45,9 @@ are `account/VaultRootInput` and `text/VaultKeyDerivation`, whose values `valida
 computes a second time with its own HKDF. `ChainListResponse/begin-while-open` became
 `end-of-replaced-rotation`.
 
+**Fuzzing.** The recorded accounts of the pr-client and pr-server targets and the seeds of the
+latter are made again (ADR 0760); the reference model of pr-account knows the new rules.
+
 **Text.** `spec/protocol.md` §1.4, 2.4, 4.3, 5.2, 5.3, 5.6, 6.1, 6.4, 6.6, 6.9, 8.1, 8.2,
 9.1 and 12; `spec/errors.md` (`GrantRejected`, `AccountFormatOld`); `spec/labels.md`;
 `spec/threat-model.md` §7 no. 20; `docs/08-protokoll-praezisierung.md`.
