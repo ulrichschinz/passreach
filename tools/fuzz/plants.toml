@@ -90,7 +90,6 @@ new = "if self.restoring.is_some() && self.chain.is_empty() {"
 target = "pr-client/local_state"
 file = "crates/pr-client/src/real/outbox.rs"
 old = """
-        let snapshot = self.read_disk(&vault_id, head).await?;
         self.with_vaults(|v, a| {
             let device = a.device.as_ref().ok_or(ClientError::Locked)?;
             let authors = pr_sync::authors(&a.chain, &[vault_id]);
@@ -104,7 +103,6 @@ old = """
     }
 """
 new = """
-        let snapshot = self.read_disk(&vault_id, head).await?;
         let lost = self.with_vaults(|v, a| {
             let device = a.device.as_ref().ok_or(ClientError::Locked)?;
             let authors = pr_sync::authors(&a.chain, &[vault_id]);
