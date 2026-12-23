@@ -187,15 +187,27 @@ fn facts(body: &ItemBody) -> Facts {
                 for c in array_of(&v) {
                     let m: BTreeMap<u64, Vec<u8>> = map_of(&c).into_iter().collect();
                     let (reference, value) = (&m[&1], &m[&2]);
+                    // An emptied scalar that lost (ADR 0730) is no value: if
+                    // it wins, the key is just absent.
+                    let emptied = |key: u64, v: &[u8]| match key {
+                        7 => v == [0x60],
+                        16 => v == [0xf6],
+                        _ => false,
+                    };
                     match head(reference, 0) {
                         (0, n, _) if SETS.contains(&n) => {
                             f.values.insert(vec![b"e".to_vec(), k(n), value.clone()]);
                         }
+                        (0, n, _) if emptied(n, value) => {}
                         (0, n, _) => {
                             f.values.insert(vec![b"s".to_vec(), k(n), value.clone()]);
                         }
                         _ => {
                             for (s, sv) in map_of(value) {
+                                // The same for a field's section.
+                                if s == 6 && sv == [0xf6] {
+                                    continue;
+                                }
                                 f.values
                                     .insert(vec![b"f".to_vec(), reference.clone(), k(s), sv]);
                             }

@@ -142,6 +142,13 @@ pub fn status_json(s: &pr_client::Status, last_sync: Option<u64>) -> Value {
     })
 }
 
+/// The number of the current revision as `history` lists it.
+/// `ItemView::revision` is only the base of an edit (ADR 0730).
+fn current_revision(ctx: &Ctx<'_>, id: &ItemId) -> R<Option<u64>> {
+    let revs = api(ctx.client.vault().history(id.clone()))?;
+    Ok(revs.iter().find(|r| r.current).map(|r| r.revision))
+}
+
 /// `get --json [--show]`: hidden values only with `--show`.
 pub fn item_json(ctx: &Ctx<'_>, item: &ItemView, show: bool) -> R<Value> {
     let mut fields = Vec::new();
@@ -171,7 +178,10 @@ pub fn item_json(ctx: &Ctx<'_>, item: &ItemView, show: bool) -> R<Value> {
     }
     let mut v = item_summary_json(&item.summary);
     if let Value::Object(m) = &mut v {
-        m.insert("revision".into(), json!(item.revision));
+        m.insert(
+            "revision".into(),
+            json!(current_revision(ctx, &item.summary.id)?),
+        );
         m.insert(
             "urls".into(),
             Value::Array(item.uris.iter().map(|u| json!(u.uri)).collect()),
@@ -308,11 +318,10 @@ fn restore_revision(ctx: &mut Ctx<'_>, args: &Args, from: usize) -> R<()> {
     let name = item.summary.name;
     match block_on(ctx.client.sync().now()) {
         Ok(_) => {
-            let now = api(ctx.client.vault().get(id))?;
+            let now = current_revision(ctx, &id)?.unwrap_or_default();
             say!(
                 ctx,
-                "Restored revision {rev} of {name}; it is now revision {}.",
-                now.revision
+                "Restored revision {rev} of {name}; it is now revision {now}."
             );
         }
         Err(_) => {
@@ -710,81 +719,7 @@ pub fn run_via_agent(
     })
 }
 
-// --- conflicts, doctor, account security ---------------------------------------
-
-/// `conflicts [--json]` and `conflicts resolve <item> --keep|--use-other`.
-pub fn conflicts(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    if args.arg(0) == Some("resolve") {
-        let usage = "usage: passreach conflicts resolve <item> --keep|--use-other";
-        args.allow(&["keep", "use-other"], &[])?;
-        let resolution = match (args.flag("keep"), args.flag("use-other")) {
-            (true, false) => pr_client::Resolution::KeepCurrent,
-            (false, true) => pr_client::Resolution::UseOther,
-            _ => return Err(usage.to_owned()),
-        };
-        let query = args
-            .positional
-            .get(2..)
-            .filter(|r| !r.is_empty())
-            .map(|r| r.join(" "))
-            .ok_or(usage)?;
-        ensure_unlocked(ctx)?;
-        let id = resolve(ctx, &query, ListView::All)?;
-        let all = api(ctx.client.conflicts().list())?;
-        let entry = all
-            .iter()
-            .find(|c| c.item.id == id)
-            .ok_or("this item has no conflicts (not found)")?;
-        let mut n = 0;
-        for c in &entry.conflicts {
-            api(ctx
-                .client
-                .conflicts()
-                .resolve(id.clone(), c.id.clone(), resolution))?;
-            n += 1;
-        }
-        say!(ctx, "Resolved {n} conflict(s) of {}.", entry.item.name);
-        return Ok(());
-    }
-    args.allow(&[], &[])?;
-    ensure_unlocked(ctx)?;
-    let all = api(ctx.client.conflicts().list())?;
-    if args.flag("json") {
-        let v = Value::Array(
-            all.iter()
-                .map(|c| {
-                    json!({
-                        "item": item_summary_json(&c.item),
-                        "conflicts": c.conflicts.iter().map(|x| json!({
-                            "label": x.label,
-                            "device_name": x.device_name,
-                            "time": x.time,
-                        })).collect::<Vec<_>>(),
-                    })
-                })
-                .collect(),
-        );
-        print_json(ctx, &v);
-        return Ok(());
-    }
-    if all.is_empty() {
-        say!(ctx, "No conflicts.");
-    }
-    for c in &all {
-        say!(ctx, "{}  {}", cmd::short_id(&c.item.id), c.item.name);
-        for x in &c.conflicts {
-            let dev = x.device_name.as_deref().unwrap_or("another device");
-            say!(ctx, "    {}: changed on {dev} at {}", x.label, x.time);
-        }
-    }
-    if !all.is_empty() {
-        say!(
-            ctx,
-            "Resolve with: passreach conflicts resolve <item> --keep|--use-other"
-        );
-    }
-    Ok(())
-}
+// --- doctor, account security ---------------------------------------
 
 /// What one connection step means, and what to do when it fails.
 fn doctor_step(step: pr_client::DiagStep) -> (&'static str, &'static str) {

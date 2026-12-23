@@ -187,6 +187,15 @@ fn check_fits(content: &RecordContent) -> Result<(), BuildError> {
     }
 }
 
+/// Takes back one change that could not be stored ([`Replica::undo`]).
+#[derive(Clone, Debug)]
+pub struct Undo {
+    item_id: Id16,
+    /// The local change the item had before.
+    before: Option<Pending>,
+    written: RecordContent,
+}
+
 /// An operation on the replica failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -529,6 +538,72 @@ impl Replica {
     /// content does not fit into a record. Nothing is changed then.
     pub fn edit(&mut self, item_id: &Id16, body: ItemBody) -> Result<(), ReplicaError> {
         self.change(item_id, RecordContent::Item(alloc::boxed::Box::new(body)))
+    }
+
+    /// [`Replica::create`] that can be taken back.
+    ///
+    /// # Errors
+    /// As [`Replica::create`].
+    pub fn create_undoable(&mut self, body: ItemBody) -> Result<(Id16, Undo), ReplicaError> {
+        let written = RecordContent::Item(alloc::boxed::Box::new(body.clone()));
+        let item_id = self.create(body)?;
+        let undo = Undo {
+            item_id,
+            before: None,
+            written,
+        };
+        Ok((item_id, undo))
+    }
+
+    /// [`Replica::edit`] that can be taken back.
+    ///
+    /// # Errors
+    /// As [`Replica::edit`].
+    pub fn edit_undoable(&mut self, item_id: &Id16, body: ItemBody) -> Result<Undo, ReplicaError> {
+        let before = self.outbox.get(item_id).cloned();
+        let written = RecordContent::Item(alloc::boxed::Box::new(body.clone()));
+        self.edit(item_id, body)?;
+        Ok(Undo {
+            item_id: *item_id,
+            before,
+            written,
+        })
+    }
+
+    /// Takes a change back that could not be stored, so that "not saved"
+    /// leaves the item as it was. Does nothing and returns `false` if the
+    /// change was sent, merged or changed again meanwhile, or is being sent.
+    ///
+    /// The change before it counts as a new state ([`Replica::pending`]): a
+    /// write whose outcome is unknown may have replaced its row on disk.
+    pub fn undo(&mut self, undo: Undo) -> bool {
+        let Some(p) = self.outbox.get(&undo.item_id) else {
+            return false;
+        };
+        let sending = self.in_flight.as_ref().is_some_and(|f| {
+            f.sent
+                .iter()
+                .any(|(id, _, c)| *id == undo.item_id && *c == undo.written)
+        });
+        if p.content != undo.written || sending {
+            return false;
+        }
+        match undo.before {
+            Some(mut b) if b.base_revision == p.base_revision => {
+                self.stamps += 1;
+                b.stamp = self.stamps;
+                self.outbox.insert(undo.item_id, b);
+            }
+            // The change before this one was sent meanwhile and is the base.
+            Some(b) if p.base.as_ref() == Some(&b.content) => {
+                self.outbox.remove(&undo.item_id);
+            }
+            Some(_) => return false,
+            None => {
+                self.outbox.remove(&undo.item_id);
+            }
+        }
+        true
     }
 
     /// Delete an item (a tombstone at the next commit).

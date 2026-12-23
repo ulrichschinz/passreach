@@ -389,9 +389,9 @@ async fn ask_again_items_need_the_master_password() {
     c.unlock_with_password(PW.into()).await.unwrap();
     reprompt(v.reveal(handle.clone()).await);
     a.confirm_access(password(PW)).await.unwrap();
-    v.update(id, made.revision, keep(false, true))
-        .await
-        .unwrap();
+    // The lock ended the open forms: this one was filled again (ADR 0730).
+    let now = v.get(id.clone()).await.unwrap().revision;
+    v.update(id, now, keep(false, true)).await.unwrap();
     c.lock().await.unwrap();
     c.unlock_with_password(PW.into()).await.unwrap();
     assert_eq!(v.reveal(handle).await.unwrap().expose(), "s3cret");

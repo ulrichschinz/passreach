@@ -15,7 +15,7 @@
 
 import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { request } from "../shared/channel";
+import { request, subscribe } from "../shared/channel";
 import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shared/core";
 import type { ItemDetail, ShownItem } from "../shared/protocol";
 import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
@@ -25,7 +25,8 @@ import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/se
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import { Attachments } from "./Attachments";
-import { draftOf, Editor, formOf } from "./Editor";
+import { ConflictItems, Conflicts } from "./Conflicts";
+import { draftOf, Editor, formOf, type SaveMet } from "./Editor";
 import { changeTags, emptyText, openable, parseTags } from "./listing";
 import type { Say } from "./Shell";
 
@@ -297,13 +298,15 @@ export function Items({ say, route }: { say: Say; route: Route }) {
     else groups.push({ letter, rows: [{ item, i }] });
   });
 
-  const closeEditor = (saved: ItemDetail | undefined) => {
+  const closeEditor = (saved: ItemDetail | undefined, met: SaveMet) => {
     setEditing(false);
     setCreating(undefined);
     if (saved !== undefined) {
       setOpenId(saved.item.summary.id);
       setReload((r) => r + 1);
-      say(t("settings-saved"));
+      // Another change came in while the form was open and stays (ADR 0730).
+      const text = t(met.conflict ? "vault-conflict-saved" : "settings-saved");
+      say(met.kept ? `${text} ${t("vault-conflict-kept")}` : text);
     }
     if (window.location.hash !== "") history.replaceState(null, "", window.location.pathname + window.location.search);
     inputRef.current?.focus();
@@ -382,6 +385,17 @@ export function Items({ say, route }: { say: Say; route: Route }) {
             ))}
           </div>
         </div>
+        <ConflictItems
+          reload={reload}
+          onOpen={(item) => {
+            if (editing) return;
+            setValue("");
+            setTag(undefined);
+            setView(item.archived ? "archive" : "all");
+            setChosen(undefined);
+            setOpenId(item.id);
+          }}
+        />
         <div class="pr-vault__bulk" role="toolbar" aria-label={t("vault-bulk")}>
           {chosen === undefined ? (
             <>
@@ -581,7 +595,7 @@ interface PaneProps {
   /** A page to add as an address while editing (from the popup). */
   address?: string;
   onEdit: (on: boolean) => void;
-  onCloseEditor: (saved: ItemDetail | undefined) => void;
+  onCloseEditor: (saved: ItemDetail | undefined, met: SaveMet) => void;
   onBack: () => void;
   onChanged: () => void;
   /** Opens another item (the copy after Duplicate). */
@@ -597,6 +611,14 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
   const [tick, setTick] = useState(0);
   const [confirm, setConfirm] = useState<"trash" | "delete" | undefined>(undefined);
 
+  // A sync or another page can change the item while it is shown.
+  useEffect(
+    () =>
+      subscribe((push) => {
+        if (push.kind === "items") setTick((x) => x + 1);
+      }),
+    [],
+  );
   useEffect(() => {
     let live = true;
     request("vault.get", { id }).then(
@@ -664,7 +686,7 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
   const fieldRow = (f: FieldView) => {
     const label = fieldLabel(t, f);
     if (f.value.kind === "linked") return <Field key={f.fieldId} label={label} value={f.value.broken ? "—" : "→"} />;
-    if (f.value.kind === "hidden") return <Field key={f.fieldId} label={label} value="" secret load={() => fieldValue(f)} onCopy={copied} />;
+    if (f.value.kind === "hidden") return <Field key={`${f.fieldId}-${String(item.revision)}`} label={label} value="" secret load={() => fieldValue(f)} onCopy={copied} />;
     return <Field key={f.fieldId} label={label} value={f.value.value} mono={isMono(f, s.template)} onCopy={copied} />;
   };
 
@@ -810,12 +832,17 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
           ))}
         </ul>
       )}
-      {item.conflicts.length === 0 ? null : (
-        <p class="pr-item__banner">
-          <Icon name="warning" size="sm" />
-          <span>{t("vault-conflict")}</span>
-        </p>
-      )}
+      <Conflicts
+        key={item.revision}
+        item={item}
+        locale={locale}
+        say={say}
+        onCopy={copied}
+        onChanged={() => {
+          setTick((x) => x + 1);
+          onChanged();
+        }}
+      />
       {item.uris.length === 0 ? null : (
         <>
           <h3 class="pr-heading">{t("vault-section-addresses")}</h3>

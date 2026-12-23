@@ -26,7 +26,9 @@ elements; the time and device of conflict entries.
   let an older device lower `modified_at`).
 - **Scalars and unknown keys:** R wins; the L value goes to `conflicts`
   with `ref = key`. A deletion (key absent on L) is not a value and makes
-  no conflict entry.
+  no conflict entry; except where the user can clear the value (`notes`,
+  `sigil_override`, a field's `section`): there the entry holds the empty
+  value (ADR 0730).
 - **Fields:** a field changed on both sides is merged per sub-key (known
   and unknown); the losing sub-values go into **one** conflict entry
   `{ref: field_id, value: {sub_key: losing value, …}}` — the map makes it

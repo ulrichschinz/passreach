@@ -151,8 +151,11 @@ async fn two_devices_sync() {
     // B edits and trashes, A pulls.
     let mut draft = login("Mail", "alice2", "new-pw");
     draft.fields[1].field_id = None;
+    // The revision of B's own view: a number of A's unsent content is not
+    // known here (ADR 0730).
+    let mail_b = b.vault().get(mail.summary.id.clone()).await.unwrap();
     b.vault()
-        .update(mail.summary.id.clone(), mail.revision, draft)
+        .update(mail.summary.id.clone(), mail_b.revision, draft)
         .await
         .unwrap();
     b.vault().trash(bank.summary.id.clone()).await.unwrap();

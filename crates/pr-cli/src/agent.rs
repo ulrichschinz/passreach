@@ -617,6 +617,7 @@ mod tests {
             "recovery-code create --yes",
             "settings set default-match host",
             "conflicts resolve Bank --keep",
+            "conflicts resolve Bank --number 1 --use-other",
             "history restore Bank --revision 1",
             "sync --watch",
             "empty-trash --yes",

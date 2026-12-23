@@ -14,6 +14,7 @@ mod args;
 mod autotype;
 mod backend;
 mod cmd;
+mod conflicts;
 mod exec;
 mod extra;
 mod keys;
@@ -127,9 +128,10 @@ Items
   fav <item> / unfav <item>       mark / unmark as favourite
   duplicate <item>                copy an item (\"… (copy)\")
   tags                            every tag with its item count
-  conflicts                       items changed on two devices
-  conflicts resolve <item> --keep|--use-other
-                                  keep this device's values or take the other ones
+  conflicts [--show]              items changed on two devices, with both values
+  conflicts resolve <item> [--number N] --keep|--use-other
+                                  keep the values the item has now or take the
+                                  other ones; --number: only this one
   health                          weak, reused and old passwords, logins without 2FA
                                   (and sites that offer it), logins without address;
                                   offline, nothing is sent
@@ -263,7 +265,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "history" => extra::history(ctx, args)?,
         "health" => extra::health(ctx, args)?,
         "run" => extra::run(ctx, args)?,
-        "conflicts" => extra::conflicts(ctx, args)?,
+        "conflicts" => conflicts::conflicts(ctx, args)?,
         "settings" => extra::settings(ctx, args)?,
         "doctor" => {
             let dir = backend_options(args)?.data_dir();

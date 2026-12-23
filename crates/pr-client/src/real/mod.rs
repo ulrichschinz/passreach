@@ -21,7 +21,7 @@
 //!
 //! Left out in this sprint (each call gives `Unsupported`): PIN
 //! and passkey unlock, autofill, passkeys, TOTP, devices, sharing,
-//! import/export, generator, diagnostics, health, conflicts UI,
+//! import/export, generator, diagnostics, health,
 //! templates, settings, attachments, history, recovery, rotation.
 //!
 //! Known limits of the sprint version:
@@ -39,6 +39,7 @@ mod chainstate;
 mod cut;
 mod devices;
 mod diagnose;
+mod edits;
 mod extras;
 mod gate;
 mod items;
@@ -422,6 +423,8 @@ struct Vaults {
     personal_keys: Keyring,
     account_disk: outbox::VaultDisk,
     personal_disk: outbox::VaultDisk,
+    /// Bases of open edit forms and the salt of conflict ids (ADR 0730).
+    forms: edits::Forms,
 }
 
 impl Vaults {
@@ -459,9 +462,6 @@ struct AccountState {
     personal_vault_id: Id16,
     vaults: Option<Vaults>,
     last_sync: Option<u64>,
-    /// Conflict entries added by merges since the last start (pr-vault
-    /// `PullReport::conflicts_added`).
-    conflicts: u32,
 }
 
 struct Inner {
@@ -656,7 +656,6 @@ impl RealClient {
             personal_vault_id: saved.personal_vault_id,
             vaults: None,
             last_sync,
-            conflicts: 0,
         });
         drop(g);
         Ok(self.status_now())
@@ -820,7 +819,10 @@ impl RealClient {
                 pending_writes: a.vaults.as_ref().map_or(0, |v| {
                     (v.personal.pending_count() + v.account.pending_count()) as u32
                 }),
-                conflicts: a.conflicts,
+                // Items, not entries: what waits for the user.
+                conflicts: a.vaults.as_ref().map_or(0, |v| {
+                    u32::try_from(edits::open_conflicts(&v.personal).len()).unwrap_or(u32::MAX)
+                }),
             },
         }
     }
@@ -838,10 +840,11 @@ impl RealClient {
         Ok(())
     }
 
-    /// Pulls one vault to the server head.
+    /// Pulls one vault to the server head. Returns the received commits and
+    /// the changes that became items of their own because the merge would
+    /// have been too large.
     async fn pull_vault(&self, personal: bool) -> ClientResult<(u32, u32)> {
-        let mut pulled = 0u32;
-        let mut conflicts = 0u32;
+        let (mut pulled, mut split) = (0u32, 0u32);
         let (mut cuts, mut chain_loads) = (reupload::Cuts::new(), 0u32);
         // Rounds of a re-upload in which the server's head did not move.
         let (mut server_at, mut stuck) = (None, 0u32);
@@ -872,9 +875,8 @@ impl RealClient {
                         Ok(x) => x,
                         Err(e) => return Ok(Err(e)),
                     };
-                    conflicts = conflicts
-                        .saturating_add(u32::try_from(report.conflicts_added).unwrap_or(u32::MAX));
                     pulled = pulled.saturating_add(m as u32);
+                    split = split.saturating_add(report.split.len() as u32);
                     if m > 0 && self.storage.is_some() {
                         d.add_page(r, &part)?;
                     }
@@ -916,7 +918,7 @@ impl RealClient {
                 let _ = self.flush(personal).await;
             }
             if at_head || empty {
-                return Ok((pulled, conflicts));
+                return Ok((pulled, split));
             }
         }
     }
@@ -1110,6 +1112,7 @@ impl RealClient {
             self.learn_personal_vault().await?;
         }
         let vk = vk_account(&urk)?;
+        let forms = edits::Forms::new()?;
         let opened = self.with_account(|a| {
             if self.cut.generation() != generation {
                 return Err(ClientError::Locked);
@@ -1128,6 +1131,7 @@ impl RealClient {
                 account_disk: outbox::VaultDisk::new(),
                 personal_disk: outbox::VaultDisk::new(),
                 urk,
+                forms,
             });
             Ok(true)
         })?;
@@ -1170,7 +1174,7 @@ impl RealClient {
                     .map(|_| ())
                     .map_err(internal)
             })?;
-            self.pull_vault(true).await.map(|_| ())
+            self.pull_vault(true).await.map(drop)
         }
         .await;
         self.note_outcome(&online);
@@ -1380,6 +1384,7 @@ impl RealClient {
             link: SecretString::from(kit_link(&kit)),
             created_at: now,
         };
+        let forms = edits::Forms::new()?;
         {
             let mut g = self.lock_inner();
             if g.account.is_some() {
@@ -1405,9 +1410,9 @@ impl RealClient {
                     personal_keys: pers_keys,
                     account_disk: outbox::VaultDisk::new(),
                     personal_disk: outbox::VaultDisk::new(),
+                    forms,
                 }),
                 last_sync: Some(now),
-                conflicts: 0,
             });
         }
         self.save_local_envelope().await;
@@ -1498,7 +1503,6 @@ impl RealClient {
                 personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
-                conflicts: 0,
             });
         }
         self.open_vaults(keys.urk).await?;
@@ -1707,13 +1711,16 @@ impl RealClient {
         self.login().await?;
         // The chain on disk only moves forward, and before the vaults.
         self.refresh_account_chain().await?;
+        // Items that got a conflict in this sync, by a merge here, in
+        // another process or on another device (ADR 0731).
+        let before = self.with_vaults(|v, _| Ok(edits::open_conflicts(&v.personal)))?;
         // What another process on this device wrote meanwhile.
         let _ = self.refresh(false).await;
         let _ = self.refresh(true).await;
         // Another device rotated the keys: take the new epoch over first
         // (R-02, `spec/protocol.md` §8.2).
         self.adopt_rotation().await?;
-        let (mut pulled, mut new_conflicts) = self.pull_vault(false).await?;
+        let (mut pulled, _) = self.pull_vault(false).await?;
         let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
         self.with_vaults(|v, _| {
             Self::load_personal_keys(v, &pid)?;
@@ -1722,9 +1729,16 @@ impl RealClient {
                 .map(|_| ())
                 .map_err(internal)
         })?;
-        let (p, c) = self.pull_vault(true).await?;
+        let (p, split) = self.pull_vault(true).await?;
         pulled += p;
-        new_conflicts = new_conflicts.saturating_add(c);
+        let new_conflicts = self.with_vaults(|v, _| {
+            let now = edits::open_conflicts(&v.personal);
+            let new = now
+                .iter()
+                .filter(|(id, n)| before.get(*id).is_none_or(|b| b < *n));
+            let new = u32::try_from(new.count()).unwrap_or(u32::MAX);
+            Ok(new.saturating_add(split))
+        })?;
         let mut pushed = self.push_vault(false).await?;
         pushed += self.push_vault(true).await?;
         // Whatever a write above could not store: now, or the user hears.
@@ -1737,7 +1751,6 @@ impl RealClient {
         }
         self.with_account(|a| {
             a.last_sync = Some(synced_at);
-            a.conflicts = a.conflicts.saturating_add(new_conflicts);
             Ok(())
         })?;
         Ok(SyncReport {

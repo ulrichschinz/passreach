@@ -689,7 +689,6 @@ mod tests {
             personal_vault_id: [0; 16],
             vaults: None,
             last_sync: None,
-            conflicts: 0,
         });
         let other = account();
         let refused = [

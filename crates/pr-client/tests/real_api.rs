@@ -524,8 +524,9 @@ async fn unsupported_calls_fail_closed() {
         "apply_import",
     );
     unsupported(t.discard_import(plan).await, "discard_import");
-    unsupported(c.conflicts().list().await.map(drop), "conflicts list");
-    unsupported(
+    // Conflicts are offered: none open, and an unknown one is not found.
+    assert!(c.conflicts().list().await.unwrap().is_empty());
+    assert_eq!(
         c.conflicts()
             .resolve(
                 item.clone(),
@@ -533,8 +534,10 @@ async fn unsupported_calls_fail_closed() {
                 Resolution::KeepCurrent,
             )
             .await
-            .map(drop),
-        "resolve",
+            .unwrap_err(),
+        ClientError::NotFound {
+            what: NotFoundKind::Conflict
+        }
     );
     unsupported(
         c.sync().reanchor_preview().await.map(drop),

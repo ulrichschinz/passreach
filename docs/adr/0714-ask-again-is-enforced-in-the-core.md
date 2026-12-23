@@ -20,9 +20,11 @@ the stored one failed after the capture had been taken.
 2. Without the window the client refuses (`RepromptRequired`) the values, the
    one-time code and the attachments of the item. It also refuses every edit
    that takes the protection away: "ask again" switched off, or a hidden field
-   made visible, by an update or by resolving a conflict. Restoring a
-   revision always needs the window: an old revision may show a field that
-   the item does not have any more. An edit that also sets a new value is refused too, so the answer
+   made visible. This holds for the result of the merge with a newer content
+   (ADR 0730), also for a field that comes back from an older form. Restoring
+   a revision always needs the window: an old revision may show a field that
+   the item does not have any more. Resolving a conflict always needs it
+   (ADR 0731). An edit that also sets a new value is refused too, so the answer
    tells nothing about the stored one. Other edits need no window.
 3. Popup and vault show the question for the master password when the client
    refuses and then repeat the request. Fetching codes never opens the

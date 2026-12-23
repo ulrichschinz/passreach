@@ -170,7 +170,39 @@ vault-history-change = Changed
     .trashed = trash
     .attachments = attachments
     .passkeys = passkeys
-vault-conflict = This item was changed on two devices. Both versions are kept.
+vault-conflict = This item was changed in two places. Choose which value stays.
+vault-conflict-title = Conflicts
+# $count (number) – items with open conflicts.
+vault-conflict-items = { $count ->
+    [one] Changed in two places, please check:
+   *[other] { $count } items changed in two places, please check:
+}
+vault-conflict-saved = Saved. Another change arrived meanwhile and stays; your differing values are kept as conflicts in the item.
+# Follows "Saved." or vault-conflict-saved.
+vault-conflict-kept = Something you removed was changed elsewhere meanwhile and is still in the item. Please check it.
+vault-conflict-resolved = Conflict resolved.
+vault-conflict-changed = Nothing was changed: the item has a newer value by now. Please choose again.
+# $what – the value's name, such as "Password".
+vault-conflict-keep = Keep current value
+    .label = { $what }: keep current value
+vault-conflict-use = Use other value
+    .label = { $what }: use other value
+# $device – the device that wrote the other value; $date – when.
+vault-conflict-value = Value
+    .now = In the item now
+    .other = Other value, { $device }, { $date }
+    .deleted = deleted
+    .empty = empty
+    .unknown = This version cannot show the value.
+    .yes = yes
+    .no = no
+vault-conflict-part = Part
+    .label = Label
+    .kind = Field type
+    .sensitive = hidden
+    .section = Section
+    .unknown = Unknown data
+    .deleted-field = Deleted field
 vault-favorite-add = Add to favorites
 vault-favorite-remove = Remove from favorites
 vault-trashed = In the trash since { $date }.

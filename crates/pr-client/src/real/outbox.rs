@@ -381,25 +381,20 @@ pub(super) fn portions(r: &Replica, mut page: CommitsResponse) -> Vec<CommitsRes
 
 /// Replays stored pages through the same verification as a pull. A page
 /// that does not verify or does not connect is left out; whatever is missing
-/// comes with the next pull. Returns the conflict entries this added.
-fn replay(r: &mut Replica, keys: &Keyring, authors: &AuthorTable, pages: &Entries) -> usize {
-    let mut conflicts = 0;
+/// comes with the next pull.
+fn replay(r: &mut Replica, keys: &Keyring, authors: &AuthorTable, pages: &Entries) {
     for (_, bytes) in pages.iter().filter(|(k, _)| k.len() == PAGE_LEN) {
         let Ok(page) = CommitsResponse::decode(bytes) else {
             continue;
         };
         let page = after(page, pr_sync::pull_after(r));
-        if !page.commits.is_empty()
-            && let Ok((_, report, _)) = pr_sync::apply_commits(r, &page, authors, keys)
-        {
-            conflicts += report.conflicts_added;
+        if !page.commits.is_empty() {
+            let _ = pr_sync::apply_commits(r, &page, authors, keys);
         }
     }
-    conflicts
 }
 
-/// Brings the replica to what the disk holds. Returns the conflict entries
-/// this added.
+/// Brings the replica to what the disk holds.
 fn take_over(
     r: &mut Replica,
     d: &mut VaultDisk,
@@ -408,7 +403,7 @@ fn take_over(
     device: &DeviceKeys,
     account_id: &Id16,
     s: Snapshot,
-) -> usize {
+) {
     let vault_id = *r.state().vault_id();
     let marker_at = marker_key(&vault_id);
     let on_disk: BTreeSet<&Vec<u8>> = s.rows.iter().map(|(k, _)| k).collect();
@@ -435,7 +430,7 @@ fn take_over(
     d.passed_on.clear();
     d.rows.retain(|k, _| on_disk.contains(k));
 
-    let mut conflicts = replay(r, keys, authors, &s.pages);
+    replay(r, keys, authors, &s.pages);
     d.owed = s
         .head
         .clone()
@@ -491,7 +486,7 @@ fn take_over(
     passed_on.retain(|p| behind && !entries.iter().any(|e| e.item_id == p.item_id));
     let kept: Vec<Id16> = passed_on.iter().map(|p| p.item_id).collect();
     passed_on.extend(entries.iter().cloned());
-    let report = r.absorb(passed_on, flight);
+    r.absorb(passed_on, flight);
     // The user deleted an item here that another process has sent or is
     // sending.
     r.repeat_deletions();
@@ -513,8 +508,6 @@ fn take_over(
     }
     d.generation = s.generation;
     d.loaded = true;
-    conflicts += report.conflicts_added;
-    conflicts
 }
 
 /// Takes the changes of a version 1 row over.
@@ -661,26 +654,14 @@ impl RealClient {
             Ok((*r.state().vault_id(), pr_sync::pull_after(r), d.session))
         })?;
         let snapshot = self.read_disk(&vault_id, head).await?;
-        let conflicts = self.with_vaults(|v, a| {
+        self.with_vaults(|v, a| {
             let device = a.device.as_ref().ok_or(ClientError::Locked)?;
             let authors = pr_sync::authors(&a.chain, &[vault_id]);
             let (r, k, d) = v.side(personal);
             if d.session != session {
                 return Err(ClientError::Locked);
             }
-            Ok(take_over(
-                r,
-                d,
-                k,
-                &authors,
-                device,
-                a.chain.account_id(),
-                snapshot,
-            ))
-        })?;
-        self.with_account(|a| {
-            let n = u32::try_from(conflicts).unwrap_or(u32::MAX);
-            a.conflicts = a.conflicts.saturating_add(n);
+            take_over(r, d, k, &authors, device, a.chain.account_id(), snapshot);
             Ok(())
         })
     }

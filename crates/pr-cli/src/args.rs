@@ -40,6 +40,7 @@ const VALUED: &[&str] = &[
     "key-file",
     "lifetime",
     "delay",
+    "number",
 ];
 
 /// Parsed arguments of one command.

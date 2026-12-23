@@ -150,3 +150,29 @@ test("the popup asks before it copies a password, and the line has the focus aga
   await waitFor(d, () => document.body.innerText.toLowerCase().includes("kopiert"), null);
   await waitFor(d, () => document.activeElement instanceof HTMLInputElement, null);
 });
+
+test("both values of a conflict and the choice wait for the master password", async ({ driver: d }) => {
+  const it = await item(d, "bank-ask.test", true);
+  const draft = (password: string) => ({ template: "login", name: it.summary.name, fields: it.fields.map((f) => ({ fieldId: f.fieldId, kind: f.kind, label: f.label, section: f.section, sensitive: f.sensitive, value: f.kind === "password" ? { kind: "set", value: password } : { kind: "keep" } })), uris: it.uris, tags: [], notes: "", favorite: false, reprompt: true, sigilOverride: undefined });
+  for (const password of ["SECRET-now-2", "SECRET-other-3"]) expect((await send(d, "vault.update", { id: it.summary.id, revision: it.revision, draft: draft(password) })).ok).toBe(true);
+  await d.open(`vault.html#item=${it.summary.id}`);
+  await waitReady(d);
+  await waitFor(d, () => document.querySelector(".pr-conflicts__entry") !== null, null);
+  expect(await d.evaluate(() => document.body.textContent.includes("SECRET-"), null)).toBe(false);
+
+  // Cancelled: nothing is shown and nothing is chosen.
+  await click(d, ".pr-conflicts__entry .pr-actions button", "Anderen Wert");
+  await dialogOpen(d);
+  await d.press("Escape");
+  await dialogGone(d);
+  expect(await d.evaluate(() => document.querySelector(".pr-conflicts__entry") !== null, null)).toBe(true);
+
+  await click(d, ".pr-conflicts__entry .pr-field__actions button[aria-pressed]");
+  await dialogOpen(d);
+  await answer(d, PASSWORD);
+  await dialogGone(d);
+  await waitFor(d, () => document.querySelector(".pr-conflicts__entry")?.textContent.includes("SECRET-now-2") === true, null);
+  await click(d, ".pr-conflicts__entry .pr-actions button", "Anderen Wert");
+  await waitFor(d, () => document.querySelector(".pr-conflicts__entry") === null, null);
+  expect(await send(d, "vault.reveal", { handle: handleOf(it) })).toEqual({ ok: true, value: "SECRET-other-3" });
+});

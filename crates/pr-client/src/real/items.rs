@@ -222,6 +222,7 @@ pub(super) fn view(id: &[u8; 16], revision: u64, b: &ItemBody) -> ItemView {
                 created_at: p.created_at,
             })
             .collect(),
+        // With the device names: `edits::full_view`.
         conflicts: Vec::new(),
         sigil_override: None,
         created_at: b.created_at,
@@ -235,7 +236,7 @@ pub(super) fn random_field_id() -> ClientResult<[u8; 8]> {
 }
 
 /// Applies a draft to a body (new item: `base` is a fresh body).
-fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> ClientResult<ItemBody> {
+pub(super) fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> ClientResult<ItemBody> {
     if draft.name.trim().is_empty() {
         return Err(ClientError::invalid("name", InvalidReason::Empty));
     }
@@ -266,6 +267,9 @@ fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> ClientResult<Ite
             (FieldInput::Keep, None) => {
                 return Err(ClientError::invalid("fields", InvalidReason::NotAllowed));
             }
+            // The shown text set again is no change (a field that is not
+            // text here keeps its type).
+            (FieldInput::Set(s), Some(e)) if text_of(&e.value) == s.expose() => e.value.clone(),
             (FieldInput::Set(s), e) => {
                 let v = pr_format::FieldValue::Text(PSecret::from(s.expose()));
                 if let Some(e) = e
@@ -303,10 +307,17 @@ fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> ClientResult<Ite
         draft
             .uris
             .iter()
-            .map(|u| Uri {
-                uri: PSecret::from(u.uri.as_str()),
-                match_mode: match_to_proto(u.match_mode),
-                unknown: Default::default(),
+            .map(|u| {
+                // An unchanged address keeps what this version does not know.
+                let same = base.uris.as_deref().unwrap_or_default().iter().find(|x| {
+                    x.uri.expose() == u.uri
+                        && match_from_proto(x.match_mode.as_ref()) == u.match_mode
+                });
+                same.cloned().unwrap_or_else(|| Uri {
+                    uri: PSecret::from(u.uri.as_str()),
+                    match_mode: match_to_proto(u.match_mode),
+                    unknown: Default::default(),
+                })
             })
             .collect()
     });
@@ -400,14 +411,22 @@ pub(super) fn check_reprompt(b: &ItemBody, confirmed: bool) -> ClientResult<()> 
 /// "ask again" switched off, or a hidden field shown in the clear. Without
 /// this, one edit would replace the master password. A new value for such a
 /// field counts too, so that the answer never tells whether it equals the
-/// stored one.
-fn check_loosened(cur: &ItemBody, new: &ItemBody, confirmed: bool) -> ClientResult<()> {
-    let hidden = |id: &[u8; 8]| {
-        cur.fields
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .any(|f| f.field_id == *id && f.sensitive)
+/// stored one. A field the item does not have any more may come back from
+/// `base`, the older content a form was filled from (ADR 0730); that is like
+/// restoring a revision.
+pub(super) fn check_loosened(
+    cur: &ItemBody,
+    base: Option<&ItemBody>,
+    new: &ItemBody,
+    confirmed: bool,
+) -> ClientResult<()> {
+    let sensitive = |b: &ItemBody, id: &[u8; 8]| {
+        let mut fields = b.fields.as_deref().unwrap_or_default().iter();
+        fields.find(|f| f.field_id == *id).map(|f| f.sensitive)
+    };
+    let hidden = |id: &[u8; 8]| match sensitive(cur, id) {
+        Some(s) => s,
+        None => base.is_some_and(|b| sensitive(b, id).is_some()),
     };
     let shows = new
         .fields
@@ -448,13 +467,6 @@ impl RealClient {
             r.edit(&id.to_bytes(), b).map_err(super::change_err)
         })
     }
-
-    fn view_of(&self, id: &ItemId) -> ClientResult<ItemView> {
-        self.read_items(|r| {
-            let (rev, b) = get_body(r, id)?;
-            Ok(view(&id.to_bytes(), rev, &b))
-        })
-    }
 }
 
 fn ready<'a, T: crate::MaybeSend + 'a>(r: ClientResult<T>) -> ApiFuture<'a, T> {
@@ -471,6 +483,24 @@ impl RealClient {
         Box::pin(async move {
             let v = r?;
             self.flush(true).await?;
+            Ok(v)
+        })
+    }
+
+    /// As [`Self::saved`]; a change that could not be stored is taken back.
+    /// Left in memory, the user's own attempt would look like another
+    /// change when the form is saved again (ADR 0730).
+    pub(super) fn saved_or_undone<'a, T: crate::MaybeSend + 'a>(
+        &'a self,
+        r: ClientResult<(T, pr_vault::Undo)>,
+    ) -> ApiFuture<'a, T> {
+        Box::pin(async move {
+            let (v, undo) = r?;
+            if let Err(e) = self.flush(true).await {
+                // Locked meanwhile: the memory is gone anyway.
+                let _ = self.write_items(|r| Ok(r.undo(undo)));
+                return Err(e);
+            }
             Ok(v)
         })
     }
@@ -520,8 +550,8 @@ impl crate::Vault for RealClient {
     fn reveal(&self, handle: SecretHandle) -> ApiFuture<'_, SecretString> {
         let item_id = handle.item_id.clone();
         let confirmed = self.access_confirmed();
-        let out = self.read_items(|r| {
-            let (_, b) = get_body(r, &handle.item_id)?;
+        let out = self.with_vaults(|v, _| {
+            let (_, b) = get_body(&v.personal, &handle.item_id)?;
             check_reprompt(&b, confirmed)?;
             match &handle.target {
                 SecretTarget::Field { field_id } => b
@@ -543,9 +573,9 @@ impl crate::Vault for RealClient {
                     .ok_or(ClientError::NotFound {
                         what: NotFoundKind::Field,
                     }),
-                SecretTarget::Conflict { .. } => Err(ClientError::NotFound {
-                    what: NotFoundKind::Conflict,
-                }),
+                SecretTarget::Conflict { conflict_id } => {
+                    super::edits::conflict_secret(v, &b, conflict_id)
+                }
             }
         });
         let Ok(value) = out else {
@@ -565,26 +595,15 @@ impl crate::Vault for RealClient {
             let now = now_secs();
             let base = ItemBody::new(String::new(), PSecret::from(""), now, now);
             let body = apply_draft(&base, &draft, now)?;
-            let id = self.write_items(|r| r.create(body).map_err(super::change_err))?;
-            self.view_of(&ItemId::from_bytes(id))
+            let (id, undo) =
+                self.write_items(|r| r.create_undoable(body).map_err(super::change_err))?;
+            Ok((self.view_of(&ItemId::from_bytes(id))?, undo))
         })();
-        self.saved(r)
+        self.saved_or_undone(r)
     }
 
-    fn update(&self, id: ItemId, _base_revision: u64, draft: ItemDraft) -> ApiFuture<'_, ItemView> {
-        // Sprint: edits apply to the local current revision; merging with
-        // remote changes happens in the replica on the next pull (§7.2).
-        let confirmed = self.access_confirmed();
-        let r = (|| {
-            self.write_items(|r| {
-                let (_, b) = get_body(r, &id)?;
-                let body = apply_draft(&b, &draft, now_secs())?;
-                check_loosened(&b, &body, confirmed)?;
-                r.edit(&id.to_bytes(), body).map_err(super::change_err)
-            })?;
-            self.view_of(&id)
-        })();
-        self.saved(r)
+    fn update(&self, id: ItemId, base_revision: u64, draft: ItemDraft) -> ApiFuture<'_, ItemView> {
+        self.saved_or_undone(self.update_now(&id, base_revision, &draft))
     }
 
     fn trash(&self, id: ItemId) -> ApiFuture<'_, ()> {
@@ -643,7 +662,7 @@ impl crate::Vault for RealClient {
 
     fn duplicate(&self, id: ItemId) -> ApiFuture<'_, ItemView> {
         let r = (|| {
-            let new_id = self.write_items(|r| {
+            let (new_id, undo) = self.write_items(|r| {
                 let (_, mut b) = get_body(r, &id)?;
                 let now = now_secs();
                 b.name = PSecret::from(format!("{} (copy)", b.name.expose()).as_str());
@@ -652,11 +671,11 @@ impl crate::Vault for RealClient {
                 b.password_history = None;
                 b.conflicts = None;
                 b.passkeys = None;
-                r.create(b).map_err(super::change_err)
+                r.create_undoable(b).map_err(super::change_err)
             })?;
-            self.view_of(&ItemId::from_bytes(new_id))
+            Ok((self.view_of(&ItemId::from_bytes(new_id))?, undo))
         })();
-        self.saved(r)
+        self.saved_or_undone(r)
     }
 
     fn tags(&self) -> ApiFuture<'_, Vec<TagCount>> {

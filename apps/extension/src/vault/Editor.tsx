@@ -17,6 +17,7 @@ import type { FieldDraft, ItemDraft, Template } from "../shared/core";
 import type { MatchMode } from "../shared/core";
 import type { ItemDetail } from "../shared/protocol";
 import { Button, Dialog, InputField, KeyHint, Sigil } from "../ui";
+import { removalKept } from "./conflictValues";
 import { parseTags } from "./listing";
 import { l10n } from "../app/boot";
 import { confirmed } from "../app/PasswordDialog";
@@ -137,6 +138,15 @@ export function draftOf(form: EditorForm, base: ItemDetail | undefined): ItemDra
   };
 }
 
+/** What a save met when another change had arrived meanwhile (ADR 0730). */
+export interface SaveMet {
+  /** Differing values became conflicts. */
+  conflict: boolean;
+  /** Something the user removed is still there. */
+  kept: boolean;
+}
+const NOTHING_MET: SaveMet = { conflict: false, kept: false };
+
 interface Props {
   /** The item to edit; absent for a new login. */
   detail?: ItemDetail;
@@ -144,13 +154,17 @@ interface Props {
   create?: string | null;
   /** Editing: this page is added as an address; saved only when the user saves. */
   address?: string;
-  onClose: (saved: ItemDetail | undefined) => void;
+  onClose: (saved: ItemDetail | undefined, met: SaveMet) => void;
 }
 
-export function Editor({ detail, create, address, onClose }: Props) {
+export function Editor({ detail: shown, create, address, onClose }: Props) {
   const t = useAppText();
   const titleId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
+  // The form belongs to the item as it was when it opened: its revision is
+  // the base the client merges against (ADR 0730), whatever the pane loads
+  // meanwhile.
+  const [detail] = useState(shown);
   const [start] = useState<EditorForm>(() => (detail === undefined ? newLoginForm(create ?? null, t) : formOf(detail)));
   const [form, setForm] = useState<EditorForm>(() => (address === undefined || start.uris.some((u) => u.uri === address) ? start : { ...start, uris: [...start.uris, { uri: address, matchMode: "host" }] }));
   const [asking, setAsking] = useState(false);
@@ -190,7 +204,7 @@ export function Editor({ detail, create, address, onClose }: Props) {
     try {
       const draft = draftOf(form, detail);
       const saved = detail === undefined ? await request("vault.create", { draft }) : await confirmed(() => request("vault.update", { id: detail.item.summary.id, revision: detail.item.revision, draft }));
-      onClose(saved);
+      onClose(saved, detail === undefined ? NOTHING_MET : { conflict: saved.item.conflicts.length > detail.item.conflicts.length, kept: removalKept(detail.item, draft, saved.item) });
     } catch (e) {
       setError(failureText(l10n, e));
     } finally {
@@ -199,7 +213,7 @@ export function Editor({ detail, create, address, onClose }: Props) {
   };
   const cancel = () => {
     if (dirty) setAsking(true);
-    else onClose(undefined);
+    else onClose(undefined, NOTHING_MET);
   };
   const setRow = (key: string, text: string) => {
     setForm((f) => ({ ...f, rows: f.rows.map((r) => (r.key === key ? { ...r, text, touched: !(r.keepSecret && text === "") } : r)) }));
@@ -398,7 +412,7 @@ export function Editor({ detail, create, address, onClose }: Props) {
           }}
           actions={
             <>
-              <Button variant="ruled" tone="danger" onClick={() => { onClose(undefined); }}>
+              <Button variant="ruled" tone="danger" onClick={() => { onClose(undefined, NOTHING_MET); }}>
                 {t("vault-edit.discard")}
               </Button>
               <Button variant="quiet" autoFocus onClick={() => { setAsking(false); }}>

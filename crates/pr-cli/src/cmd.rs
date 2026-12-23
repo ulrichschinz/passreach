@@ -1083,7 +1083,7 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if !item.conflicts.is_empty() {
         say!(
             ctx,
-            "Conflicts:   {} (resolve in the app)",
+            "Conflicts:   {} (see: passreach conflicts)",
             item.conflicts.len()
         );
     }
@@ -1862,6 +1862,7 @@ pub fn edit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if !changed {
         return Err("nothing to change; see `passreach help`".to_owned());
     }
+    let wanted = draft.uris.clone();
     // Switching "ask again" off needs the master password (ADR 0714).
     let updated = confirmed(ctx, || {
         block_on(
@@ -1871,6 +1872,24 @@ pub fn edit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         )
     })?;
     say!(ctx, "Updated \"{}\".", updated.summary.name);
+    if updated.conflicts.len() > item.conflicts.len() {
+        say!(
+            ctx,
+            "Another change to this item arrived meanwhile and stays; \
+             your differing values are kept as conflicts, see: passreach conflicts"
+        );
+    }
+    // A removed address that changed elsewhere stays (spec §7.2).
+    for u in &item.uris {
+        let has = |list: &[UriView]| list.iter().any(|x| x.uri == u.uri);
+        if !has(&wanted) && has(&updated.uris) {
+            say!(
+                ctx,
+                "The address {} was changed elsewhere meanwhile and is still there.",
+                u.uri
+            );
+        }
+    }
     Ok(())
 }
 

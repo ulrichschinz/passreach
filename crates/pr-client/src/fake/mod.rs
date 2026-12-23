@@ -298,7 +298,7 @@ impl State {
         let conflicts = self
             .items
             .values()
-            .filter(|r| !r.data.conflicts.is_empty())
+            .filter(|r| !r.data.conflicts.is_empty() && r.data.trashed_at.is_none())
             .count();
         Status {
             lock: self.lock,

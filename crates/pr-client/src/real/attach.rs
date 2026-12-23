@@ -270,20 +270,20 @@ impl RealClient {
             media_type: media_type(&name),
             unknown: Default::default(),
         };
-        self.with_vaults(|v, _| {
+        let undo = self.with_vaults(|v, _| {
             let (_, mut b) = super::items::get_body(&v.personal, &id)?;
             b.attachments.get_or_insert_with(Vec::new).push(entry);
             b.modified_at = now_secs();
             v.personal
-                .edit(&id.to_bytes(), b)
+                .edit_undoable(&id.to_bytes(), b)
                 .map_err(super::change_err)
         })?;
-        self.flush(true).await?;
-        Ok(AttachmentView {
+        let view = AttachmentView {
             id: AttachmentId::from_bytes(blob_id),
             name,
             size: file.len() as u64,
-        })
+        };
+        self.saved_or_undone(Ok((view, undo))).await
     }
 
     pub(super) async fn attachment_impl(
@@ -370,7 +370,7 @@ impl RealClient {
         id: ItemId,
         att: AttachmentId,
     ) -> ClientResult<()> {
-        self.with_vaults(|v, _| {
+        let undo = self.with_vaults(|v, _| {
             let (_, mut b) = super::items::get_body(&v.personal, &id)?;
             find(&b, &att)?;
             if let Some(list) = b.attachments.as_mut() {
@@ -378,10 +378,10 @@ impl RealClient {
             }
             b.modified_at = now_secs();
             v.personal
-                .edit(&id.to_bytes(), b)
+                .edit_undoable(&id.to_bytes(), b)
                 .map_err(super::change_err)
         })?;
-        self.flush(true).await
+        self.saved_or_undone(Ok(((), undo))).await
     }
 }
 

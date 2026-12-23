@@ -613,8 +613,82 @@ fn l02_conflicts_log_recovery_doctor() {
     // A-03: a failing step fails the command and names a remedy.
     let e = run(&fake, "doctor https://refused.example").unwrap_err();
     assert!(e.contains("1 problem"), "{e}");
+    assert_eq!(c[0]["conflicts"][0]["number"], 1, "{c}");
     let e = run(&fake, "conflicts resolve x").unwrap_err();
     assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
+}
+
+/// Both values are shown (secrets only with `--show`) and each conflict is
+/// resolved on its own.
+#[test]
+fn conflicts_show_both_values_and_resolve_one_by_one() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let list = || -> serde_json::Value {
+        serde_json::from_str(&run(&fake, "conflicts --json --show").unwrap()).unwrap()
+    };
+    let before = list();
+    let entry = &before[0];
+    let id = entry["item"]["id"].as_str().unwrap().to_owned();
+    let all = entry["conflicts"].as_array().unwrap();
+    assert_eq!(all.len(), 2, "{entry}");
+    assert_eq!(all[0]["label"], "name");
+    assert_eq!(all[0]["current"], entry["item"]["name"]);
+    let (now, other) = (&all[1]["current"], &all[1]["other"]);
+    assert!(
+        now.is_string() && other.is_string() && now != other,
+        "{entry}"
+    );
+
+    let hidden = run(&fake, "conflicts").unwrap();
+    assert!(hidden.contains("--show"), "{hidden}");
+    assert!(!hidden.contains(other.as_str().unwrap()), "{hidden}");
+
+    assert!(run(&fake, &format!("conflicts resolve {id} --number 3 --keep")).is_err());
+    let out = run(
+        &fake,
+        &format!("conflicts resolve {id} --number 2 --use-other"),
+    )
+    .unwrap();
+    assert!(out.contains("1 left"), "{out}");
+    let after = list();
+    assert_eq!(after[0]["conflicts"].as_array().unwrap().len(), 1);
+    let got = run(&fake, &format!("get {id} --show")).unwrap();
+    assert!(got.contains(other.as_str().unwrap()), "{got}");
+    run(&fake, &format!("conflicts resolve {id} --keep")).unwrap();
+    assert!(
+        list()
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["item"]["id"] != id)
+    );
+}
+
+/// Two other values of one target: taking both would leave only the last.
+#[test]
+fn use_other_needs_a_number_when_one_value_has_two_others() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let note = |notes: &str| pr_client::ItemDraft {
+        template: "note".into(),
+        name: "Two Losers".into(),
+        notes: notes.into(),
+        ..Default::default()
+    };
+    let v = crate::exec::block_on(fake.vault().create(note("start"))).unwrap();
+    let (id, first) = (v.summary.id, v.revision);
+    for notes in ["now", "other-1", "other-2"] {
+        crate::exec::block_on(fake.vault().update(id.clone(), first, note(notes))).unwrap();
+    }
+    let e = run(&fake, "conflicts resolve Two Losers --use-other").unwrap_err();
+    assert!(e.contains("--number"), "{e}");
+    let v = crate::exec::block_on(fake.vault().get(id.clone())).unwrap();
+    assert_eq!((v.notes.as_str(), v.conflicts.len()), ("now", 2));
+
+    let out = run(&fake, "conflicts resolve Two Losers --number 2 --use-other").unwrap();
+    assert!(out.contains("notes: replaced now"), "{out}");
+    run(&fake, "conflicts resolve Two Losers --keep").unwrap();
+    let v = crate::exec::block_on(fake.vault().get(id)).unwrap();
+    assert_eq!((v.notes.as_str(), v.conflicts.len()), ("other-2", 0));
 }
 
 #[test]
@@ -882,4 +956,37 @@ fn kit_link_is_found_in_a_kit_file() {
         "passreach:kit?u=1"
     );
     assert_eq!(crate::cmd::kit_link_in(" ABCD-EFGH \n"), "ABCD-EFGH");
+}
+
+/// Conflicts of an item with "ask again" want the master password (ADR 0714).
+#[test]
+fn conflicts_of_an_ask_again_item_ask_for_the_master_password() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let note = |notes: &str| pr_client::ItemDraft {
+        template: "note".into(),
+        name: "Asks Again".into(),
+        notes: notes.into(),
+        reprompt: true,
+        ..Default::default()
+    };
+    let v = crate::exec::block_on(fake.vault().create(note("start"))).unwrap();
+    let (id, first) = (v.summary.id, v.revision);
+    for notes in ["now", "other"] {
+        crate::exec::block_on(fake.vault().update(id.clone(), first, note(notes))).unwrap();
+    }
+    let resolve = "conflicts resolve Asks Again --use-other";
+    // No terminal here: the question cannot be answered.
+    run(&fake, resolve).unwrap_err();
+    let v = crate::exec::block_on(fake.vault().get(id.clone())).unwrap();
+    assert_eq!((v.notes.as_str(), v.conflicts.len()), ("now", 1));
+    crate::exec::block_on(
+        fake.account()
+            .confirm_access(pr_client::AccessProof::Password(
+                pr_client::SecretString::from(FakeClient::PASSWORD),
+            )),
+    )
+    .unwrap();
+    run(&fake, resolve).unwrap();
+    let v = crate::exec::block_on(fake.vault().get(id)).unwrap();
+    assert_eq!((v.notes.as_str(), v.conflicts.len()), ("other", 0));
 }

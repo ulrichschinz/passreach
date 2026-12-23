@@ -1547,3 +1547,106 @@ fn outside_the_account_vault_singleton_types_are_ordinary_items() {
     assert!(report.singleton_deduplicated.is_empty());
     assert_eq!(kinds(&b, "vault-keys").len(), 2);
 }
+
+/// A change that could not be stored is taken back, unless something else
+/// happened to it meanwhile.
+#[test]
+fn undo_takes_back_only_its_own_change() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    let start = a.body(&id).unwrap();
+    let named = |name: &str| {
+        let mut b = start.clone();
+        b.name = text(name);
+        b
+    };
+    // No change before: the item is unchanged again.
+    let u = a.replica.edit_undoable(&id, named("1")).unwrap();
+    assert!(a.replica.undo(u));
+    assert_eq!(a.body(&id).as_ref(), Some(&start));
+    assert_eq!(a.replica.pending_count(), 0);
+    // A new item.
+    let (new, u) = a.replica.create_undoable(named("new")).unwrap();
+    assert!(a.replica.undo(u));
+    assert!(a.replica.current(&new).is_none());
+    // Over an unsent change; not over a later one.
+    a.replica.edit(&id, named("1")).unwrap();
+    let u = a.replica.edit_undoable(&id, named("2")).unwrap();
+    assert!(a.replica.undo(u.clone()));
+    assert_eq!(a.body(&id), Some(named("1")));
+    a.replica.edit(&id, named("3")).unwrap();
+    assert!(!a.replica.undo(u));
+    assert_eq!(a.body(&id), Some(named("3")));
+
+    // The change before was sent in between: it is the content now.
+    let u = {
+        let author = fx.author(0, 0);
+        let built = a
+            .replica
+            .prepare_commit(&author, &a.keys, 0, T0 + 1)
+            .unwrap()
+            .unwrap();
+        assert!(server.push(&built));
+        let u = a.replica.edit_undoable(&id, named("4")).unwrap();
+        a.replica.commit_accepted(&built, &a.keys).unwrap();
+        u
+    };
+    assert!(a.replica.undo(u));
+    assert_eq!(a.body(&id), Some(named("3")));
+    assert_eq!(a.replica.pending_count(), 0);
+
+    // Merged with a remote change: that change must not be reverted.
+    a.replica.edit(&id, named("5")).unwrap();
+    let u = a.replica.edit_undoable(&id, named("6")).unwrap();
+    b.pull(&fx, &server);
+    b.replica.edit(&id, named("6")).unwrap();
+    b.sync(&fx, &mut server, T0 + 2);
+    a.pull(&fx, &server);
+    a.replica.undo(u);
+    assert_eq!(a.body(&id), Some(named("6")));
+
+    // Being sent: the server may hold it, so it stays.
+    a.sync(&fx, &mut server, T0 + 3);
+    let u = a.replica.edit_undoable(&id, named("sent")).unwrap();
+    let built = {
+        let author = fx.author(0, 0);
+        let built = a.replica.prepare_commit(&author, &a.keys, 0, T0 + 3);
+        built.unwrap().unwrap()
+    };
+    a.replica.begin_send(&built);
+    assert!(!a.replica.undo(u));
+    assert_eq!(a.body(&id), Some(named("sent")));
+    assert!(server.push(&built));
+    a.replica.commit_accepted(&built, &a.keys).unwrap();
+
+    // Sent: nothing to take back.
+    let u = a.replica.edit_undoable(&id, named("7")).unwrap();
+    a.sync(&fx, &mut server, T0 + 3);
+    assert!(!a.replica.undo(u));
+    assert_eq!(a.body(&id), Some(named("7")));
+}
+
+/// The change before the one taken back is a new state: the row of the
+/// failed one may have reached the disk, so the older one is written again.
+#[test]
+fn an_undone_change_is_written_again() {
+    let (_fx, _server, mut a, _b) = setup();
+    let id = only_item(&a);
+    let named = |name: &str| {
+        let mut b = a.body(&id).unwrap();
+        b.name = text(name);
+        b
+    };
+    let (one, two) = (named("1"), named("2"));
+    let stamp = |r: &Replica| r.pending().find(|(i, _)| **i == id).unwrap().1;
+    a.replica.edit(&id, one.clone()).unwrap();
+    let first = stamp(&a.replica);
+    a.replica.mark_saved(&id, first);
+    let u = a.replica.edit_undoable(&id, two).unwrap();
+    let second = stamp(&a.replica);
+    assert!(a.replica.undo(u));
+    assert_eq!(a.body(&id), Some(one));
+    let now = stamp(&a.replica);
+    assert!(now != first && now != second);
+}

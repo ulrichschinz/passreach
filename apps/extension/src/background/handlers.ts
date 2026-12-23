@@ -433,6 +433,8 @@ export function createHandlers(ctx: Context): Handlers {
       await c().vaultRemoveAttachment(id, attachment);
       return detail(await c().vaultGet(id));
     },
+    "vault.conflicts": async () => (await c().conflictsList()).map((x) => shown(x.item)),
+    "vault.resolveConflict": async ({ id, conflict, resolution }) => detail(await c().conflictsResolve(id, conflict, resolution)),
     "vault.trash": async ({ id }) => {
       await c().vaultTrash(id);
       return null;

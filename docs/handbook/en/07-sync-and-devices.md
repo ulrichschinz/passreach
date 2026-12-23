@@ -188,17 +188,28 @@ rules (from [`docs/08`](../../08-protokoll-praezisierung.md) §5, German):
 - Tags and addresses are merged as sets: additions from both sides are kept.
 - Deleted on one side, changed on the other: the change wins.
 
+The same rules hold for an edit form that was open while a change from
+another device or window came in: what you did not touch keeps the newer
+value, and where both changed the same, your value is kept as a conflict.
+If you emptied a value, the other value of the conflict is "empty". If you
+removed a field or an address that was changed elsewhere, it stays, and you
+are told so when you save.
+
 How conflicts show in the alpha:
 
 - `passreach ls` marks an item with a conflict with `!`; `passreach get`
-  prints `Conflicts:   N (resolve in the app)`; `passreach status` (in the
-  shell) prints the number of conflicts; `sync` reports
+  prints `Conflicts:   N (see: passreach conflicts)`; `passreach status` (in
+  the shell) prints the number of items with conflicts; `sync` reports
   `N new conflict(s)`.
-- The vault view shows "This item was changed on two devices. Both versions
-  are kept."
+- The vault view names the items with conflicts above the list. An open item
+  shows each conflict with both values: **Keep current value** or **Use
+  other value** resolves it.
+- `passreach conflicts` lists both values, `passreach conflicts resolve`
+  chooses (chapter 5).
+- For an item with "ask again", showing a hidden value of a conflict and
+  choosing one ask for the master password.
 
-Reviewing and resolving conflicts in the user interface is planned. Since
-the CLI syncs after every change, conflicts arise in the alpha mainly when
+Since the CLI syncs after every change, conflicts arise in the alpha mainly when
 the extension holds unsynced edits while a CLI device changes the same item.
 
 ## Offline

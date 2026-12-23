@@ -23,6 +23,10 @@
 //! | 99 `conflicts` | set by `(ref, H(value))` |
 //! | everything else (also unknown keys) | scalar: R wins, the L value goes to `conflicts` |
 //!
+//! A local side that emptied a scalar (`notes`, `sigil_override`, a field's
+//! section) against a change loses like any other value: the entry holds the
+//! empty value (ADR 0730).
+//!
 //! A deletion inside a set applies unless the other side changed (or
 //! re-added) the element. Without a base (`Gone`), B is empty: everything
 //! counts as added on both sides. List order: R's, then L's new elements.
@@ -39,23 +43,23 @@ use crate::error::MergeError;
 use crate::raw::{self, Buf};
 use crate::record::RecordContent;
 
-const SCHEMA_VERSION: u64 = 1;
-const FIELDS: u64 = 4;
-const URIS: u64 = 5;
-const TAGS: u64 = 6;
+pub(crate) const SCHEMA_VERSION: u64 = 1;
+pub(crate) const FIELDS: u64 = 4;
+pub(crate) const URIS: u64 = 5;
+pub(crate) const TAGS: u64 = 6;
 const NOTES: u64 = 7;
 const FAVORITE: u64 = 8;
 const REPROMPT: u64 = 9;
 const ARCHIVED: u64 = 13;
-const SIGIL_OVERRIDE: u64 = 16;
-const CREATED_AT: u64 = 10;
-const MODIFIED_AT: u64 = 11;
-const TRASHED_AT: u64 = 12;
-const ATTACHMENTS: u64 = 15;
-const HISTORY: u64 = 14;
-const APP_LINKS: u64 = 17;
-const PASSKEYS: u64 = 18;
-const CONFLICTS: u64 = 99;
+pub(crate) const SIGIL_OVERRIDE: u64 = 16;
+pub(crate) const CREATED_AT: u64 = 10;
+pub(crate) const MODIFIED_AT: u64 = 11;
+pub(crate) const TRASHED_AT: u64 = 12;
+pub(crate) const ATTACHMENTS: u64 = 15;
+pub(crate) const HISTORY: u64 = 14;
+pub(crate) const APP_LINKS: u64 = 17;
+pub(crate) const PASSKEYS: u64 = 18;
+pub(crate) const CONFLICTS: u64 = 99;
 /// At most this many password history entries (`spec/protocol.md` §2.4).
 const MAX_HISTORY: usize = pr_format::limits::MAX_PASSWORD_HISTORY;
 
@@ -80,13 +84,13 @@ pub struct Merged {
     pub trash_cleared: bool,
 }
 
-type Map<'a> = BTreeMap<u64, &'a [u8]>;
+pub(crate) type Map<'a> = BTreeMap<u64, &'a [u8]>;
 
 /// The canonical encoding with every documented default omitted
 /// (`spec/protocol.md` §7, "Defaults: writers omit them", SCR-08): an
 /// absent key and its default are the same value, so the merge compares
 /// values, not spellings.
-fn encode(body: &ItemBody) -> Result<Buf, MergeError> {
+pub(crate) fn encode(body: &ItemBody) -> Result<Buf, MergeError> {
     let bytes = Zeroizing::new(body.encode().map_err(|_| MergeError)?);
     normalize(&bytes)
 }
@@ -97,6 +101,15 @@ const EMPTY_TEXT: &[u8] = &[0x60];
 const FALSE: &[u8] = &[0xf4];
 const NULL: &[u8] = &[0xf6];
 const HOST: &[u8] = &[0x64, b'h', b'o', b's', b't'];
+
+/// The empty value of a key the user can clear, for a conflict entry.
+const fn cleared(key: u64) -> Option<&'static [u8]> {
+    match key {
+        NOTES => Some(EMPTY_TEXT),
+        SIGIL_OVERRIDE => Some(NULL),
+        _ => None,
+    }
+}
 
 fn is_default(key: u64, value: &[u8]) -> bool {
     match key {
@@ -154,13 +167,13 @@ pub(crate) fn same_content(a: &RecordContent, b: &RecordContent) -> bool {
     }
 }
 
-fn entries(bytes: &[u8]) -> Result<Map<'_>, MergeError> {
+pub(crate) fn entries(bytes: &[u8]) -> Result<Map<'_>, MergeError> {
     raw::map_entries(bytes)
         .map(|v| v.into_iter().collect())
         .ok_or(MergeError)
 }
 
-fn items(bytes: Option<&[u8]>) -> Result<Vec<&[u8]>, MergeError> {
+pub(crate) fn items(bytes: Option<&[u8]>) -> Result<Vec<&[u8]>, MergeError> {
     bytes.map_or(Ok(Vec::new()), |b| raw::array_items(b).ok_or(MergeError))
 }
 
@@ -218,7 +231,7 @@ impl<'a> Three<'a> {
 /// The identity bytes of a set element (URIs, tags, ids, `H(password)`):
 /// item content, so wiped when dropped (ADR 0622, ADR 0627).
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Ident(Vec<u8>);
+pub(crate) struct Ident(Vec<u8>);
 
 impl Drop for Ident {
     fn drop(&mut self) {
@@ -325,7 +338,8 @@ fn merge_field(t: Three<'_>, extra: &mut Extra) -> Result<Buf, MergeError> {
         let v = match three.settled() {
             Some(v) => v,
             None => {
-                if let Some(lv) = three.l {
+                // Key 6 `section` is the one a user can clear.
+                if let Some(lv) = three.l.or((k == 6).then_some(NULL)) {
                     lost.push((k, lv));
                 }
                 three.r
@@ -353,7 +367,7 @@ fn merge_field(t: Three<'_>, extra: &mut Extra) -> Result<Buf, MergeError> {
 }
 
 /// Sub-value `key` of a map element, as identity.
-fn sub(key: u64) -> impl Fn(&[u8]) -> Option<Ident> {
+pub(crate) fn sub(key: u64) -> impl Fn(&[u8]) -> Option<Ident> {
     move |e| {
         raw::map_entries(e)?
             .into_iter()
@@ -384,7 +398,7 @@ fn whole(e: &[u8]) -> Option<Ident> {
     Some(Ident(e.to_vec()))
 }
 
-fn package_and_cert(e: &[u8]) -> Option<Ident> {
+pub(crate) fn package_and_cert(e: &[u8]) -> Option<Ident> {
     let (a, b) = (sub(1)(e)?, sub(2)(e)?);
     let mut id = Ident(Vec::with_capacity(a.0.len() + b.0.len()));
     id.0.extend_from_slice(&a.0);
@@ -498,7 +512,7 @@ pub fn merge_items(
                     match list {
                         Some(list) => list_value(list, t.r.is_some()),
                         None => {
-                            if let Some(lv) = t.l {
+                            if let Some(lv) = t.l.or(cleared(k)) {
                                 extra.conflict(&reference, lv);
                             }
                             t.r.map(|v| Zeroizing::new(v.to_vec()))
@@ -594,7 +608,7 @@ fn list_value(list: Vec<Buf>, present: bool) -> Option<Buf> {
 
 /// Drop the oldest history entries (by time, then value hash) until 20
 /// remain, keeping the order of the rest.
-fn keep_newest(history: &mut Vec<Buf>) -> Result<(), MergeError> {
+pub(crate) fn keep_newest(history: &mut Vec<Buf>) -> Result<(), MergeError> {
     let mut ranked: Vec<(u64, [u8; 32], usize)> = history
         .iter()
         .enumerate()

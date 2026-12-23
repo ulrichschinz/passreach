@@ -32,6 +32,7 @@ import type {
   PasswordOptions,
   UsernameOptions,
   GeneratedValue,
+  Resolution,
   Revision,
   RevokeOutcome,
   RotationProgress,
@@ -337,6 +338,10 @@ export interface Api {
   "vault.attachment": [{ id: string; attachment: string }, string];
   /** Removes an attachment from the item (the blob stays, protocol §6.8). */
   "vault.removeAttachment": [{ id: string; attachment: string }, ItemDetail];
+  /** The items with open conflicts (spec §7.2). */
+  "vault.conflicts": [Empty, ShownItem[]];
+  /** Keeps the current value or takes the other one of a conflict. */
+  "vault.resolveConflict": [{ id: string; conflict: string; resolution: Resolution }, ItemDetail];
   /** Moves an item to the trash (restorable). */
   "vault.trash": [{ id: string }, null];
   /** Takes an item back out of the trash. */
@@ -631,6 +636,16 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   },
   "vault.attachment": { parse: fields(["id", "attachment"], attachmentRef), from: ["vault"] },
   "vault.removeAttachment": { parse: fields(["id", "attachment"], attachmentRef), from: ["vault"] },
+  "vault.conflicts": { parse: none, from: ["vault"] },
+  "vault.resolveConflict": {
+    parse: fields(["id", "conflict", "resolution"], (r) => {
+      const item = id(r);
+      const conflict = text(r["conflict"], 16);
+      const resolution = r["resolution"];
+      return item === undefined || conflict === undefined || !/^[0-9a-f]{16}$/.test(conflict) || (resolution !== "keepCurrent" && resolution !== "useOther") ? undefined : { id: item.id, conflict, resolution };
+    }),
+    from: ["vault"],
+  },
   "vault.trash": { parse: fields(["id"], id), from: ["vault"] },
   "vault.restore": { parse: fields(["id"], id), from: ["vault"] },
   "vault.deleteForever": { parse: fields(["id"], id), from: ["vault"] },

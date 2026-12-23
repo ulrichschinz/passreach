@@ -199,15 +199,29 @@ zusammen, nach diesen Regeln (aus
   hinzukam, bleibt.
 - Auf einer Seite gelöscht, auf der anderen geändert: Die Änderung gewinnt.
 
+Dieselben Regeln gelten für ein Bearbeiten-Formular, das offen war, während
+eine Änderung von einem anderen Gerät oder Fenster ankam: Was du nicht
+angefasst hast, behält den neueren Wert, und wo beide dasselbe geändert haben,
+bleibt dein Wert als Konflikt erhalten. Hast du einen Wert geleert, ist der
+andere Wert des Konflikts „leer“. Hast du ein Feld oder eine Adresse entfernt,
+die anderswo geändert wurden, bleiben sie im Eintrag; beim Speichern steht dann
+ein Hinweis darauf.
+
 So zeigen sich Konflikte in der Alpha:
 
 - `passreach ls` markiert einen Eintrag mit Konflikt mit `!`; `passreach get`
-  gibt `Conflicts:   N (resolve in the app)` aus; `passreach status` (in der
-  Shell) zeigt die Zahl der Konflikte; `sync` meldet `N new conflict(s)`.
-- Die Tresor-Ansicht zeigt „Dieser Eintrag wurde auf zwei Geräten geändert.
-  Beide Fassungen bleiben erhalten.“
+  gibt `Conflicts:   N (see: passreach conflicts)` aus; `passreach status` (in
+  der Shell) zeigt die Zahl der Einträge mit Konflikt; `sync` meldet
+  `N new conflict(s)`.
+- Die Tresor-Ansicht nennt die Einträge mit Konflikt über der Liste. Ein
+  geöffneter Eintrag zeigt jeden Konflikt mit beiden Werten: **Jetzigen Wert
+  behalten** oder **Anderen Wert nehmen** löst ihn.
+- `passreach conflicts` zeigt beide Werte, `passreach conflicts resolve` wählt
+  (Kapitel 5).
+- Bei einem Eintrag mit „erneut fragen“ verlangen das Zeigen eines verborgenen
+  Konfliktwerts und die Auswahl das Master-Passwort.
 
-Konflikte in der Oberfläche ansehen und auflösen ist geplant. Da die CLI nach
+Da die CLI nach
 jeder Änderung synchronisiert, entstehen Konflikte in der Alpha vor allem,
 wenn die Erweiterung nicht synchronisierte Änderungen hält, während ein
 CLI-Gerät denselben Eintrag ändert.

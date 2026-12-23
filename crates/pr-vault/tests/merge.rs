@@ -135,8 +135,12 @@ fn scalars_one_side_both_equal_both_differ() {
     let m = merge(Some(&b), &l, &r);
     assert_eq!(m.body.favorite, Some(true));
     assert_eq!(m.body.notes.as_ref().unwrap().expose(), "new notes");
-    // The deletion is not a value, and favorite changed on one side only.
-    assert_eq!(conflicts(&m.body), vec![]);
+    // Emptied notes lose like any other value (ADR 0730); favorite changed
+    // on one side only.
+    assert_eq!(
+        conflicts(&m.body),
+        vec![(ConflictRef::Key(7), t(""), L_DEV, T0)]
+    );
 }
 
 #[test]

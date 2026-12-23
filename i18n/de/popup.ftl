@@ -170,7 +170,39 @@ vault-history-change = Geändert
     .trashed = Papierkorb
     .attachments = Anhänge
     .passkeys = Passkeys
-vault-conflict = Dieser Eintrag wurde auf zwei Geräten geändert. Beide Fassungen bleiben erhalten.
+vault-conflict = Dieser Eintrag wurde an zwei Stellen geändert. Wähle, welcher Wert bleibt.
+vault-conflict-title = Konflikte
+# $count (number) – items with open conflicts.
+vault-conflict-items = { $count ->
+    [one] An zwei Stellen geändert, bitte prüfen:
+   *[other] { $count } Einträge an zwei Stellen geändert, bitte prüfen:
+}
+vault-conflict-saved = Gespeichert. Inzwischen kam eine andere Änderung an und bleibt; deine abweichenden Werte stehen als Konflikt im Eintrag.
+# Follows "Saved." or vault-conflict-saved.
+vault-conflict-kept = Etwas, das du entfernt hast, wurde inzwischen anderswo geändert und steht noch im Eintrag. Bitte prüfen.
+vault-conflict-resolved = Konflikt gelöst.
+vault-conflict-changed = Nichts geändert: Der Eintrag hat inzwischen einen neueren Wert. Bitte wähle noch einmal.
+# $what – the value's name, such as "Password".
+vault-conflict-keep = Jetzigen Wert behalten
+    .label = { $what }: jetzigen Wert behalten
+vault-conflict-use = Anderen Wert nehmen
+    .label = { $what }: anderen Wert nehmen
+# $device – the device that wrote the other value; $date – when.
+vault-conflict-value = Wert
+    .now = Jetzt im Eintrag
+    .other = Anderer Wert, { $device }, { $date }
+    .deleted = gelöscht
+    .empty = leer
+    .unknown = Diese Version kann den Wert nicht anzeigen.
+    .yes = ja
+    .no = nein
+vault-conflict-part = Teil
+    .label = Bezeichnung
+    .kind = Feldart
+    .sensitive = verborgen
+    .section = Abschnitt
+    .unknown = Unbekannte Angabe
+    .deleted-field = Gelöschtes Feld
 vault-favorite-add = Zu den Favoriten
 vault-favorite-remove = Aus den Favoriten nehmen
 vault-trashed = Im Papierkorb seit { $date }.

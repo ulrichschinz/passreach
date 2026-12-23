@@ -622,7 +622,7 @@ The status line at the bottom of the popup and the vault view:
 | **connected** | the server answers and its identity is the pinned one | nothing |
 | **N pending** | N changes on this device have not reached the server yet | they are sent by themselves; if the number stays, press **Sync now** |
 | **offline — N changes wait for the server** | the server cannot be reached and N changes are stored on this device | start the server; they are sent at the next sync |
-| **N conflicts to check** | an item was changed on two devices at once | open the item and check which version is right |
+| **N conflicts to check** | an item was changed on two devices at once | open the item named above the list and choose **Keep current value** or **Use other value** |
 | **offline — changes will be sent later** | the server cannot be reached | start the server; pending changes stay stored and are sent by themselves once it is back. A restarted browser shows the account locked and unlocks offline from the stored data |
 | **Server not trusted** / "Server responses are being rejected" | data from the server failed a check; PassReach does not take any of it | see [chapter 9](09-troubleshooting.md#server-trust-states); do not change anything, tell the server's operator |
 | **locked** | the vault is locked | unlock in the popup |

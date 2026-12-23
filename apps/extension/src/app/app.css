@@ -386,6 +386,22 @@ body[data-page="popup"] .pr-popup {
   list-style: none;
 }
 
+.pr-conflicts,
+.pr-conflicts__entry {
+  display: grid;
+  gap: var(--pr-space-2);
+}
+
+.pr-conflicts__items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-2);
+  align-items: center;
+  padding: var(--pr-space-2) var(--pr-space-3);
+  border-inline-start: var(--pr-line-selected) solid var(--pr-brass);
+  background: var(--pr-bg-raised);
+}
+
 .pr-item__banner {
   display: flex;
   gap: var(--pr-space-2);

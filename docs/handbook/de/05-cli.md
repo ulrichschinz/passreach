@@ -121,9 +121,10 @@ Items
   fav <item> / unfav <item>       mark / unmark as favourite
   duplicate <item>                copy an item ("… (copy)")
   tags                            every tag with its item count
-  conflicts                       items changed on two devices
-  conflicts resolve <item> --keep|--use-other
-                                  keep this device's values or take the other ones
+  conflicts [--show]              items changed on two devices, with both values
+  conflicts resolve <item> [--number N] --keep|--use-other
+                                  keep the values the item has now or take the
+                                  other ones; --number: only this one
   health                          weak, reused and old passwords, logins without 2FA
                                   (and sites that offer it), logins without address;
                                   offline, nothing is sent
@@ -675,7 +676,7 @@ Mit `--show` steht das Passwort im Klartext da und kann so im Verlauf deines
 Terminals landen. Nimm lieber `copy`. Weitere Zeilen erscheinen, wenn es etwas
 zu zeigen gibt: `Notes:`, `Passkey: <Seite> (<Konto>)` je gespeichertem
 Passkey, `Attachments: N`,
-`Conflicts: N (resolve in the app)`, `(in the trash)`.
+`Conflicts: N (see: passreach conflicts)`, `(in the trash)`.
 
 Ein Feld mit Einmal-Code (TOTP) zeigt auch ohne `--show` den aktuellen Code mit
 den verbleibenden Sekunden, zum Beispiel `Totp:      492039 (17 s left)`; das
@@ -1124,8 +1125,8 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 | `recovery-code create` | Legt nach dem Master-Passwort einen Recovery-Code an und zeigt ihn **einmal**. Schreibe ihn auf und bewahre ihn getrennt vom Notfall-Kit auf. |
 | `recovery-code remove` | Entfernt nach dem Master-Passwort den Recovery-Code. |
 | `log` (auch `security-log`) | Das Sicherheitsprotokoll, neueste zuerst: Geräte hinzugefügt und widerrufen, Master-Passwort geändert, Wiederherstellungs-Code erstellt, benutzt oder entfernt, Schlüssel erneuert (diese stammen aus der geprüften Kontokette, jedes Gerät zeigt dasselbe) und auf diesem Gerät: Notfallkit angezeigt, geheime Werte angezeigt, Anhänge geöffnet. Jede Zeile zeigt Zeit (UTC), Ereignis und Gerät mit Namen; `--limit N` zeigt die neuesten N, `--json` liefert `kind`, `label`, `time`, `device_id`, `device_name`, `item_id`. |
-| `conflicts` | Einträge, die auf zwei Geräten geändert wurden, mit Feld, anderem Gerät und Zeit; `--json`. |
-| `conflicts resolve <item> --keep\|--use-other` | Löst alle Konflikte des Eintrags: `--keep` behält die Werte dieses Geräts, `--use-other` übernimmt die anderen (ein ersetztes Passwort kommt in den Passwortverlauf). |
+| `conflicts [--show]` | Einträge, die an zwei Stellen geändert wurden: jeder Konflikt mit Nummer, dem jetzigen Wert des Eintrags, dem anderen Wert, dessen Gerät und Zeit. Verborgene Werte nur mit `--show`. `--json` liefert `number`, `label`, `current`, `other`, `device_name` und `time`. |
+| `conflicts resolve <item> [--number N] --keep\|--use-other` | Löst alle Konflikte des Eintrags oder nur Nummer `N`: `--keep` behält die jetzigen Werte des Eintrags, `--use-other` übernimmt die anderen (ein ersetztes Passwort kommt in den Passwortverlauf) und gibt jeden sichtbaren Wert aus, den es ersetzt. Gibt es zu einem Wert mehrere andere, braucht `--use-other` die Angabe `--number`. |
 | `doctor [<server-url>]` | Prüft die Verbindung zu einem Server Schritt für Schritt und zeigt jeden Schritt: Name, Verbindung, sichere Verbindung, Server-Identität (gegen den Fingerabdruck, dem dein Konto vertraut; bei einem Server, den kein Konto nutzt, nur, ob er seine Antworten stimmig signiert), Anmeldung (wenn entsperrt) und die lokale Tresorkopie (wenn entsperrt). Danach dieses Gerät: lokaler Speicher, noch nicht synchronisierte Änderungen, Konflikte. Jeder fehlgeschlagene Schritt hat eine Zeile `fix:`; der Exit-Status ist dann ungleich null. Die Uhr wird nicht geprüft (das Protokoll überträgt keine Serverzeit). Ohne URL nimmt er den Server des Kontos, sonst `config server`. `--json` liefert `steps` (`step`, `outcome` `ok`/`failed`/`skipped`/`not_checked`, `error`, `remedy`) und `problems`. |
 
 ## Kontoeinstellungen: settings

@@ -838,7 +838,7 @@ impl Conflicts for FakeClient {
             let mut out: Vec<ItemConflicts> = s
                 .items
                 .values()
-                .filter(|r| !r.data.conflicts.is_empty())
+                .filter(|r| !r.data.conflicts.is_empty() && r.data.trashed_at.is_none())
                 .map(|r| {
                     let view = r.view();
                     ItemConflicts {
@@ -860,19 +860,8 @@ impl Conflicts for FakeClient {
     ) -> ApiFuture<'_, ItemView> {
         self.op(move |s| {
             let now = s.now;
-            let turns_off = |c: &super::data::ConflictData| {
-                matches!(&c.target, ConflictRef::Key { key } if key == "reprompt")
-                    && c.value != "true"
-            };
-            if resolution == Resolution::UseOther
-                && s.item(&item)?
-                    .data
-                    .conflicts
-                    .iter()
-                    .any(|c| c.id == conflict && turns_off(c))
-            {
-                s.check_reprompt(&item)?;
-            }
+            // Every choice, as the real client (ADR 0714).
+            s.check_reprompt(&item)?;
             edit(s, &item, |d| {
                 let pos = d
                     .conflicts

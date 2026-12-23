@@ -220,20 +220,6 @@ impl Health for RealClient {
     }
 }
 
-impl Conflicts for RealClient {
-    fn list(&self) -> ApiFuture<'_, Vec<ItemConflicts>> {
-        unsup("Conflicts::list")
-    }
-    fn resolve(
-        &self,
-        item: ItemId,
-        conflict: ConflictId,
-        resolution: Resolution,
-    ) -> ApiFuture<'_, ItemView> {
-        unsup("Conflicts::resolve")
-    }
-}
-
 impl Templates for RealClient {
     fn list(&self) -> ApiFuture<'_, Vec<Template>> {
         super::extras::ready(Ok(super::extras::templates()))
