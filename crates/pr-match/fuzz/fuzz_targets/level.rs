@@ -30,6 +30,14 @@ fn www(h: &str) -> &str {
     h.strip_prefix("www.").unwrap_or(h)
 }
 
+/// The address from its path on. The origin is compared on its own: it may be
+/// written in several ways (`https://X.test:443` is `https://x.test`).
+fn path(url: &str) -> &str {
+    let host = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let end = host.bytes().take_while(|b| !b"/?#".contains(b)).count();
+    if end == host.len() { "/" } else { &host[end..] }
+}
+
 fn check_regex_hit(pattern: &str, url: &str) {
     match regex::Regex::new(pattern) {
         Err(_) => panic!("the pattern {pattern:?} hits {url:?} but is no regular expression"),
@@ -102,7 +110,7 @@ fuzz_target!(|data: &[u8]| {
     let same = saved.host == page.host;
     assert!(match mode {
         Mode::Exact => same,
-        Mode::Prefix => same && url.starts_with(stored.trim()),
+        Mode::Prefix => same && path(url).starts_with(path(stored.trim())),
         _ if ip => same,
         Mode::Host => www(&saved.host) == www(&page.host),
         Mode::Domain => {

@@ -521,6 +521,8 @@ mod tests {
         // Without a path: the whole origin, however the address is written.
         assert!(hit("https://x.test", "https://x.test/anything"));
         assert!(hit("https://X.test:443/app", "https://x.test/app/login"));
+        assert!(hit("https://x.test/app", "https://X.test:443/app/login"));
+        assert!(!hit("https://x.test/app", "https://x.test/APP/login"));
         assert!(!hit("https://x.test", "https://x.test.evil.test/"));
         // A query goes on only with another parameter.
         assert!(hit("https://x.test/l?t=a", "https://x.test/l?t=a&s=1"));

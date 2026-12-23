@@ -130,6 +130,12 @@ file = "crates/pr-match/src/level.rs"
 old = 'format!("^(?:{pattern})$")'
 new = 'format!("(?:{pattern})")'
 
+[prefix-without-path]
+target = "pr-match/level"
+file = "crates/pr-match/src/level.rs"
+old = "Mode::Prefix => exact && url.is_some_and(|u| prefix_hit(stored, u)),"
+new = "Mode::Prefix => exact && url.is_some(),"
+
 [argon2-memory-bound]
 target = "pr-import/bitwarden"
 file = "crates/pr-import/src/bitwarden.rs"
