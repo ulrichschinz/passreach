@@ -555,6 +555,7 @@ impl RealClient {
 #[cfg(test)]
 mod tests {
     use super::super::key_order_tests::{Net, client, pw, rotate};
+    use super::super::local_seal;
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::Ordering::SeqCst;
@@ -650,6 +651,45 @@ mod tests {
         });
         let (api, vault, req) = built.expect("unlocked");
         api.push(&vault, &req).await.expect("push");
+    }
+
+    /// On another branch nothing may be left that the right key has opened
+    /// there. Its first use before the fork comes along and decides against a
+    /// key that was exchanged; one after the fork does not (ADR 0795).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_kept_key_brings_its_first_use_along() {
+        let (_mock, _net, c) = client().await;
+        let r = c.with_vaults(|v, a| {
+            let id = a.personal_vault_id;
+            let device = a.device.as_ref().expect("device");
+            let right = *v.personal_keys.key(0).expect("a key").as_bytes();
+            // The next branch: the account has seen no key, the vault holds
+            // nothing any key opens.
+            let (seen, vault) = (v.personal.clone(), v.account.clone());
+            let chosen = |fork: Option<u64>, account: &mut Replica| {
+                let row = kept_row(
+                    device,
+                    a.chain.account_id(),
+                    &kept(account, &v.personal, fork),
+                )?;
+                let StoreOp::Put { value, .. } = row else {
+                    unreachable!()
+                };
+                let place = META_KEPT_KEYS;
+                let row = local_seal::open(device, a.chain.account_id(), place, &value);
+                let row = row.expect("opens");
+                // One key; behind it comes padding.
+                assert_eq!(row.expose()[..4], [0, 0, 0, KEPT_LEN as u8]);
+                let mut new = seen.clone();
+                keep(&mut new, &id, &kept_of(&row.expose()[4..4 + KEPT_LEN]));
+                new.keep_vault_key(&id, 0, &Secret::new([9; 32]), None);
+                let ring = known_keys(&new, &vault, &id).expect("keys");
+                Ok::<_, ClientError>(*ring.key(0).expect("epoch 0").as_bytes() == right)
+            };
+            let head = v.personal.state().head().map(|h| h.counter);
+            Ok((chosen(head, &mut v.account)?, chosen(None, &mut v.account)?))
+        });
+        assert_eq!(r, Ok((true, false)));
     }
 
     /// A rotation that goes on after a cut repairs what was written since,
