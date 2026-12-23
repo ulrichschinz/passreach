@@ -32,6 +32,7 @@ pub const CODES: &[(&str, u16)] = &[
     ("QuotaExceeded", 507),
     ("RateLimited", 429),
     ("Unavailable", 503),
+    ("Restoring", 503),
     ("Internal", 500),
 ];
 

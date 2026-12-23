@@ -153,6 +153,7 @@ passreach-admin --data DIR accounts list
 passreach-admin --data DIR accounts quota ID MIB
 passreach-admin --data DIR accounts delete ID [--yes]
 passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
+passreach-admin --data DIR accounts reopen ID|all [--yes]
 passreach-admin --data DIR server info [--seed-key FILE]
 passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
@@ -181,6 +182,9 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
   commits and records, attachments, sessions, audit events and the
   invitation that created it. The database file is then rewritten without it. This cannot be undone except by restoring a backup made before; such backups still hold the account until they are deleted. Stop the
   server first.
+- `accounts reopen ID|all --yes` ends the restore phase of one or all accounts
+  after a `passreachd restore` (see [Backups](#backups)); `accounts list` shows
+  it as `restoring`.
 - `accounts export ID --key KEYFILE --out FILE` moves one person to a server
   of their own: it writes an encrypted copy of this server that holds only
   that account (same server identity, its vaults and attachments). Create
@@ -445,11 +449,29 @@ With a [seed key](#the-seed-key) the signing key is wrapped in the backup as
 well; keep the seed key file backed up separately, or the restored server will
 not start.
 
-**What a restore means for clients.** A restored backup is an older state.
-The design lets devices notice that the server is "behind" and send the
-changes it is missing again (`diag-vault-behind` in the extension). Whether
-the alpha clients handle every such case was not tested; with no local vault
-copy, changes made after the backup that no device still holds are lost.
+**What a restore means for clients.** A restored backup is an older state. The
+devices still hold what is missing in it, and only they can bring it back. So
+that no device writes something else first, `passreachd restore` puts every
+account into a **restore phase**: devices can sign in and read, but the server
+takes no new changes, only the lost ones. The phase of an account ends by itself
+when every one of its active devices has connected and the server has everything
+they hold. Let all devices connect soon after a restore; what no device holds any
+more is lost.
+
+The clients of this version cannot report to the server yet. Until they can,
+and if a device is lost or no longer used, end the phase by hand, after the
+devices you still have were connected:
+
+```sh
+sudo systemctl stop passreachd
+sudo passreach-admin --data /var/lib/passreach/data accounts list
+sudo passreach-admin --data /var/lib/passreach/data accounts reopen all --yes
+sudo systemctl start passreachd
+```
+
+A device that connects later with changes the server does not have will refuse
+the server. Copying the data directory or going back to a snapshot of the
+machine does not start this phase; always use `passreachd restore`.
 
 ## Upgrading
 

@@ -33,10 +33,12 @@ should use the same switches.
     `Gone`); `quota?account=&limit=`; `invites[?token=]`; `reset`;
     `config?page=&chunk=&commit_bytes=&commit_records=&chain_entries=&…&ping_ms=`
     (limits and ping interval of a running mock, until `reset`).
-  - `backup` / `restore?id=` — a backup is a full copy of the state; restoring
+  - `backup` / `restore?id=&phase=0|1` — a backup is a full copy of the state; restoring
     it makes the server **behind** its clients, exactly like a restore from an
     old backup (chain, envelopes, verifiers, vaults, sessions). This is the
     server-behind and rollback switch; the random generator is not rolled back.
+    With `phase=1` every account is in the restore phase afterwards, as after
+    `passreachd restore` (ADR 0765).
 - `reset` empties a shared mock so that `just contract <url>` can run every test
   against a fresh server (serially).
 - **The mock stays local.** It has no authentication worth the name and its

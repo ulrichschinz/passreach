@@ -634,6 +634,7 @@ fn decodes(e: &Endpoint, body: &[u8]) -> bool {
         ("GET", "/v1/account") => ok::<f::AccountResponse>(body),
         ("GET", "/v1/account/chain") => ok::<f::ChainListResponse>(body),
         ("POST", "/v1/account/chain") => ok::<f::ChainAppendResponse>(body),
+        ("POST", "/v1/account/reconcile") => ok::<f::ReconcileResponse>(body),
         ("GET", "/v1/account/grants") => ok::<f::GrantsResponse>(body),
         ("GET", "/v1/devices") => ok::<f::DevicesResponse>(body),
         ("GET", "/v1/vaults/*/commits") => ok::<f::CommitsResponse>(body),

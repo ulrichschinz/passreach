@@ -14,12 +14,14 @@
 //!
 //! Version 2 (ADR 0737) holds `H(token)` of an invitation and `H(request)`
 //! of the last rekey where version 1 held the secrets themselves, and the
-//! times retention needs. Version 1 is read and converted; every other
+//! times retention needs, and the restore phase of an account (ADR 0765).
+//! Version 1 is read and converted; every other
 //! version, and an array with more or fewer elements than its version has,
 //! is refused.
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::restoring::{Claim, Restoring};
 use super::{
     Account, AuditEvent, Device, Domain, Enroll, Invite, Pairing, Session, StoredCommit, Vault,
 };
@@ -38,6 +40,10 @@ pub fn snapshot_version(bytes: &[u8]) -> Option<u64> {
 /// Converts a snapshot of an older version to [`SNAPSHOT_VERSION`]; `None`
 /// if it is malformed or newer. A current one comes back unchanged.
 pub fn convert_snapshot(bytes: &[u8]) -> Option<Vec<u8>> {
+    Some(loaded(bytes)?.to_snapshot())
+}
+
+fn loaded(bytes: &[u8]) -> Option<Domain> {
     let c = crate::Config::default();
     let settings = super::Settings {
         limits: c.limits,
@@ -46,6 +52,14 @@ pub fn convert_snapshot(bytes: &[u8]) -> Option<Vec<u8>> {
     };
     let mut d = Domain::new(settings, crate::util::Rng::from_seed(b"convert"));
     d.load_snapshot(bytes)?;
+    Some(d)
+}
+
+/// A current snapshot with every account in the restore phase (protocol.md
+/// §6.9), which began at `now`; `None` if `bytes` is malformed.
+pub fn begin_restoring_in(bytes: &[u8], now: u64) -> Option<Vec<u8>> {
+    let mut d = loaded(bytes)?;
+    d.begin_restoring(now);
     Some(d.to_snapshot())
 }
 
@@ -122,12 +136,56 @@ fn audit_kind(s: &str) -> &'static str {
         "rekey",
         "pairing.create",
         "quota.exceeded",
+        "restore.reconciled",
     ];
     KINDS
         .iter()
         .find(|k| **k == s)
         .copied()
         .unwrap_or("unknown")
+}
+
+fn head_value((n, hash): &(u64, Hash)) -> Value {
+    arr(vec![u(*n), b(hash)])
+}
+
+fn head_from(v: &Value, version: u64) -> Option<(u64, Hash)> {
+    len(v, version, 2)?;
+    Some((ux(at(v, 0)?)?, fx(at(v, 1)?)?))
+}
+
+/// `[since, [[device, chain head, [[vault, head], ...]], ...]]`.
+fn restoring_value(r: &Restoring) -> Value {
+    let claim = |(device, c): (&Id, &Claim)| {
+        let vaults = c.vaults.iter();
+        arr(vec![
+            b(device),
+            head_value(&c.chain),
+            arr(vaults
+                .map(|(id, h)| arr(vec![b(id), head_value(h)]))
+                .collect()),
+        ])
+    };
+    arr(vec![u(r.since), arr(r.claims.iter().map(claim).collect())])
+}
+
+fn restoring_from(v: &Value, version: u64) -> Option<Restoring> {
+    len(v, version, 2)?;
+    let mut claims = BTreeMap::new();
+    for c in get_arr(at(v, 1)?)? {
+        len(c, version, 3)?;
+        let mut vaults = BTreeMap::new();
+        for e in get_arr(at(c, 2)?)? {
+            len(e, version, 2)?;
+            vaults.insert(fx(at(e, 0)?)?, head_from(at(e, 1)?, version)?);
+        }
+        let chain = head_from(at(c, 1)?, version)?;
+        claims.insert(fx(at(c, 0)?)?, Claim { chain, vaults });
+    }
+    Some(Restoring {
+        since: ux(at(v, 0)?)?,
+        claims,
+    })
 }
 
 impl Domain {
@@ -169,6 +227,7 @@ impl Domain {
                     opt(a.last_rekey, |v| b(&v)),
                     arr(a.vaults.iter().map(|v| b(v)).collect()),
                     u(a.quota_limit),
+                    opt(a.restoring.as_ref(), restoring_value),
                 ])
             })
             .collect();
@@ -324,7 +383,7 @@ impl Domain {
         d.blob_store = self.blob_store.clone();
         d.pepper = fx(at(&root, 1)?)?;
         for a in get_arr(at(&root, 2)?)? {
-            len(a, version, 14)?;
+            len(a, version, 15)?;
             let id: Id = fx(at(a, 0)?)?;
             let chain = get_arr(at(a, 1)?)?
                 .iter()
@@ -375,6 +434,11 @@ impl Domain {
                     .collect::<Option<Vec<_>>>()?,
                 quota_limit: ux(at(a, 13)?)?,
                 pairing_creates: HashMap::new(),
+                restoring: match at(a, 14) {
+                    // `len` has refused this for version 2.
+                    None => None,
+                    Some(r) => ox(r, |r| restoring_from(r, version))?,
+                },
             };
             d.accounts.insert(id, account);
         }
@@ -626,6 +690,64 @@ mod tests {
         let mut legacy = domain();
         assert!(legacy.load_snapshot(&encode(&Value::Array(old))).is_some());
         assert!(legacy.enrolls.is_empty());
+    }
+
+    /// The restore phase and what devices have stated survive a restart; a
+    /// snapshot of version 1 has none.
+    #[test]
+    fn the_restore_phase_survives_a_snapshot() {
+        let mut d = domain();
+        let account = Account {
+            id: [1; 16],
+            chain: Vec::new(),
+            pw_env: Value::Null,
+            key_env: Value::Null,
+            recovery_env: None,
+            k_auth_verifier: None,
+            recovery_verifier: None,
+            devices: Vec::new(),
+            epoch: 0,
+            rotation_open: false,
+            grants: HashMap::new(),
+            last_rekey: None,
+            vaults: Vec::new(),
+            quota_limit: 1,
+            pairing_creates: HashMap::new(),
+            restoring: Some(Restoring {
+                since: 7,
+                claims: BTreeMap::from([(
+                    [2; 16],
+                    Claim {
+                        chain: (3, [4; 32]),
+                        vaults: BTreeMap::from([([5; 16], (6, [8; 32]))]),
+                    },
+                )]),
+            }),
+        };
+        d.accounts.insert([1; 16], account);
+        let snap = d.to_snapshot();
+        let mut back = domain();
+        back.load_snapshot(&snap).unwrap();
+        let (old, new) = (&d.accounts[&[1; 16]], &back.accounts[&[1; 16]]);
+        assert_eq!(old.restoring, new.restoring);
+        assert!(d.snapshot_round_trips());
+
+        let again = begin_restoring_in(&snap, 9).unwrap();
+        back.load_snapshot(&again).unwrap();
+        let r = back.accounts[&[1; 16]].restoring.clone().unwrap();
+        assert_eq!((r.since, r.claims.len()), (9, 0));
+
+        let mut root = decode(&snap).unwrap();
+        if let Value::Array(v) = &mut root {
+            v[0] = Value::Uint(1);
+            if let Value::Array(accounts) = &mut v[2]
+                && let Value::Array(a) = &mut accounts[0]
+            {
+                a.truncate(14);
+            }
+        }
+        back.load_snapshot(&encode(&root)).unwrap();
+        assert!(back.accounts[&[1; 16]].restoring.is_none());
     }
 
     /// Only what this version wrote is read: another version, or an element

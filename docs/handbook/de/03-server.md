@@ -163,6 +163,7 @@ passreach-admin --data DIR accounts list
 passreach-admin --data DIR accounts quota ID MIB
 passreach-admin --data DIR accounts delete ID [--yes]
 passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
+passreach-admin --data DIR accounts reopen ID|all [--yes]
 passreach-admin --data DIR server info [--seed-key FILE]
 passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
@@ -194,6 +195,9 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
   Konto neu geschrieben. Rückgängig machen lässt sich das nur mit einer vorher
   erstellten Sicherung; solche Sicherungen enthalten das Konto, bis sie gelöscht
   werden. Vorher den Server anhalten.
+- `accounts reopen ID|all --yes` beendet nach einem `passreachd restore` die
+  Wiederherstellungsphase eines Kontos oder aller Konten (siehe
+  [Sicherungen](#sicherungen)); `accounts list` zeigt sie als `restoring`.
 - `accounts export ID --key KEYFILE --out FILE` zieht eine Person auf einen
   eigenen Server um: Es schreibt eine verschlüsselte Kopie dieses Servers,
   die nur dieses Konto enthält (gleiche Server-Identität, seine Tresore und
@@ -479,11 +483,30 @@ Sicherung nur verschlüsselt vor; sichere die Seed-Schlüsseldatei getrennt, son
 startet der zurückgespielte Server nicht.
 
 **Was ein Zurückspielen für die Clients bedeutet.** Eine zurückgespielte
-Sicherung ist ein älterer Stand. Der Entwurf lässt Geräte bemerken, dass der
-Server „zurückliegt“, und die fehlenden Änderungen erneut senden
-(`diag-vault-behind` in der Erweiterung). Ob die Alpha-Clients jeden solchen
-Fall beherrschen, wurde nicht getestet; da es keine lokale Kopie des Tresors
-gibt, gehen Änderungen nach der Sicherung verloren, die kein Gerät mehr hat.
+Sicherung ist ein älterer Stand. Was darin fehlt, haben nur noch die Geräte.
+Damit kein Gerät vorher etwas anderes schreibt, versetzt `passreachd restore`
+jedes Konto in eine **Wiederherstellungsphase**: Die Geräte können sich
+anmelden und lesen, aber der Server nimmt keine neuen Änderungen an, nur die
+verlorenen. Die Phase eines Kontos endet von selbst, wenn sich jedes seiner
+aktiven Geräte gemeldet hat und der Server alles hat, was sie haben. Verbinde
+nach dem Zurückspielen bald alle Geräte; was kein Gerät mehr hat, ist
+verloren.
+
+Die Clients dieser Version können sich dafür noch nicht melden. Beende die
+Phase bis dahin von Hand, ebenso wenn ein Gerät verloren ist oder nicht mehr
+benutzt wird. Verbinde vorher die Geräte, die du noch hast:
+
+```sh
+sudo systemctl stop passreachd
+sudo passreach-admin --data /var/lib/passreach/data accounts list
+sudo passreach-admin --data /var/lib/passreach/data accounts reopen all --yes
+sudo systemctl start passreachd
+```
+
+Ein Gerät, das sich später mit Änderungen meldet, die der Server nicht hat,
+lehnt den Server ab. Wer das Datenverzeichnis kopiert oder die Maschine auf
+einen früheren Stand zurücksetzt, startet diese Phase nicht; nimm immer
+`passreachd restore`.
 
 ## Den Server aktualisieren
 

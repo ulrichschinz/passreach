@@ -80,6 +80,12 @@ new = """
             return Ok(Caller::Device { account, device });
 """
 
+[restore-phase-open]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/restoring.rs"
+old = "if self.restoring.is_some() {"
+new = "if self.restoring.is_some() && self.chain.is_empty() {"
+
 [outbox-dropped]
 target = "pr-client/local_state"
 file = "crates/pr-client/src/real/mod.rs"

@@ -1,0 +1,57 @@
+{
+ "structure": "ReconcileResponse",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "open",
+   "valid": true,
+   "description": "no restore phase",
+   "cbor": "a101f4"
+  },
+  {
+   "id": "restoring",
+   "valid": true,
+   "description": "the account is in the restore phase",
+   "cbor": "a101f5"
+  },
+  {
+   "id": "number",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "restoring is 0 instead of false",
+   "cbor": "a10100"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a201f418fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a11801f4"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the value of the highest key is replaced by a floating-point number",
+   "cbor": "a101f93c00"
+  }
+ ]
+}

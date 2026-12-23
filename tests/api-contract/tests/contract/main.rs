@@ -39,6 +39,7 @@ mod pairing;
 mod ratelimits;
 #[cfg(test)]
 mod rekey_restore;
+mod restoring;
 #[cfg(test)]
 mod server;
 #[cfg(test)]

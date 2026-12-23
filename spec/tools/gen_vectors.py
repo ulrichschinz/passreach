@@ -1478,6 +1478,19 @@ add("VerifierUpdateRequest", "api", [
     ("recovery-code-itself", "the raw recovery code is sent as text instead of recovery_auth", "cddl",
      {2: "ABCD-EFGH"}),
 ], auto=("unknown",), rules=["verifier-update"])
+RECONCILE = {1: CHAIN_LIST[2], 2: HEADS}
+add("ReconcileRequest", "api", [
+    ("basic", "the chain head and vault heads a device has verified", RECONCILE),
+    ("no-vaults", "a device that holds no vault yet", {1: CHAIN_LIST[2], 2: {}}),
+], [
+    ("no-vault-heads", "vault heads are missing (must be present, possibly empty)", "cddl", drop(RECONCILE, [2])),
+    ("short-vault-id", "a vault id has 15 bytes", "encoding", {1: CHAIN_LIST[2], 2: {VID[:15]: [3, bytes(32)]}}),
+    ("head-is-counter", "a vault head without its hash", "cddl", {1: CHAIN_LIST[2], 2: {VID: 1}}),
+], auto=("unknown", "drop"))
+add("ReconcileResponse", "api", [("open", "no restore phase", {1: False}),
+                                 ("restoring", "the account is in the restore phase", {1: True})], [
+    ("number", "restoring is 0 instead of false", "cddl", {1: 0}),
+], auto=("unknown", "drop"))
 DGRANT = {1: DID, 2: sealed_to("rekey")}
 add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DGRANT)], [
     ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),

@@ -165,6 +165,8 @@ wire! {
     ChainAppendRequest => REQ,
     RestoreUploadRequest => REQ,
     VerifierUpdateRequest => REQ,
+    ReconcileRequest => REQ,
+    ReconcileResponse => MSG,
     ChainAppendResponse => MSG,
     EnvelopeUpdateRequest => REQ,
     RecoveryUpdateRequest => REQ,

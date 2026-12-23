@@ -24,6 +24,7 @@ use pr_client::real::{RealClient, invite_link};
 use pr_client::{AccessProof, Client, SecretBytes, SecretString, WasUnlocked};
 use pr_client_fuzz::{BASE, CheapPlatform, Direct, PASSWORD, RealSigner, device, login};
 use pr_mock_server::cbor::{Value, decode, encode};
+use pr_mock_server::parse::Entry;
 use pr_mock_server::routes::ENDPOINTS;
 use pr_mock_server::util::{h, unb64url, unix_now};
 use pr_mock_server::{Config, InProcess, ResponseSigner};
@@ -285,6 +286,36 @@ async fn record() -> Fixture {
             body: encode(&Value::map(body)),
         });
     }
+    // The heads of the first account in the snapshot (ADR 0765).
+    let account = state
+        .table(Table::Accounts)
+        .iter()
+        .find(|a| a.at(0).unwrap().as_bytes() == Some(&first.account[..]))
+        .unwrap();
+    let last = account.at(1).unwrap().as_array().unwrap().last().unwrap();
+    let last = Entry::parse(last).unwrap();
+    let head = |n: Value, hash: &[u8]| Value::Array(vec![n, Value::bytes(hash)]);
+    let vaults = state
+        .table(Table::Vaults)
+        .iter()
+        .filter(|v| v.at(1).unwrap().as_bytes() == Some(&first.account[..]))
+        .map(|v| {
+            let c = v.at(3).unwrap().as_array().unwrap().last().unwrap();
+            let hash = c.at(1).unwrap().as_bytes().unwrap();
+            (
+                v.at(0).unwrap().clone(),
+                head(c.at(0).unwrap().clone(), hash),
+            )
+        })
+        .collect();
+    requests.push(Recorded {
+        method: "POST".to_owned(),
+        target: "/v1/account/reconcile".to_owned(),
+        body: encode(&Value::map([
+            (1, head(Value::Uint(last.seq), &last.hash)),
+            (2, Value::Map(vaults)),
+        ])),
+    });
     // What the client does not ask for (yet).
     let id = |prefix: &str| {
         requests
@@ -463,6 +494,17 @@ fn main() {
         }
         let name = format!("keep-mailbox-{i}");
         std::fs::write(Path::new(corpus).join("auth_api").join(name), seed).unwrap();
+    }
+    // Every request in the restore phase, then after both devices have ended it.
+    let is = |r: &Recorded| r.target == "/v1/account/reconcile";
+    let reconcile = u8::try_from(fixture().requests.iter().position(is).unwrap()).unwrap();
+    for i in 0..n {
+        let ended = [4, 1, reconcile, 0, 1, reconcile, 1];
+        for (name, start) in [("phase", &ended[..1]), ("ended", &ended[..])] {
+            let seed = [start, &one(i)].concat();
+            let name = format!("keep-{name}-{i}");
+            std::fs::write(Path::new(corpus).join("auth_api").join(name), seed).unwrap();
+        }
     }
     // How far the honest requests get: the seeds are worth something only if
     // many succeed.

@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use pr_mock_server::domain::convert_snapshot;
+use pr_mock_server::domain::{begin_restoring_in, convert_snapshot};
 use pr_mock_server::util::log_line;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -120,6 +120,59 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
         step(&tx).map_err(e)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(e)?;
+    tx.commit().map_err(e)
+}
+
+/// `meta` key of a database that came back from a backup and was not opened
+/// since (ADR 0765).
+const RESTORED: &str = "restored";
+
+/// Marks a database file as restored from a backup: the next
+/// [`Store::open`] puts its accounts into the restore phase. Not done here,
+/// because the file may still be of an older release.
+pub fn mark_restored(file: &Path) -> Result<(), String> {
+    let conn = Connection::open(file).map_err(e)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, X'01')",
+        params![RESTORED],
+    )
+    .map_err(e)?;
+    conn.close().map_err(|(_, err)| e(err))
+}
+
+/// Whether [`mark_restored`] is still to be acted on.
+pub fn is_marked_restored(conn: &Connection) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT count(*) FROM meta WHERE key = ?1",
+        params![RESTORED],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+    .map_err(e)
+}
+
+/// Acts on [`mark_restored`] and removes the mark, in one transaction. A
+/// state that does not load stays as it is; the server refuses it itself.
+fn begin_restoring(conn: &mut Connection) -> Result<(), String> {
+    if !is_marked_restored(conn)? {
+        return Ok(());
+    }
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(e)?;
+    let old: Option<Vec<u8>> = tx
+        .query_row("SELECT snapshot FROM state WHERE id = 1", [], |r| r.get(0))
+        .optional()
+        .map_err(e)?;
+    if let Some(old) = old {
+        let Some(new) = begin_restoring_in(&old, pr_mock_server::util::unix_now()) else {
+            return Ok(());
+        };
+        tx.execute("UPDATE state SET snapshot = ?1 WHERE id = 1", params![new])
+            .map_err(e)?;
+    }
+    tx.execute("DELETE FROM meta WHERE key = ?1", params![RESTORED])
         .map_err(e)?;
     tx.commit().map_err(e)
 }
@@ -244,6 +297,7 @@ impl Store {
             copy_before_migration(&conn, dir)?;
             migrate(&mut conn)?;
         }
+        begin_restoring(&mut conn)?;
         conn.execute_batch("PRAGMA journal_mode = WAL;")
             .map_err(e)?;
         let store = Store {

@@ -437,7 +437,10 @@ fn ops_help(cmd: &str) -> &'static str {
             "usage: passreachd restore --from FILE --key KEYFILE --data DIR [--seed-key FILE]\n\n\
              Opens a backup made by `passreachd backup` and installs it as the\n\
              database of DIR, which must be missing or empty. If the server key is\n\
-             stored wrapped, --seed-key is the seed key of that server."
+             stored wrapped, --seed-key is the seed key of that server.\n\n\
+             Afterwards every account takes no new changes until each of its devices\n\
+             has connected and uploaded what the backup lacks; `passreach-admin\n\
+             accounts reopen` ends that early (ADR 0765)."
         }
     }
 }

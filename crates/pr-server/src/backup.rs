@@ -547,6 +547,7 @@ fn install(
         if server_id_of(&tmp, seed_key)? != server_id {
             return Err("backup header and database name different servers".to_owned());
         }
+        crate::store::mark_restored(&tmp)?;
         // Closes an existing directory to others, too.
         crate::store::Store::create_dir(data)?;
         rename_durably(&tmp, &db)

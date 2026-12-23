@@ -12,7 +12,10 @@ use std::collections::{BTreeMap, HashMap};
 
 #[path = "persist.rs"]
 mod persist;
-pub use persist::{SNAPSHOT_VERSION, convert_snapshot, snapshot_version};
+pub use persist::{SNAPSHOT_VERSION, begin_restoring_in, convert_snapshot, snapshot_version};
+#[path = "restoring.rs"]
+mod restoring;
+use restoring::Restoring;
 
 use crate::cbor::{Value, encode};
 use crate::error::{ApiError, ApiResult};
@@ -257,6 +260,9 @@ struct Account {
     vaults: Vec<Id>,
     quota_limit: u64,
     pairing_creates: HashMap<Id, Vec<u64>>,
+    /// Set after a restore from a backup, until its devices have reconciled
+    /// (protocol.md §6.9).
+    restoring: Option<Restoring>,
 }
 
 impl Account {
@@ -457,6 +463,8 @@ pub struct AccountInfo {
     pub note: Option<String>,
     /// Storage quota in bytes.
     pub quota: u64,
+    /// Since when it waits for its devices after a restore, if it does.
+    pub restoring: Option<u64>,
 }
 
 /// What [`Domain::delete_account`] removed.
@@ -720,6 +728,7 @@ impl Domain {
                     .find(|i| i.consumed.is_some_and(|(_, acc)| acc == a.id))
                     .and_then(|i| i.note.clone()),
                 quota: a.quota_limit,
+                restoring: a.restoring.as_ref().map(|r| r.since),
             })
             .collect();
         v.sort_by_key(|a| a.id);
@@ -1383,6 +1392,7 @@ impl Domain {
             vaults: vec![ac.vault, pc.vault],
             quota_limit: self.settings.quota_bytes,
             pairing_creates: HashMap::new(),
+            restoring: None,
         };
         self.vaults.insert(
             ac.vault,
@@ -1514,6 +1524,10 @@ impl Domain {
                 "ChainConflict",
                 format!("entry does not extend the head at seq {head}"),
             ));
+        }
+        // `check_heads` is off only for a restore re-upload.
+        if check_heads {
+            acc.refuse_while_restoring()?;
         }
         if acc.chain.len() as u64 >= self.settings.limits.chain_entries {
             return Err(ApiError::new("TooLarge", "account chain is full"));
@@ -1887,7 +1901,7 @@ impl Domain {
             acc.recovery_verifier = None;
             acc.recovery_env = rec;
         }
-        let events = entries
+        let mut events: Vec<Event> = entries
             .iter()
             .map(|e| Event::Chain {
                 account,
@@ -1897,6 +1911,7 @@ impl Domain {
         let (head, _) = acc.head();
         self.commit_account(acc);
         self.record_audit(account, None, "chain.append", ctx);
+        events.extend(self.settle(&account, ctx));
         Ok(Done {
             body: Value::map([(1, Value::Uint(head))]),
             events,
@@ -2151,6 +2166,10 @@ impl Domain {
         let (account, device) = self.device_caller(header, ctx)?;
         let id: Id = fixed(field(req, 1)?)?;
         self.sweep_expired(ctx.now);
+        // The new device could not be appended to the chain.
+        if let Some(acc) = self.accounts.get(&account) {
+            acc.refuse_while_restoring()?;
+        }
         // The pairing limit (10/hour) was checked in the pipeline, after
         // authentication and before the body ([`Domain::pairing_limit`]).
         match self.pairings.get(&id) {
@@ -2399,6 +2418,7 @@ impl Domain {
             .accounts
             .get(&account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
+        acc.may_upload(&device, &c)?;
         check_author(acc, &c)?;
         real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
         if self
@@ -2419,13 +2439,15 @@ impl Domain {
         if let Some(acc) = self.accounts.get_mut(&account) {
             acc.vaults.push(c.vault);
         }
+        let mut events = vec![Event::Vault {
+            account,
+            vault: c.vault,
+            counter: 0,
+        }];
+        events.extend(self.settle(&account, ctx));
         Ok(Done {
             body: empty(),
-            events: vec![Event::Vault {
-                account,
-                vault: c.vault,
-                counter: 0,
-            }],
+            events,
         })
     }
 
@@ -2604,6 +2626,7 @@ impl Domain {
             .accounts
             .get(&v.account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
+        acc.may_upload(&device, &c)?;
         check_author(acc, &c)?;
         real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
         check_revisions(v, &c)?;
@@ -2630,14 +2653,13 @@ impl Domain {
             1,
             Value::Array(vec![Value::Uint(c.counter), Value::bytes(&c.hash)]),
         )]);
-        Ok(Done {
-            body,
-            events: vec![Event::Vault {
-                account,
-                vault: *vault,
-                counter: c.counter,
-            }],
-        })
+        let mut events = vec![Event::Vault {
+            account,
+            vault: *vault,
+            counter: c.counter,
+        }];
+        events.extend(self.settle(&account, ctx));
+        Ok(Done { body, events })
     }
 
     /// `GET /v1/vaults/{id}/records/{item}/{revision}`.

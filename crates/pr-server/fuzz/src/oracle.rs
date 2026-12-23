@@ -12,6 +12,8 @@
 //!   its answer holds no id only another account knows.
 //! - A request, successful or not, changes nothing of an account that is not
 //!   the caller's.
+//! - In the restore phase no chain entry of the account's own endpoints and no
+//!   pairing gets through; how it ends is left to the contract tests.
 //! - Sessions and enroll tokens appear only with a login, for the account
 //!   that logged in and with a credential the state before confirms.
 
@@ -371,6 +373,21 @@ impl Outcome<'_> {
         if p.device.is_none() || self.is("POST", "/v1/auth/logout") {
             assert_eq!(self.after.named(&token), None, "{name}: token not spent");
         }
+        let account = self.before.find(Table::Accounts, &p.account).unwrap();
+        let writes = [
+            ("POST", "/v1/account/chain"),
+            ("PUT", "/v1/account/envelope"),
+            ("PUT", "/v1/account/rekey"),
+            ("PUT", "/v1/account/recovery"),
+            ("POST", "/v1/pairing"),
+        ];
+        assert!(
+            account.at(14).unwrap().is_null()
+                || !writes.iter().any(|(m, p)| self.is(m, p))
+                || self.before.bytes == self.after.bytes
+                || unchanged(self.before, self.after),
+            "{name} in the restore phase"
+        );
         // What the request names belongs to the caller.
         let path = r.target.split('?').next().unwrap();
         let id = path.split('/').nth(3).and_then(unhex);

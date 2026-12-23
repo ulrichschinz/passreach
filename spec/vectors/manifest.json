@@ -502,6 +502,16 @@
    "format": "cbor"
   },
   {
+   "structure": "ReconcileRequest",
+   "file": "api/ReconcileRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ReconcileResponse",
+   "file": "api/ReconcileResponse.json",
+   "format": "cbor"
+  },
+  {
    "structure": "Record",
    "file": "vault/Record.json",
    "format": "cbor"

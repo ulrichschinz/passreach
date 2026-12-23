@@ -563,6 +563,12 @@ impl MockServer {
         restore(&self.shared, id)
     }
 
+    /// Puts every account into the restore phase, as `passreachd restore`
+    /// does (protocol.md §6.9).
+    pub fn begin_restoring(&self) {
+        begin_restoring(&self.shared);
+    }
+
     /// Moves the mock clock forward (or back).
     pub fn advance_clock(&self, secs: i64) {
         lock(&self.shared.control).clock_offset += secs;
@@ -805,6 +811,11 @@ fn restore(app: &Shared, id: usize) -> ApiResult<()> {
     Ok(())
 }
 
+fn begin_restoring(app: &Shared) {
+    let now = lock(&app.control).now();
+    lock(&app.domain).begin_restoring(now);
+}
+
 #[derive(Debug)]
 struct Dropped;
 
@@ -1017,6 +1028,7 @@ fn router(app: App) -> Router {
         .route("/v1/account/chain", get(chain_list).post(chain_append))
         .route("/v1/account/restore", post(restore_upload))
         .route("/v1/account/verifiers", put(verifiers))
+        .route("/v1/account/reconcile", post(reconcile))
         .route("/v1/account/envelope", put(envelope))
         .route("/v1/account/rekey", put(rekey))
         .route("/v1/account/recovery", put(recovery))
@@ -2143,6 +2155,13 @@ async fn verifiers(State(app): State<App>, axum::Extension(ri): Ri) -> Response 
     })
 }
 
+async fn reconcile(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
+    let auth = ri.auth.clone();
+    app.run_body(&ri, "ReconcileRequest", |d, v, c| {
+        d.reconcile(auth.as_deref(), v, c)
+    })
+}
+
 async fn envelope(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
     app.run_body(&ri, "EnvelopeUpdateRequest", |d, v, c| {
@@ -2636,9 +2655,13 @@ async fn admin_backup(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
 }
 
 async fn admin_restore(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    let q = try_resp!(query(&ri, &["id"]));
+    let q = try_resp!(query(&ri, &["id", "phase"]));
     let id = try_resp!(q_uint(&q, "id")).unwrap_or(0);
+    let phase = try_resp!(q_uint(&q, "phase")).unwrap_or(0);
     try_resp!(restore(&app, usize::try_from(id).unwrap_or(usize::MAX)));
+    if phase == 1 {
+        begin_restoring(&app);
+    }
     ok_empty()
 }
 

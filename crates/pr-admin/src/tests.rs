@@ -46,6 +46,7 @@ fn every_command_has_help() {
         "accounts quota",
         "accounts delete",
         "accounts export",
+        "accounts reopen",
         "server info",
         "backup",
         "doctor",
@@ -439,4 +440,30 @@ fn a_deleted_account_is_nowhere_in_the_files() {
     assert_eq!(hits(), 0);
     let _ = std::fs::remove_dir_all(&d);
     let _ = std::fs::remove_file(&key_file);
+}
+
+/// An account of a restored server can be let go without its devices.
+#[test]
+fn a_restored_account_is_reopened() {
+    let d = dir("reopen");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pr-server/tests/fixtures");
+    let key_file = dir("reopen-key");
+    let hex_key = "dead6b53d7f4a8140abbe53870bdd6ae93c67b189d3837d034e99906a92de4e9";
+    std::fs::write(&key_file, hex_key).unwrap();
+    let key = backup::read_key(&key_file).unwrap();
+    std::fs::remove_file(&key_file).unwrap();
+    backup::restore(&fixtures.join("backup-v1.prdbak"), &key, &d, None).unwrap();
+    // The state was made by an older release; the first change migrates it.
+    let state = |d: &Path| cmd(d, &["accounts", "list"]).unwrap();
+    assert!(state(&d).contains("restoring 20"), "{}", state(&d));
+    let shown = cmd(&d, &["accounts", "reopen", "all"]).unwrap();
+    assert!(shown.contains("Nothing changed"), "{shown}");
+    assert!(state(&d).contains("restoring 20"));
+    let id = field(&shown, "restoring").to_owned();
+    let done = cmd(&d, &["accounts", "reopen", &id, "--yes"]).unwrap();
+    assert_eq!(field(&done, "reopened"), id);
+    assert!(!state(&d).contains("restoring 20"), "{}", state(&d));
+    let again = cmd(&d, &["accounts", "reopen", &id, "--yes"]).unwrap();
+    assert!(again.contains("No such account"), "{again}");
+    let _ = std::fs::remove_dir_all(&d);
 }

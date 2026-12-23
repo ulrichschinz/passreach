@@ -451,6 +451,11 @@ async fn token_endpoints_require_a_session() {
             Some(vb("VerifierUpdateRequest", "k-auth")),
         ),
         (
+            Method::POST,
+            "/v1/account/reconcile".into(),
+            Some(vb("ReconcileRequest", "basic")),
+        ),
+        (
             Method::PUT,
             "/v1/account/envelope".into(),
             Some(vb("EnvelopeUpdateRequest", "basic")),

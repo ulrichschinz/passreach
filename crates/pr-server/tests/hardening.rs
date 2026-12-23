@@ -410,6 +410,58 @@ fn an_acknowledged_commit_survives_a_kill() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// While a commit is being stored, no device gets to see it (bug T02-7, found
+/// by the soak test): after a kill it would hold a commit the server never
+/// had, and refuse the next one with this counter.
+#[test]
+fn no_device_sees_a_commit_before_it_is_stored() {
+    let dir = tmp("early");
+    let (d, port, x) = server_with_account(&dir);
+    let t = login(port, &x);
+    let p = commits_path(&x);
+    let commits = |body: &[u8]| {
+        let page = decode(body).unwrap();
+        page.get(1).and_then(|v| v.as_array()).unwrap().len()
+    };
+    // Another writer holds the database, so storing takes until the kill.
+    let c = db(&dir);
+    c.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let push = next_commit(&x);
+    let most = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        // Devices that ask again and again; the kill ends them.
+        for _ in 0..8 {
+            s.spawn(|| {
+                let get = || request(port, "GET", &p, None, Some(&t));
+                while let Ok((status, body)) = std::panic::catch_unwind(get) {
+                    if status == 200 {
+                        most.fetch_max(commits(&body), std::sync::atomic::Ordering::SeqCst);
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        s.spawn(|| {
+            // Ends without an answer.
+            let _ = std::panic::catch_unwind(|| request(port, "POST", &p, Some(&push), Some(&t)));
+        });
+        std::thread::sleep(Duration::from_secs(1));
+        drop(d); // SIGKILL
+    });
+    assert_eq!(
+        most.into_inner(),
+        1,
+        "a commit that is not stored was handed out"
+    );
+    c.execute_batch("ROLLBACK").unwrap();
+    let port = free_port();
+    let _d = start(&dir, port);
+    let (status, body) = request(port, "GET", &p, None, Some(&t));
+    assert_eq!((status, commits(&body)), (200, 1), "it was not stored");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A log that cannot be written (full disk) does not stop the server.
 #[cfg(target_os = "linux")]
 #[test]
@@ -500,6 +552,70 @@ fn a_backup_larger_than_one_seal_restores() {
     );
     let st = std::sync::Arc::new(pr_server::store::Store::open(&back).unwrap());
     assert!(pr_server::store::SqliteBlobs(st).get(&[1; 16]).unwrap() == blob);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// After a restore the account takes only what a device has stated that it
+/// holds, also across a restart, until every device has reconciled
+/// (protocol.md §6.9, ADR 0765).
+#[test]
+fn a_restored_account_waits_for_its_devices() {
+    let dir = tmp("phase");
+    let data = dir.join("data");
+    let (d, port, x) = server_with_account(&data);
+    let key = pr_crypto::SymmetricKey::generate().unwrap();
+    let file = dir.join("x.prdbak");
+    pr_server::backup::backup(&data, &key, &file, None).unwrap();
+    let t = login(port, &x);
+    let p = commits_path(&x);
+    let (state, lost) = edit(&x, &x.personal, 1);
+    let push = |port, t: &[u8], body: &[u8]| request(port, "POST", &p, Some(body), Some(t));
+    assert_eq!(push(port, &t, &lost).0, 200);
+    drop(d);
+
+    let back = dir.join("back");
+    pr_server::backup::restore(&file, &key, &back, None).unwrap();
+    let port = free_port();
+    let d = start(&back, port);
+    let t = login(port, &x);
+    let code = |body: &[u8]| {
+        let v = decode(body).unwrap();
+        v.get(1).and_then(Value::as_text).unwrap().to_owned()
+    };
+    // Another change at the place of the lost one: the fork to prevent.
+    let (status, body) = push(port, &t, &next_commit(&x));
+    assert_eq!((status, code(&body).as_str()), (503, "Restoring"));
+
+    let v = decode(&request(port, "GET", "/v1/account", None, Some(&t)).1).unwrap();
+    let chain = v.get(2).unwrap().clone();
+    let head = state.head().unwrap();
+    let head = Value::Array(vec![
+        Value::Uint(head.counter),
+        Value::bytes(&head.commit_hash),
+    ]);
+    let vaults = Value::Map(vec![(Value::bytes(&x.personal_id), head)]);
+    let heads = encode(&Value::map([(1, chain), (2, vaults)]));
+    let reconcile = |port, t: &[u8]| {
+        let path = "/v1/account/reconcile";
+        let (status, body) = request(port, "POST", path, Some(&heads), Some(t));
+        assert_eq!(status, 200, "{:?}", decode(&body));
+        decode(&body).unwrap().get(1) == Some(&Value::Bool(true))
+    };
+    assert!(reconcile(port, &t));
+    drop(d); // SIGKILL
+    let port = free_port();
+    let d = start(&back, port);
+    let (status, body) = push(port, &t, &next_commit(&x));
+    assert_eq!((status, code(&body).as_str()), (503, "Restoring"));
+    assert_eq!(push(port, &t, &lost).0, 200, "what the device had stated");
+    assert!(!reconcile(port, &t));
+    let (_, next) = edit(&x, &state, 2);
+    assert_eq!(push(port, &t, &next).0, 200);
+    drop(d);
+    // The phase does not come back with a restart.
+    let port = free_port();
+    let _d = start(&back, port);
+    assert!(!reconcile(port, &login(port, &x)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
