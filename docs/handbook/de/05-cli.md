@@ -32,7 +32,11 @@ Lies das zuerst; es erklärt die meisten Überraschungen.
   Standardfehlerausgabe, Ergebnisse auf die Standardausgabe. Verdeckte
   Abfragen schalten das Echo des Terminals ab. Ist die Standardeingabe kein
   Terminal (eine Pipe), liest jede Abfrage eine einfache Zeile, und neue
-  Passwörter werden nur einmal abgefragt; so lassen sich Testläufe skripten.
+  Passwörter werden nur einmal abgefragt; so lassen sich Testläufe skripten
+  (`recover` fragt immer zweimal nach dem neuen Passwort).
+- Manche Befehle fragen noch einmal nach dem Master-Passwort, obwohl sie den
+  Tresor gerade geöffnet haben: `passwd`, `recovery-code create` und `remove`,
+  `rotate` und `devices revoke`. Das zweite Mal beweist, dass du es bist.
 
 ## Aufruf
 
@@ -328,8 +332,8 @@ vorhandenen Konto an. Ohne `--kit-file` fragt der Befehl nach dem Kit
 
 ```
 $ passreach --data-dir ~/passreach-test/cli-2 login --device-name second-test
-Enter the kit link (passreach:kit?…, contains server and account) or the Account Secret Key from your emergency kit.
-Emergency kit:
+Enter the kit link (passreach:kit?…) from your emergency kit; on a signed-in device `passreach kit` shows it.
+Kit link:
 Master password:
 Signed in; this device has joined the account.
 Account: de2025ec…3d4669  Device: 0879ea07…416e0c
@@ -341,12 +345,10 @@ Account: de2025ec…3d4669  Device: 0879ea07…416e0c
 | `--device-name NAME` | Name dieses Geräts. |
 
 Nur der vollständige Kit-Link funktioniert; ein bloßer Account
-Secret Key scheitert mit `InvalidInput: kit (Malformed)`, auch wenn die
-Abfrage ihn noch anbietet. Siehe
+Secret Key scheitert mit `InvalidInput: kit (Malformed)`. Siehe
 [Kapitel 7](07-sync-and-devices.md#ein-zweites-gerät-hinzufügen).
 
-Führe danach einmal `passreach sync` aus; vorher öffnet sich das Gerät nicht ohne
-Server.
+Danach ist das Gerät fertig: Es öffnet sich auch ohne Server.
 
 ### pair
 
@@ -505,13 +507,14 @@ Passwortabfrage und keine neue Anmeldung am Server, daher bleiben die
 Standard-Ratenlimits des Servers an.
 
 - lesen: `ls`, `search`, `match`, `get`, `copy`, `totp`, `status`, `sync`,
-  `generate`, `tags`, `health`, `devices`, `security-log`,
-  `recovery-code status`, `settings` (die Liste), `attach ls` sowie die Werte
-  für `run --env`, `type` und `pick` (der Befehl selbst läuft in deiner Shell);
+  `generate` (ohne die Entropie-Schätzung), `tags`, `history`, `health`,
+  `devices`, `security-log`, `conflicts` (die Liste), `recovery-code status`,
+  `rotate status`, `settings` (die Liste), `attach ls`, `ssh-key`, `wifi-qr`
+  sowie die Werte für `run --env`, `type` und `pick` (der Befehl selbst läuft in deiner Shell);
 - ändern (danach sofort synchronisiert): `fav`/`unfav`,
   `archive`/`unarchive`, `rm` (in den Papierkorb), `restore`, `duplicate`,
-  `edit` ohne `--password` und `--totp` sowie `add` mit `--generate` oder
-  `--note`.
+  `edit` ohne `--password` und `--totp` sowie `add` mit `--generate`,
+  `--note` oder `--type … --key-file`.
 
 Alles, was eine Antwort im Terminal braucht (ein neues Passwort, ein
 Code-Geheimnis, eine Bestätigung wie bei `rm --forever`), mit Dateien arbeitet
@@ -527,6 +530,10 @@ Ohne Sitzung erreichen etwa fünf Befehle pro Minute das Anmeldelimit des
 Servers; die CLI sagt dann „Der Server begrenzt gerade die Anfragen von dieser
 Adresse“ (Code `RateLimited`). Eine Minute warten oder `passreach unlock`
 verwenden.
+
+`cannot open the session socket: path must be shorter than SUN_LEN` heißt: Der
+Pfad des Datenverzeichnisses ist zu lang für einen Socket (etwa 100 Zeichen
+samt `/run/agent.sock`). Wähle ein kürzeres `--data-dir`.
 
 In der Shell entsperrt der Befehl für den Rest der Shell (`Unlocked.`).
 
@@ -559,7 +566,7 @@ Connection:   online, connected to the server
 
 `Connection` ist `online, connected to the server`, `online, syncing now` oder
 `offline, changes will be sent later`. Ist der Tresor entsperrt (in der
-Shell), sagen drei weitere Zeilen in einfachen Worten, was noch auf den Server
+Shell oder mit einer Sitzung), sagen drei weitere Zeilen in einfachen Worten, was noch auf den Server
 wartet, wann dieses Gerät zuletzt synchronisiert hat und ob Einträge zu prüfen
 sind:
 
@@ -1164,9 +1171,9 @@ Diese Befehle tun, was das Eintragsmenü der Erweiterung tut.
 | `restore <item> --revision N` (auch `history restore <item> --revision N`) | Geht zu Version `N` zurück. Der alte Inhalt (Name, Felder, Adressen, Tags, Notizen) wird eine neue Version; Papierkorb- oder Archivzustand, Anhänge, Passkeys und Passwortverlauf bleiben, und ein Passwort, das die Wiederherstellung ersetzt, kommt in den Passwortverlauf. Nichts geht verloren. Ausgabe: `Restored revision 3 of Mail; it is now revision 5.` |
 | `health` | Passwort-Gesundheit wie im Bericht der Erweiterung, offline berechnet (nichts wird gesendet): Punktzahl, schwache Passwörter, Gruppen mehrfach verwendeter Passwörter, alte Passwörter (über ein Jahr unverändert), Logins ohne zweiten Faktor, davon die, deren Seite Einmalcodes anbietet (eingebaute Liste), und Logins ohne Adresse. `--json` für Skripte (Schlüssel `score`, `checked`, `weak`, `reused`, `old`, `no_second_factor`, `totp_offered`, `no_url`). Einen Befund behebt `passreach edit <id> --generate`. |
 | `attach ls <item>` | Listet die Anhänge eines Eintrags (Größe und Name; `--json`). |
-| `attach add <item> --file PATH [--name N]` | Fügt eine Datei als verschlüsselten Anhang hinzu (höchstens 100 MiB); der Name ist ohne `--name` der Dateiname. |
-| `attach get <item> --name N --out PATH` | Speichert einen Anhang in eine **neue** Datei mit den Rechten 0600 (eine vorhandene Datei wird nie überschrieben). `--name` nimmt auch einen ID-Anfang. |
-| `attach rm <item> --name N` | Entfernt einen Anhang. |
+| `attach add <item> <datei> [--name N]` | Fügt eine Datei als verschlüsselten Anhang hinzu (höchstens 100 MiB); der Name ist ohne `--name` der Dateiname. |
+| `attach get <item> <anhang> [--out PFAD] [--force]` | Speichert einen Anhang in eine **neue** Datei mit den Rechten 0600 (eine vorhandene Datei wird nur mit `--force` überschrieben). `<anhang>` ist sein Name oder der Anfang seiner ID. |
+| `attach rm <item> <anhang> [--yes]` | Entfernt einen Anhang nach einer Rückfrage; `--yes` überspringt sie. |
 | `run --env VAR=<item>[#field]… -- <command> [args]` | Startet einen Befehl mit Geheimnissen in seiner Umgebung, zum Beispiel `passreach run --env PGPASSWORD=db-prod -- psql -h db`. Ohne `#field` wird das Passwort verwendet; `#Token` wählt das Feld mit der Beschriftung `Token` (ein Einmalcode-Feld liefert den aktuellen Code). Geheimnisse stehen nie in der Befehlszeile oder auf der Platte. Schlägt der Befehl fehl, meldet `passreach` seinen Status und endet mit 1. |
 
 Änderungen mit diesen Befehlen werden wie bei `add` und `edit` zuerst auf

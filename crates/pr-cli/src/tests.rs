@@ -323,6 +323,27 @@ fn recovery_code_status_and_usage() {
     assert!(run(&fake, "recover").unwrap_err().contains("unlocked"));
 }
 
+/// The texts around a new code send the user to a second place: code and
+/// kit together open the vault.
+#[test]
+fn recovery_code_is_kept_apart_from_the_kit() {
+    let text = crate::cmd::recovery_code_text("RC-TEST", false);
+    assert!(text.contains("RC-TEST"), "{text}");
+    assert!(text.contains("apart from your emergency kit"), "{text}");
+    assert!(!text.contains("with the emergency kit"), "{text}");
+    assert!(!text.contains("old recovery code"), "{text}");
+    assert!(crate::cmd::recovery_code_text("RC-TEST", true).contains("old recovery code"));
+}
+
+#[test]
+fn recovery_code_status_as_json() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    for line in ["recovery-code --json", "recovery-code status --json"] {
+        let v: serde_json::Value = serde_json::from_str(&run(&fake, line).unwrap()).unwrap();
+        assert!(v["recovery_code"].is_boolean(), "{v}");
+    }
+}
+
 #[test]
 fn rotate_status_and_usage() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);

@@ -2347,7 +2347,10 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     match args.arg(0) {
         None | Some("status") => {
             ensure_unlocked(ctx)?;
-            if api(ctx.client.account().has_recovery_code())? {
+            let has = api(ctx.client.account().has_recovery_code())?;
+            if args.flag("json") {
+                crate::extra::print_json(ctx, &serde_json::json!({ "recovery_code": has }));
+            } else if has {
                 say!(ctx, "A recovery code is set up.");
             } else {
                 say!(
@@ -2376,19 +2379,7 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 .client
                 .account()
                 .create_recovery_code(AccessProof::Password(pw)))?;
-            say!(
-                ctx,
-                "Your recovery code (shown only now; write it down, keep it with the emergency kit):\n"
-            );
-            say!(ctx, "  {}\n", code.expose());
-            say!(
-                ctx,
-                "With this code and your emergency kit you can set a new master password \
-                 (`passreach recover`). Anyone who has both can open your vault."
-            );
-            if had {
-                say!(ctx, "The old recovery code no longer works.");
-            }
+            say!(ctx, "{}", recovery_code_text(code.expose(), had));
             Ok(())
         }
         Some("remove" | "rm") => {
@@ -2412,6 +2403,21 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         }
         _ => Err(USAGE.to_owned()),
     }
+}
+
+/// What `recovery-code create` prints: the code, and where it belongs.
+pub(crate) fn recovery_code_text(code: &str, replaced: bool) -> String {
+    let mut text = format!(
+        "Your recovery code (shown only now; write it down and keep it apart from your emergency kit):\n\n  \
+         {code}\n\n\
+         With this code and your emergency kit you can set a new master password \
+         (`passreach recover`). Anyone who has both can open your vault, so keep them \
+         in different places."
+    );
+    if replaced {
+        text.push_str("\nThe old recovery code no longer works.");
+    }
+    text
 }
 
 /// `recover [--kit-file PATH] [--device-name N]`: forgotten master

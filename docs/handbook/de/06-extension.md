@@ -67,10 +67,9 @@ Hast du schon ein Konto, zum Beispiel aus der CLI
    erlaube es.
 4. Die Seite zeigt „Angemeldet. Dein Tresor ist entsperrt.“ und „Fertig. Dein
    Tresor ist bereit.“ mit der Schaltfläche **Tresor öffnen**.
-5. Klicke im Tresor einmal auf **Jetzt synchronisieren** (die Pfeile in der
-   Statuszeile unten). Vorher lässt sich dieses Gerät womöglich nicht ohne Server
-   entsperren
-   ([Kapitel 7](07-sync-and-devices.md#offline)).
+
+Ab jetzt lässt sich dieser Browser auch ohne Server entsperren
+([Kapitel 7](07-sync-and-devices.md#offline)).
 
 Fehler beim Anmelden und ihre Abhilfe stehen in
 [Kapitel 9](09-troubleshooting.md#erweiterung-anmeldung-und-einrichtung).

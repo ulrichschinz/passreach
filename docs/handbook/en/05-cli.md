@@ -29,7 +29,11 @@ Read this first; it explains most surprises.
 - Prompts (`Master password:` and the like) go to standard error; results go
   to standard output. Hidden prompts switch off terminal echo. When standard
   input is not a terminal (a pipe), each prompt reads one plain line and new
-  passwords are asked only once, which makes scripted test runs possible.
+  passwords are asked only once, which makes scripted test runs possible
+  (`recover` always asks for the new password twice).
+- Some commands ask for the master password once more, although they have just
+  opened the vault: `passwd`, `recovery-code create` and `remove`, `rotate` and
+  `devices revoke`. The second time proves that it is you.
 
 ## Synopsis
 
@@ -305,8 +309,8 @@ master password. Without `--kit-file` it asks for the kit (hidden input):
 
 ```
 $ passreach --data-dir ~/passreach-test/cli-2 login --device-name second-test
-Enter the kit link (passreach:kit?…, contains server and account) or the Account Secret Key from your emergency kit.
-Emergency kit:
+Enter the kit link (passreach:kit?…) from your emergency kit; on a signed-in device `passreach kit` shows it.
+Kit link:
 Master password:
 Signed in; this device has joined the account.
 Account: de2025ec…3d4669  Device: 0879ea07…416e0c
@@ -321,8 +325,7 @@ Only the full kit link works; a bare Account Secret Key fails
 with `InvalidInput: kit (Malformed)`. See
 [chapter 7](07-sync-and-devices.md#adding-a-second-device).
 
-Afterwards run `passreach sync` once; before that the device does not open
-without the server.
+The device is complete after that: it also opens without the server.
 
 ### pair
 
@@ -471,12 +474,14 @@ While the session runs, these commands go to the agent: no password prompt
 and no new sign-in at the server, so the server's default rate limits stay on.
 
 - read: `ls`, `search`, `match`, `get`, `copy`, `totp`, `status`, `sync`,
-  `generate`, `tags`, `health`, `devices`, `security-log`,
-  `recovery-code status`, `settings` (the list), `attach ls`, and the values
-  for `run --env`, `type` and `pick` (the command itself runs in your shell);
+  `generate` (without the entropy estimate), `tags`, `history`, `health`,
+  `devices`, `security-log`, `conflicts` (the list), `recovery-code status`,
+  `rotate status`, `settings` (the list), `attach ls`, `ssh-key`, `wifi-qr`,
+  and the values for `run --env`, `type` and `pick` (the command itself runs in your shell);
 - change (then synced at once): `fav`/`unfav`, `archive`/`unarchive`, `rm`
   (to the trash), `restore`, `duplicate`, `edit` without `--password` and
-  `--totp`, and `add` with `--generate` or `--note`.
+  `--totp`, and `add` with `--generate`, `--note` or
+  `--type … --key-file`.
 
 Everything that needs an answer on the terminal (a new password, a one-time
 code secret, a confirmation such as `rm --forever`), works with files
@@ -491,6 +496,10 @@ A change to such an item runs in your own process instead and asks there.
 Without a session, about five commands per minute reach the server's sign-in
 limit; the CLI then says "The server is limiting requests from this address
 for a moment" (code `RateLimited`). Wait a minute or use `passreach unlock`.
+
+`cannot open the session socket: path must be shorter than SUN_LEN` means that
+the path of the data directory is too long for a socket (about 100 characters
+with `/run/agent.sock`). Choose a shorter `--data-dir`.
 
 Inside the shell it unlocks for the rest of the shell (`Unlocked.`).
 
@@ -523,7 +532,7 @@ Connection:   online, connected to the server
 
 `Connection` is `online, connected to the server`, `online, syncing now` or
 `offline, changes will be sent later`. When the vault is unlocked (in the
-shell), three more lines say in plain words what waits for the server, when
+shell or with a session), three more lines say in plain words what waits for the server, when
 this device last synced and whether items need checking:
 
 ```
@@ -1094,9 +1103,9 @@ These commands do what the extension's item menu does.
 | `restore <item> --revision N` (also `history restore <item> --revision N`) | Goes back to revision `N`. The old content (name, fields, addresses, tags, notes) becomes a new revision; trash or archive state, attachments, passkeys and the password history stay as they are, and a password the restore replaces goes into the password history, so nothing is lost. Output: `Restored revision 3 of Mail; it is now revision 5.` |
 | `health` | Password health like the extension's report, computed offline (nothing is sent): score, weak passwords, groups of reused passwords, old passwords (unchanged for over a year), logins without a second factor, those of them whose site offers one-time codes (built-in list) and logins without an address. `--json` for scripts (keys `score`, `checked`, `weak`, `reused`, `old`, `no_second_factor`, `totp_offered`, `no_url`). Fix a finding with `passreach edit <id> --generate`. |
 | `attach ls <item>` | Lists the attachments of an item (size and name; `--json`). |
-| `attach add <item> --file PATH [--name N]` | Adds a file as an encrypted attachment (at most 100 MiB); the name defaults to the file name. |
-| `attach get <item> --name N --out PATH` | Saves an attachment to a **new** file with mode 0600 (an existing file is never overwritten). `--name` also takes an id prefix. |
-| `attach rm <item> --name N` | Removes an attachment. |
+| `attach add <item> <file> [--name N]` | Adds a file as an encrypted attachment (at most 100 MiB); the name defaults to the file name. |
+| `attach get <item> <attachment> [--out PATH] [--force]` | Saves an attachment to a **new** file with mode 0600 (an existing file is overwritten only with `--force`). `<attachment>` is its name or the start of its id. |
+| `attach rm <item> <attachment> [--yes]` | Removes an attachment after a question; `--yes` skips it. |
 | `run --env VAR=<item>[#field]… -- <command> [args]` | Runs a command with secrets in its environment, for example `passreach run --env PGPASSWORD=db-prod -- psql -h db`. Without `#field` the password is used; `#Token` picks the field labelled `Token` (a one-time code field gives the current code). Secrets never appear on the command line or on disk. If the command fails, `passreach` reports its status and exits with 1. |
 
 Changes made with these commands are saved on this device first and sent to

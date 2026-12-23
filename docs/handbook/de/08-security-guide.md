@@ -67,7 +67,7 @@ nur ein anderes, noch entsperrtes Gerät des Kontos.
   Minuten (Einstellungen → **Sperren nach Inaktivität**: 1, 5, 15, 30 oder 60
   Minuten). Sie sperrt auch, wenn der Browser schließt, die Erweiterung neu
   geladen wird oder das Betriebssystem den Bildschirm sperrt. Eine geänderte
-  Sperrzeit springt vorerst beim Neustart des Browsers auf 15 Minuten zurück. Wähle auf geteilten
+  Sperrzeit bleibt nach einem Neustart des Browsers erhalten. Wähle auf geteilten
   oder mobilen Rechnern eine kurze Zeit.
 - **CLI:** Jeder einzelne Befehl sperrt, wenn er endet. Eine Sitzung mit
   `passreach unlock` sperrt nach 15 Minuten ohne Befehl

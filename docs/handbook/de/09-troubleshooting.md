@@ -91,7 +91,7 @@ eingestellt ist.
 | `error: cannot open the local store in <dir>: …` | `client.sqlite3` lässt sich nicht öffnen | Rechte prüfen; vielleicht hält ein anderes Programm die Datei |
 | `error: cannot load the stored account: Offline` | der Server ist nicht erreichbar, und dieses Gerät hat noch keine gespeicherte Kopie | den Server einmal starten |
 | `error: cannot load the stored account: <other>` | das gespeicherte Konto ließ sich nicht laden | mit `PASSREACH_DEBUG=1` ausführen; das alte Datenverzeichnis behalten und dich in einem neuen mit dem Kit-Link anmelden |
-| `error: input/output error: no input` | die Eingabe endete, wo ein Passwort oder eine Antwort erwartet wurde | eintippen oder über die Standardeingabe liefern |
+| `error: Keine Eingabe für „<Abfrage>“: Die Standardeingabe ist zu Ende oder kein Terminal. …` | die Eingabe endete, wo ein Passwort erwartet wurde | in einem Terminal eintippen; oder zuerst in einem Terminal `passreach unlock` ausführen. Ist schon eine Sitzung offen, fragt der Eintrag erneut nach dem Master-Passwort: `passreach lock` ausführen, dann den Befehl |
 | `error: input/output error: the two entries do not match` | das wiederholte Passwort ist anders | erneut eingeben |
 | `this build has no fake backend (feature `fake`)` | `--fake` in einem Build ohne das Demo-Feature | einen normalen Build verwenden |
 
@@ -120,7 +120,7 @@ eingestellt ist.
 | `error: no item matches "<x>"` | kein Eintrag hat diesen Namen, diesen ID-Anfang oder ist der einzige Suchtreffer | `passreach ls` oder `search` |
 | `error: "<x>" matches several items; use the id:` mit einer Liste | Name oder Suche sind mehrdeutig | die 8-stellige ID aus der Liste verwenden |
 | `error: nothing to change; see `passreach help`` | `edit` ohne Option zum Ändern | zum Beispiel `--username` ergänzen |
-| `error: aborted` | du hast `rm --forever` nicht bestätigt | mit `y` antworten oder `--yes` ergänzen |
+| `error: aborted` | du hast `rm --forever` oder `attach rm` nicht bestätigt (Exit-Status 5) | mit `y` antworten oder `--yes` ergänzen |
 | `error: the item has no field "<label>"` | `copy --field` mit unbekannter Beschriftung | `passreach get <item>` zeigt die Beschriftungen |
 | `error: the item has no password field; use --field <label>` | `copy` bei einem Eintrag ohne Passwort | mit `--field` ein Feld nennen |
 | `error: cannot copy a linked field` | das Feld verweist auf ein anderes Feld | das ursprüngliche Feld kopieren |
@@ -152,18 +152,27 @@ geklappt. Versuche es noch einmal.“
 | `SessionExpired` | Die Anmeldung ist abgelaufen. Entsperre deinen Tresor, dann meldet sich dieses Gerät neu an. | Your sign-in has expired. Unlock your vault, and this device signs in again. | der Server hat die Sitzung verworfen | erneut entsperren |
 | `UnknownDevice`, `DeviceRevoked` | Dieses Gerät hat keinen Zugang mehr zu deinem Tresor. Wenn du es weiter nutzen willst, füge es von einem anderen Gerät aus neu hinzu. | This device no longer has access to your vault. To keep using it, add it again from another device. | der Server kennt dieses Gerät nicht, oder es wurde widerrufen | mit dem aktuellen Kit-Link neu anmelden |
 | `Offline` | Dieses Gerät ist offline. | This device is offline. | der Server ist nicht erreichbar | den Server starten, die Adresse prüfen |
+| `Server` (Server zurückgespielt) | Dein Server wurde aus einer Sicherung wiederhergestellt und wartet, bis sich alle deine Geräte verbunden haben. … | Your server was restored from a backup and waits until all your devices have connected. … | auf dem Server wurde eine Sicherung zurückgespielt | jedes Gerät einmal entsperren ([Kapitel 3](03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet)) |
 | `Server` | Der Server hat einen Fehler gemeldet. | The server reported an error. | der Server hat mit einem Fehler geantwortet, den der Client nicht selbst behandelt | mit `PASSREACH_DEBUG=1` ausführen, um den Code zu sehen |
 | `ServerUntrusted` | siehe [Vertrauenszustände des Servers](#vertrauenszustände-des-servers) | | Daten vom Server haben eine Prüfung nicht bestanden | nichts ändern; der Person Bescheid sagen, die den Server betreibt |
 | `ServerIdentityMismatch` | Der Server antwortet, aber er ist nicht deiner. | The server responds, but it is not yours. | der Schlüssel des Servers ist nicht der, den sich dein Konto gemerkt hat, oder eine Antwort trug keine gültige `PassReach-Server-Sig` (verändert, wiederholt oder vom Mock-Server) | siehe unten |
 | `PinUnavailable` | PIN-Entsperren ist gerade aus. Entsperre mit dem Master-Passwort. | PIN unlock is off for now. Unlock with your master password. | Entsperren per PIN gibt es noch nicht | das Master-Passwort verwenden |
 | `PairingMismatch`, `PairingAlreadyAnswered` | Texte zum Pairing | pairing texts | ein Gerät hat die Sicherheitsnummer abgelehnt, oder ein anderes Gerät hat den Link zuerst beantwortet | neu beginnen mit `passreach pair start`; hast du den Link nicht selbst beantwortet, hat ihn jemand anders |
+| `DevicesChanged` | Deine Geräte haben sich inzwischen geändert. Prüfe die Liste noch einmal und bestätige dann. | Your devices have changed in the meantime. Check the list again, then confirm. | ein Gerät kam hinzu oder ging weg, während du die Liste angesehen hast; geändert wurde nichts | die neue Liste prüfen und bestätigen |
+| `PairingExpired` | (kein Text) | | der Pairing-Link ist älter als 10 Minuten, oder das vorhandene Gerät wurde gesperrt oder hat das Pairing beendet | neu beginnen mit `passreach pair start` |
+| `QuotaExceeded` | (kein Text) | | der Speicherplatz deines Kontos auf dem Server ist voll | nicht benötigte Anhänge löschen oder die Person, die den Server betreibt, um mehr bitten (`passreach-admin accounts quota`) |
+| `TooLarge` | (kein Text) | | der Eintrag oder die Datei ist größer als erlaubt | verkleinern; Anhänge: 100 MiB in der CLI, 40 MiB in der Erweiterung |
+| `AttachmentDamaged` | (kein Text) | | der Anhang auf dem Server ist unvollständig oder verändert; gespeichert wird nichts | die Datei aus deinem Original neu anhängen |
+| `WrongFilePassword` | (kein Text; die CLI sagt `wrong password or damaged file`) | | das Exportpasswort öffnet die Datei nicht | das Passwort prüfen; importiert wurde nichts |
+| `InvalidState: <reason>` | (kein Text) | | die Aktion passt nicht zum jetzigen Zustand, zum Beispiel das Zurückholen eines Eintrags, der nicht im Papierkorb liegt | den Grund lesen; mit `passreach status` nachsehen |
+| `KdfTooWeak` | (kein Text) | | der Server hat zu schwache Werte für die Schlüsselableitung geschickt; das Gerät lehnt sie ab | nicht weitermachen; der Person Bescheid sagen, die den Server betreibt |
 | `InviteUsed` | (kein Text) | | Einladung schon benutzt | neue Einladung |
 | `AccountExists` | (kein Text) | | das Gerät hat schon ein Konto | anderes Datenverzeichnis |
 | `NoAccount` | (kein Text) | | kein Konto auf diesem Gerät | `init` oder `login` |
 | `BadCredentials` | (kein Text) | | der Server hat Kit oder Passwort abgelehnt | Kit-Link und Passwort prüfen |
 | `InvalidInput: <argument> (<reason>)` | (kein Text) | | eine Eingabe war fehlerhaft, leer oder außerhalb des erlaubten Bereichs, zum Beispiel `kit (Malformed)` oder `length (OutOfRange)` | die Eingabe korrigieren |
 | `NotFound: <what>` | (kein Text) | | der Eintrag oder ein anderes Objekt existiert nicht | Name oder ID prüfen |
-| `Unsupported: <feature>` | (kein Text) | | die Funktion ist für ein echtes Konto noch nicht gebaut (zum Beispiel `conflicts`, Entsperren per PIN) | siehe [Roadmap](../../../ROADMAP.md) |
+| `Unsupported` | Diese Funktion gibt es in diesem Build noch nicht (`<feature>`). | This function is not available in this build yet (`<feature>`). | die Funktion ist nicht gebaut, zum Beispiel das Lesen eines Bitwarden-Exports, der mit dem Bitwarden-Kontoschlüssel verschlüsselt ist | siehe [Roadmap](../../../ROADMAP.md) |
 | `Internal: <detail>` | (kein Text) | | ein unerwarteter interner Fehler; das Detail enthält keine Geheimnisse | mit dem Detail melden |
 
 ### Vertrauenszustände des Servers
@@ -210,7 +219,7 @@ nennen den Schritt, der scheitert:
 | PassReach braucht deine Erlaubnis, diesen Server zu erreichen. | die Anfrage des Browsers nach der Berechtigung wurde abgelehnt | erneut anmelden und den Zugriff erlauben |
 | Das passt nicht. | falsches Master-Passwort | erneut eingeben |
 | Das hat nicht geklappt. Versuche es noch einmal. | ein Fehler ohne eigenen Text, zum Beispiel ist der Server nicht erreichbar oder das Kit wurde abgelehnt | prüfen, dass der Server läuft und der Kit-Link vollständig ist |
-| Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben. | der Einladungslink wurde nicht angenommen. Dieser Text erscheint auch bei einem beschädigten Link. Einladungen von `passreachd --new-invite` laufen nicht ab, die von `passreach-admin invite create` können ablaufen (`--expires-days`). | den Link noch einmal vollständig kopieren; oder um einen neuen bitten |
+| Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben. | der Einladungslink wurde nicht angenommen. Dieser Text erscheint auch bei einem beschädigten Link. Einladungen gelten 7 Tage; `passreach-admin invite create --expires-days` setzt eine andere Frist. | den Link noch einmal vollständig kopieren; oder um einen neuen bitten |
 | Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. | der Link ist fehlerhaft | erneut kopieren |
 | Das Master-Passwort braucht mindestens 8 Zeichen. | zu kurz | ein längeres wählen |
 | Die beiden Eingaben sind nicht gleich. | die beiden Eingaben unterscheiden sich | beide erneut eingeben |

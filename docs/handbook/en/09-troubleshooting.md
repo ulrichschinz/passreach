@@ -81,7 +81,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | `error: cannot open the local store in <dir>: …` | `client.sqlite3` cannot be opened | check permissions; another program may hold it |
 | `error: cannot load the stored account: Offline` | the server is not reachable and this device has no stored copy yet | start the server once |
 | `error: cannot load the stored account: <other>` | the stored account could not be loaded | run with `PASSREACH_DEBUG=1`; keep the old data directory and sign in with the kit link in a new one |
-| `error: input/output error: no input` | the input ended where a password or answer was expected | type it, or supply it on standard input |
+| `error: No input for “<prompt>”: standard input ended or is not a terminal. …` | the input ended where a password was expected | type it in a terminal; or run `passreach unlock` in a terminal first. If a session is already open, the item asks for the master password again: run `passreach lock`, then the command |
 | `error: input/output error: the two entries do not match` | the repeated password differs | type it again |
 | `this build has no fake backend (feature `fake`)` | `--fake` with a build without the demo feature | use a normal build |
 
@@ -110,7 +110,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | `error: no item matches "<x>"` | no item has this name, ID prefix or a single search hit | `passreach ls` or `search` |
 | `error: "<x>" matches several items; use the id:` followed by a list | the name or search is ambiguous | use the 8-character ID from the list |
 | `error: nothing to change; see `passreach help`` | `edit` without any change option | add for example `--username` |
-| `error: aborted` | you did not confirm `rm --forever` | answer `y`, or add `--yes` |
+| `error: aborted` | you did not confirm `rm --forever` or `attach rm` (exit status 5) | answer `y`, or add `--yes` |
 | `error: the item has no field "<label>"` | `copy --field` with an unknown label | `passreach get <item>` shows the labels |
 | `error: the item has no password field; use --field <label>` | `copy` on an item without password | name a field with `--field` |
 | `error: cannot copy a linked field` | the field refers to another field | copy the original field |
@@ -142,18 +142,27 @@ did not work. Try again."
 | `SessionExpired` | Your sign-in has expired. Unlock your vault, and this device signs in again. | the server dropped the session | unlock again |
 | `UnknownDevice`, `DeviceRevoked` | This device no longer has access to your vault. To keep using it, add it again from another device. | the server does not know this device, or it was revoked | sign in again with the current kit link |
 | `Offline` | This device is offline. | the server cannot be reached | start the server, check the address |
+| `Server` (server restored) | Your server was restored from a backup and waits until all your devices have connected. … | a backup was restored on the server | unlock every device once ([chapter 3](03-server.md#what-a-restore-means-for-clients)) |
 | `Server` | The server reported an error. | the server answered with an error the client does not handle itself | run with `PASSREACH_DEBUG=1` to see the code |
 | `ServerUntrusted` | see [server trust states](#server-trust-states) | data from the server failed a check | do not change anything; tell the server's operator |
 | `ServerIdentityMismatch` | The server responds, but it is not yours. | the server's key is not the one pinned for your account, or a response did not carry a valid `PassReach-Server-Sig` (tampered, replayed, or from the mock server) | see below |
 | `PinUnavailable` | PIN unlock is off for now. Unlock with your master password. | PIN unlock does not exist yet | use the master password |
 | `PairingMismatch`, `PairingAlreadyAnswered` | pairing texts | a device said "no" to the safety number, or another device answered the link first | start again with `passreach pair start`; if you did not answer the link yourself, someone else has it |
+| `DevicesChanged` | Your devices have changed in the meantime. Check the list again, then confirm. | a device was added or removed while you looked at the list; nothing was changed | check the new list and confirm |
+| `PairingExpired` | (no text) | the pairing link is older than 10 minutes, or the existing device locked or ended the pairing | start again with `passreach pair start` |
+| `QuotaExceeded` | (no text) | the storage of your account on the server is full | delete attachments you do not need, or ask the server's operator for more (`passreach-admin accounts quota`) |
+| `TooLarge` | (no text) | the item or file is over the size limit | make it smaller; attachments: 100 MiB in the CLI, 40 MiB in the extension |
+| `AttachmentDamaged` | (no text) | the attachment on the server is incomplete or was changed; nothing is saved | attach the file again from your original |
+| `WrongFilePassword` | (no text; the CLI says `wrong password or damaged file`) | the export password does not open the file | check the password; nothing was imported |
+| `InvalidState: <reason>` | (no text) | the action does not fit the current state, for example restoring an item that is not in the trash | read the reason; check with `passreach status` |
+| `KdfTooWeak` | (no text) | the server sent key-derivation values that are too weak; the device refuses them | do not go on; tell the server's operator |
 | `InviteUsed` | (no text) | invitation already used | new invitation |
 | `AccountExists` | (no text) | the device already has an account | other data directory |
 | `NoAccount` | (no text) | no account on this device | `init` or `login` |
 | `BadCredentials` | (no text) | the server rejected the kit or password | check kit link and password |
 | `InvalidInput: <argument> (<reason>)` | (no text) | an input was malformed, empty or out of range, for example `kit (Malformed)` or `length (OutOfRange)` | correct the input |
 | `NotFound: <what>` | (no text) | the item or other object does not exist | check the name or ID |
-| `Unsupported: <feature>` | (no text) | the feature is not built yet for a real account (for example `conflicts`, PIN unlock) | see the [roadmap](../../../ROADMAP.md) |
+| `Unsupported` | This function is not available in this build yet (`<feature>`). | the feature is not built, for example reading a Bitwarden export that is encrypted with the Bitwarden account key | see the [roadmap](../../../ROADMAP.md) |
 | `Internal: <detail>` | (no text) | an unexpected internal error; the detail contains no secrets | report it with the detail |
 
 ### Server trust states
@@ -199,7 +208,7 @@ extension name the step that fails:
 | PassReach needs your permission to reach this server. | the browser's permission request was declined | sign in again and allow access |
 | That does not match. | wrong master password | type it again |
 | That did not work. Try again. | an error without its own text, for example the server is not reachable or the kit was rejected | check that the server runs and the kit link is complete |
-| This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one. | the invitation link was not accepted. This text also appears for a damaged link. Invitations from `passreachd --new-invite` do not expire; those from `passreach-admin invite create` can (`--expires-days`). | copy the link again in full; or ask for a new one |
+| This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one. | the invitation link was not accepted. This text also appears for a damaged link. Invitations are valid for 7 days; `passreach-admin invite create --expires-days` sets another time. | copy the link again in full; or ask for a new one |
 | PassReach cannot use this link. Copy it again in full. | the link is malformed | copy it again |
 | Your master password needs at least 8 characters. | too short | choose a longer one |
 | The passwords do not match. | the two entries differ | type them again |

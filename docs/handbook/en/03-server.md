@@ -24,6 +24,7 @@ base URL   http://127.0.0.1:8787
 server_id  983b8f41…98a63ff
 fingerprint TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
 invite     a37edb42…da64573
+valid      7 days, for one account
 link       passreach:invite?u=http%3A%2F%2F127.0.0.1%3A8787&f=TA5Y6QON…MKMP7Q&t=UN7NWQTQ…DNGIVZQ
 Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 ```
@@ -35,6 +36,7 @@ Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 | `server_id` | the server's identity: the hash of its public signing key, in hex. It stays the same as long as the data directory is kept. |
 | `fingerprint` | the same identity as the users see it at `passreach init` (base32, the `f=` value of the link). Give it to them through a second channel. |
 | `invite` | the invitation token (only with `--new-invite`) |
+| `valid` | how long the invitation can be used (only with `--new-invite`) |
 | `link` | the invitation link to give to the person who creates an account (only with `--new-invite`) |
 
 The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and launchd send on stop) stops it gracefully (exit status 0): it stops accepting connections, lets requests in flight finish for up to 3 seconds and closes idle connections. Every change is written to the database before it is answered, so a finished request is never lost. If it cannot be written (disk full), the client gets an error, the server forgets the change, and the client sends it again later. Open live-sync streams are cut; the clients reconnect on their own. Every response carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a `Content-Security-Policy` that allows nothing, so a browser or proxy never caches or renders server answers. Expired sessions, enroll tokens and challenges are removed from the database at the next login; an open recovery login (enroll token) survives a restart.
