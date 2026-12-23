@@ -26,6 +26,7 @@ rewrites it, except for the inputs named keep-*.
 """
 
 import argparse
+import base64
 import concurrent.futures
 import contextlib
 import datetime
@@ -264,6 +265,20 @@ def scratch_env(env):
         yield {**env, "TMPDIR": tmp}
 
 
+def annotate(name, problem, log, artifacts):
+    """A finding as GitHub annotations: they are readable without the job log."""
+    def error(text):
+        text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title=fuzz {name}::{text}", flush=True)
+
+    lines = [x for x in log.splitlines() if not re.match(r"#\d+\s", x)]
+    error(problem + "\n" + "\n".join(lines[-40:])[-3000:])
+    for path in sorted(artifacts.iterdir())[:2]:
+        data = path.read_bytes()
+        text = base64.b64encode(data).decode() if len(data) <= 2500 else "too long for here"
+        error(f"{path.name}, {len(data)} bytes, base64: {text}")
+
+
 def run_one(crate, target, entry, seconds, env):
     """Runs one target; returns its report row and problem (None if clean)."""
     out = OUT / crate / target
@@ -303,6 +318,8 @@ def run_one(crate, target, entry, seconds, env):
            last(r"^#\d+.* ft: (\d+)"), last(r"^#\d+.* corp: (\S+)"),
            last(r"^stat::peak_rss_mb: *(\d+)"), str(code), str(left))
     print(f"fuzz: {crate}/{target}: {problem or f'{runs} runs, clean'}", flush=True)
+    if problem and os.environ.get("GITHUB_ACTIONS"):
+        annotate(f"{crate}/{target}", problem, text, artifacts)
     return row, problem
 
 

@@ -19,3 +19,6 @@ playwright-report/
 
 # Fuzz corpora are committed packed (ADR 0760), not as loose files.
 /crates/*/fuzz/corpus/*/
+
+# Python bytecode; it holds local paths
+__pycache__/
