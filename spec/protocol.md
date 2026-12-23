@@ -370,6 +370,8 @@ first one), and only if `kdf` satisfies the lower bound. There is no locally rem
 “highest value” (ADR 0112). Parameter changes, also downwards, therefore require an
 unlocked device of the account. Before an emergency-kit login the device verifies the chain
 from the Genesis hash in the kit, then the envelope hash, and only then runs Argon2id.
+The one exception is local: a device also opens itself with the last envelope that it had
+verified against its chain and that was opened there, until the anchored one was (§5.6).
 
 ### 4.3 Key envelope
 `KeyEnvelope = [suite, "key-envelope", account_id, epoch, sealed_identity]` with
