@@ -67,6 +67,7 @@ impl RealClient {
                 url: format!("{base}/v1/health"),
                 headers: Vec::new(),
                 body: Vec::new(),
+                max_answer: pr_sync::MIN_MAX_ANSWER,
             })
             .await;
         if let Err(e) = probe {
@@ -166,6 +167,7 @@ impl RealClient {
                 url: format!("{base}/v1/server"),
                 headers: vec![("passreach-nonce".to_owned(), nonce)],
                 body: Vec::new(),
+                max_answer: pr_sync::MIN_MAX_ANSWER,
             })
             .await;
         let claimed = match raw {

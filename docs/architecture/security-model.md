@@ -154,8 +154,7 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
 - **Attack-server tests (T-01) cover the native client only.** `just
   attack-test` runs a malicious server against the real client; the browser
   transport is not covered. The client loads no snapshots yet, so an
-  incomplete snapshot is only checked with `pr_vault::verify_snapshot`. The bugs it found are the ignored tests in
-  `tools/evil-server/tests/attacks/known_failures.rs`.
+  incomplete snapshot is only checked with `pr_vault::verify_snapshot`.
 - **The 24-hour soak run has not been done.** `just soak` (T-02, three real
   clients with kills and network trouble) has run for minutes at a time only.
 - **No phase critique** at checkpoint G0 or later; the spec is not frozen.

@@ -19,8 +19,8 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
 use crate::{
-    ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture, answer_timeout_ms,
-    body_timeout_ms,
+    AnswerBody, ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture,
+    answer_timeout_ms, body_timeout_ms,
 };
 
 /// hyper client: https via rustls, plain http to loopback only.
@@ -126,6 +126,82 @@ impl HyperHttp {
     }
 }
 
+impl HyperHttp {
+    /// Sends the request; status, `PassReach-Server-Sig` and the body, which
+    /// is still to be read.
+    async fn open(
+        &self,
+        req: HttpReq,
+    ) -> Result<(u16, Option<String>, hyper::body::Incoming), SyncError> {
+        if !transport_allowed(&req.url) {
+            return Err(SyncError::Transport(
+                "only https://, or http:// to loopback, is allowed".into(),
+            ));
+        }
+        let Some(client) = self.client.as_ref() else {
+            return Err(SyncError::Transport("TLS setup failed".into()));
+        };
+        let mut b = http::Request::builder().method(req.method).uri(&req.url);
+        for (k, v) in &req.headers {
+            b = b.header(k.as_str(), v.as_str());
+        }
+        let wait = self.wait(req.body.len());
+        let r = b
+            .body(Full::new(Bytes::from(req.body)))
+            .map_err(|e| SyncError::Transport(e.to_string()))?;
+        let resp = tokio::time::timeout(wait, client.request(r))
+            .await
+            .map_err(|_| SyncError::Offline)?
+            // No response at all (refused, reset, closed pooled
+            // connection): the server is not reachable. A failed TLS
+            // handshake (unknown CA, wrong name, not TLS) is reported
+            // as such, not as "offline".
+            .map_err(|e| tls_error(&e).map_or(SyncError::Offline, SyncError::Transport))?;
+        let server_sig = resp
+            .headers()
+            .get("passreach-server-sig")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        Ok((resp.status().as_u16(), server_sig, resp.into_body()))
+    }
+
+    /// Reads a body of at most `limit` bytes to its end; every part must
+    /// come in time as well.
+    async fn read(
+        &self,
+        mut incoming: hyper::body::Incoming,
+        limit: usize,
+    ) -> Result<Vec<u8>, SyncError> {
+        let mut body = AnswerBody::new(limit);
+        let start = std::time::Instant::now();
+        let left = |received| {
+            let elapsed = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let ms = body_timeout_ms(received, elapsed);
+            Duration::from_millis(u64::from(ms)).min(self.wait(0))
+        };
+        while let Some(frame) = tokio::time::timeout(left(body.len()), incoming.frame())
+            .await
+            .map_err(|_| SyncError::Offline)?
+        {
+            let frame = frame.map_err(|e| SyncError::Transport(e.to_string()))?;
+            if let Ok(d) = frame.into_data() {
+                body.push(&d)?;
+            }
+        }
+        Ok(body.into_vec())
+    }
+}
+
+/// A body that has been read already.
+struct Complete(Option<Vec<u8>>);
+
+impl ByteStream for Complete {
+    fn next(&mut self) -> SyncFuture<'_, Option<Result<Vec<u8>, SyncError>>> {
+        let part = self.0.take().map(Ok);
+        Box::pin(async move { part })
+    }
+}
+
 struct HyperStream(hyper::body::Incoming);
 
 impl ByteStream for HyperStream {
@@ -154,93 +230,28 @@ impl Http for HyperHttp {
 
     fn stream(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpStream, SyncError>> {
         Box::pin(async move {
-            if !transport_allowed(&req.url) {
-                return Err(SyncError::Transport(
-                    "only https://, or http:// to loopback, is allowed".into(),
-                ));
-            }
-            let Some(client) = self.client.as_ref() else {
-                return Err(SyncError::Transport("TLS setup failed".into()));
+            let limit = req.max_answer;
+            let (status, server_sig, incoming) = self.open(req).await?;
+            let body: Box<dyn ByteStream> = if status == 200 {
+                Box::new(HyperStream(incoming))
+            } else {
+                Box::new(Complete(Some(self.read(incoming, limit).await?)))
             };
-            let mut b = http::Request::builder().method(req.method).uri(&req.url);
-            for (k, v) in &req.headers {
-                b = b.header(k.as_str(), v.as_str());
-            }
-            let wait = self.wait(req.body.len());
-            let r = b
-                .body(Full::new(Bytes::from(req.body)))
-                .map_err(|e| SyncError::Transport(e.to_string()))?;
-            let resp = tokio::time::timeout(wait, client.request(r))
-                .await
-                .map_err(|_| SyncError::Offline)?
-                .map_err(|e| tls_error(&e).map_or(SyncError::Offline, SyncError::Transport))?;
-            let status = resp.status().as_u16();
-            let server_sig = resp
-                .headers()
-                .get("passreach-server-sig")
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
             Ok(HttpStream {
                 status,
                 server_sig,
-                body: Box::new(HyperStream(resp.into_body())),
+                body,
             })
         })
     }
 
     fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
         Box::pin(async move {
-            if !transport_allowed(&req.url) {
-                return Err(SyncError::Transport(
-                    "only https://, or http:// to loopback, is allowed".into(),
-                ));
-            }
-            let Some(client) = self.client.as_ref() else {
-                return Err(SyncError::Transport("TLS setup failed".into()));
-            };
-            let mut b = http::Request::builder().method(req.method).uri(&req.url);
-            for (k, v) in &req.headers {
-                b = b.header(k.as_str(), v.as_str());
-            }
-            let wait = self.wait(req.body.len());
-            let r = b
-                .body(Full::new(Bytes::from(req.body)))
-                .map_err(|e| SyncError::Transport(e.to_string()))?;
-            let resp = tokio::time::timeout(wait, client.request(r))
-                .await
-                .map_err(|_| SyncError::Offline)?
-                // No response at all (refused, reset, closed pooled
-                // connection): the server is not reachable. A failed TLS
-                // handshake (unknown CA, wrong name, not TLS) is reported
-                // as such, not as "offline".
-                .map_err(|e| tls_error(&e).map_or(SyncError::Offline, SyncError::Transport))?;
-            let status = resp.status().as_u16();
-            let server_sig = resp
-                .headers()
-                .get("passreach-server-sig")
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
-            // Every part of the answer must come in time as well.
-            let mut incoming = resp.into_body();
-            let mut body = Vec::new();
-            let start = std::time::Instant::now();
-            let left = |received| {
-                let elapsed = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-                let ms = body_timeout_ms(received, elapsed);
-                Duration::from_millis(u64::from(ms)).min(self.wait(0))
-            };
-            while let Some(frame) = tokio::time::timeout(left(body.len()), incoming.frame())
-                .await
-                .map_err(|_| SyncError::Offline)?
-            {
-                let frame = frame.map_err(|e| SyncError::Transport(e.to_string()))?;
-                if let Ok(d) = frame.into_data() {
-                    body.extend_from_slice(&d);
-                }
-            }
+            let limit = req.max_answer;
+            let (status, server_sig, incoming) = self.open(req).await?;
             Ok(HttpResp {
                 status,
-                body,
+                body: self.read(incoming, limit).await?,
                 server_sig,
             })
         })
@@ -286,6 +297,7 @@ mod tests {
             url: url.to_owned(),
             headers: Vec::new(),
             body: Vec::new(),
+            max_answer: crate::MIN_MAX_ANSWER,
         }
     }
 
@@ -376,6 +388,57 @@ mod tests {
         assert_eq!(body_timeout_ms(300, 299_000), 1_009);
         assert_eq!(body_timeout_ms(300, 301_000), 0);
         assert_eq!(body_timeout_ms(64 << 20, 900_000), 20_000);
+    }
+
+    /// A server that never stops talking is cut off at the length the
+    /// request allows, also in an error of the event stream. Only the stream
+    /// itself has no length; what listens to it bounds each event.
+    #[test]
+    fn an_endless_answer_is_cut_off() {
+        use core::sync::atomic::{AtomicU64, Ordering::SeqCst};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        const FLOOD: u64 = 64 * 1024 * 1024;
+        block_on(async {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = l.local_addr().unwrap().port();
+            let taken = alloc::sync::Arc::new(AtomicU64::new(0));
+            let count = taken.clone();
+            tokio::spawn(async move {
+                while let Ok((mut s, _)) = l.accept().await {
+                    let mut buf = [0u8; 2048];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let failed = String::from_utf8_lossy(&buf[..n]).starts_with("GET /500");
+                    let status = if failed { "500 No" } else { "200 OK" };
+                    let head = format!("HTTP/1.1 {status}\r\ntransfer-encoding: chunked\r\n\r\n");
+                    let _ = s.write_all(head.as_bytes()).await;
+                    let part = [b"4000\r\n".as_slice(), &[b'x'; 0x4000], b"\r\n"].concat();
+                    for _ in 0..FLOOD / 0x4000 {
+                        if s.write_all(&part).await.is_err() {
+                            break;
+                        }
+                        count.fetch_add(0x4000, SeqCst);
+                    }
+                }
+            });
+            let http = HyperHttp::new();
+            let url = |p: &str| format!("http://127.0.0.1:{port}/{p}");
+            for path in ["200", "500"] {
+                let r = http.send(get(&url(path))).await;
+                assert!(matches!(r, Err(SyncError::Decode(_))), "{path}: {r:?}");
+            }
+            // Read to its end before the caller sees it, as it is no stream.
+            let r = http.stream(get(&url("500"))).await.map(drop);
+            assert!(matches!(r, Err(SyncError::Decode(_))), "{r:?}");
+            // What the sockets hold is more than the client took.
+            let taken = taken.load(SeqCst);
+            assert!(taken < FLOOD / 2, "{taken} bytes were taken");
+
+            let mut s = http.stream(get(&url("200"))).await.unwrap();
+            let mut read = 0;
+            while read <= 2 * crate::MIN_MAX_ANSWER {
+                read += s.body.next().await.unwrap().unwrap().len();
+            }
+        });
     }
 
     #[test]

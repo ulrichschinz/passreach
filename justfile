@@ -244,6 +244,10 @@ wasm-real:
 wasm-real-smoke base server_id: wasm-real
     node crates/pr-wasm/example/real-smoke.mjs target/wasm-pkg-real {{ base }} {{ server_id }}
 
+# The browser transport stops reading an answer that never ends (Node).
+wasm-real-endless: wasm-real
+    node crates/pr-wasm/example/real-endless.mjs target/wasm-pkg-real
+
 # Node smoke test of the WASM bindings against the fake (ADR 0575).
 wasm-smoke: wasm-fake
     node crates/pr-wasm/example/smoke.mjs {{ wasm_fake_out }}
@@ -519,11 +523,6 @@ pair-e2e:
 attack-test:
     cargo build --locked -p pr-server --bin passreachd
     cargo nextest run --locked -p pr-evil-server
-
-# The attack tests that show open bugs (they fail; not part of CI).
-attack-known-failures:
-    cargo build --locked -p pr-server --bin passreachd
-    cargo nextest run --locked -p pr-evil-server --run-ignored only --no-fail-fast
 
 # End-to-end recovery code (R-01) of CLI instances against a real passreachd.
 recovery-e2e:

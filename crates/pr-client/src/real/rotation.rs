@@ -43,6 +43,7 @@ use pr_format::{Id16, ItemBody, Secret, VaultHead, VaultHeads, Wire};
 use pr_store::{StoreOp, Table};
 use pr_vault::VaultKeys as _;
 
+use super::enrol::append;
 use super::{
     RealClient, derive_password, internal, local_seal, now_secs, persist, sync_err, vault_keys_of,
     vk_account,
@@ -603,7 +604,7 @@ impl RealClient {
             pr_account::rotation_end(&chain, device.signer(), now_secs(), &Composite)
                 .map_err(internal)?;
         let own = self.own_pages(&next, vec![entry.clone()], |_| {}).await?;
-        api.chain_append(entry).await.map_err(sync_err)?;
+        append(&api, &chain, entry).await.map_err(sync_err)?;
         self.take_own(next, None, &own).await?;
         // The new kit is confirmed: the write-ahead record may go.
         if let Some(storage) = &self.storage {

@@ -23,8 +23,8 @@ use pr_client::platform::{Argon2Hint, Platform, PlatformError};
 use pr_client::real::{RealClient, invite_link};
 use pr_client::{
     AccessProof, AddedBy, BoxFuture, Client, ClientError, DeviceId, DeviceInfo, DevicePlatform,
-    ItemDraft, ListFilter, SecretBytes, SecretString, StayDoubt, StayPreview, TrustState,
-    UntrustedReason, WasUnlocked,
+    ItemDraft, ListFilter, NewDevice, SecretBytes, SecretString, StayDoubt, StayPreview,
+    TrustState, UntrustedReason, WasUnlocked,
 };
 use pr_format::Wire;
 use pr_mock_server::server::{Config, MockServer, ResponseSigner};
@@ -391,6 +391,136 @@ impl Http for Appends {
             self.inner.send(req).await
         })
     }
+}
+
+/// Requests (method and end of the address) that fail once each: their
+/// answers are lost, or they never arrive.
+struct Lossy {
+    inner: HyperHttp,
+    unanswered: Mutex<Vec<&'static str>>,
+    unsent: Mutex<Vec<&'static str>>,
+}
+
+impl Lossy {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: HyperHttp::new(),
+            unanswered: Mutex::default(),
+            unsent: Mutex::default(),
+        })
+    }
+    fn lose_answer(&self, of: &'static str) {
+        self.unanswered.lock().unwrap().push(of);
+    }
+    fn all_happened(&self) -> bool {
+        self.unanswered.lock().unwrap().is_empty() && self.unsent.lock().unwrap().is_empty()
+    }
+}
+
+impl Http for Lossy {
+    fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
+        Box::pin(async move {
+            let line = format!("{} {}", req.method, req.url);
+            let once = |of: &Mutex<Vec<&'static str>>| {
+                let mut g = of.lock().unwrap();
+                let hit = g.iter().position(|w| {
+                    let (method, end) = w.split_once(' ').unwrap();
+                    line.starts_with(method) && line.ends_with(end)
+                });
+                hit.map(|i| g.remove(i)).is_some()
+            };
+            if once(&self.unsent) {
+                return Err(SyncError::Offline);
+            }
+            let r = self.inner.send(req).await;
+            if once(&self.unanswered) {
+                return Err(SyncError::Offline);
+            }
+            r
+        })
+    }
+}
+
+/// `spec/api.md` §1.9: what the server stored did happen, also if nobody
+/// heard its answer. No step fails, and none is done twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_answer_is_looked_up() {
+    let (mock, link, _) = server().await;
+    let net = Lossy::new();
+    let a = Arc::new(RealClient::new(net.clone()));
+    net.lose_answer("POST /v1/accounts");
+    let kit = a
+        .onboarding()
+        .create_account(&link, s(PW), device("laptop"))
+        .await
+        .expect("the kit of an account that exists");
+    net.lose_answer("PUT /v1/account/recovery");
+    let code = a.account().create_recovery_code(pw()).await;
+    let code = code.expect("the code that counts now");
+    net.lose_answer("POST /v1/account/chain");
+    let b = pair(&a, memory_client(), "phone").await;
+    net.lose_answer("POST /v1/account/chain");
+    a.devices().rename_this_device("desk").await.unwrap();
+    assert!(net.all_happened());
+
+    a.vault().create(item("Mail")).await.unwrap();
+    a.sync().now().await.unwrap();
+    b.sync().now().await.unwrap();
+    assert_eq!(names(&b).await, ["Mail"]);
+    let mut devices: Vec<_> = b.devices().list().await.unwrap();
+    devices.sort_by(|a, b| a.name.cmp(&b.name));
+    let devices: Vec<_> = devices.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(devices, ["desk", "phone"]);
+
+    let c = memory_client();
+    let new = NewDevice {
+        kit: kit.link,
+        device: device("tablet"),
+    };
+    c.onboarding()
+        .login_with_recovery_code(Some(new), code, s("a new master password"))
+        .await
+        .expect("the code opens the account");
+    assert_eq!(names(&c).await, ["Mail"]);
+    mock.stop().await;
+}
+
+/// The recovery login ends after the new device is in the chain and before
+/// the new password is set. The next try goes on with that device.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recovery_cut_off_after_the_enrolment_goes_on() {
+    let (mock, link, _) = server().await;
+    let a = memory_client();
+    let kit = a
+        .onboarding()
+        .create_account(&link, s(PW), device("laptop"))
+        .await
+        .unwrap();
+    a.vault().create(item("Mail")).await.unwrap();
+    a.sync().now().await.unwrap();
+    let code = a.account().create_recovery_code(pw()).await.unwrap();
+
+    let net = Lossy::new();
+    let b = Arc::new(RealClient::new(net.clone()));
+    net.unsent.lock().unwrap().push("PUT /v1/account/envelope");
+    let new = NewDevice {
+        kit: kit.link,
+        device: device("tablet"),
+    };
+    let code = || s(code.expose());
+    let r = b
+        .onboarding()
+        .login_with_recovery_code(Some(new), code(), s("a new master password"))
+        .await;
+    assert!(r.is_err(), "{r:?}");
+    assert!(net.all_happened());
+    b.onboarding()
+        .login_with_recovery_code(None, code(), s("a new master password"))
+        .await
+        .expect("the same device goes on");
+    assert_eq!(names(&b).await, ["Mail"]);
+    assert_eq!(b.devices().list().await.unwrap().len(), 2);
+    mock.stop().await;
 }
 
 /// A device that joins between the check and the append: the server refuses

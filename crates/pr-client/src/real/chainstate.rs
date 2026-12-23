@@ -45,6 +45,13 @@ pub(super) const fn untrusted(reason: UntrustedReason) -> ClientError {
 /// was built from.
 pub(super) type Boot = (ChainState, PwEnvelope, KeyEnvelope, Vec<Vec<u8>>);
 
+/// [`Boot`] from the pages a server sent.
+pub(super) fn boot_of(b: pr_sync::Bootstrap) -> ClientResult<Boot> {
+    let pages = b.pages.iter().map(|p| p.encode().map_err(internal));
+    let pages = pages.collect::<ClientResult<_>>()?;
+    Ok((b.chain, b.pw_envelope, b.key_envelope, pages))
+}
+
 /// The chain a start works with.
 pub(super) struct Start {
     pub boot: Boot,
@@ -69,7 +76,7 @@ pub(super) fn trust_after(e: &ClientError) -> Option<TrustState> {
 }
 
 /// Whether both envelopes are the ones the chain names.
-fn anchored(chain: &ChainState, pw: &PwEnvelope, key: &KeyEnvelope) -> bool {
+pub(super) fn anchored(chain: &ChainState, pw: &PwEnvelope, key: &KeyEnvelope) -> bool {
     pr_account::check_pw_envelope(chain, pw).is_ok()
         && key
             .encode()

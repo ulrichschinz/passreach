@@ -8,13 +8,15 @@
 //! and never answers would hold a sync for ever (ADR 0711). Every request
 //! gets one until its answer begins, and a normal answer also for every
 //! part of its body; the event stream may stay silent as long as it likes.
+//! Nor has it a limit for the size of an answer: the request says how long
+//! one can be, and `fetch` is aborted beyond that.
 //! A request whose future is dropped (the vault was locked, ADR 0710) is
 //! aborted.
 
 use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
 use pr_sync::{
-    ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture, answer_timeout_ms,
-    body_timeout_ms,
+    AnswerBody, ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture,
+    answer_timeout_ms, body_timeout_ms,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -103,25 +105,40 @@ impl Call {
     }
 }
 
-async fn send(req: HttpReq) -> Result<HttpResp, SyncError> {
-    let (call, status, server_sig) = Call::open(req).await?;
-    let mut body = Vec::new();
+/// Reads a body of at most `limit` bytes to its end.
+async fn read(call: &Call, limit: usize) -> Result<Vec<u8>, SyncError> {
+    let mut body = AnswerBody::new(limit);
     let start = js_sys::Date::now();
     loop {
         // A clock set back counts as no time gone.
         let elapsed = (js_sys::Date::now() - start).max(0.0) as u64;
-        let limit = body_timeout_ms(body.len(), elapsed);
-        let part = offline(call.0.next_within(limit)).await?;
+        let wait = body_timeout_ms(body.len(), elapsed);
+        let part = offline(call.0.next_within(wait)).await?;
         if part.is_undefined() {
-            break;
+            return Ok(body.into_vec());
         }
-        body.extend_from_slice(&Uint8Array::new(&part).to_vec());
+        body.push(&Uint8Array::new(&part).to_vec())?;
     }
+}
+
+async fn send(req: HttpReq) -> Result<HttpResp, SyncError> {
+    let max_answer = req.max_answer;
+    let (call, status, server_sig) = Call::open(req).await?;
     Ok(HttpResp {
         status,
-        body,
+        body: read(&call, max_answer).await?,
         server_sig,
     })
+}
+
+/// A body that has been read already.
+struct Complete(Option<Vec<u8>>);
+
+impl ByteStream for Complete {
+    fn next(&mut self) -> SyncFuture<'_, Option<Result<Vec<u8>, SyncError>>> {
+        let part = self.0.take().map(Ok);
+        Box::pin(async move { part })
+    }
 }
 
 /// The body of the event stream, without a time limit.
@@ -142,11 +159,17 @@ impl ByteStream for FetchStream {
 impl Http for FetchHttp {
     fn stream(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpStream, SyncError>> {
         Box::pin(async move {
+            let max_answer = req.max_answer;
             let (call, status, server_sig) = Call::open(req).await?;
+            let body: Box<dyn ByteStream> = if status == 200 {
+                Box::new(FetchStream(call))
+            } else {
+                Box::new(Complete(Some(read(&call, max_answer).await?)))
+            };
             Ok(HttpStream {
                 status,
                 server_sig,
-                body: Box::new(FetchStream(call)),
+                body,
             })
         })
     }

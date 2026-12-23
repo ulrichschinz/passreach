@@ -175,8 +175,7 @@ pub fn serve_an_old_vault(w: &World) {
 }
 
 /// `spec/protocol.md` §9.1 step 5: the vaults are at least as new as the
-/// heads in the hand-over. (That the device then keeps nothing open is in
-/// `known_failures`.)
+/// heads in the hand-over.
 #[tokio::test(flavor = "multi_thread")]
 async fn old_vault_shown_to_the_new_device() {
     let w = World::new().await;

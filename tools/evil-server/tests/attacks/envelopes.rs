@@ -39,8 +39,8 @@ async fn refused_at_login_and_unlock(name: &str, want: Refusal) {
 
 cases! { refused_at_login_and_unlock;
     kdf_below_the_floor: "kdf-below-floor" => Refusal::Malformed;
-    kdf_lowered_to_the_floor: "kdf-lowered" => Refusal::Envelope;
-    password_envelope_altered: "pw-envelope-altered" => Refusal::Envelope;
+    kdf_lowered_to_the_floor: "kdf-lowered" => Refusal::Untrusted;
+    password_envelope_altered: "pw-envelope-altered" => Refusal::Untrusted;
 }
 
 /// The key envelope is needed (and checked) only by a new device.
@@ -50,7 +50,7 @@ async fn key_envelope_altered() {
     w.attack("key-envelope-altered");
     let seen = w.evil.history().len();
     let (new, r) = w.kit_login().await;
-    Refusal::Envelope.check(r);
+    Refusal::Untrusted.check(r);
     assert!(w.evil.fired() > 0);
     assert!(!new.is_unlocked());
     nothing_was_sent(&w, seen);
@@ -68,7 +68,7 @@ async fn password_envelope_from_before_a_change() {
     w.attack("pw-envelope-old");
     // `kit_login` uses the old password, which opens the old envelope.
     let (new, r) = w.kit_login().await;
-    Refusal::Envelope.check(r);
+    Refusal::Untrusted.check(r);
     assert!(w.evil.fired() > 0);
     assert!(!new.is_unlocked());
 }
@@ -80,7 +80,7 @@ async fn recovery_is_refused(w: &World, code: SecretString) {
     let (d, r) = w.recovery_login(code).await;
     assert!(w.evil.fired() > 0);
     nothing_was_sent(w, seen);
-    Refusal::Recovery.check(r);
+    Refusal::Untrusted.check(r);
     assert!(!d.is_unlocked());
 }
 

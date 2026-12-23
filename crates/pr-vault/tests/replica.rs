@@ -357,11 +357,23 @@ fn damaged_records_mark_only_the_item_and_can_be_restored() {
         a.replica.item(&id).unwrap().status(),
         ItemStatus::Damaged { by_device, .. } if *by_device == device(1)
     ));
+    // It is marked, not gone: the previous revision stays usable.
     assert!(a.replica.current(&id).is_none());
-    assert_eq!(
-        a.replica.edit(&id, login("x", "y", T0)),
-        Err(ReplicaError::NotEditable)
-    );
+    assert_eq!(a.replica.unreadable_by(&id), Some(&device(1)));
+    let unreadable: Vec<_> = a.replica.unreadable().collect();
+    assert_eq!(unreadable, [(&id, &device(1))]);
+    let usable: Vec<_> = a
+        .replica
+        .usable()
+        .map(|(i, b)| (*i, b.name.expose()))
+        .collect();
+    assert_eq!(usable, [(id, "Mail")]);
+    // A change replaces the unreadable record, and can be taken back.
+    let undo = a.replica.edit_undoable(&id, login("x", "y", T0)).unwrap();
+    assert_eq!(a.replica.unreadable_by(&id), None);
+    assert_eq!(a.replica.usable_body(&id), a.body(&id).as_ref());
+    assert!(a.replica.undo(undo));
+    assert_eq!(a.replica.unreadable_by(&id), Some(&device(1)));
     // The chain continues: another item from device 1 is fine.
     b.replica.create(login("Other", "p", T0)).unwrap();
     b.sync(&fx, &mut server, T0 + 2);

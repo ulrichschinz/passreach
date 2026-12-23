@@ -182,6 +182,7 @@ mod tests {
             url: String::new(),
             headers: Vec::new(),
             body: Vec::new(),
+            max_answer: pr_sync::MIN_MAX_ANSWER,
         }
     }
 

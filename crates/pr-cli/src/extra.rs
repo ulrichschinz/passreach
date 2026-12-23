@@ -90,6 +90,7 @@ pub fn item_summary_json(i: &ItemSummary) -> Value {
         "has_totp": i.has_totp,
         "pending": i.pending,
         "conflict": i.has_conflict,
+        "damaged_by": i.damaged_by.as_ref().map(ToString::to_string),
     })
 }
 

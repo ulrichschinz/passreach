@@ -189,6 +189,12 @@ vault-history-change = Changed
     .passkeys = passkeys
 vault-conflict = This item was changed in two places. Choose which value stays.
 vault-conflict-title = Conflicts
+# An item whose newest version cannot be read (list row).
+item-damaged = Damaged
+# $device – the device that wrote the unreadable version.
+item-damaged-by = Damaged (by { $device }). The last readable version is shown.
+# No version of the item can be read. $device – the device that wrote it.
+item-unreadable = Damaged (by { $device }). This device cannot read any version of this item.
 # $count (number) – items with open conflicts.
 vault-conflict-items = { $count ->
     [one] Changed in two places, please check:

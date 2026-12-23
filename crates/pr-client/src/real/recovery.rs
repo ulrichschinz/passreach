@@ -10,14 +10,15 @@
 
 use std::sync::Arc;
 
-use pr_account::{ChainState, Composite, DeviceKeys, RecoveryCode, Unlocked};
-use pr_format::{EnvelopeUpdateRequest, KeyEnvelope, PwEnvelope, RecoveryEnvelope, Wire};
-use pr_sync::{Api, SyncError};
+use pr_account::{AccountSecretKey, ChainState, Composite, DeviceKeys, RecoveryCode, Unlocked};
+use pr_format::{EnvelopeUpdateRequest, PwEnvelope};
+use pr_sync::{Api, Bootstrap, SyncError, fetch_bootstrap};
 
-use super::chainstate::with_own_page;
+use super::chainstate::{Boot, anchored, boot_of, untrusted, with_own_page};
+use super::enrol::{Token, append, arrived};
 use super::{
-    AccountState, RealClient, derive_password, internal, now_secs, parse_kit, persist,
-    platform_name, sync_err,
+    AccountState, RealClient, account_err, derive_password, internal, now_secs, parse_kit,
+    password_err, persist, platform_name, sync_err,
 };
 use crate::*;
 
@@ -32,16 +33,6 @@ fn outcome_unknown() -> ClientError {
     }
 }
 
-/// The verified chain and the envelopes current at its head.
-struct Fetched {
-    chain: ChainState,
-    pw_env: PwEnvelope,
-    key_env: KeyEnvelope,
-    recovery_env: Option<RecoveryEnvelope>,
-    /// The pages with entries, as received.
-    pages: Vec<Vec<u8>>,
-}
-
 /// `PUT /v1/account/envelope`. Without an answer the outcome is unknown.
 async fn put_envelope(api: &Api, req: &EnvelopeUpdateRequest) -> ClientResult<()> {
     api.put_envelope(req).await.map(drop).map_err(|e| match e {
@@ -50,79 +41,24 @@ async fn put_envelope(api: &Api, req: &EnvelopeUpdateRequest) -> ClientResult<()
     })
 }
 
-/// Bootstrap pages from `chain` (or from Genesis with `genesis_hash`) up to
-/// the server's head, each page verified against the chain so far.
-async fn fetch_verified(
-    api: &Api,
-    account_id: &pr_format::Id16,
-    genesis_hash: &[u8; 32],
-    known: Option<&ChainState>,
-) -> ClientResult<Fetched> {
-    let untrusted = |_| ClientError::ServerUntrusted {
-        reason: UntrustedReason::GenesisMismatch,
+/// Opens the recovery envelope of the server's answer with `code`. Only if
+/// the chain names that very envelope can the code be at fault
+/// (`BadCredentials`); an envelope the chain does not name, or none although
+/// it names one, is the server's doing. An account without a recovery code
+/// takes none (`spec/protocol.md` §4.4).
+fn recover_keys(b: &Bootstrap, code: &RecoveryCode) -> ClientResult<pr_account::AccountKeys> {
+    let not_anchored = || untrusted(UntrustedReason::EnvelopeNotAnchored);
+    let env = match (&b.recovery_envelope, b.chain.recovery_envelope_hash()) {
+        (Some(env), Some(_)) => env,
+        (None, None) => return Err(ClientError::BadCredentials),
+        _ => return Err(not_anchored()),
     };
-    let (mut chain, boot) = match known {
-        Some(c) => {
-            let b = api
-                .bootstrap(account_id, Some(c.head_seq()))
-                .await
-                .map_err(sync_err)?;
-            let next = if b.chain.is_empty() {
-                c.clone()
-            } else {
-                c.extend(&b.chain, &Composite).map_err(untrusted)?
-            };
-            (next, b)
-        }
-        None => {
-            let b = api.bootstrap(account_id, None).await.map_err(sync_err)?;
-            let (c, _) =
-                ChainState::verify_bootstrap(&b, genesis_hash, &Composite).map_err(untrusted)?;
-            (c, b)
-        }
-    };
-    let head = boot.head_seq;
-    let mut pages = Vec::new();
-    if !boot.chain.is_empty() {
-        pages.push(boot.encode().map_err(internal)?);
+    if !anchored(&b.chain, &b.pw_envelope, &b.key_envelope) {
+        return Err(not_anchored());
     }
-    let mut out = Fetched {
-        chain: chain.clone(),
-        pages,
-        pw_env: boot.pw_envelope,
-        key_env: boot.key_envelope,
-        recovery_env: boot.recovery_envelope,
-    };
-    while chain.head_seq() < head {
-        let next = api
-            .bootstrap(account_id, Some(chain.head_seq()))
-            .await
-            .map_err(sync_err)?;
-        if next.chain.is_empty() {
-            return Err(ClientError::ServerUntrusted {
-                reason: UntrustedReason::ChainGap,
-            });
-        }
-        out.pages.push(next.encode().map_err(internal)?);
-        chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
-        out.pw_env = next.pw_envelope;
-        out.key_env = next.key_envelope;
-        out.recovery_env = next.recovery_envelope;
-    }
-    out.chain = chain;
-    Ok(out)
-}
-
-/// Opens the recovery envelope valid at the head with `code`: a missing,
-/// replaced, removed or rotated-out envelope and a wrong code are all
-/// `BadCredentials` (the server sees no attempt).
-fn recover_keys(f: &Fetched, code: &RecoveryCode) -> ClientResult<pr_account::AccountKeys> {
-    let env = f.recovery_env.as_ref().ok_or(ClientError::BadCredentials)?;
-    pr_account::recovery_unlock(&f.chain, env, &f.key_env, code).map_err(|e| match e {
-        pr_account::AccountError::Decrypt | pr_account::AccountError::RecoveryNotValid => {
-            ClientError::BadCredentials
-        }
-        other => internal(other),
+    pr_account::recovery_unlock(&b.chain, env, &b.key_envelope, code).map_err(|e| match e {
+        pr_account::AccountError::Decrypt => ClientError::BadCredentials,
+        other => account_err(other),
     })
 }
 
@@ -134,17 +70,14 @@ impl RealClient {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
         };
         let (salt, kdf) = self.with_account(|a| {
-            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
-            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
+            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(account_err)?;
+            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(account_err)?;
             Ok((a.pw_envelope.salt, kdf))
         })?;
         let pw = super::derive_password(self.platform(), &pw, salt, &kdf).await?;
         self.with_account(|a| {
-            pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask).map_err(|e| match e
-            {
-                pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
-                other => internal(other),
-            })
+            pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
+                .map_err(password_err)
         })
     }
 
@@ -225,7 +158,12 @@ impl RealClient {
                 p.recovery_envelope = Some(req.recovery_envelope.clone());
             })
             .await?;
-        api.put_recovery(&req).await.map_err(sync_err)?;
+        // The user must learn a code that the server took, also if only the
+        // answer was lost: it has replaced the old one.
+        let r = api.put_recovery(&req).await;
+        arrived(&api, &chain, &req.entry, r)
+            .await
+            .map_err(sync_err)?;
         self.take_own(next, None, &pages).await?;
         let text = code.to_text();
         Ok(SecretString::new(text.as_str()))
@@ -251,7 +189,7 @@ impl RealClient {
         let pages = self
             .own_pages(&next, vec![entry.clone()], |p| p.recovery_envelope = None)
             .await?;
-        api.chain_append(entry).await.map_err(sync_err)?;
+        append(&api, &chain, entry).await.map_err(sync_err)?;
         self.take_own(next, None, &pages).await
     }
 
@@ -411,48 +349,23 @@ impl RealClient {
         let kit = parse_kit(nd.kit.expose())?;
         let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
         Self::check_server(&api, &kit.server_id).await?;
-        let f = fetch_verified(&api, &kit.account_id, &kit.genesis_hash, None).await?;
+        let f = fetch_bootstrap(&api, &kit.account_id, &kit.genesis_hash, None)
+            .await
+            .map_err(sync_err)?;
         let keys = recover_keys(&f, &code)?;
         let recovery_auth = code.recovery_auth().map_err(internal)?;
-        api.login_identity(
-            &kit.server_id,
-            &kit.account_id,
-            &keys.identity_sig,
-            recovery_auth.as_bytes(),
-        )
-        .await
-        .map_err(sync_err)?;
+        let token = Token::Recovery(&recovery_auth);
+        token.login(&api, &f.chain, &keys.identity_sig).await?;
         let dk = DeviceKeys::generate().map_err(internal)?;
         let cert = dk
             .cert(nd.device.name.trim(), platform_name(nd.device.platform))
             .map_err(|_| ClientError::invalid("device", InvalidReason::OutOfRange))?;
-        let (added, chain) = pr_account::device_add_recovery(
-            &f.chain,
-            &keys.identity_sig,
-            cert,
-            now_secs(),
-            &Composite,
-        )
-        .map_err(internal)?;
-        api.chain_append(added.clone()).await.map_err(sync_err)?;
-        api.clear_token();
+        let (chain, pw_envelope, key_envelope, boot) =
+            Self::enrol(&api, boot_of(f)?, &keys.identity_sig, &cert, token).await?;
         let device = Arc::new(dk);
-        api.login_device(&kit.server_id, &device)
-            .await
-            .map_err(sync_err)?;
-        let (req, chain) = self
-            .new_password(
-                &chain,
-                &device,
-                (&keys.urk, &keys.ask),
-                &f.pw_env,
-                &new_password,
-            )
-            .await?;
-        let boot = with_own_page(f.pages, &chain, vec![added, req.entry.clone()], |p| {
-            p.pw_envelope = req.pw_envelope.clone();
-        })?;
-        put_envelope(&api, &req).await?;
+        // Kept before the new password is set: the chain lists this device
+        // now. If the rest fails, the recovery login goes on with it as a
+        // locked device instead of adding another one.
         let sealed_device = self
             .persist_new(
                 &chain,
@@ -471,23 +384,24 @@ impl RealClient {
                 return Err(ClientError::AccountExists);
             }
             g.account = Some(AccountState {
-                api,
+                api: Arc::clone(&api),
                 urls: kit.urls,
                 server_id: kit.server_id,
                 device_id: device.device_id,
-                device: Some(device),
+                device: sealed_device.is_none().then(|| Arc::clone(&device)),
                 sealed_device,
-                chain,
-                ask: keys.ask,
-                pw_envelope: req.pw_envelope,
-                key_envelope: f.key_env,
+                chain: chain.clone(),
+                ask: AccountSecretKey::from_bytes(keys.ask.expose()),
+                pw_envelope: pw_envelope.clone(),
+                key_envelope: key_envelope.clone(),
                 personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
             });
         }
-        self.open_vaults(keys.urk).await?;
-        Ok(self.status_now())
+        let at = (chain, pw_envelope, key_envelope, Vec::new());
+        self.finish_recovery(&api, at, device, keys, new_password)
+            .await
     }
 
     /// A locked device whose id is still active and whose device keys open
@@ -499,18 +413,18 @@ impl RealClient {
         code: RecoveryCode,
         new_password: SecretString,
     ) -> ClientResult<Status> {
-        let (api, chain, server_id, device_id, sealed, held) = self.with_account(|a| {
+        let (api, chain, device_id, sealed, held) = self.with_account(|a| {
             Ok((
                 a.api.clone(),
                 a.chain.clone(),
-                a.server_id,
                 a.device_id,
                 a.sealed_device.clone(),
                 a.device.clone(),
             ))
         })?;
-        let f =
-            fetch_verified(&api, chain.account_id(), chain.genesis_hash(), Some(&chain)).await?;
+        let f = fetch_bootstrap(&api, chain.account_id(), chain.genesis_hash(), Some(&chain))
+            .await
+            .map_err(sync_err)?;
         let keys = recover_keys(&f, &code)?;
         // The device keys: still held (a client without storage), or the
         // sealed copy, which must open under the recovered URK.
@@ -531,33 +445,49 @@ impl RealClient {
                     .to_owned(),
             });
         };
+        self.finish_recovery(&api, boot_of(f)?, device, keys, new_password)
+            .await
+    }
+
+    /// The end of every recovery login, for a device that the chain lists
+    /// and that this client keeps: signs in with the device keys, sets the
+    /// new password and opens the vaults. `at` is the server's chain with the
+    /// pages that are not stored yet.
+    async fn finish_recovery(
+        &self,
+        api: &Api,
+        (chain, pw_envelope, key_envelope, more): Boot,
+        device: Arc<DeviceKeys>,
+        keys: pr_account::AccountKeys,
+        new_password: SecretString,
+    ) -> ClientResult<Status> {
         api.clear_token();
-        api.login_device(&server_id, &device)
+        api.login_device(&api.server_id(), &device)
             .await
             .map_err(sync_err)?;
         let (req, next) = self
             .new_password(
-                &f.chain,
+                &chain,
                 &device,
                 (&keys.urk, &keys.ask),
-                &f.pw_env,
+                &pw_envelope,
                 &new_password,
             )
             .await?;
         let pages = match &self.storage {
             Some(s) => {
                 let mut pages = s.load_boot().await?;
-                pages.extend(f.pages);
+                pages.extend(more);
                 with_own_page(pages, &next, vec![req.entry.clone()], |p| {
                     p.pw_envelope = req.pw_envelope.clone();
                 })?
             }
             None => Vec::new(),
         };
-        put_envelope(&api, &req).await?;
+        put_envelope(api, &req).await?;
         self.with_account(|a| {
-            a.key_envelope = f.key_env.clone();
-            a.device = Some(device.clone());
+            a.key_envelope = key_envelope;
+            a.device = Some(device);
             Ok(())
         })?;
         self.take_own(next, Some(req.pw_envelope), &pages).await?;

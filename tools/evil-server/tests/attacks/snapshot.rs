@@ -55,6 +55,7 @@ async fn incomplete_snapshot() {
                     ("authorization".to_owned(), format!("PassReach {token}")),
                 ],
                 body: Vec::new(),
+                max_answer: pr_format::limits::MAX_PAGE_RESPONSE_BYTES,
             })
             .await
             .unwrap();
@@ -105,6 +106,7 @@ async fn rogue_token(w: &World, r: &crate::rogue::Rogue) -> String {
                         ("content-type".to_owned(), "application/cbor".to_owned()),
                     ],
                     body,
+                    max_answer: pr_sync::MIN_MAX_ANSWER,
                 })
                 .await
                 .unwrap();

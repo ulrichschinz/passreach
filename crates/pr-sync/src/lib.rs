@@ -36,10 +36,11 @@ use pr_format::{
     ChainAppendRequest, ChainAppendResponse, ChainListResponse, CommitPushRequest,
     CommitPushResponse, CommitsResponse, CreateAccountRequest, CreateAccountResponse,
     DevicesResponse, EnvelopeUpdateRequest, ErrorBody, GrantsResponse, Hash32, HttpMethod, Id16,
-    IdentityAuthSigInput, Key32, PairingConfirm, PairingCreateRequest, PairingHandover,
-    PairingHello, PairingStatusResponse, ReconcileRequest, ReconcileResponse,
-    RecoveryUpdateRequest, RekeyRequest, RestoreUploadRequest, Secret, ServerInfoResponse,
-    ServerResponseSigInput, Signature, SignedChainEntry, VaultHead, VerifierUpdateRequest, Wire,
+    IdentityAuthSigInput, Key32, KeyEnvelope, PairingConfirm, PairingCreateRequest,
+    PairingHandover, PairingHello, PairingStatusResponse, PwEnvelope, ReconcileRequest,
+    ReconcileResponse, RecoveryEnvelope, RecoveryUpdateRequest, RekeyRequest, RestoreUploadRequest,
+    Secret, ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, VaultHead,
+    VerifierUpdateRequest, Wire,
 };
 use pr_vault::{AuthorTable, Keyring, PullReport, Replica, VerifyError};
 
@@ -93,6 +94,67 @@ pub struct HttpReq {
     pub headers: Vec<(String, String)>,
     /// Body (empty for `GET`).
     pub body: Vec<u8>,
+    /// Longest body of the answer: what the protocol allows for this
+    /// request. The transport reads no further ([`Answer`]).
+    pub max_answer: usize,
+}
+
+/// Every answer may be this long, whatever was asked: more than any
+/// `ErrorBody` and than the error page of a reverse proxy, which is
+/// discarded for its missing signature, not for its length.
+pub const MIN_MAX_ANSWER: usize = 64 * 1024;
+
+/// The body of an answer while it arrives. Each transport collects it
+/// here, so that a server cannot fill the memory of the device.
+#[derive(Debug)]
+pub struct AnswerBody {
+    data: Vec<u8>,
+    limit: usize,
+}
+
+impl AnswerBody {
+    /// Empty; `limit` is the request's [`HttpReq::max_answer`].
+    #[must_use]
+    pub const fn new(limit: usize) -> Self {
+        Self {
+            data: Vec::new(),
+            limit,
+        }
+    }
+
+    /// Bytes so far.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.data.len()
+    }
+
+    /// Whether nothing has arrived yet.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+
+    /// Adds the next part.
+    ///
+    /// # Errors
+    /// [`SyncError::Decode`] once the body is longer than allowed. The
+    /// transport then drops the connection: no such answer decodes.
+    pub fn push(&mut self, part: &[u8]) -> Result<(), SyncError> {
+        if part.len() > self.limit.saturating_sub(self.data.len()) {
+            return Err(SyncError::Decode(format!(
+                "answer longer than {} bytes",
+                self.limit
+            )));
+        }
+        self.data.extend_from_slice(part);
+        Ok(())
+    }
+
+    /// The complete body.
+    #[must_use]
+    pub fn into_vec(self) -> Vec<u8> {
+        self.data
+    }
 }
 
 /// One HTTP response.
@@ -115,6 +177,8 @@ pub trait Http: MaybeSendSync {
 
     /// Opens a streaming `GET` (the event stream, S-07). The default
     /// refuses: a platform without streaming falls back to manual sync.
+    /// Only the body of a `200` is a stream. Any other answer is read like
+    /// one of [`Http::send`], with the same limits, and comes as one part.
     fn stream(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpStream, SyncError>> {
         let _ = req;
         Box::pin(async { Err(SyncError::Transport("streaming unsupported".into())) })
@@ -274,6 +338,15 @@ impl core::fmt::Display for SyncError {
 
 impl std::error::Error for SyncError {}
 
+/// The error a verified answer reports.
+fn api_error(resp: &HttpResp) -> SyncError {
+    SyncError::Api {
+        status: resp.status,
+        code: ErrorBody::decode(&resp.body)
+            .map_or_else(|_| format!("HTTP{}", resp.status), |e| e.code),
+    }
+}
+
 /// Lowercase hex (ids in paths, `spec/api.md` §1).
 #[must_use]
 pub fn hex(bytes: &[u8]) -> String {
@@ -339,6 +412,53 @@ pub fn b64url_decode(s: &str) -> Option<Vec<u8>> {
 
 fn decode<T: Wire>(bytes: &[u8]) -> Result<T, SyncError> {
     T::decode(bytes).map_err(|e| SyncError::Decode(format!("{e:?}")))
+}
+
+/// What a request is answered with, and how long that can be.
+trait Answer: Sized {
+    /// Longest encoding, derived from the structure's CDDL.
+    const MAX_BYTES: usize;
+    fn read(bytes: &[u8]) -> Result<Self, SyncError>;
+}
+
+impl<T: Wire> Answer for T {
+    const MAX_BYTES: usize = <T as Wire>::MAX_BYTES;
+    fn read(bytes: &[u8]) -> Result<Self, SyncError> {
+        decode(bytes)
+    }
+}
+
+/// The answer `{}`: the status says it all.
+#[derive(Debug, PartialEq, Eq)]
+struct Done;
+
+impl Answer for Done {
+    const MAX_BYTES: usize = 0;
+    fn read(_: &[u8]) -> Result<Self, SyncError> {
+        Ok(Self)
+    }
+}
+
+/// The [`HttpReq::max_answer`] of a request answered with `T`.
+fn max_answer<T: Answer>() -> usize {
+    T::MAX_BYTES.max(MIN_MAX_ANSWER)
+}
+
+/// Largest blob (`spec/api.md` §2.8: an attachment of 100 MiB, sealed).
+const MAX_BLOB: u64 = 104_989_256;
+
+/// One request of [`Api::call_once`].
+struct Call<'a> {
+    method: &'static str,
+    target: &'a str,
+    /// The body and its content type.
+    body: Option<(Vec<u8>, &'static str)>,
+    token: Option<[u8; 32]>,
+    /// A blob download, whole (empty) or a `Range`. It accepts an unsigned
+    /// `200`/`206` (only `GET /v1/blobs/{id}`, `spec/api.md` §1.3: integrity
+    /// comes from `H(blob)` in the item).
+    blob_range: Option<String>,
+    max_answer: usize,
 }
 
 fn encode<T: Wire>(v: &T) -> Result<Vec<u8>, SyncError> {
@@ -503,50 +623,55 @@ impl Api {
         self.token.lock().map(|t| t.is_some()).unwrap_or(false)
     }
 
-    async fn call_with(
+    async fn call_with<T: Answer>(
         &self,
         method: &'static str,
         target: &str,
         body: Option<Vec<u8>>,
         token: Option<[u8; 32]>,
-    ) -> Result<Vec<u8>, SyncError> {
-        self.call_raw(method, target, body, token, "application/cbor", None)
-            .await
+    ) -> Result<T, SyncError> {
+        let body = self
+            .call_raw(Call {
+                method,
+                target,
+                body: body.map(|b| (b, "application/cbor")),
+                token,
+                blob_range: None,
+                max_answer: max_answer::<T>(),
+            })
+            .await?;
+        T::read(&body)
     }
 
     /// [`Api::call_once`], after a signed `GET /v1/server` if the server key
     /// is not known yet (a client that started without a connection).
-    async fn call_raw(
-        &self,
-        method: &'static str,
-        target: &str,
-        body: Option<Vec<u8>>,
-        token: Option<[u8; 32]>,
-        content_type: &str,
-        blob_range: Option<String>,
-    ) -> Result<Vec<u8>, SyncError> {
+    async fn call_raw(&self, call: Call<'_>) -> Result<Vec<u8>, SyncError> {
         let known = self.server_key.lock().is_ok_and(|k| k.is_some());
-        if !known && target != "/v1/server" {
-            self.call_once("GET", "/v1/server", None, None, "", None)
-                .await?;
+        if !known && call.target != "/v1/server" {
+            self.call_once(Call {
+                method: "GET",
+                target: "/v1/server",
+                body: None,
+                token: None,
+                blob_range: None,
+                max_answer: max_answer::<ServerInfoResponse>(),
+            })
+            .await?;
         }
-        self.call_once(method, target, body, token, content_type, blob_range)
-            .await
+        self.call_once(call).await
     }
 
-    /// One request. `content_type` is sent with a body; `blob_download`
-    /// accepts an unsigned `200`/`206` (only `GET /v1/blobs/{id}`,
-    /// `spec/api.md` §1.3: integrity comes from `H(blob)` in the item).
-    /// Every other response is verified and discarded when unsigned.
-    async fn call_once(
-        &self,
-        method: &'static str,
-        target: &str,
-        body: Option<Vec<u8>>,
-        token: Option<[u8; 32]>,
-        content_type: &str,
-        blob_range: Option<String>,
-    ) -> Result<Vec<u8>, SyncError> {
+    /// One request. Every response but a blob is verified, and discarded
+    /// when unsigned.
+    async fn call_once(&self, call: Call<'_>) -> Result<Vec<u8>, SyncError> {
+        let Call {
+            method,
+            target,
+            body,
+            token,
+            blob_range,
+            max_answer,
+        } = call;
         let blob_download = blob_range.is_some();
         let mut nonce = [0u8; 16];
         pr_crypto::random_bytes(&mut nonce).map_err(|_| SyncError::Transport("rng".into()))?;
@@ -557,13 +682,13 @@ impl Api {
                 format!("PassReach {}", b64url(&t)),
             ));
         }
-        if body.is_some() {
-            headers.push(("content-type".to_owned(), content_type.to_owned()));
+        if let Some((_, content_type)) = &body {
+            headers.push(("content-type".to_owned(), (*content_type).to_owned()));
         }
         if let Some(r) = blob_range.filter(|r| !r.is_empty()) {
             headers.push(("range".to_owned(), r));
         }
-        let body = body.unwrap_or_default();
+        let body = body.map(|(b, _)| b).unwrap_or_default();
         let request_body_hash = pr_crypto::h(&body);
         let resp = self
             .http
@@ -572,6 +697,7 @@ impl Api {
                 url: format!("{}{}", self.base, target),
                 headers,
                 body,
+                max_answer,
             })
             .await?;
         if blob_download && matches!(resp.status, 200 | 206) {
@@ -589,21 +715,15 @@ impl Api {
         if (200..300).contains(&resp.status) {
             Ok(resp.body)
         } else {
-            let code = ErrorBody::decode(&resp.body)
-                .map(|e| e.code)
-                .unwrap_or_else(|_| format!("HTTP{}", resp.status));
-            Err(SyncError::Api {
-                status: resp.status,
-                code,
-            })
+            Err(api_error(&resp))
         }
     }
 
     /// Waits on `GET /v1/events` for the next change hint (S-07).
     /// `Ok(None)`: the stream ended without a hint (reconnect). Errors:
-    /// `NoSession` without a token, `Api` for a non-200 answer (its
-    /// signed body is not needed: the caller only backs off or logs in
-    /// again), transport errors as usual.
+    /// `NoSession` without a token, `Api` for a signed non-200 answer
+    /// (`spec/api.md` §2.9: only the `200` stream comes unsigned), transport
+    /// errors as usual.
     pub async fn wait_change(&self) -> Result<Option<EventHint>, SyncError> {
         let token = self
             .token
@@ -628,13 +748,22 @@ impl Api {
                 url: format!("{}/v1/events", self.base),
                 headers,
                 body: Vec::new(),
+                max_answer: MIN_MAX_ANSWER,
             })
             .await?;
         if resp.status != 200 {
-            return Err(SyncError::Api {
+            let mut body = AnswerBody::new(MIN_MAX_ANSWER);
+            while let Some(part) = resp.body.next().await {
+                body.push(&part?)?;
+            }
+            let resp = HttpResp {
                 status: resp.status,
-                code: format!("HTTP{}", resp.status),
-            });
+                body: body.into_vec(),
+                server_sig: resp.server_sig,
+            };
+            let no_body = pr_crypto::h(&[]);
+            self.verify_response("GET", "/v1/events", no_body, nonce, true, &resp)?;
+            return Err(api_error(&resp));
         }
         let mut buf = String::new();
         while let Some(chunk) = resp.body.next().await {
@@ -650,22 +779,22 @@ impl Api {
         Ok(None)
     }
 
-    async fn call(
+    async fn call<T: Answer>(
         &self,
         method: &'static str,
         target: &str,
         body: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>, SyncError> {
+    ) -> Result<T, SyncError> {
         let token = self.token.lock().ok().and_then(|t| *t);
         self.call_with(method, target, body, token).await
     }
 
-    async fn call_auth(
+    async fn call_auth<T: Answer>(
         &self,
         method: &'static str,
         target: &str,
         body: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>, SyncError> {
+    ) -> Result<T, SyncError> {
         let token = self.token.lock().ok().and_then(|t| *t);
         if token.is_none() {
             return Err(SyncError::NoSession);
@@ -675,7 +804,7 @@ impl Api {
 
     /// `GET /v1/server`.
     pub async fn server_info(&self) -> Result<ServerInfoResponse, SyncError> {
-        decode(&self.call("GET", "/v1/server", None).await?)
+        self.call("GET", "/v1/server", None).await
     }
 
     /// `POST /v1/accounts`.
@@ -683,11 +812,7 @@ impl Api {
         &self,
         req: &CreateAccountRequest,
     ) -> Result<CreateAccountResponse, SyncError> {
-        decode(
-            &self
-                .call("POST", "/v1/accounts", Some(encode(req)?))
-                .await?,
-        )
+        self.call("POST", "/v1/accounts", Some(encode(req)?)).await
     }
 
     /// `GET /v1/account/bootstrap`.
@@ -700,7 +825,7 @@ impl Api {
         if let Some(a) = after {
             target.push_str(&format!("&after={a}"));
         }
-        decode(&self.call_with("GET", &target, None, None).await?)
+        self.call_with("GET", &target, None, None).await
     }
 
     /// Device login (`auth/challenge` + `auth/device`); keeps the token.
@@ -709,18 +834,16 @@ impl Api {
         server_id: &Hash32,
         device: &DeviceKeys,
     ) -> Result<(), SyncError> {
-        let ch: AuthChallengeResponse = decode(
-            &self
-                .call_with(
-                    "POST",
-                    "/v1/auth/challenge",
-                    Some(encode(&AuthChallengeRequest {
-                        device_id: device.device_id,
-                    })?),
-                    None,
-                )
-                .await?,
-        )?;
+        let ch: AuthChallengeResponse = self
+            .call_with(
+                "POST",
+                "/v1/auth/challenge",
+                Some(encode(&AuthChallengeRequest {
+                    device_id: device.device_id,
+                })?),
+                None,
+            )
+            .await?;
         let input = AuthSigInput {
             server_id: *server_id,
             device_id: device.device_id,
@@ -729,20 +852,18 @@ impl Api {
         let msg = encode(&input)?;
         let sig = pr_crypto::sign(&device.sig, pr_crypto::labels::AUTH, &msg)
             .map_err(|_| SyncError::Encode("sign".into()))?;
-        let resp: AuthDeviceResponse = decode(
-            &self
-                .call_with(
-                    "POST",
-                    "/v1/auth/device",
-                    Some(encode(&AuthDeviceRequest {
-                        device_id: device.device_id,
-                        nonce: ch.nonce,
-                        signature: Signature(sig),
-                    })?),
-                    None,
-                )
-                .await?,
-        )?;
+        let resp: AuthDeviceResponse = self
+            .call_with(
+                "POST",
+                "/v1/auth/device",
+                Some(encode(&AuthDeviceRequest {
+                    device_id: device.device_id,
+                    nonce: ch.nonce,
+                    signature: Signature(sig),
+                })?),
+                None,
+            )
+            .await?;
         self.set_token(*resp.token.expose());
         self.heads_due.store(true, Ordering::SeqCst);
         Ok(())
@@ -761,10 +882,10 @@ impl Api {
     /// only what the server lost. A server without this endpoint has none.
     pub async fn reconcile(&self, req: &ReconcileRequest) -> Result<bool, SyncError> {
         let r = self
-            .call_auth("POST", "/v1/account/reconcile", Some(encode(req)?))
+            .call_auth::<ReconcileResponse>("POST", "/v1/account/reconcile", Some(encode(req)?))
             .await;
         let restoring = match r {
-            Ok(body) => decode::<ReconcileResponse>(&body)?.restoring,
+            Ok(answer) => answer.restoring,
             Err(SyncError::Api { status: 404, .. }) => false,
             Err(e) => return Err(e),
         };
@@ -779,19 +900,17 @@ impl Api {
         account_id: &Id16,
         k_auth: &[u8; 32],
     ) -> Result<(), SyncError> {
-        let resp: AuthEmergencyKitResponse = decode(
-            &self
-                .call_with(
-                    "POST",
-                    "/v1/auth/emergency-kit",
-                    Some(encode(&AuthEmergencyKitRequest {
-                        account_id: *account_id,
-                        k_auth: Key32::new(*k_auth),
-                    })?),
-                    None,
-                )
-                .await?,
-        )?;
+        let resp: AuthEmergencyKitResponse = self
+            .call_with(
+                "POST",
+                "/v1/auth/emergency-kit",
+                Some(encode(&AuthEmergencyKitRequest {
+                    account_id: *account_id,
+                    k_auth: Key32::new(*k_auth),
+                })?),
+                None,
+            )
+            .await?;
         self.set_token(*resp.enroll_token.expose());
         Ok(())
     }
@@ -807,18 +926,16 @@ impl Api {
         identity_sig: &pr_crypto::SigningKey,
         recovery_auth: &[u8; 32],
     ) -> Result<(), SyncError> {
-        let ch: AuthChallengeResponse = decode(
-            &self
-                .call_with(
-                    "POST",
-                    "/v1/auth/identity-challenge",
-                    Some(encode(&AuthIdentityChallengeRequest {
-                        account_id: *account_id,
-                    })?),
-                    None,
-                )
-                .await?,
-        )?;
+        let ch: AuthChallengeResponse = self
+            .call_with(
+                "POST",
+                "/v1/auth/identity-challenge",
+                Some(encode(&AuthIdentityChallengeRequest {
+                    account_id: *account_id,
+                })?),
+                None,
+            )
+            .await?;
         let msg = encode(&IdentityAuthSigInput {
             server_id: *server_id,
             account_id: *account_id,
@@ -826,21 +943,19 @@ impl Api {
         })?;
         let sig = pr_crypto::sign(identity_sig, pr_crypto::labels::RECOVERY_LOGIN, &msg)
             .map_err(|_| SyncError::Encode("sign".into()))?;
-        let resp: AuthEmergencyKitResponse = decode(
-            &self
-                .call_with(
-                    "POST",
-                    "/v1/auth/identity",
-                    Some(encode(&AuthIdentityRequest {
-                        account_id: *account_id,
-                        nonce: ch.nonce,
-                        signature: Signature(sig),
-                        recovery_auth: Key32::new(*recovery_auth),
-                    })?),
-                    None,
-                )
-                .await?,
-        )?;
+        let resp: AuthEmergencyKitResponse = self
+            .call_with(
+                "POST",
+                "/v1/auth/identity",
+                Some(encode(&AuthIdentityRequest {
+                    account_id: *account_id,
+                    nonce: ch.nonce,
+                    signature: Signature(sig),
+                    recovery_auth: Key32::new(*recovery_auth),
+                })?),
+                None,
+            )
+            .await?;
         self.set_token(*resp.enroll_token.expose());
         Ok(())
     }
@@ -848,22 +963,20 @@ impl Api {
     /// `PUT /v1/account/envelope`: a new password envelope with its
     /// `pw_envelope_hash` entry and `k_auth`.
     pub async fn put_envelope(&self, req: &EnvelopeUpdateRequest) -> Result<(), SyncError> {
-        self.call_auth("PUT", "/v1/account/envelope", Some(encode(req)?))
+        self.call_auth::<Done>("PUT", "/v1/account/envelope", Some(encode(req)?))
             .await?;
         Ok(())
     }
 
     /// `POST /v1/account/chain`.
     pub async fn chain_append(&self, entry: SignedChainEntry) -> Result<u64, SyncError> {
-        let r: ChainAppendResponse = decode(
-            &self
-                .call_auth(
-                    "POST",
-                    "/v1/account/chain",
-                    Some(encode(&ChainAppendRequest { entry })?),
-                )
-                .await?,
-        )?;
+        let r: ChainAppendResponse = self
+            .call_auth(
+                "POST",
+                "/v1/account/chain",
+                Some(encode(&ChainAppendRequest { entry })?),
+            )
+            .await?;
         Ok(r.seq)
     }
 
@@ -873,11 +986,9 @@ impl Api {
     /// a `device_add_recovery` is among them (SCR-14, ADR 0740).
     pub async fn restore_upload(&self, req: &RestoreUploadRequest) -> Result<u64, SyncError> {
         let token = self.token.lock().ok().and_then(|t| *t);
-        let r: ChainAppendResponse = decode(
-            &self
-                .call_with("POST", "/v1/account/restore", Some(encode(req)?), token)
-                .await?,
-        )?;
+        let r: ChainAppendResponse = self
+            .call_with("POST", "/v1/account/restore", Some(encode(req)?), token)
+            .await?;
         Ok(r.seq)
     }
 
@@ -888,7 +999,7 @@ impl Api {
             k_auth: Some(Key32::new(*k_auth)),
             recovery_auth: None,
         };
-        self.call_auth("PUT", "/v1/account/verifiers", Some(encode(&req)?))
+        self.call_auth::<Done>("PUT", "/v1/account/verifiers", Some(encode(&req)?))
             .await?;
         Ok(())
     }
@@ -897,7 +1008,7 @@ impl Api {
     /// atomic rotation step. The server answers an identical replay with
     /// `200 {}` and anything else with `ChainConflict` (ADR 0121).
     pub async fn rekey(&self, req: &RekeyRequest) -> Result<(), SyncError> {
-        self.call_auth("PUT", "/v1/account/rekey", Some(encode(req)?))
+        self.call_auth::<Done>("PUT", "/v1/account/rekey", Some(encode(req)?))
             .await?;
         Ok(())
     }
@@ -906,13 +1017,13 @@ impl Api {
     /// device's rotation grant of the latest epoch, if any. Unauthenticated
     /// content: the caller checks it with `pr_account::accept_rekey_grant`.
     pub async fn grants(&self) -> Result<GrantsResponse, SyncError> {
-        decode(&self.call_auth("GET", "/v1/account/grants", None).await?)
+        self.call_auth("GET", "/v1/account/grants", None).await
     }
 
     /// `PUT /v1/account/recovery` (R-01): set or replace the recovery
     /// envelope with its `recovery_set` entry and `recovery_auth`.
     pub async fn put_recovery(&self, req: &RecoveryUpdateRequest) -> Result<(), SyncError> {
-        self.call_auth("PUT", "/v1/account/recovery", Some(encode(req)?))
+        self.call_auth::<Done>("PUT", "/v1/account/recovery", Some(encode(req)?))
             .await?;
         Ok(())
     }
@@ -921,7 +1032,7 @@ impl Api {
     /// account's devices; clients take only `last_seen` from it, names and
     /// status come from the verified chain.
     pub async fn devices(&self) -> Result<DevicesResponse, SyncError> {
-        decode(&self.call_auth("GET", "/v1/devices", None).await?)
+        self.call_auth("GET", "/v1/devices", None).await
     }
 
     /// `GET /v1/account/chain`.
@@ -930,12 +1041,12 @@ impl Api {
             Some(a) => format!("/v1/account/chain?after={a}"),
             None => "/v1/account/chain".to_owned(),
         };
-        decode(&self.call_auth("GET", &target, None).await?)
+        self.call_auth("GET", &target, None).await
     }
 
     /// `GET /v1/account`.
     pub async fn account(&self) -> Result<AccountResponse, SyncError> {
-        decode(&self.call_auth("GET", "/v1/account", None).await?)
+        self.call_auth("GET", "/v1/account", None).await
     }
 
     /// `GET /v1/vaults/{id}/commits`.
@@ -962,7 +1073,7 @@ impl Api {
                 sep = '&';
             }
         }
-        decode(&self.call_auth("GET", &target, None).await?)
+        self.call_auth("GET", &target, None).await
     }
 
     /// `POST /v1/vaults/{id}/commits`.
@@ -972,7 +1083,7 @@ impl Api {
         req: &CommitPushRequest,
     ) -> Result<CommitPushResponse, SyncError> {
         let target = format!("/v1/vaults/{}/commits", hex(vault_id));
-        decode(&self.call_auth("POST", &target, Some(encode(req)?)).await?)
+        self.call_auth("POST", &target, Some(encode(req)?)).await
     }
 
     /// `POST /v1/blobs`: announces a blob of `size` bytes in `vault_id`;
@@ -988,11 +1099,9 @@ impl Api {
             vault_id: *vault_id,
             size,
         };
-        let r: pr_format::BlobCreateResponse = decode(
-            &self
-                .call_auth("POST", "/v1/blobs", Some(encode(&req)?))
-                .await?,
-        )?;
+        let r: pr_format::BlobCreateResponse = self
+            .call_auth("POST", "/v1/blobs", Some(encode(&req)?))
+            .await?;
         Ok(r.chunks_stored)
     }
 
@@ -1003,14 +1112,14 @@ impl Api {
             return Err(SyncError::NoSession);
         }
         let target = format!("/v1/blobs/{}/chunks/{n}", hex(blob_id));
-        self.call_raw(
-            "PUT",
-            &target,
-            Some(data),
+        self.call_raw(Call {
+            method: "PUT",
+            target: &target,
+            body: Some((data, "application/octet-stream")),
             token,
-            "application/octet-stream",
-            None,
-        )
+            blob_range: None,
+            max_answer: max_answer::<Done>(),
+        })
         .await
         .map(|_| ())
     }
@@ -1019,7 +1128,7 @@ impl Api {
     pub async fn blob_complete(&self, blob_id: &Id16, sha512: [u8; 64]) -> Result<(), SyncError> {
         let req = pr_format::BlobCompleteRequest { sha512 };
         let target = format!("/v1/blobs/{}/complete", hex(blob_id));
-        self.call_auth("POST", &target, Some(encode(&req)?))
+        self.call_auth::<Done>("POST", &target, Some(encode(&req)?))
             .await
             .map(|_| ())
     }
@@ -1039,8 +1148,18 @@ impl Api {
         }
         let target = format!("/v1/blobs/{}", hex(blob_id));
         let r = range.map_or_else(String::new, |(a, b)| format!("bytes={a}-{b}"));
-        self.call_raw("GET", &target, None, token, "", Some(r))
-            .await
+        // A server that ignores the range may send no more than the range.
+        let asked = range.map_or(MAX_BLOB, |(a, b)| b.saturating_sub(a).saturating_add(1));
+        let max_answer = usize::try_from(asked.min(MAX_BLOB)).unwrap_or(usize::MAX);
+        self.call_raw(Call {
+            method: "GET",
+            target: &target,
+            body: None,
+            token,
+            blob_range: Some(r),
+            max_answer: max_answer.max(MIN_MAX_ANSWER),
+        })
+        .await
     }
 
     /// `POST /v1/pairing` (existing device, authenticated): opens the
@@ -1049,7 +1168,7 @@ impl Api {
         let req = PairingCreateRequest {
             pairing_id: *pairing_id,
         };
-        self.call_auth("POST", "/v1/pairing", Some(encode(&req)?))
+        self.call_auth::<Done>("POST", "/v1/pairing", Some(encode(&req)?))
             .await
             .map(|_| ())
     }
@@ -1061,7 +1180,7 @@ impl Api {
         hello: &PairingHello,
     ) -> Result<(), SyncError> {
         let target = format!("/v1/pairing/{}/hello", hex(pairing_id));
-        self.call_with("PUT", &target, Some(encode(hello)?), None)
+        self.call_with::<Done>("PUT", &target, Some(encode(hello)?), None)
             .await
             .map(|_| ())
     }
@@ -1073,7 +1192,7 @@ impl Api {
         confirm: &PairingConfirm,
     ) -> Result<(), SyncError> {
         let target = format!("/v1/pairing/{}/confirm", hex(pairing_id));
-        self.call_with("PUT", &target, Some(encode(confirm)?), None)
+        self.call_with::<Done>("PUT", &target, Some(encode(confirm)?), None)
             .await
             .map(|_| ())
     }
@@ -1081,7 +1200,7 @@ impl Api {
     /// `GET /v1/pairing/{id}` (either device, no session needed).
     pub async fn pairing_get(&self, pairing_id: &Id16) -> Result<PairingStatusResponse, SyncError> {
         let target = format!("/v1/pairing/{}", hex(pairing_id));
-        decode(&self.call_with("GET", &target, None, None).await?)
+        self.call_with("GET", &target, None, None).await
     }
 
     /// `PUT /v1/pairing/{id}/payload` (existing device, authenticated).
@@ -1091,7 +1210,7 @@ impl Api {
         handover: &PairingHandover,
     ) -> Result<(), SyncError> {
         let target = format!("/v1/pairing/{}/payload", hex(pairing_id));
-        self.call_auth("PUT", &target, Some(encode(handover)?))
+        self.call_auth::<Done>("PUT", &target, Some(encode(handover)?))
             .await
             .map(|_| ())
     }
@@ -1106,7 +1225,7 @@ impl Api {
     /// `401` counts as success.
     pub async fn end_session(&self, token: [u8; 32]) -> Result<(), SyncError> {
         let r = self
-            .call_with("POST", "/v1/auth/logout", None, Some(token))
+            .call_with::<Done>("POST", "/v1/auth/logout", None, Some(token))
             .await;
         match r {
             Ok(_) | Err(SyncError::Api { status: 401, .. }) | Err(SyncError::NoSession) => Ok(()),
@@ -1127,8 +1246,27 @@ const fn chain_code(rule: ChainRule) -> &'static str {
         ChainRule::PageLinked | ChainRule::Gap => "ChainGap",
         ChainRule::Rollback => "Rollback",
         ChainRule::MinSuite => "MinSuite",
+        ChainRule::NotGenesis | ChainRule::GenesisMismatch => "GenesisMismatch",
         _ => "ChainSigner",
     }
+}
+
+/// The one rule for every page of the account chain (`spec/api.md` §1.8):
+/// `next`, verified as the continuation of `now`, must bring something new
+/// while the caller still needs entries. A server that repeats what the
+/// client has, or answers with an empty page below its head, would keep it
+/// asking for ever. As the chain is bounded (10 000 entries), so is every
+/// loop that takes its pages through here.
+fn progress(now: &ChainState, next: ChainState) -> Result<ChainState, SyncError> {
+    if next.head_seq() > now.head_seq() {
+        Ok(next)
+    } else {
+        Err(SyncError::Untrusted("ChainGap".into()))
+    }
+}
+
+fn chain_error(e: pr_account::ChainError) -> SyncError {
+    SyncError::Untrusted(chain_code(e.rule).to_owned())
 }
 
 /// Reads the whole account chain after `state` (or from genesis, pinned)
@@ -1148,9 +1286,70 @@ pub async fn refresh_chain(api: &Api, state: &ChainState) -> Result<ChainState, 
         }
         let (next, _) = st
             .verify_page(&page.entries, &page.head, &pr_account::Composite)
-            .map_err(|e| SyncError::Untrusted(chain_code(e.rule).to_owned()))?;
-        st = next;
+            .map_err(chain_error)?;
+        st = progress(&st, next)?;
     }
+}
+
+/// The account chain read through `GET /v1/account/bootstrap`, up to the
+/// server's head, and the envelopes of the last page. The envelopes are as
+/// received: the caller checks them against the chain.
+#[derive(Clone, Debug)]
+pub struct Bootstrap {
+    /// The verified chain.
+    pub chain: ChainState,
+    /// The password envelope.
+    pub pw_envelope: PwEnvelope,
+    /// The key envelope.
+    pub key_envelope: KeyEnvelope,
+    /// The recovery envelope, if the server says there is one.
+    pub recovery_envelope: Option<RecoveryEnvelope>,
+    /// The pages that brought entries.
+    pub pages: Vec<BootstrapResponse>,
+}
+
+/// Reads the chain of `account_id` from its pinned genesis, or only what
+/// follows `known`, and verifies it page by page. Needs no session.
+///
+/// # Errors
+/// [`SyncError::Untrusted`] with the sub-code of the rule a page broke.
+pub async fn fetch_bootstrap(
+    api: &Api,
+    account_id: &Id16,
+    genesis_hash: &Hash32,
+    known: Option<&ChainState>,
+) -> Result<Bootstrap, SyncError> {
+    let sig = &pr_account::Composite;
+    let mut page = api
+        .bootstrap(account_id, known.map(ChainState::head_seq))
+        .await?;
+    let mut chain = match known {
+        Some(c) => c.extend(&page.chain, sig).map_err(chain_error)?,
+        None => {
+            let (c, _) =
+                ChainState::verify_bootstrap(&page, genesis_hash, sig).map_err(chain_error)?;
+            c
+        }
+    };
+    let mut pages = Vec::new();
+    // Up to the head of the latest page: its envelopes belong to that head.
+    while chain.head_seq() < page.head_seq {
+        let next = api.bootstrap(account_id, Some(chain.head_seq())).await?;
+        let longer = chain.extend(&next.chain, sig).map_err(chain_error)?;
+        chain = progress(&chain, longer)?;
+        let done = core::mem::replace(&mut page, next);
+        pages.extend((!done.chain.is_empty()).then_some(done));
+    }
+    let (pw_envelope, key_envelope) = (page.pw_envelope.clone(), page.key_envelope.clone());
+    let recovery_envelope = page.recovery_envelope.clone();
+    pages.extend((!page.chain.is_empty()).then_some(page));
+    Ok(Bootstrap {
+        chain,
+        pw_envelope,
+        key_envelope,
+        recovery_envelope,
+        pages,
+    })
 }
 
 /// The author table of the account's own vaults from its verified chain.

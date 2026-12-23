@@ -69,9 +69,8 @@ async fn commit_swallowed_after_the_push() {
     assert_eq!(new.items().await, before);
 }
 
-/// Serves `built` as the new commits of their vault. The client's error
-/// does not say yet which check refused it (`known_failures`), so the same
-/// check runs here on the state the victim has (the rogue's): it must refuse
+/// Serves `built` as the new commits of their vault. So that the refusal has
+/// the right reason and not just any, the same check runs here on the state the victim has (the rogue's): it must refuse
 /// the page for the reason `want`.
 async fn serve(w: &World, r: &Rogue, built: &[&BuiltCommit], want: Untrusted) {
     let vault = r.vault_id();
@@ -273,7 +272,8 @@ async fn unreadable_record_is_an_author_error() {
     w.victim.sync().await.expect("not a reason to stop");
     assert_eq!(w.victim.client.status().trust, TrustState::Ok);
     let names: Vec<String> = w.victim.items().await.into_iter().map(|i| i.0).collect();
-    assert_eq!(names, ["After it", "Bank", "Mail"]);
+    // No device has ever read it, so it has no name. It is there.
+    assert_eq!(names, ["", "After it", "Bank", "Mail"]);
     // The vault stays writable, and a restart gets through it too.
     let vault = w.victim.client.vault();
     vault.create(login("Later")).await.unwrap();
@@ -281,7 +281,62 @@ async fn unreadable_record_is_an_author_error() {
     w.victim.restart();
     w.victim.load().await.unwrap();
     w.victim.unlock().await.unwrap();
+    assert_eq!(w.victim.items().await.len(), 5);
+    // Nothing can be done with it but to delete it.
+    let vault = w.victim.client.vault();
+    let unread = pr_client::ItemId::from_bytes([1; 16]);
+    let r = vault.set_favorite(unread.clone(), true).await;
+    assert!(
+        matches!(r, Err(pr_client::ClientError::InvalidState { .. })),
+        "{r:?}"
+    );
+    vault.delete_forever(unread).await.unwrap();
+    w.victim.sync().await.unwrap();
     assert_eq!(w.victim.items().await.len(), 4);
+}
+
+/// `spec/protocol.md` §6.4, `spec/errors.md` §2 `Damaged`: an unreadable
+/// new revision marks the item with the device that wrote it, and its
+/// previous revision stays usable, also as the start of an edit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_item_stays_visible() {
+    let w = World::new().await;
+    let r = w.rogue().await;
+    let wrong_key = pr_crypto::SymmetricKey::generate().unwrap();
+    let (mail, _) = r.find("Mail");
+    r.push(&r.build(vec![r.record(mail, 2, "Mail", Some(&wrong_key))]))
+        .await;
+    w.victim.sync().await.unwrap();
+    let writer = Some(DeviceId::from_bytes(r.device.device_id));
+    let shown = |list: Vec<pr_client::ItemSummary>| {
+        let mut out: Vec<_> = list.into_iter().map(|i| (i.name, i.damaged_by)).collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    };
+    let all = pr_client::ListFilter::default;
+    let vault = w.victim.client.vault();
+    let list = vault.list(all()).await.unwrap();
+    let id = list.iter().find(|i| i.name == "Mail").unwrap().id.clone();
+    let bank = ("Bank".to_owned(), None);
+    let expected = [bank.clone(), ("Mail".to_owned(), writer.clone())];
+    assert_eq!(shown(list), expected);
+    assert_eq!(shown(vault.search("mail").await.unwrap()), expected[1..]);
+    let view = vault.get(id.clone()).await.unwrap();
+    assert_eq!(view.summary.damaged_by, writer);
+
+    let (new, login) = w.kit_login().await;
+    login.unwrap();
+    let list = new.client.vault().list(all()).await.unwrap();
+    assert_eq!(shown(list), expected);
+
+    // The user writes it back; that repairs it everywhere.
+    vault.set_favorite(id, true).await.unwrap();
+    w.victim.sync().await.unwrap();
+    new.sync().await.unwrap();
+    for d in [&w.victim, &new] {
+        let list = d.client.vault().list(all()).await.unwrap();
+        assert_eq!(shown(list), [bank.clone(), ("Mail".to_owned(), None)]);
+    }
 }
 
 /// A restarted device remembers its vault heads: with an older vault on the

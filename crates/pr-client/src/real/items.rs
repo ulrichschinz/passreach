@@ -145,6 +145,26 @@ pub(super) fn summary(id: &[u8; 16], b: &ItemBody) -> ItemSummary {
     }
 }
 
+/// [`summary`] of an item of `r`: with the mark "damaged (by device X)" if
+/// `b` is only the last readable revision (`spec/protocol.md` §6.4).
+pub(super) fn summary_in(r: &Replica, id: &[u8; 16], b: &ItemBody) -> ItemSummary {
+    ItemSummary {
+        damaged_by: r.unreadable_by(id).copied().map(DeviceId::from_bytes),
+        ..summary(id, b)
+    }
+}
+
+/// What stands for an item that this device never read: a new device, for
+/// example, gets only the damaged revision. No name, no content; its
+/// `damaged_by` says why.
+pub(super) fn unread_body(r: &Replica, id: &[u8; 16]) -> Option<ItemBody> {
+    if r.unreadable_by(id).is_none() || r.usable_body(id).is_some() {
+        return None;
+    }
+    let at = r.item(id)?.since();
+    Some(ItemBody::new("note".to_owned(), PSecret::from(""), at, at))
+}
+
 pub(super) fn view(id: &[u8; 16], revision: u64, b: &ItemBody) -> ItemView {
     let item_id = ItemId::from_bytes(*id);
     let fields = b
@@ -394,13 +414,15 @@ fn search_doc(s: &ItemSummary, b: &ItemBody) -> crate::search::SearchDoc {
 
 pub(super) fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
     let key = id.to_bytes();
-    let body = r
-        .current(&key)
-        .and_then(pr_vault::RecordContent::body)
-        .cloned()
-        .ok_or(ClientError::NotFound {
-            what: NotFoundKind::Item,
-        })?;
+    let body = r.usable_body(&key).cloned().ok_or_else(|| {
+        if r.unreadable_by(&key).is_some() {
+            ClientError::InvalidState {
+                reason: "this device cannot read the item".to_owned(),
+            }
+        } else {
+            ClientError::not_found(NotFoundKind::Item)
+        }
+    })?;
     let rev = r.item(&key).map_or(0, |i| i.record().revision);
     Ok((rev, body))
 }
@@ -516,9 +538,14 @@ impl RealClient {
 impl crate::Vault for RealClient {
     fn list(&self, filter: ListFilter) -> ApiFuture<'_, Vec<ItemSummary>> {
         ready(self.read_items(|r| {
+            let unread: Vec<_> = r
+                .unreadable()
+                .filter_map(|(id, _)| Some((id, unread_body(r, id)?)))
+                .collect();
             let mut out: Vec<ItemSummary> = r
-                .visible()
-                .map(|(id, b)| (summary(id, b), b))
+                .usable()
+                .chain(unread.iter().map(|(id, b)| (*id, b)))
+                .map(|(id, b)| (summary_in(r, id, b), b))
                 .filter(|(s, b)| matches_view(s, b, &filter))
                 .map(|(s, _)| s)
                 .collect();
@@ -535,10 +562,10 @@ impl crate::Vault for RealClient {
     fn search(&self, query: &str) -> ApiFuture<'_, Vec<ItemSummary>> {
         ready(self.read_items(|r| {
             let mut out: Vec<(u32, ItemSummary)> = r
-                .visible()
+                .usable()
                 .filter(|(_, b)| b.trashed_at.flatten().is_none())
                 .filter_map(|(id, b)| {
-                    let s = summary(id, b);
+                    let s = summary_in(r, id, b);
                     crate::search::score(&search_doc(&s, b), query).map(|sc| (sc, s))
                 })
                 .collect();
@@ -629,25 +656,36 @@ impl crate::Vault for RealClient {
 
     fn delete_forever(&self, id: ItemId) -> ApiFuture<'_, ()> {
         self.saved(self.write_items(|r| {
-            let (_, b) = get_body(r, &id)?;
-            if b.trashed_at.flatten().is_none() {
-                return Err(ClientError::InvalidState {
-                    reason: "item is not in the trash".to_owned(),
-                });
+            let key = id.to_bytes();
+            // What this device cannot read it cannot move to the trash.
+            if unread_body(r, &key).is_none() {
+                let (_, b) = get_body(r, &id)?;
+                if b.trashed_at.flatten().is_none() {
+                    return Err(ClientError::InvalidState {
+                        reason: "item is not in the trash".to_owned(),
+                    });
+                }
             }
-            r.delete(&id.to_bytes()).map_err(internal)
+            r.delete(&key).map_err(super::change_err)
         }))
     }
 
     fn empty_trash(&self) -> ApiFuture<'_, u32> {
         self.saved(self.write_items(|r| {
             let ids: Vec<[u8; 16]> = r
-                .visible()
+                .usable()
                 .filter(|(_, b)| b.trashed_at.flatten().is_some())
                 .map(|(id, _)| *id)
+                // One that waits for its key cannot be changed yet.
+                .filter(|id| {
+                    !matches!(
+                        r.item(id).map(|i| i.status()),
+                        Some(pr_vault::ItemStatus::Locked { .. })
+                    )
+                })
                 .collect();
             for id in &ids {
-                r.delete(id).map_err(internal)?;
+                r.delete(id).map_err(super::change_err)?;
             }
             Ok(ids.len() as u32)
         }))
@@ -688,7 +726,7 @@ impl crate::Vault for RealClient {
     fn tags(&self) -> ApiFuture<'_, Vec<TagCount>> {
         ready(self.read_items(|r| {
             let mut counts: BTreeMap<String, u32> = BTreeMap::new();
-            for (_, b) in r.visible() {
+            for (_, b) in r.usable() {
                 if b.trashed_at.flatten().is_some() {
                     continue;
                 }
@@ -886,13 +924,13 @@ impl RealClient {
         self.read_items(|r| {
             let mut hits = Vec::new();
             let mut related = Vec::new();
-            for (id, b) in r.visible() {
+            for (id, b) in r.usable() {
                 if b.trashed_at.flatten().is_some() || b.archived.unwrap_or(false) {
                     continue;
                 }
                 let c = Self::classify_body(b, site, &groups);
                 let candidate = |level| Candidate {
-                    item: summary(id, b),
+                    item: summary_in(r, id, b),
                     level,
                     matched_uri: c.matched_uri.clone().unwrap_or_default(),
                 };
@@ -920,7 +958,7 @@ impl RealClient {
     pub(super) fn health_report(&self) -> ClientResult<HealthReport> {
         self.read_items(|r| {
             let logins: Vec<crate::health::Login<'_>> = r
-                .visible()
+                .usable()
                 .filter(|(_, b)| b.trashed_at.flatten().is_none() && b.item_type == "login")
                 .filter_map(|(id, b)| {
                     let password =
@@ -945,7 +983,7 @@ impl RealClient {
                         .max()
                         .unwrap_or(b.created_at);
                     Some(crate::health::Login {
-                        summary: summary(id, b),
+                        summary: summary_in(r, id, b),
                         password,
                         password_since,
                         has_uri: b.uris.as_ref().is_some_and(|u| !u.is_empty()),
@@ -963,7 +1001,7 @@ impl RealClient {
     /// and items that ask again before they are shown count too.
     pub fn items_with_password(&self, password: &str) -> ClientResult<Vec<ItemSummary>> {
         self.read_items(|r| {
-            Ok(r.visible()
+            Ok(r.usable()
                 .filter(|(_, b)| !password.is_empty() && b.trashed_at.flatten().is_none())
                 .filter(|(_, b)| {
                     b.fields.as_deref().unwrap_or_default().iter().any(|f| {
@@ -971,7 +1009,7 @@ impl RealClient {
                             && matches!(&f.value, pr_format::FieldValue::Text(s) if s.expose() == password)
                     })
                 })
-                .map(|(id, b)| summary(id, b))
+                .map(|(id, b)| summary_in(r, id, b))
                 .collect())
         })
     }

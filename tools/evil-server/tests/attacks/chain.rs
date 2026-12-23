@@ -4,7 +4,7 @@
 //! Attacks on the account chain.
 
 use pr_account::{DeviceKeys, EntrySigner, sign_entry};
-use pr_client::ClientError;
+use pr_client::{Client, ClientError};
 use pr_evil_server::attacks;
 use pr_format::{ChainHead, ChainPayload, SignedChainEntry};
 
@@ -37,6 +37,9 @@ async fn refused_at_login(name: &str, want: Refusal) {
 }
 
 cases! { refused_at_sync;
+    // A page the client has already must not keep it busy for ever
+    // (`spec/api.md` §1.8).
+    entry_repeated: "chain-loop" => Refusal::Untrusted;
     entry_forged: "chain-entry-forged" => Refusal::Untrusted;
     entry_dropped: "chain-entry-dropped" => Refusal::Untrusted;
     entries_withheld: "chain-withheld" => Refusal::Untrusted;
@@ -49,6 +52,20 @@ cases! { refused_at_login;
     entry_forged_in_bootstrap: "bootstrap-entry-forged" => Refusal::Untrusted;
     entry_dropped_in_bootstrap: "bootstrap-entry-dropped" => Refusal::Malformed;
     entries_withheld_in_bootstrap: "bootstrap-withheld" => Refusal::Untrusted;
+    entry_repeated_in_bootstrap: "bootstrap-loop" => Refusal::Untrusted;
+}
+
+/// The recovery login reads the same pages.
+#[tokio::test(flavor = "multi_thread")]
+async fn entry_repeated_at_the_recovery_login() {
+    let w = World::new().await;
+    let code = w.recovery_code().await;
+    w.attack("bootstrap-loop");
+    let (new, r) = w.recovery_login(code).await;
+    Refusal::Untrusted.check(r);
+    // One page from the genesis and one repeated: no more is asked.
+    assert_eq!(w.evil.fired(), 2);
+    assert!(!new.is_unlocked());
 }
 
 /// The server refuses the enrolment of a new device and keeps nothing.
@@ -67,26 +84,64 @@ async fn enrolment_refused_with_a_conflict() {
     assert_eq!(w.chain().await.devices().count(), 1);
 }
 
-/// The server stores the enrolment and denies it, or says nothing. The
-/// client must not enrol a second device (`spec/api.md` §1.9). That it
-/// should also find its entry and go on is in `known_failures`.
-async fn no_second_device(name: &str) {
+/// The server stores the enrolment and denies it, or says nothing. The new
+/// device finds its entry in the chain and goes on; it never enrols a second
+/// one (`spec/api.md` §1.9).
+async fn finds_its_enrolment(name: &str) {
     let w = World::new().await;
+    let code = w.recovery_code().await;
     w.attack(name);
     let (new, r) = w.kit_login().await;
+    r.expect("the device is in the chain");
     assert!(w.evil.fired() > 0);
-    assert_eq!(new.is_unlocked(), r.is_ok(), "{r:?}");
-    assert_eq!(w.chain().await.devices().count(), 2, "{r:?}");
+    assert!(new.is_unlocked());
+    assert_eq!(new.items().await.len(), 2);
+    assert_eq!(w.chain().await.devices().count(), 2);
+
+    // The recovery login enrols a device in the same way.
+    w.attack(name);
+    let (new, r) = w.recovery_login(code).await;
+    r.expect("the device is in the chain");
+    assert!(w.evil.fired() > 0);
+    assert!(new.is_unlocked());
+    assert_eq!(w.chain().await.devices().count(), 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn enrolment_stored_but_denied() {
-    no_second_device("append-conflict").await;
+    finds_its_enrolment("append-conflict").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn enrolment_stored_but_unanswered() {
-    no_second_device("append-unanswered").await;
+    finds_its_enrolment("append-unanswered").await;
+}
+
+/// The same for the entries of a device that is in already: what the server
+/// stored is not reported as a failure, and is not sent twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn own_entries_are_found_in_the_chain() {
+    for name in ["append-conflict", "append-unanswered"] {
+        let w = World::new().await;
+        let old = w.recovery_code().await;
+        w.rogue().await;
+        w.victim.sync().await.unwrap();
+        w.attack(name);
+        let devices = w.victim.client.devices();
+        devices.rename_this_device("renamed").await.expect(name);
+        assert!(w.evil.fired() > 0);
+        let list = devices.list().await.unwrap();
+        assert!(list.iter().any(|d| d.this_device && d.name == "renamed"));
+        let account = w.victim.client.account();
+        let proof = pr_client::AccessProof::Password(crate::world::PW.into());
+        account.remove_recovery_code(proof).await.expect(name);
+        assert!(w.chain().await.recovery_envelope_hash().is_none());
+        w.evil.honest();
+        w.victim.sync().await.unwrap();
+        // The removed code no longer opens anything.
+        let (_, r) = w.recovery_login(old).await;
+        assert_eq!(r, Err(ClientError::BadCredentials));
+    }
 }
 
 /// A restarted device remembers its chain: an older bootstrap, valid in

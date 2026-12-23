@@ -460,6 +460,50 @@ impl Replica {
         })
     }
 
+    /// The device that wrote a current record this device cannot read, if
+    /// no local change replaces it: the user sees the item as "damaged (by
+    /// device X)" (`spec/protocol.md` §6.4).
+    #[must_use]
+    pub fn unreadable_by(&self, item_id: &Id16) -> Option<&Id16> {
+        if self.outbox.contains_key(item_id) {
+            return None;
+        }
+        let item = self.items.get(item_id)?;
+        (!matches!(item.status, ItemStatus::Open(_))).then_some(&item.author_device)
+    }
+
+    /// Every item with [`Replica::unreadable_by`], and that device. None of
+    /// them may disappear without a word, also not one without a revision
+    /// this device ever read.
+    pub fn unreadable(&self) -> impl Iterator<Item = (&Id16, &Id16)> {
+        self.items
+            .keys()
+            .filter_map(|id| Some((id, self.unreadable_by(id)?)))
+    }
+
+    /// The content the user works with: as [`Replica::current`], but of an
+    /// unreadable item the last revision that opened. `None` for a deleted
+    /// item, and for an unreadable one of which no revision is kept.
+    #[must_use]
+    pub fn usable_body(&self, item_id: &Id16) -> Option<&ItemBody> {
+        if self.unreadable_by(item_id).is_some() {
+            let (_, _, body) = self.items.get(item_id)?.history.back()?;
+            return Some(body);
+        }
+        self.current(item_id)?.body()
+    }
+
+    /// All items with a [`Replica::usable_body`]: [`Replica::visible`] and
+    /// the unreadable ones with their previous revision, which stays usable
+    /// (`spec/protocol.md` §6.4).
+    pub fn usable(&self) -> impl Iterator<Item = (&Id16, &ItemBody)> {
+        let ids = self
+            .items
+            .keys()
+            .chain(self.outbox.keys().filter(|k| !self.items.contains_key(*k)));
+        ids.filter_map(|id| Some((id, self.usable_body(id)?)))
+    }
+
     fn fresh_id(&self) -> Result<Id16, BuildError> {
         loop {
             let mut id = [0u8; 16];
@@ -530,11 +574,12 @@ impl Replica {
         Ok(id)
     }
 
-    /// Change an item (or a pending new item).
+    /// Change an item (or a pending new item). The change of a damaged item
+    /// replaces the record that does not open.
     ///
     /// # Errors
     /// [`ReplicaError::UnknownItem`]; [`ReplicaError::NotEditable`] for a
-    /// deleted, damaged or locked item; [`ReplicaError::Build`] if the new
+    /// deleted or locked item; [`ReplicaError::Build`] if the new
     /// content does not fit into a record. Nothing is changed then.
     pub fn edit(&mut self, item_id: &Id16, body: ItemBody) -> Result<(), ReplicaError> {
         self.change(item_id, RecordContent::Item(alloc::boxed::Box::new(body)))
@@ -680,10 +725,15 @@ impl Replica {
             return Ok(());
         }
         let item = self.items.get(item_id).ok_or(ReplicaError::UnknownItem)?;
-        let ItemStatus::Open(base @ RecordContent::Item(_)) = &item.status else {
-            return Err(ReplicaError::NotEditable);
+        let base = match &item.status {
+            ItemStatus::Open(base @ RecordContent::Item(_)) => Some(base.clone()),
+            // As `restore_damaged`: what the record held is not known.
+            ItemStatus::Damaged { .. } => None,
+            ItemStatus::Open(_) | ItemStatus::Locked { .. } => {
+                return Err(ReplicaError::NotEditable);
+            }
         };
-        let base = (item.record.revision, Some(base.clone()));
+        let base = (item.record.revision, base);
         self.queue(*item_id, Some(base), content, None);
         Ok(())
     }
