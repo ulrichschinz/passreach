@@ -180,7 +180,6 @@ Each must be closed before real data:
 | Server key unencrypted in `passreachd.sqlite3` (mode 0600) | anyone who can read the file can impersonate the server | wrapped key, optionally TPM or systemd credentials (docs/03 §11) |
 | Pairing and blobs not persisted on the server | pairing and attachments are unusable | S-03, C-12 |
 | No TLS; server listens on loopback only | local testing only | TLS via `tailscale serve` or own rustls termination (docs/04 §9) |
-| Master password not NFKC-normalised | avoid non-ASCII passwords | NFKC (spec/protocol.md §4.1) |
 | Extension key holding is the simplest variant (URK in background memory, keep-alive, idle lock) | a background restart locks; no PIN unlock | ADR 0310 split holding on Chromium |
 | Matching is exact host only, done in the extension | no "related" section, no PSL | `pr-match` (C-08) |
 | Firefox not re-tested with the real core | unknown | E-11 |

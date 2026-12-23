@@ -62,8 +62,6 @@ Repeat master password:
    the raw 52-character value.
 2. **Choose a master password**, at least 8 characters, and type it twice.
    See [chapter 8](08-security-guide.md#a-good-master-password) for advice.
-   Use no umlauts, accents or other characters outside ASCII (the password
-   is not normalised yet, so another device may not accept it).
 3. The CLI creates your keys, registers the account and this device, and
    prints the **emergency kit**:
 

@@ -62,7 +62,7 @@ Rateversuch braucht zusätzlich den Account Secret Key.
 
 ## Was die Alpha kann
 
-Das beschreibt 0.2.0-alpha.1 mit Stand vom 22.12.2026.
+Das beschreibt den Stand vom 23.12.2026, nach 0.2.0-alpha.1.
 
 - **Server** `passreachd`: signiert jede Antwort mit einem hybriden Schlüssel
   (ML-DSA-87 + ECDSA P-384), hält Zustand und Anhänge in SQLite, prüft die
@@ -80,15 +80,14 @@ Das beschreibt 0.2.0-alpha.1 mit Stand vom 22.12.2026.
   anbieten, den Tresor bearbeiten, Passkeys auf Websites, Generator, Import und
   verschlüsselter Export, Geräte ([Kapitel 6](06-extension.md)).
 - **Offline**: Der Tresor bleibt verschlüsselt auf dem Gerät. Du kannst ohne
-  Server entsperren, lesen und ändern; Änderungen werden später gesendet. Ein neu
-  hinzugefügtes Gerät muss vorher einmal synchronisieren.
+  Server entsperren, lesen und ändern; Änderungen werden später gesendet.
 - **Geräte**: ein verlorenes Gerät entfernen, die Kontoschlüssel ersetzen,
   einen Wiederherstellungs-Code für ein vergessenes Master-Passwort einrichten
   ([Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
 
 ## Was die Alpha nicht kann
 
-Das sind die bekannten Lücken und Abweichungen, am 22.12.2026 am Code
+Das sind die bekannten Lücken und Abweichungen, am 23.12.2026 am Code
 geprüft. Das Arbeitsprotokoll ist [`docs/STATUS.md`](../../STATUS.md)
 (Englisch).
 
@@ -98,31 +97,23 @@ geprüft. Das Arbeitsprotokoll ist [`docs/STATUS.md`](../../STATUS.md)
 - Die seit dem 14.12.2026 zusammengeführten Teile (Server, Client,
   Synchronisation, CLI, Erweiterung) hatten ihre Kritikrunden und
   Sicherheitsprüfungen noch nicht.
-- Den Testserver, der die Clients absichtlich angreift (T-01), und den
-  Dauertest über 24 Stunden (T-02) gibt es noch nicht. Der volle Prüflauf
-  (`just ci`, mit Coverage und kurzem Fuzzing der Kern-Parser) lief am
-  15.12.2026 durch. Die Parser für importierte Dateien werden nicht gefuzzt.
+- Ein Testserver, der den nativen Client absichtlich angreift (T-01), und ein
+  Dauertest mit zufälligen Änderungen und Abstürzen (T-02) laufen bei jedem vollen
+  Prüflauf mit. Der Lauf über 24 Stunden und langes Fuzzing stehen noch aus.
 
 **Kann dich Daten oder den Zugang kosten**
 
-- **Nach dem Zurückspielen einer Sicherung lehnen Geräte, die neuere
-  Änderungen kennen, den Server ab** („Server nicht vertrauenswürdig“), statt
-  diese Änderungen erneut zu senden. Sie lassen sich nicht entsperren, solange
-  dieser Server erreichbar ist. Der Ausweg steht in
-  [Kapitel 12](12-live-phase.md#wenn-der-server-verloren-ist).
-- Ist `passreachd` angehalten, während `tailscale serve` noch für ihn antwortet,
-  arbeiten die Geräte nicht offline weiter, sondern verweigern das Entsperren
-  ([Kapitel 7](07-sync-and-devices.md#offline)).
-- **Ein neu hinzugefügtes Gerät lässt sich erst offline entsperren, wenn es einmal
-  synchronisiert hat.** Das gilt nach dem Anmelden mit dem Kit-Link, nach dem
-  Pairing und nach der Wiederherstellung. Führe auf jedem neuen Gerät einmal
-  `passreach sync` aus (Erweiterung: **Jetzt synchronisieren**)
-  ([Kapitel 7](07-sync-and-devices.md#offline)).
-- Eine Sicherung des Servers fasst höchstens 64 MiB. Mit großen Anhängen
-  schlägt sie fehl.
-- Ändern zwei Geräte denselben Wert, bleiben beide Werte erhalten, aber noch
-  kein Programm kann den Konflikt zeigen oder auflösen
-  ([Kapitel 7](07-sync-and-devices.md#konflikte)).
+- **Nach dem Zurückspielen einer Sicherung muss sich jedes Gerät einmal
+  verbinden.** Bis dahin nimmt das Konto keine neuen Änderungen an; sie warten auf
+  den Geräten. Ein verlorenes Gerät musst du von Hand freigeben
+  ([Kapitel 3](03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet)).
+- Was kein Gerät mehr hat, ist mit dem Server verloren: Änderungen und Anhänge,
+  die neuer sind als die letzte Sicherung.
+- Wer das Datenverzeichnis des Servers kopiert oder zu einem Schnappschuss der
+  Maschine zurückgeht, statt `passreachd restore` zu benutzen, kann ein Konto in
+  zwei Verläufe spalten.
+- Ein Eintrag, dessen neueste Fassung ein Gerät nicht lesen kann, fehlt ohne
+  Hinweis in der Liste.
 - Ein Export enthält den Inhalt von Anhängen nicht, nur ihre Namen und Größen;
   der Export nennt sie.
 

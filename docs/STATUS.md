@@ -1,9 +1,45 @@
 # Status
 
 Working log of the implementation of `docs/05-implementierungsplan.md` (Wave A, target: checkpoints G2A and G3).
-If your context starts fresh: read this file first, then continue with the first package that is not `done`.
+If your context starts fresh: read "Current state" first; the sections below it are the history.
 
 States: `open` · `building` · `in critique` · `done`. Dates are ISO.
+
+## Current state (2026-12-23): getting ready for real passwords
+
+All lanes of the round of 2026-12-22 are joined on `integ/live-1` (three groups:
+server, client, edge). Nothing is released. Before real passwords: the final
+review, the 24-hour soak (`just soak`) and long fuzzing (`just fuzz-long`).
+
+- **Client storage and sync:** an acknowledged change is on disk before it is reported, and survives a lost answer, a key rotation elsewhere, a second process and a cut at any point (ADR 0720 to 0722). The device opens its own copy whatever the server does (ADR 0725, 0726). A new login never replaces a stored device (ADR 0727); password proofs are checked after a sync (ADR 0728).
+- **Restore phase** (spec §6.9, SCR-18, ADR 0765): server and client are done. After `passreachd restore` an account waits until every active device has stated its heads and the server holds them all. The restored server ends the sessions of the backup, so that every device signs in and states its heads.
+- **Locking, settings, "ask again", conflicts:** ADR 0710 to 0714, 0730, 0731. Open: the never-save list and the equivalent domains need a sealed place on disk (an SCR).
+- **Account:** SCR-14, SCR-15, SCR-16, ADR 0740 to 0744.
+- **Server:** durable answers, backups of any size, limits before sign-in (SCR-13, ADR 0735 to 0739). Deleting old history stays off until the client can load a snapshot.
+- **Edge:** SCR-10, SCR-11, SCR-12, SCR-17; import and export (ADR 0745), filling (ADR 0715 to 0719), crash tests (ADR 0750).
+- **T-01** (`just attack-test`): 86 tests pass. Eleven more are ignored; each shows an open bug of the client:
+  - A repeated page makes the kit login, the start, the recovery login and the chain sync ask without end (4 tests). The bug is about availability; nothing wrong is taken over.
+  - The native client reads an answer of any size into memory.
+  - Unsigned errors of the event stream are believed; the sync state still calls the identity right after a mismatch.
+  - An exchanged password envelope is reported as an internal error, an exchanged recovery envelope as a wrong recovery code.
+  - An enrolment that the server stored but denied leaves a device in the chain that nobody uses.
+  - An item whose newest revision cannot be read is missing from the list.
+- **T-02** (ADR 0761): the ten scenarios pass, T02-1 to T02-7 are fixed, and the random run has no known exceptions any more.
+- **SEC-01** (ADR 0760): the five product bugs found by fuzzing are fixed, no exemption is left.
+
+**For the owner to accept:** SCR-13, SCR-14, SCR-15, SCR-16 and SCR-18; the status
+of SCR-08 and SCR-09 still reads "proposed". `unicode-normalization` and `tinyvec`
+are cargo-vet exemptions, not audited. G0 is not declared.
+
+**Open besides the above**
+
+- `restore_revision` has no base: a change that a sync brings between looking at the history and pressing "restore" is replaced without a conflict entry. It stays in the item's history. The API is frozen, so this needs an SCR.
+- A history split by a copied data directory cannot be repaired in the app; the way out is in handbook chapter 3.
+- A device joined with the kit whose password was changed after the backup cannot bring its entries back alone; it waits for another device.
+- Without the confirmation window, saving a guessed password for an "ask again" item shows whether the guess was right. It needs an unlocked client.
+- A client that keeps its unlocked state offline accepts a password changed elsewhere until its next sync (ADR 0728).
+- Attachments newer than a backup do not come back after a restore.
+- Not run: `spec/tools/validate.py` (needs the `cddl` tool), the Docker commands of handbook chapter 12, one real Bitwarden and one real KeePass export, popup timing on an idle machine.
 
 ## Checkpoints
 

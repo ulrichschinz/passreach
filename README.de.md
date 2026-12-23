@@ -81,8 +81,8 @@ Chromium und Firefox und über einen Kommandozeilen-Client.
   ändern, umordnen, einschleusen, löschen oder zurückrollen, keine Geräte
   hinzufügen und keine Schlüssel unterschieben (Ziele Z1–Z4 im
   [Bedrohungsmodell](docs/02-bedrohungsmodell.md)). Die Clients prüfen die
-  Signatur jeder Serverantwort. Die Angriffstests, die das von außen belegen
-  sollen (T-01), gibt es noch nicht.
+  Signatur jeder Serverantwort. Ein Angriffsserver prüft das von außen
+  (T-01); er zeigt noch einige offene Fehler.
 - **Browser-Erweiterung für Chromium und Firefox** (Manifest V3): Popup mit
   Treffern für die aktuelle Seite, eine vollständige Tresorseite, Ausfüllen
   von Logins und Einmal-Codes, das Angebot, neue Logins zu speichern, Passkeys
@@ -90,8 +90,7 @@ Chromium und Firefox und über einen Kommandozeilen-Client.
   wiedererkennst.
 - **Funktioniert offline.** Die Geräte halten eine verschlüsselte Kopie des
   Tresors: Entsperren, Lesen und Ändern gehen ohne Server; Änderungen werden
-  später gesendet. Ein neu hinzugefügtes Gerät muss vorher einmal
-  synchronisieren.
+  später gesendet.
 - **Kommandozeilen-Client** `passreach`: Konto anlegen, Geräte hinzufügen und
   widerrufen, alle Eintragsarten, Suche, Einmal-Codes, Anhänge, Import und
   Export, Schlüsselrotation, dazu eine Sitzung und eine interaktive Shell.
@@ -153,8 +152,8 @@ ihn.
   einer Datei oder systemd-Credential verpackt statt im Klartext in seiner
   SQLite-Datei. `passreachd backup-key`, `backup` und `restore` erstellen und
   spielen verschlüsselte Sicherungen zurück; ein Restore setzt den Server auf
-  den Stand der Sicherung zurück, und Geräte mit neueren Änderungen lehnen ihn
-  dann ab. Siehe das
+  den Stand der Sicherung zurück, und die Geräte senden ihm dann zurück, was
+  ihm fehlt. Siehe das
   [Server-Handbuch](docs/handbook/de/03-server.md).
 
 ### 3. Konto mit der CLI anlegen
@@ -234,37 +233,28 @@ mit Paritätsmatrix und den Arbeitspaketen des Plans steht in
 
 | Bereich | Funktioniert jetzt (Alpha) | Geplant |
 |---|---|---|
-| Server | `passreachd` mit SQLite-Speicher, Einladungslinks, Antwortsignaturen aus ML-DSA-87 + ECDSA P-384, Prüfung der Client-Signaturen, Ratenlimits, Anhängen, Live-Ereignissen, Seed-Schlüssel, verschlüsselter Sicherung und Zurückspielen; `passreach-admin` mit `doctor`; Installationsskripte für Docker mit Tailscale und für systemd | Eigenes TLS, zwei Knoten, Überwachung, Sicherungen über 64 MiB ([geplant](ROADMAP.md)) |
+| Server | `passreachd` mit SQLite-Speicher, Einladungslinks, Antwortsignaturen aus ML-DSA-87 + ECDSA P-384, Prüfung der Client-Signaturen, Ratenlimits, Anhängen, Live-Ereignissen, Seed-Schlüssel, verschlüsselter Sicherung und Zurückspielen; `passreach-admin` mit `doctor`; Installationsskripte für Docker mit Tailscale und für systemd | Eigenes TLS, zwei Knoten, Überwachung ([geplant](ROADMAP.md)) |
 | Konto | Konto mit Notfallkit anlegen; Geräte per Pairing oder Kit-Link hinzufügen; Geräte widerrufen, Schlüsselrotation, Wiederherstellungs-Code, Master-Passwort ändern, Sicherheitsprotokoll | Entsperren mit PIN und Passkey, Umzug auf eine andere Serveradresse ([geplant](ROADMAP.md)) |
-| Tresor | Elf Eintragsarten, eigene Felder, Tags, Favoriten, Archiv, Papierkorb, Einmal-Codes, Anhänge, Verlauf, Bericht über schwache Passwörter; verschlüsselte lokale Kopie, offline lesen und ändern, Live-Synchronisation | Konflikte anzeigen und auflösen, geteilte Tresore ([geplant](ROADMAP.md)) |
-| CLI | All das, dazu Import (Bitwarden, CSV, KeePass-XML), Export (verschlüsselt, Bitwarden), `run --env`, `ssh-add`, `type`, `--json`, Sitzung mit `unlock` | Dauerhafte Einstellungen ([geplant](ROADMAP.md)) |
-| Erweiterung | Konto anlegen oder anmelden, Popup mit Treffern der Seite, Logins und Einmal-Codes ausfüllen (auch in iframes derselben Herkunft und im Shadow DOM), neue Logins speichern, Passkeys auf Websites, Tresor bearbeiten, Generator, Import und verschlüsselter Export, Deutsch und Englisch; getestet in Chromium und Firefox | Karten und Identitäten ausfüllen, dauerhafte Einstellungen, Pakete für die Stores ([geplant](ROADMAP.md)) |
-| Prüfungen im Client | Signatur jeder Serverantwort, Kontokette ab dem festgehaltenen Genesis, signierte Tresor-Commits, `server_id` | Änderungen an einen zurückgespielten Server erneut senden; Angriffstests T-01 ([geplant](ROADMAP.md)) |
+| Tresor | Elf Eintragsarten, eigene Felder, Tags, Favoriten, Archiv, Papierkorb, Einmal-Codes, Anhänge, Verlauf, Bericht über schwache Passwörter; verschlüsselte lokale Kopie, offline lesen und ändern, Live-Synchronisation | Geteilte Tresore ([geplant](ROADMAP.md)) |
+| CLI | All das, dazu Import (Bitwarden, CSV, KeePass-XML), Export (verschlüsselt, Bitwarden), `run --env`, `ssh-add`, `type`, `--json`, Sitzung mit `unlock` | Einstellungen für alle Geräte ([geplant](ROADMAP.md)) |
+| Erweiterung | Konto anlegen oder anmelden, Popup mit Treffern der Seite, Logins und Einmal-Codes ausfüllen (auch in iframes derselben Herkunft und im Shadow DOM), neue Logins speichern, Passkeys auf Websites, Tresor bearbeiten, Generator, Import und verschlüsselter Export, Deutsch und Englisch; getestet in Chromium und Firefox | Karten und Identitäten ausfüllen, Pakete für die Stores ([geplant](ROADMAP.md)) |
+| Prüfungen im Client | Signatur jeder Serverantwort, Kontokette ab dem festgehaltenen Genesis, signierte Tresor-Commits, `server_id`; verlorene Änderungen an einen zurückgespielten Server senden; Angriffstests | Ein Ausweg in der App aus einem gespaltenen Verlauf ([geplant](ROADMAP.md)) |
 | Android-App | – | Welle B, nach Prüfpunkt G1 ([geplant](ROADMAP.md)) |
 | Release | – | Externes Audit, signierte Releases, 1.0 (Prüfpunkt G5) ([geplant](ROADMAP.md)) |
 
 ## Bekannte Lücken der Alpha
 
-Am 22.12.2026 am Code geprüft; das Arbeitsprotokoll ist
+Am 23.12.2026 am Code geprüft; das Arbeitsprotokoll ist
 [docs/STATUS.md](docs/STATUS.md) (englisch).
 
-- **Nach dem Zurückspielen einer Server-Sicherung lehnen Geräte, die neuere
-  Änderungen kennen, den Server ab** und lassen sich nicht entsperren, solange
-  er erreichbar ist. Der Ausweg steht in
-  [Kapitel 12 des Handbuchs](docs/handbook/de/12-live-phase.md#wenn-der-server-verloren-ist).
-- Ist `passreachd` angehalten, während `tailscale serve` noch für ihn antwortet,
-  verweigern die Geräte das Entsperren, statt offline zu arbeiten.
-- Ein Gerät, das mit dem Kit-Link, per Pairing oder durch Wiederherstellung
-  dazukam, lässt sich erst offline entsperren, wenn es einmal synchronisiert hat
-  (`passreach sync`, Erweiterung: **Jetzt synchronisieren**).
-- Eine Sicherung des Servers fasst höchstens 64 MiB, Anhänge eingeschlossen.
-- Konflikte zwischen Geräten bleiben erhalten, lassen sich aber noch nicht
-  anzeigen oder auflösen.
-- Einstellungen (Sperrzeit, Zeit für die Zwischenablage, Liste „nie speichern“)
-  liegen nur im Arbeitsspeicher und fallen nach einem Neustart des Browsers auf
-  die Vorgaben zurück.
-- Das Master-Passwort wird noch nicht NFKC-normalisiert; nimm nur einfache
-  Buchstaben, Ziffern und ASCII-Zeichen, keine Umlaute.
+- Nach dem Zurückspielen einer Server-Sicherung nimmt ein Konto erst wieder neue
+  Änderungen an, wenn sich jedes Gerät einmal verbunden hat; ein verlorenes Gerät
+  musst du von Hand freigeben
+  ([Kapitel 3 des Handbuchs](docs/handbook/de/03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet)).
+- Die Liste „nie speichern“ und die gleichwertigen Domains liegen nur im
+  Arbeitsspeicher.
+- Die Angriffstests zeigen offene Fehler im Client, zum Beispiel endlose Anfragen,
+  wenn der Server eine Seite wiederholt ([docs/STATUS.md](docs/STATUS.md)).
 - Außerhalb von macOS legt die CLI den Account Secret Key als Datei mit Rechten
   0600 in `<data-dir>/slots/` ab; die Erweiterung speichert ihn unverschlüsselt
   im Browserprofil. Eine gestohlene Festplatte schützt dann nur noch das

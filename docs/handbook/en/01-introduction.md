@@ -59,7 +59,7 @@ the Account Secret Key.
 
 ## What the alpha can do
 
-This describes 0.2.0-alpha.1 as of 2026-12-22.
+This describes the state of 2026-12-23, after 0.2.0-alpha.1.
 
 - **Server** `passreachd`: signs every response with a hybrid key
   (ML-DSA-87 + ECDSA P-384), keeps its state and attachments in SQLite,
@@ -76,8 +76,7 @@ This describes 0.2.0-alpha.1 as of 2026-12-22.
   passkeys on websites, generator, import and encrypted export, devices
   ([chapter 6](06-extension.md)).
 - **Offline**: the vault stays on the device, encrypted. You can unlock, read
-  and edit without the server; changes are sent later. A newly added device must
-  sync once first.
+  and edit without the server; changes are sent later.
 - **Devices**: remove a lost device, replace the account keys, set a recovery
   code for a forgotten master password
   ([chapter 8](08-security-guide.md#if-a-device-is-lost)).
@@ -85,35 +84,29 @@ This describes 0.2.0-alpha.1 as of 2026-12-22.
 ## What the alpha cannot do
 
 These are the known gaps and deviations. They were checked against the code on
-2026-12-22. [`docs/STATUS.md`](../../STATUS.md) has the working log.
+2026-12-23. [`docs/STATUS.md`](../../STATUS.md) has the working log.
 
 **Not reviewed**
 
 - There has been no external audit.
 - The parts merged since 2026-12-14 (server, client, sync, CLI, extension)
   have not had their critique and security-critique rounds.
-- The test server that attacks the clients on purpose (T-01) and the 24-hour
-  endurance test (T-02) do not exist yet. The full check run (`just ci`, with
-  coverage and short fuzzing of the core parsers) passed on 2026-12-15. The
-  parsers for imported files are not fuzzed.
+- A test server that attacks the native client on purpose (T-01) and a soak test
+  with random changes and kills (T-02) run with every full check. The 24-hour run
+  and long fuzzing are still to come.
 
 **Can cost you data or access**
 
-- **After a restore of the server, devices that know newer changes refuse the
-  server** ("Server not trusted") instead of sending those changes again. They
-  cannot unlock while that server is reachable. The way out is in
-  [chapter 12](12-live-phase.md#if-the-server-is-lost).
-- If `passreachd` is stopped while `tailscale serve` still answers for it,
-  devices do not switch to offline work; they refuse to unlock
-  ([chapter 7](07-sync-and-devices.md#offline)).
-- **A newly added device does not unlock offline until it has synced once.** This
-  holds after signing in with the kit link, after pairing and after recovery. Run
-  `passreach sync` (extension: **Sync now**) once on every added device
-  ([chapter 7](07-sync-and-devices.md#offline)).
-- A server backup holds at most 64 MiB. Large attachments make it fail.
-- When two devices change the same value, both values are kept, but no
-  program can show or resolve the conflict yet
-  ([chapter 7](07-sync-and-devices.md#conflicts)).
+- **After a restore of the server, every device has to connect once.** Until then
+  the account takes no new changes; they wait on the devices. A device that is
+  lost has to be released by hand
+  ([chapter 3](03-server.md#what-a-restore-means-for-clients)).
+- What no device holds any more is lost with the server: changes and attachments
+  newer than the last backup.
+- Copying the server's data directory or going back to a machine snapshot,
+  instead of `passreachd restore`, can split an account into two histories.
+- An item whose newest version a device cannot read is missing from the list,
+  without a notice.
 - An export does not contain the content of attachments, only their names and
   sizes; the export names them.
 

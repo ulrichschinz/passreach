@@ -19,10 +19,7 @@ Lies das zuerst; es erklärt die meisten Überraschungen.
 - **Sie arbeitet auch ohne Server.** Der Tresor bleibt verschlüsselt auf diesem
   Gerät. Ist der Server aus, zeigt `status` `offline`, und du kannst Einträge
   weiter lesen und ändern. Ein Konto anlegen, ein neues Gerät anmelden, Pairing
-  und Anhänge brauchen den Server. **Ausnahme:** Ein Gerät, das du mit `login`,
-  `pair join` oder `recover` hinzugefügt hast, öffnet sich ohne Server erst, wenn
-  es einmal synchronisiert hat. Führe gleich nach dem Hinzufügen `passreach sync`
-  aus ([Kapitel 7](07-sync-and-devices.md#offline)).
+  und Anhänge brauchen den Server.
 - **Änderungen werden sofort synchronisiert.** Nach `add`, `edit` und `rm`
   synchronisiert die CLI, bevor sie endet. Scheitert das, ist die Änderung
   schon auf diesem Gerät gespeichert; die CLI gibt einen Hinweis aus, endet mit
@@ -578,7 +575,7 @@ bleibt gespeichert, wenn das Programm endet.
 | Feld | Werte |
 |---|---|
 | Vault (Tresor) | `no account`, `locked`, `unlocked` |
-| Server trust (Vertrauen in den Server) | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. Die Zustände `server behind (re-uploading)`, `restoring` und `key grant rejected` sind geplant; der echte Client meldet sie noch nicht. `status` prüft den Tresor nicht und kann deshalb `ok` zeigen, während `ls` und `sync` mit `[ServerUntrusted]` scheitern; dann zählt der Fehler. |
+| Server trust (Vertrauen in den Server) | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. Nach dem Zurückspielen einer Server-Sicherung: `server behind (re-uploading)` oder `restoring (waits for your other devices)`. `key grant rejected` ist geplant. `status` prüft den Tresor nicht und kann deshalb `ok` zeigen, während `ls` und `sync` mit `[ServerUntrusted]` scheitern; dann zählt der Fehler. |
 | Connection (Verbindung) | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 Was die Vertrauenszustände bedeuten:
@@ -1022,10 +1019,7 @@ Datum, Anlage- und Änderungsdatum, Ordner und Sammlungen als Tags, die
 Favoriten-Markierung, die erneute Abfrage des Master-Passworts, Archiv und
 Papierkorb. Karten und Identitäten werden zu typisierten Einträgen
 (Kartennummer, Prüfnummer, Ablauf als Monat/Jahr, Adresse in einem Feld),
-sodass die Erweiterung sie wie hier angelegte Einträge ausfüllt. Nennt der
-Bericht Einträge mit erneuter Abfrage, deren Geheimnisse diese Version noch
-nicht öffnen kann, behalte deren Bitwarden-Kopie, bis sie sich hier öffnen
-lassen.
+sodass die Erweiterung sie wie hier angelegte Einträge ausfüllt.
 
 Was PassReach nicht übernehmen kann, steht im Bericht am Ende (nur Titel und
 Namen, nie Werte), zum Beispiel Dateianhänge, die Bitwarden nur aufzählt,
@@ -1207,11 +1201,11 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 `passreach settings` zeigt und ändert die Einstellungen, die auch die
 Einstellungsseite der Erweiterung zeigt.
 
-> **Noch nicht dauerhaft.** In dieser Version liegen die Einstellungen nur im
-> Arbeitsspeicher. Eine Änderung mit der CLI ist weg, sobald der Befehl endet
-> (in `passreach shell`: sobald die Shell endet), und erreicht deine anderen
-> Geräte nicht, obwohl die CLI „account-wide, synced to your other devices“
-> ausgibt.
+> Der Abgleich für neue Adressen bleibt auf diesem Gerät gespeichert. Die Liste
+> „nie speichern“ und die gleichwertigen Domains liegen nur im Arbeitsspeicher:
+> Eine Änderung mit der CLI ist weg, sobald der Befehl endet (in `passreach
+> shell`: sobald die Shell endet). Deine anderen Geräte erreicht noch keine
+> Einstellung.
 
 ```
 passreach settings                                  # anzeigen (auch --json)

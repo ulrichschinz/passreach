@@ -55,8 +55,7 @@ Browser-Datenbank.
 
 Ein neues Gerät kommt entweder per **Pairing** von einem schon angemeldeten
 Gerät aus dazu oder mit dem **Kit-Link** aus deinem Notfallkit und deinem
-Master-Passwort. Synchronisiere das neue Gerät danach einmal; vorher lässt es sich
-nicht [offline](#offline) entsperren. Pairing gibt es in der CLI (`passreach pair start` /
+Master-Passwort. Pairing gibt es in der CLI (`passreach pair start` /
 `passreach pair join`) und in der Erweiterung. Ein QR-Code für den
 Pairing-Link ist geplant.
 
@@ -272,27 +271,15 @@ Das klappt in CLI und Erweiterung (ADR 0680):
   Commit-Seiten und ungesendeten Änderungen. Einträge sind lesbar und
   änderbar; Änderungen gehen in den gespeicherten Postausgang und werden
   bei der nächsten Synchronisation mit erreichbarem Server gesendet.
-- **Ein neu hinzugefügtes Gerät muss vorher einmal synchronisieren (bekannte
-  Lücke).** Nach dem Anmelden mit dem Kit-Link, dem Pairing oder der
-  Wiederherstellung lässt es sich erst danach offline entsperren; vorher meldet
-  die CLI `Internal: "no vault-keys item for the personal vault"`. Einträge online
-  aufzulisten reicht nicht. Führe auf jedem neuen Gerät einmal `passreach sync`
-  aus (einen Eintrag anlegen oder ändern hilft auch); in der Erweiterung klickst
-  du auf **Jetzt synchronisieren**. Das Gerät, auf dem das Konto angelegt wurde,
-  ist nicht betroffen. Am 22.12.2026 mit der CLI für alle drei Wege beobachtet;
-  die Erweiterung nutzt denselben Code, wurde aber nicht ausprobiert. Verloren
-  ist nichts: Ist der Server erreichbar, entsperrt das Gerät normal.
 - `status` (CLI) zeigt `Connection: offline`; `sync` scheitert mit
   `Offline` und ändert nichts.
-- **Offline heißt: Unter der Adresse des Servers antwortet niemand.** Ist der
-  Server angehalten, aber `tailscale serve` antwortet noch an seiner Stelle,
-  melden die Clients „Der Server antwortet, aber er ist nicht deiner.“ und
-  lassen sich nicht entsperren (am 22.12.2026 mit der CLI beobachtet). Trenne
-  Tailscale auf dem Gerät; dann arbeitet es offline.
-- Die gespeicherte Kette wird beim Anlegen des Kontos und bei jedem Laden
-  oder Entsperren mit erreichbarem Server erneuert. Hat ein anderes Gerät
-  die Kontokette seitdem geändert, kann das Offline-Laden sie ablehnen
-  (Rollback-Prüfung); dann einmal mit dem Server verbinden.
+- **Ein angehaltener Server gilt auch als offline**, selbst wenn `tailscale serve`
+  noch an seiner Stelle antwortet.
+- **Eine Antwort, die nicht echt ist, ändert auf dem Gerät nichts.** Es öffnet
+  seine eigene Kopie, zeigt, was nicht stimmt, und übernimmt nichts.
+- Nach dem Zurückspielen einer Server-Sicherung warten neue Änderungen auf dem
+  Gerät, bis sich alle Geräte des Kontos verbunden haben
+  ([Kapitel 3](03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet)).
 
 ## Mehrere Server
 

@@ -33,10 +33,9 @@ Tastenkürzels im Browser bleiben in der Alpha Englisch.
   das Profil lesen kann, braucht dann nur noch dein Master-Passwort.
   Verschlüssele die Festplatte deines Rechners
   ([Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
-- **Einstellungen halten nicht.** Sperrzeit, Zeit für die Zwischenablage und
-  die Liste der Seiten, auf denen nie gefragt wird, fallen auf die Vorgaben
-  zurück, wenn der Browser neu startet oder der Hintergrund der Erweiterung
-  endet ([Einstellungen](#einstellungen)).
+- **Zwei Listen halten nicht.** Die Seiten, auf denen nie gefragt wird, und
+  deine gleichwertigen Domains sind nach einem Neustart des Browsers weg; alle
+  anderen Einstellungen bleiben ([Einstellungen](#einstellungen)).
 - **Sie gleicht nur entsperrt ab.** Solange der Tresor offen ist, sendet und
   holt sie Änderungen von selbst; gesperrt wartet beides bis zum nächsten
   Entsperren.

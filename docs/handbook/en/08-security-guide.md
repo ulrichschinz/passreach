@@ -166,12 +166,11 @@ log).
 | On **Linux** the **Account Secret Key** is a plain file (mode 0600) in `<data-dir>/slots/`, not in the Secret Service. On macOS it is in the login keychain (ADR 0695); an old slot file is moved there on first use. `PASSREACH_FILE_SLOTS=1` keeps the file on macOS too. | Anyone who can read your files gets the ASK (Linux, or with `PASSREACH_FILE_SLOTS`). On macOS, programs running as you can still read it through `/usr/bin/security`. |
 | The **extension** keeps the Account Secret Key in plain form in the browser profile (`storage.local`), on every system. | Anyone who can read the browser profile gets the ASK; only the master password is left. |
 | The server's **signing key** is unencrypted in `passreachd.sqlite3` (mode 0600) unless `passreachd` is started with a seed key ([chapter 3](03-server.md#the-seed-key), ADR 0694). Both install scripts create one. | Without a seed key, whoever copies the server's data directory can impersonate the server. |
-| After a server **restore**, devices that know newer changes refuse the server instead of sending those changes again. | They cannot unlock while the restored server is reachable ([chapter 12](12-live-phase.md#if-the-server-is-lost)). |
-| **Settings** are kept in memory only. | A shorter lock or clipboard time is lost at the next browser restart. |
-| **Conflicts** are kept but cannot be shown or resolved. | You may not notice which value lost. |
+| After a server **restore** an account waits until every device has connected (SCR-18). | New changes stay on the devices until then; a lost device has to be released by hand ([chapter 3](03-server.md#what-a-restore-means-for-clients)). |
+| The lists **Never ask to save on** and **Equivalent domains** are kept in memory only. | They are gone after the next browser restart. |
 | The CLI session agent holds the unlocked keys in memory for up to 15 min after the last command. | Malware running as your user can ask the agent for secrets while it runs; end it with `passreach lock`. |
 | In the extension, Argon2id runs in a separate WebAssembly instance that is wiped and discarded after each derivation (ADR 0544, 0696). The password itself passes through JavaScript strings, which cannot be wiped. | Copies of the master password can stay in browser memory until garbage collection. |
-| No security review and no critique rounds on the code merged since 2026-12-14; no external audit. The attack server (T-01) and the endurance test (T-02) exist, but the 24-hour run and long fuzzing are still to come. | Unknown bugs are likely. |
+| No security review and no critique rounds on much of the code merged since 2026-12-14; no external audit. The attack server (T-01) still shows open bugs in the client, most of them about availability ([list](../../STATUS.md)); the 24-hour soak and long fuzzing are still to come. | Unknown bugs are likely. |
 
 ## Reporting a security problem
 

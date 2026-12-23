@@ -10,10 +10,9 @@ PassReach ist eine Alpha. Das solltest du vor deiner Entscheidung wissen:
 
 - Niemand von außen hat PassReach geprüft, und der größte Teil des Codes hatte
   noch keine Sicherheitsprüfung.
-- Die Tests mit einem angreifenden Server und der Dauertest über 24 Stunden
-  fehlen noch.
-- Eine Sicherung des Servers zurückzuspielen ist heute umständlich: Geräte, die
-  neuere Änderungen kennen, lehnen den zurückgespielten Server ab
+- Der Dauertest über 24 Stunden fehlt noch.
+- Nach dem Zurückspielen einer Server-Sicherung muss sich jedes Gerät einmal
+  verbinden, bevor das Konto neue Änderungen annimmt
   ([Wenn der Server verloren ist](#wenn-der-server-verloren-ist)).
 - Für das Handy gibt es keine App.
 
@@ -151,9 +150,6 @@ Schlüsselrotation eine neue Sicherung **und kopiere sie vom Server weg**. Eine
 Bis die neue Kopie vom Server weg ist, behalte das alte Kit und merk dir das alte
 Passwort.
 
-Eine Sicherung fasst höchstens 64 MiB, Anhänge eingeschlossen. Lass große Dateien
-vorerst aus PassReach heraus.
-
 ## 5. Das Zurückspielen üben
 
 Mach das, bevor du dich auf PassReach verlässt. Die Probe nutzt ein eigenes
@@ -266,22 +262,13 @@ Andere Passwort-Manager: CSV-Dateien und KeePass-XML gehen auch
 - Füge jeden weiteren Rechner mit dem Kit-Link oder per Pairing hinzu
   ([Kapitel 7](07-sync-and-devices.md#ein-zweites-gerät-hinzufügen)). Zwei Geräte
   sind besser als eins: Vom zweiten aus kannst du das erste aussperren.
-- **Synchronisiere jedes neue Gerät sofort einmal.** Vorher lässt es sich ohne
-  Server nicht entsperren (bekannte Lücke). Das gilt für Geräte, die du mit dem
-  Kit-Link, per Pairing oder mit dem Wiederherstellungs-Code hinzufügst. CLI:
-  `passreach sync`. Erweiterung: **Jetzt synchronisieren**. Probier es danach
-  aus: Trenne Tailscale, starte `passreach ls` (oder entsperre die Erweiterung)
-  und verbinde Tailscale wieder. Meldet die CLI `no vault-keys item for the
-  personal vault`, fehlt die Synchronisation noch.
+- Probier jedes neue Gerät ohne Server aus: Trenne Tailscale, starte
+  `passreach ls` (oder entsperre die Erweiterung) und verbinde Tailscale wieder.
 - Lass nur eine Erweiterung Logins ausfüllen und zum Speichern anbieten. Schalte
   das in der Erweiterung des anderen Passwort-Managers ab, solange du PassReach
   benutzt.
-- Sperrzeit und Zeit für die Zwischenablage springen beim Neustart des Browsers
-  auf 15 Minuten und 30 Sekunden zurück. Sperre von Hand, wenn du weggehst.
-- Ist der Server angehalten, während sein Tailscale-Knoten weiterläuft (etwa bei
-  einer Aktualisierung), melden Geräte „Der Server antwortet, aber er ist nicht
-  deiner.“ und lassen sich nicht entsperren. Warte, bis der Server wieder da ist,
-  oder trenne Tailscale auf deinem Rechner; dann arbeitet PassReach offline.
+- Stell eine Sperrzeit ein, die zu dir passt, und sperre von Hand, wenn du
+  weggehst.
 
 ## 8. Wenn ein Gerät verloren geht
 
@@ -313,30 +300,21 @@ auch deine wichtigen Passwörter und wähle ein neues Master-Passwort. Mach das 
 Schritt 6, damit die Sicherung schon das neue kennt.
 
 **Das einzige Gerät ist weg:** Melde dich auf einem neuen Rechner mit Kit-Link und
-Master-Passwort an, synchronisiere einmal ([Abschnitt 7](#7-deine-rechner-einrichten))
-und widerrufe dann das verlorene.
+Master-Passwort an und widerrufe dann das verlorene.
 
 **Das Handy ist weg:** PassReach ist nicht darauf. Folge der Anleitung deines
 bisherigen Passwort-Managers und ändere die Passwörter, die er enthielt.
 
 ### Wenn der Server verloren ist
 
-Solange du ein Gerät hast, das mindestens einmal synchronisiert hat
-([Abschnitt 7](#7-deine-rechner-einrichten)), sind deine Passwörter nicht weg: Es
-behält eine verschlüsselte Kopie, die sich ohne Server öffnen lässt. Lösche auf
-keinem Gerät etwas.
+Solange du ein Gerät hast, sind deine Passwörter nicht weg: Es behält eine
+verschlüsselte Kopie, die sich ohne Server öffnen lässt, und sendet nach dem
+Zurückspielen von selbst zurück, was der Sicherung fehlt. Lösche auf keinem Gerät
+etwas.
 
-**Rette zuerst, was neuer ist als die Sicherung.** Nimm das Gerät, das du zuletzt
-benutzt hast.
-
-1. Trenne Tailscale darauf, damit es den Server nicht erreicht. Jetzt entsperrt
-   es offline. Meldet es `no vault-keys item for the personal vault`, wurde es
-   nach dem Hinzufügen nie synchronisiert und öffnet sich erst wieder, wenn der
-   Server zurück ist: Nimm ein anderes Gerät und lösche auf diesem nichts.
-2. Sieh nach, welche Einträge seit der Sicherung neu oder geändert sind, und
-   schreib sie auf oder lass das Gerät offen neben dir stehen.
-3. Mach eine Sicherheitskopie von allem: `passreach export --out rettung.prx`. In
-   der Erweiterung: **Einstellungen → Daten → Verschlüsselt exportieren**.
+**Mach zuerst eine Sicherheitskopie.** Führe auf dem Gerät, das du zuletzt benutzt
+hast, `passreach export --out rettung.prx` aus. In der Erweiterung:
+**Einstellungen → Daten → Verschlüsselt exportieren**. Das geht ohne Server.
 
 **Spiel dann den Server zurück.** Hast du keine Kopie einer Sicherung oder fehlt
 einer der beiden Schlüssel des Servers, geh zu
@@ -425,53 +403,44 @@ sudo passreach-docker backup
 Behalte `/srv/passreach/data.old` und `/srv/passreach/old-backup`, bis alles
 wieder funktioniert.
 
-**Welches Kit und welches Passwort?** Der zurückgespielte Server kennt nur, was
-galt, als die Sicherung entstand. Hast du danach das Master-Passwort geändert
-oder die Schlüssel ersetzt, brauchst du zum Anmelden das **alte** Passwort oder
-das **alte** Kit. Du erkennst es daran, dass `login` ein Passwort ablehnt, das
-sicher stimmt: „Das passt nicht. `[WrongPassword]`“. Nimm dann das Kit und das
-Passwort aus der Zeit der Sicherung. Hast du sie nicht mehr, geh zu
+**Entsperre dann jedes Gerät einmal.** Verbinde Tailscale wieder und entsperre
+jedes Gerät mit dem Master-Passwort. Jedes sendet zurück, was es hat und dem
+Server fehlt: Einträge, Änderungen der Geräteliste, Passwortänderungen. Bis jedes
+Gerät des Kontos das getan hat, warten neue Änderungen auf den Geräten, und der
+Status sagt, dass der Server auf deine anderen Geräte wartet.
+
+**Ein Gerät ist verloren oder nicht mehr in Gebrauch?** Dann wartet das Konto
+weiter. Entsperre und synchronisiere zuerst alle Geräte, die du noch hast; gib es
+dann von Hand frei:
+
+```sh
+sudo passreach-docker admin accounts list
+sudo passreach-docker admin accounts reopen all --yes
+```
+
+**Du hast kein Gerät mehr, nur das Notfallkit?** Führe zuerst dieselben zwei
+Befehle aus: Vorher nimmt der Server kein neues Gerät auf. Melde dich dann mit dem
+Kit und dem Passwort **aus der Zeit der Sicherung** an. Dass deine zu neu sind,
+erkennst du daran, dass `login` ein Passwort ablehnt, das sicher stimmt: „Das
+passt nicht. `[WrongPassword]`“. Hast du die alten nicht mehr, geh zu
 [Ohne brauchbare Sicherung](#ohne-brauchbare-sicherung).
 
-**Ein Gerät, das du nach der Sicherung widerrufen hast, hat wieder Zugang.** Der
-zurückgespielte Server weiß nichts von dem Widerruf. Sieh nach dem Anmelden mit
-`passreach devices` nach, widerrufe das Gerät noch einmal und beantworte die Frage
-wie beim ersten Mal. Werden die Schlüssel dabei wieder ersetzt, gilt nur noch das
-Kit, das du jetzt bekommst: Mach [oben](#8-wenn-ein-gerät-verloren-geht) mit
-Schritt 3 weiter.
+**Ein Gerät, das du nach der Sicherung widerrufen hast, hat wieder Zugang**, bis
+sich ein Gerät verbunden hat, das davon weiß. Sieh danach mit `passreach devices`
+nach und widerrufe es noch einmal, falls es noch da ist.
 
-**Hol dann die Geräte zurück.** Verbinde Tailscale wieder. Ein Gerät, das nichts
-Neueres als die Sicherung gesehen hat, funktioniert einfach weiter. Ein Gerät,
-das den Server ablehnt, musst du neu anmelden. Daran erkennst du es:
-
-- Erweiterung: Der Status lautet „Server nicht vertrauenswürdig“.
-- CLI: `passreach sync` endet mit dem Code `[ServerUntrusted]`. Davor steht „Eine
-  Antwort des Servers ist nicht echt unterschrieben. …“ oder „cannot load the
-  stored account: Der Server zeigt einen Stand deines Tresors, der nicht zu dem
-  passt, …“. Verlass dich nicht auf `passreach status`: Dort kann trotzdem
-  `Server trust: ok` stehen.
-
-So meldest du es neu an:
-
-- CLI: Nimm ein **neues** Datenverzeichnis und lass das alte in Ruhe, zum Beispiel
-  `passreach --data-dir ~/.passreach-2 login` mit dem Kit-Link, danach
-  `passreach --data-dir ~/.passreach-2 sync`. Setz `PASSREACH_DIR` auf das neue
-  Verzeichnis.
-- Erweiterung: Entferne sie, lade sie neu, melde dich mit dem Kit-Link an und
-  klicke auf **Jetzt synchronisieren**. Das Entfernen löscht die Kopie im Browser,
-  mach es also erst nach den Schritten oben.
-  (Dieser Weg wurde mit der CLI getestet, mit der Erweiterung noch nicht.)
-
-Hol dann zurück, was fehlt: Importiere die Sicherheitskopie mit
+**Prüfe das Ergebnis:** Vergleiche die Zahl der Einträge mit deiner
+Sicherheitskopie. Fehlt etwas, importiere die Kopie mit
 `passreach import --passreach rettung.prx` oder in der Erweiterung unter
-**Einstellungen → Daten → Importieren**. Einträge, die mit gleichem Inhalt schon
-da sind, werden übersprungen. Ein Eintrag, den du nach der Sicherung geändert
-hast, kommt neben die alte Fassung; der Bericht nennt beide, damit du die alte
-löschen kannst. Einträge, die du nach der Sicherung endgültig gelöscht hast,
-kommen aus der Sicherung selbst zurück; lösche sie noch einmal. Anhänge trägst
-du von Hand nach. Widerrufe zum Schluss die alten Geräteeinträge, mach eine
-Sicherung, kopiere sie vom Server weg und lösche die Sicherheitskopie, sobald
-alles da ist.
+**Einstellungen → Daten → Importieren**: Einträge, die mit gleichem Inhalt schon da
+sind, werden übersprungen; ein abweichender kommt neben den anderen, und der
+Bericht nennt beide. Anhänge, die neuer sind als die Sicherung, und ein danach
+erstellter Wiederherstellungs-Code kommen nicht zurück: Trag sie nach oder
+erstell ihn neu. Mach zum Schluss eine Sicherung, kopiere sie vom Server weg und
+lösche die Sicherheitskopie.
+
+Meldet ein Gerät trotzdem „Server nicht vertrauenswürdig“, folge
+[Kapitel 3](03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet).
 
 ### Ohne brauchbare Sicherung
 

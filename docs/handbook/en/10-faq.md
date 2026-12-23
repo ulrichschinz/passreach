@@ -80,8 +80,7 @@ encrypted export: `passreach export --out <file>` and
   ([Passkeys](06-extension.md#passkeys)). Unlocking PassReach itself with a
   passkey is planned.
 - **Attachments:** yes, encrypted on your device, up to 100 MiB with
-  `passreach attach` and up to 40 MiB in the extension. A server backup holds
-  at most 64 MiB in total, so keep large files elsewhere for now.
+  `passreach attach` and up to 40 MiB in the extension.
 - **Sharing:** not yet, see the [roadmap](../../../ROADMAP.md).
 
 ### Which browsers are supported?

@@ -31,8 +31,8 @@ browser extension for Chromium and Firefox and from a command-line client.
 > [!WARNING]
 > **PassReach is an alpha (0.2.0-alpha.1). Try it with test data.**
 > There has been no external audit, and most of the code has had no critique
-> rounds and no security review yet. Some gaps can cost you access or data,
-> for example after a server restore (see [Known alpha gaps](#known-alpha-gaps)).
+> rounds and no security review yet. Some gaps can cost you access or data
+> (see [Known alpha gaps](#known-alpha-gaps)).
 > We do not recommend it for real passwords yet. If you decide to use it
 > anyway, follow
 > [Starting with real passwords](docs/handbook/en/12-live-phase.md) and keep
@@ -71,15 +71,14 @@ browser extension for Chromium and Firefox and from a command-line client.
   server cannot change, reorder, inject, delete or roll back your data, add
   devices or swap keys unnoticed (goals Z1–Z4 of the
   [threat model](docs/02-bedrohungsmodell.md), German). Clients check the
-  signature of every server response. The attack-server test suite that is
-  meant to prove this from the outside (T-01) does not exist yet.
+  signature of every server response. An attack server
+  tests this from the outside (T-01); it still shows some open bugs.
 - **Browser extension for Chromium and Firefox** (Manifest V3): popup with
   matches for the current page, a full vault page, filling of logins and
   one-time codes, an offer to save new logins, passkeys on websites, and
   computed sigils that help you recognise sites at a glance.
 - **Works offline.** Devices keep an encrypted copy of the vault: unlock, read
-  and edit without the server; changes are sent later. A newly added device must
-  sync once first.
+  and edit without the server; changes are sent later.
 - **Command-line client** `passreach`: create an account, add and revoke
   devices, all item types, search, one-time codes, attachments, import and
   export, key rotation, plus an unlock session and an interactive shell.
@@ -140,8 +139,8 @@ creates exactly one account. Leave it running; Ctrl-C stops it.
 - `--seed-key FILE` keeps the server's signing seed wrapped with a key from a
   file or systemd credential instead of in clear in its SQLite file.
   `passreachd backup-key`, `backup` and `restore` make and restore encrypted
-  backups; a restore rolls the server back to the backup's state, and devices
-  that know newer changes then refuse it. See the
+  backups; a restore rolls the server back to the backup's state, and the
+  devices then send back what it lacks. See the
   [server handbook](docs/handbook/en/03-server.md).
 
 ### 3. Create an account with the CLI
@@ -215,33 +214,26 @@ parity matrix and the plan's packages, is in [ROADMAP.md](ROADMAP.md).
 
 | Area | Works now (alpha) | Planned |
 |---|---|---|
-| Server | `passreachd` with SQLite storage, invite links, composite ML-DSA-87 + ECDSA P-384 response signatures, checks client signatures, rate limits, attachments, live events, seed key, encrypted backup and restore; `passreach-admin` with `doctor`; install scripts for Docker with Tailscale and for systemd | Own TLS, two nodes, monitoring, backups over 64 MiB ([planned](ROADMAP.md)) |
+| Server | `passreachd` with SQLite storage, invite links, composite ML-DSA-87 + ECDSA P-384 response signatures, checks client signatures, rate limits, attachments, live events, seed key, encrypted backup and restore; `passreach-admin` with `doctor`; install scripts for Docker with Tailscale and for systemd | Own TLS, two nodes, monitoring ([planned](ROADMAP.md)) |
 | Account | Create an account with the emergency kit; add devices by pairing or kit link; revoke devices, key rotation, recovery code, change the master password, security log | PIN and passkey unlock, moving to another server address ([planned](ROADMAP.md)) |
-| Vault | Eleven item types, custom fields, tags, favourites, archive, trash, one-time codes, attachments, item history, health report; encrypted local copy, offline reading and editing, live sync | Showing and resolving conflicts, shared vaults ([planned](ROADMAP.md)) |
-| CLI | All of the above, plus import (Bitwarden, CSV, KeePass XML), export (encrypted, Bitwarden), `run --env`, `ssh-add`, `type`, `--json`, unlock session | Lasting settings ([planned](ROADMAP.md)) |
-| Extension | Create an account or sign in, popup with page matches, fill logins and one-time codes (also in same-origin iframes and shadow DOM), save new logins, passkeys on websites, vault editor, generator, import and encrypted export, English and German; tested in Chromium and Firefox | Filling cards and identities, lasting settings, store packages ([planned](ROADMAP.md)) |
-| Client checks | Response signature of every server answer, account chain from the pinned genesis, signed vault commits, `server_id` | Re-sending changes to a restored server; attack-server tests T-01 ([planned](ROADMAP.md)) |
+| Vault | Eleven item types, custom fields, tags, favourites, archive, trash, one-time codes, attachments, item history, health report; encrypted local copy, offline reading and editing, live sync | Shared vaults ([planned](ROADMAP.md)) |
+| CLI | All of the above, plus import (Bitwarden, CSV, KeePass XML), export (encrypted, Bitwarden), `run --env`, `ssh-add`, `type`, `--json`, unlock session | Settings shared between devices ([planned](ROADMAP.md)) |
+| Extension | Create an account or sign in, popup with page matches, fill logins and one-time codes (also in same-origin iframes and shadow DOM), save new logins, passkeys on websites, vault editor, generator, import and encrypted export, English and German; tested in Chromium and Firefox | Filling cards and identities, store packages ([planned](ROADMAP.md)) |
+| Client checks | Response signature of every server answer, account chain from the pinned genesis, signed vault commits, `server_id`; sends lost changes back to a restored server; attack-server tests | A way out of a split history in the app ([planned](ROADMAP.md)) |
 | Android app | – | Wave B, after checkpoint G1 ([planned](ROADMAP.md)) |
 | Release | – | External audit, signed releases, 1.0 (checkpoint G5) ([planned](ROADMAP.md)) |
 
 ## Known alpha gaps
 
-Checked against the code on 2026-12-22; the working log is
+Checked against the code on 2026-12-23; the working log is
 [docs/STATUS.md](docs/STATUS.md).
 
-- **After a server restore, devices that know newer changes refuse the server**
-  and cannot unlock while it is reachable. The way out is in
-  [handbook chapter 12](docs/handbook/en/12-live-phase.md#if-the-server-is-lost).
-- If `passreachd` is stopped while `tailscale serve` still answers for it,
-  devices refuse to unlock instead of working offline.
-- A device added with the kit link, by pairing or by recovery does not unlock
-  offline until it has synced once (`passreach sync`, extension: **Sync now**).
-- A server backup holds at most 64 MiB, attachments included.
-- Conflicts between devices are kept but cannot be shown or resolved yet.
-- Settings (lock time, clipboard time, never-save list) are kept in memory only
-  and return to their defaults after a browser restart.
-- The master password is not NFKC-normalised yet; use only plain letters,
-  digits and ASCII symbols.
+- After a server restore an account takes no new changes until every device has
+  connected once; a lost device has to be released by hand
+  ([handbook chapter 3](docs/handbook/en/03-server.md#what-a-restore-means-for-clients)).
+- The never-save list and the equivalent domains are kept in memory only.
+- The attack tests show open bugs in the client, for example endless requests
+  when the server repeats a page ([docs/STATUS.md](docs/STATUS.md)).
 - Outside macOS the CLI stores the Account Secret Key as a file with mode 0600
   in `<data-dir>/slots/`; the extension stores it unencrypted in the browser
   profile. The master password is then the only protection of a stolen disk.

@@ -185,8 +185,8 @@ required, 🎨 = design critique required.
 | C-03 🔐 | `pr-account` | Password envelope, Account Secret Key, key envelope, account chain with device signatures, devices, emergency kit | alpha |
 | C-04 🔐 | `pr-vault` | Item model and templates, records, commits, `state_root`, merge | alpha |
 | C-05 | `pr-store` | `Store` trait with SQLite (native) and IndexedDB (WASM), kill tests | alpha |
-| C-06 | `pr-sync` | HTTP transport, server signature check, pull/push, outbox, snapshot, failover, events | alpha (HTTP transport with TLS, response-signature check, pull and push, outbox, live events, retry in the extension; open: re-sending commits to a restored server, failover) |
-| C-07 🔐 | `pr-client` (real) | Real client behind the F-04 contract: state machine, setup, pairing, kit login, unlock, search | alpha (setup, pairing, kit login, unlock, offline, search, rotation, recovery; open: listing and resolving conflicts, lasting settings, PIN and passkey unlock) |
+| C-06 | `pr-sync` | HTTP transport, server signature check, pull/push, outbox, snapshot, failover, events | alpha (HTTP transport with TLS, response-signature check, pull and push, outbox, live events, retry in the extension, re-sending what a restored server lost; open: snapshot, failover) |
+| C-07 🔐 | `pr-client` (real) | Real client behind the F-04 contract: state machine, setup, pairing, kit login, unlock, search | alpha (setup, pairing, kit login, unlock, offline, search, rotation, recovery, conflicts, settings on the device; open: PIN and passkey unlock, shared settings) |
 | S-01 | Server scaffold | `passreachd`: configuration, sockets, logs without secrets, server identity, response signatures | alpha (server identity, response signatures, request log without identifiers, graceful shutdown; no config file or Unix socket; TLS see O-04) |
 | S-02 | Server storage | Schema and migrations, `Storage` trait, content-addressed blob store | alpha (SQLite with tested migrations, attachments stored with a quota) |
 | S-03 | Invitations, pairing mailbox, bootstrap | One-time invitations, pairing endpoints, account bootstrap | alpha (invitations, pairing mailbox and bootstrap) |
@@ -196,11 +196,11 @@ required, 🎨 = design critique required.
 | S-07 | Events | Server-sent events | alpha (event stream; extension and `sync --watch` follow it) |
 | S-08 🔐 | Protections | Rate limits, lockouts, size limits, audit events, security headers | alpha (rate limits and lock-outs on by default, security headers) |
 | A-01 | `passreach-admin` basics | Local admin socket, `init`, `invite create`, `status`, `accounts` | alpha (`invite`, `accounts`, `server info`; works on the data directory, no admin socket) |
-| A-02 | Backup | Encrypted backup, verify, restore with clients re-syncing | alpha (encrypted backup and restore; open: clients re-syncing after a restore, backups over 64 MiB) |
+| A-02 | Backup | Encrypted backup, verify, restore with clients re-syncing | alpha (encrypted backup of any size, restore with clients re-syncing) |
 | A-03 | `doctor` | Server health checks with remedies | alpha (`passreach-admin doctor`) |
 | L-01 | CLI basics | `setup`, `pair`, `unlock`, `lock`, `ls`, `search`, `get`, `add`, `edit`, `rm`, `sync`, `devices`, `status`, `doctor`; agent process; `--json` | alpha (all listed commands, agent and `--json`) |
-| T-01 🔐 | Attack server | `tools/evil-server` with named attacks against client and server | planned (crate is a skeleton) |
-| T-02 | End to end and soak | G1 scenarios as scripts, 24-hour soak | planned (`just soak` is a placeholder) |
+| T-01 🔐 | Attack server | `tools/evil-server` with named attacks against client and server | alpha (`just attack-test` for the native client; open client bugs in `docs/STATUS.md`) |
+| T-02 | End to end and soak | G1 scenarios as scripts, 24-hour soak | alpha (scenarios and `just soak-short` in CI; open: the 24-hour run) |
 | E-00 🎨 | Extension shell on `FakeClient` | Manifests for Chromium and Firefox, Vite build, message channel with sender checks, every view with demo data | alpha |
 
 ### Phase 2A — Extension and complete CLI
@@ -216,7 +216,7 @@ required, 🎨 = design critique required.
 | E-01 🔐 | Background with the real core | Key holding per F-03g, locking, message router with sender checks, KDF in a separate worker | alpha (real core, idle and screen lock, isolated Argon2id in both browsers) |
 | E-02 🎨 | Setup and server | Onboarding, invitation link, fingerprint, permissions, Comfort/Strict mode, pairing, emergency kit page | alpha (invitation, fingerprint, sign-in, pairing, kit print and save, Comfort/Strict; PIN, passkey and import buttons of the last step are placeholders) |
 | E-03 🎨 | Complete popup | Match levels, sigil, quick view, commands, shortcuts, TOTP | alpha |
-| E-04 🎨 | Complete vault view | List, detail, editing, tags, trash, history, conflicts, devices, settings | alpha (open: showing and resolving conflicts, lasting settings) |
+| E-04 🎨 | Complete vault view | List, detail, editing, tags, trash, history, conflicts, devices, settings | alpha (open: two website lists do not last) |
 | E-05 🔐 | Detect and fill | Content script, field classification, fill on command for one frame, field mark | alpha (frames of the same origin, Shadow DOM, confirmation for frames of other sites, one-time codes, multi-step logins; no cards or identities) |
 | E-06 | Save and update | Save prompt via badge, update on match | alpha (toolbar badge only) |
 | E-07 🎨 | Generator flows | Generator in popup and editor, "generate and save" | alpha |
@@ -307,7 +307,7 @@ has it:
 | Password history | A | ✅ | |
 | Item history with restore (Bitwarden has none) | A | ✅ | The last 10 revisions |
 | Clone item | A | ✅ | |
-| Attachments (up to 100 MiB) | A | ✅ | CLI up to 100 MiB, extension up to 40 MiB; a server backup holds 64 MiB in total |
+| Attachments (up to 100 MiB) | A | ✅ | CLI up to 100 MiB, extension up to 40 MiB |
 | Re-prompt per item | A | ✅ | |
 | Store and show TOTP | A | ✅ | Also HOTP and Steam codes |
 | Open address and sign in | A | partial | Open the address; filling is a separate step |

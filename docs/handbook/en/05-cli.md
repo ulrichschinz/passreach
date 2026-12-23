@@ -18,10 +18,7 @@ Read this first; it explains most surprises.
 - **It works without the server.** The vault stays on this device, encrypted.
   With the server off, `status` says `offline`, and reading and changing
   items still work. Creating an account, signing in on a new device, pairing,
-  and attachments need the server. **Exception:** a device added with `login`,
-  `pair join` or `recover` opens without the server only after it has synced
-  once. Run `passreach sync` right after adding it
-  ([chapter 7](07-sync-and-devices.md#offline)).
+  and attachments need the server.
 - **Changes are synced at once.** After `add`, `edit` and `rm` the CLI syncs
   before it exits. If that sync fails, the change is already stored on this
   device; the CLI prints a note, exits with status 0 and sends the change at
@@ -541,7 +538,7 @@ the program ends.
 | Field | Values |
 |---|---|
 | Vault | `no account`, `locked`, `unlocked` |
-| Server trust | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. The states `server behind (re-uploading)`, `restoring` and `key grant rejected` are planned; the real client does not report them yet. `status` does not check the vault, so it can say `ok` while `ls` and `sync` fail with `[ServerUntrusted]`; the error counts. |
+| Server trust | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. After a restored server backup: `server behind (re-uploading)` or `restoring (waits for your other devices)`. `key grant rejected` is planned. `status` does not check the vault, so it can say `ok` while `ls` and `sync` fail with `[ServerUntrusted]`; the error counts. |
 | Connection | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 What the trust states mean: [chapter 9](09-troubleshooting.md#server-trust-states).
@@ -959,8 +956,6 @@ dates, folders and collections as tags, the favourite mark, the
 master-password re-prompt, archive and trash. Cards and identities become
 typed items (card number, security code, expiry as month/year, address
 joined into one field), so the extension fills them like items created here.
-If the report names items with the re-prompt whose secrets this version
-cannot open yet, keep their Bitwarden copy until they open here.
 
 What PassReach cannot take over is listed in the report at the end (titles
 and names only, never values), for example attachments, which Bitwarden only
@@ -1136,11 +1131,10 @@ Print it and delete the file.
 `passreach settings` shows and changes the settings that the extension's
 settings page shows too.
 
-> **Not lasting yet.** In this version the settings are kept in memory only.
-> A change made with the CLI is gone when the command ends (inside
-> `passreach shell`: when the shell ends) and does not reach your other
-> devices, although the CLI prints "account-wide, synced to your other
-> devices".
+> The default match mode is kept on this device. The never-save list and the
+> equivalent domains are kept in memory only: a change made with the CLI is gone
+> when the command ends (inside `passreach shell`: when the shell ends). No
+> setting reaches your other devices yet.
 
 ```
 passreach settings                                  # list (also --json)

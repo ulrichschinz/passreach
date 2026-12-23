@@ -10,11 +10,9 @@ PassReach is an alpha. Know this before you decide:
 
 - Nobody outside the project has audited it, and most of its code has not had a
   security review.
-- The tests with an attacking server and the 24-hour endurance test are still
-  missing.
-- Restoring a server backup is awkward today: devices that know newer changes
-  refuse the restored server
-  ([if the server is lost](#if-the-server-is-lost)).
+- The 24-hour endurance test is still missing.
+- After a restored server backup, every device has to connect once before the
+  account takes new changes ([if the server is lost](#if-the-server-is-lost)).
 - There is no app for the phone.
 
 The other gaps are in
@@ -146,9 +144,6 @@ the keys, **and copy it off the server**. An older backup opens only with the
 master password and the kit that were valid when it was made. Until the new copy
 is off the server, keep the old kit and remember the old password.
 
-A backup holds at most 64 MiB, attachments included. Keep large files out of
-PassReach for now.
-
 ## 5. Try a restore
 
 Do this before you rely on PassReach. The trial uses its own directory and does
@@ -258,21 +253,11 @@ Other password managers: CSV files and KeePass XML work too
 - Add every further computer with the kit link or by pairing
   ([chapter 7](07-sync-and-devices.md#adding-a-second-device)). Two devices are
   better than one: from the second you can lock out the first.
-- **Sync every added device once, right away.** Until then it cannot unlock
-  without the server (known gap). This holds for a device added with the kit
-  link, by pairing or with the recovery code. CLI: run `passreach sync`.
-  Extension: press **Sync now**. Then test it: disconnect Tailscale, run
-  `passreach ls` (or unlock the extension), and connect Tailscale again. If the
-  CLI says `no vault-keys item for the personal vault`, the sync is still
-  missing.
+- Test every added device without the server: disconnect Tailscale, run
+  `passreach ls` (or unlock the extension), and connect Tailscale again.
 - Let only one extension fill and offer to save logins. While you use PassReach,
   switch that off in the other password manager's extension.
-- The lock time and the clipboard time return to 15 minutes and 30 seconds when
-  the browser restarts. Lock by hand when you leave.
-- If the server is stopped while its Tailscale node still runs (for example
-  during an update), devices say "The server responds, but it is not yours."
-  and do not unlock. Wait until the server is back, or disconnect Tailscale on
-  your computer; then PassReach works offline.
+- Set a lock time that suits you, and lock by hand when you leave.
 
 ## 8. If a device is lost
 
@@ -302,30 +287,20 @@ choose a new master password. Do that before step 6, so that the backup already
 has the new one.
 
 **The only device is lost:** sign in on a new computer with the kit link and the
-master password, sync once ([section 7](#7-set-up-your-computers)), then revoke
-the lost one.
+master password, then revoke the lost one.
 
 **The phone is lost:** PassReach is not on it. Follow the guide of your previous
 password manager, and change the passwords that it held.
 
 ### If the server is lost
 
-As long as you have a device that has synced at least once
-([section 7](#7-set-up-your-computers)), your passwords are not gone: it keeps an
-encrypted copy that opens without the server. Do not delete anything on any
-device.
+As long as you have a device, your passwords are not gone: it keeps an encrypted
+copy that opens without the server, and after the restore it sends back by itself
+what the backup lacks. Do not delete anything on any device.
 
-**First save what is newer than the backup.** Take the device that you used
-last.
-
-1. Disconnect Tailscale on it, so that it does not reach the server. Now it
-   unlocks offline. If it says `no vault-keys item for the personal vault`, it
-   was never synced after it was added and cannot open before the server is back:
-   use another device, and delete nothing on this one.
-2. Look which items are new or changed since the backup, and write them down or
-   keep the device open next to you.
-3. Make a safety copy of everything: `passreach export --out rescue.prx`. In the
-   extension: **Settings → Data → Export encrypted**.
+**First make a safety copy.** On the device that you used last, run
+`passreach export --out rescue.prx`. In the extension: **Settings → Data → Export
+encrypted**. This works without the server.
 
 **Then restore the server.** If you have no copy of a backup, or one of the two
 server keys is missing, go to
@@ -353,7 +328,7 @@ machine:
    paste the new auth key when it asks. The installer keeps keys that are already
    there.
 
-Leave Tailscale disconnected on your devices until the restore is done.
+Disconnect Tailscale on your devices until the restore is done.
 
 **Do not restore the newest file in `/srv/passreach/backups` on the new
 machine.** The installer has just made a backup there of the new, **empty**
@@ -411,50 +386,42 @@ sudo passreach-docker backup
 Keep `/srv/passreach/data.old` and `/srv/passreach/old-backup` until everything
 works again.
 
-**Which kit and which password?** The restored server knows only what was true
-when the backup was made. If you changed the master password or replaced the
-keys after that, you need the **old** password or the **old** kit to sign in. The
-sign of this is that `login` refuses a password that you know is right:
-"That does not match. `[WrongPassword]`". Then try the kit and the password from
-the time of the backup. If you no longer have them, go to
+**Then unlock every device once.** Connect Tailscale again and unlock each device
+with the master password. Each one sends back what it has and the server lacks:
+items, changes of the device list, password changes. Until every device of the
+account has done this, new changes wait on the devices, and the status says that
+the server waits for your other devices.
+
+**A device is lost or no longer used?** Then the account keeps waiting. First
+unlock and sync all devices you still have; then release it by hand:
+
+```sh
+sudo passreach-docker admin accounts list
+sudo passreach-docker admin accounts reopen all --yes
+```
+
+**You have no device left, only the emergency kit?** Run the same two commands
+first: until then the server takes no new device. Then sign in with the kit and
+the password **from the time of the backup**. The sign that they are too new is
+that `login` refuses a password that you know is right: "That does not match.
+`[WrongPassword]`". If you no longer have the old ones, go to
 [without a usable backup](#without-a-usable-backup).
 
-**A device that you revoked after the backup has access again.** The restored
-server does not know that you revoked it. Once you are signed in, look at
-`passreach devices`, revoke the device again and answer the question as before.
-If the keys are replaced again, the kit you get now is the only valid one:
-continue with step 3 [above](#8-if-a-device-is-lost).
+**A device that you revoked after the backup has access again** until a device
+that knows about it has connected. Look at `passreach devices` afterwards and
+revoke it again if it is still there.
 
-**Then bring the devices back.** Connect Tailscale again. A device that has seen
-nothing newer than the backup simply works. A device that refuses the server
-must sign in again. This is how you recognise it:
-
-- Extension: the status says "Server not trusted".
-- CLI: `passreach sync` ends with the code `[ServerUntrusted]`. The text before it
-  is "A response from the server does not carry a genuine signature. …" or
-  "cannot load the stored account: The server shows a state of your vault that
-  does not fit …". Do not rely on `passreach status`: it can still say
-  `Server trust: ok`.
-
-To sign in again:
-
-- CLI: use a **new** data directory and leave the old one alone, for example
-  `passreach --data-dir ~/.passreach-2 login` with the kit link, then
-  `passreach --data-dir ~/.passreach-2 sync`. Set `PASSREACH_DIR` to the new
-  directory.
-- Extension: remove it, load it again, sign in with the kit link and press **Sync
-  now**. Removing it deletes the copy in the browser, so do it only after the
-  steps above. (This way was tested with the CLI, not yet with the extension.)
-
-Then bring back what is missing: import the safety copy with
+**Check the result:** compare the number of items with your safety copy. If
+something is missing, import the copy with
 `passreach import --passreach rescue.prx`, or in the extension under **Settings →
-Data → Import**. Items that are there with the same content are skipped. An item
-that you changed after the backup is added beside the old version; the report
-names both, so that you can delete the old one. Items that you deleted for good
-after the backup come from the backup itself and must be deleted again. Add
-attachments by hand. At the end, revoke the old
-device entries, make a backup and copy it off the server, and delete the safety
-copy once everything is there.
+Data → Import**: items that are there with the same content are skipped, an item
+that differs is added beside the other one, and the report names both.
+Attachments newer than the backup, and a recovery code created after it, do not
+come back: add or create them again. At the end make a backup, copy it off the
+server, and delete the safety copy.
+
+If a device says "Server not trusted" all the same, follow
+[chapter 3](03-server.md#what-a-restore-means-for-clients).
 
 ### Without a usable backup
 

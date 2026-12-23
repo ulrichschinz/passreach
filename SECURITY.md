@@ -19,9 +19,10 @@ The current state is the alpha **0.2.0-alpha.1**
 - The specification is a draft (suite 0) and not yet frozen (checkpoint G0 is
   open). Database changes ship with tested migrations (ADR 0699).
 - Clients verify the signature of every server response, the account chain
-  from the pinned genesis and every signed vault commit, and fail closed. The
-  attack-server suite that is meant to test this against a malicious server
-  (T-01) does not exist yet, so treat the protection as **unproven**.
+  from the pinned genesis and every signed vault commit, and take nothing
+  over that fails a check. An attack server tests this for the native client
+  (T-01, `just attack-test`); it still shows open bugs, listed in
+  [`docs/STATUS.md`](docs/STATUS.md).
 - Several protections the design promises are **not active yet** (see
   [Known alpha gaps](#known-alpha-gaps)).
 

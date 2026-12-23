@@ -96,8 +96,11 @@ sudo docker compose -f deploy/docker/compose.yaml run --rm --no-deps backup rest
 sudo passreach-docker up
 ```
 
-A restore rolls the server back; what that means is in
-[handbook chapter 3](../../docs/handbook/en/03-server.md#backups).
+A restore rolls the server back. Each account then takes no new changes until all
+of its devices have connected once; `passreach-docker admin accounts reopen all
+--yes` ends that by hand if a device is lost. Read
+[handbook chapter 3](../../docs/handbook/en/03-server.md#what-a-restore-means-for-clients)
+before you start the server.
 
 ## Host firewall
 

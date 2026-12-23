@@ -65,10 +65,7 @@ Repeat master password:
    diese Version zeigt den rohen Wert mit 52 Zeichen.
 2. **Wähle ein Master-Passwort** mit mindestens 8 Zeichen und gib es zweimal
    ein. Tipps dazu stehen in
-   [Kapitel 8](08-security-guide.md#ein-gutes-master-passwort). Verwende
-   keine Umlaute, Akzente oder andere Zeichen außerhalb von ASCII (das
-   Passwort wird noch nicht normalisiert, ein anderes Gerät nimmt es sonst
-   vielleicht nicht an).
+   [Kapitel 8](08-security-guide.md#ein-gutes-master-passwort).
 3. Die CLI erzeugt deine Schlüssel, registriert das Konto und dieses Gerät und
    gibt das **Notfallkit** aus:
 

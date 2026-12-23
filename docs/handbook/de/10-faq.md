@@ -84,9 +84,7 @@ verschlüsselten Export: `passreach export --out <datei>` und
   ([Passkeys](06-extension.md#passkeys)). PassReach selbst mit einem Passkey zu
   entsperren ist geplant.
 - **Anhänge:** ja, verschlüsselt auf deinem Gerät, bis 100 MiB mit
-  `passreach attach` und bis 40 MiB in der Erweiterung. Eine Sicherung des
-  Servers fasst insgesamt höchstens 64 MiB; bewahre große Dateien vorerst
-  anderswo auf.
+  `passreach attach` und bis 40 MiB in der Erweiterung.
 - **Teilen:** noch nicht, siehe [Roadmap](../../../ROADMAP.md).
 
 ### Welche Browser werden unterstützt?

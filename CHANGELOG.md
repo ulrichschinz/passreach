@@ -16,7 +16,50 @@ notice. What comes next is in [ROADMAP.md](ROADMAP.md).
 
 Nothing released yet. Work on the priority list H-1 to H-6 in
 [ROADMAP.md](ROADMAP.md#current-priority-from-2026-12-14) is partly merged; the
-open points are in [docs/STATUS.md](docs/STATUS.md) ("H round 2026-12-14").
+open points are in [docs/STATUS.md](docs/STATUS.md).
+
+### Round of 2026-12-23: getting ready for real passwords
+
+Merged, not released. The final review, the 24-hour soak test and long fuzzing
+are still to come. Update the server and PassReach on all devices together:
+older versions refuse to sync after a device was renamed, show other words when
+pairing, and cannot read new exports.
+
+Added
+- After `passreachd restore` an account takes no new changes until each of its devices has connected and sent back what the backup lacks. The devices do this by themselves and say so meanwhile. `passreach-admin accounts reopen ID|all --yes` ends the phase by hand, for example when a device is lost (SCR-18, ADR 0765).
+- Conflicts can be viewed and resolved in the extension and with `passreach conflicts`; the status shows the number of items with open conflicts (ADR 0731).
+- Rename this device: `passreach devices rename <name>`, or on the extension's Devices page (SCR-10).
+- Import takes over whole items: password history, passkeys, dates, linked fields, collections, SSH keys, archive and trash. What cannot be taken over is named in the report. The extension also imports encrypted PassReach exports. A second import of the same file adds nothing twice (CLI: `--include-duplicates` to import anyway).
+- Handbook chapter 12: starting with real passwords, including a lost device and a lost server.
+- Tests: an attack server between the real client and a real server (`just attack-test`), a soak test with random changes, network trouble and kills (`just soak`, `just soak-short`), fuzz targets for importers, matching, one-time codes, stored state and server requests (`just fuzz-long`).
+
+Changed
+- An unlocked device keeps working whatever the server does: an answer that is not genuine, or missing, changes nothing on the device and is shown in the status (ADR 0726).
+- Before revoking a device or rotating the keys you see every device that stays, with date and origin, and confirm the list. CLI: `--revoke-only`, `--keep`, `--drop`; `--yes` now means revocation with key rotation (SCR-15).
+- Locking takes effect at once, also when the server does not answer. The idle lock counts only what you do and notices when the computer slept. Lock time, clipboard time, timeout action and default match mode survive restarts.
+- Items with "ask again" ask for the master password in the popup, the vault and the CLI.
+- The encrypted export contains history, passkeys and trash, always asks for the master password and is read back before it is handed out. An import creates all items or none.
+- PassReach warns before a second passkey for the same account replaces the stored one (SCR-17).
+- Filling: a confirmation holds only for the page it names. Registration forms get no stored password, unclear forms are asked about, plain http pages always ask.
+- Server backups may be of any size.
+- The server keeps old record versions and commits for now; deleting them is implemented but off.
+
+Security
+- A revoked device can no longer add a helper through the restore endpoint (SCR-14).
+- The safety number for pairing has 66 bits instead of 36, with the same English words in every language (SCR-16).
+- The master password is normalised (NFKC), so non-ASCII passwords work on every system. A test account whose password was not in that form no longer opens and must be created again.
+- A new login never replaces a device that is already stored, so its unsent changes are safe (ADR 0727). A new device stores nothing until the vault heads are checked (ADR 0742).
+- After a password change on another device, a key rotation no longer brings the old password back (ADR 0728).
+- Device names can no longer contain control or text-direction characters. An address pattern can no longer match foreign pages by closing its own group. A page can no longer find out without a click whether the vault holds a passkey for it.
+
+Fixed
+- A saved change could be lost by a lost server answer, a key rotation or revocation elsewhere, a second PassReach process, or a slow write (ADR 0720, 0721).
+- Saving an edit form that was open while a newer change arrived overwrote that change (ADR 0730).
+- A device could be locked out for good if it was cut off during a key rotation or was closed while the keys were rotated elsewhere (ADR 0722).
+- After a restore of the server, devices refused it. They now bring back what it lost (ADR 0725).
+- A newly added device did not unlock offline before its first sync, and a stopped server behind a proxy blocked the unlock.
+- The server handed a commit to other devices before it was stored.
+- A captured password is no longer lost when saving fails; entries with a blank name are imported; ports and percent escapes with a sign are refused.
 
 ### Added
 

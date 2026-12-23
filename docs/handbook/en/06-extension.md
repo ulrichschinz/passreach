@@ -25,9 +25,9 @@ WebAssembly, in the extension's background.
   protection.** Whoever can read the profile then needs only your master
   password. Encrypt the disk of your computer
   ([chapter 8](08-security-guide.md#if-a-device-is-lost)).
-- **Settings do not last.** Lock time, clipboard time and the list of sites
-  that are never saved return to their defaults when the browser restarts or
-  the extension's background ends ([settings](#settings)).
+- **Two lists do not last.** The sites that are never saved and your equivalent
+  domains are forgotten when the browser restarts; all other settings are kept
+  ([settings](#settings)).
 - **It syncs only while unlocked.** While the vault is open it sends and
   fetches changes by itself; while locked, both wait for the next unlock.
 

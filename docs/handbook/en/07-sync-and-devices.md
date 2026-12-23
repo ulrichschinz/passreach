@@ -50,8 +50,7 @@ database.
 
 A new device joins either by **pairing** from a device that is already
 signed in, or with the **kit link** from your emergency kit and your master
-password. Afterwards sync the new device once; before that it does not unlock
-[offline](#offline). Pairing works in the CLI (`passreach pair start` / `passreach pair
+password. Pairing works in the CLI (`passreach pair start` / `passreach pair
 join`) and in the extension. A QR code for the pairing link is planned.
 
 ### Pairing a CLI device
@@ -258,26 +257,15 @@ This works on both the CLI and the extension (ADR 0680):
   unlocks with the master password from the stored commit pages and
   unsent changes. Items are readable and editable; changes go into the
   stored outbox and are sent at the next sync that reaches the server.
-- **A newly added device must sync once first (known gap).** After signing in
-  with the kit link, pairing or recovery, the device cannot unlock offline until
-  it has synced: the CLI then says `Internal: "no vault-keys item for the personal
-  vault"`. Listing items online is not enough. Run `passreach sync` once on
-  every added device (adding or changing an item does it too); in the extension
-  press **Sync now**. The device that created the account is not affected. Seen
-  with the CLI on 2026-12-22 for all three ways; the extension uses the same code
-  but was not tried. Nothing is lost: with the server reachable, the device
-  unlocks normally.
 - `status` (CLI) shows `Connection: offline`; `sync` fails with
   `Offline` and changes nothing.
-- **Offline means that nothing answers at the server's address.** If the
-  server is stopped but `tailscale serve` still answers in its place, clients
-  report "The server responds, but it is not yours." and do not unlock (seen
-  with the CLI on 2026-12-22). Disconnect Tailscale on the device; then it works
-  offline.
-- The stored chain is refreshed when an account is created and at each
-  load or unlock with the server reachable. If another device changed the
-  account chain since then, the offline load may refuse it (rollback
-  check); reconnect once.
+- **A stopped server counts as offline too**, also if `tailscale serve` still
+  answers in its place.
+- **An answer that is not genuine changes nothing on the device.** It opens its
+  own copy, shows what is wrong and takes nothing over.
+- After a restored server backup, new changes wait on the device until all
+  devices of the account have connected
+  ([chapter 3](03-server.md#what-a-restore-means-for-clients)).
 
 ## Several servers
 
