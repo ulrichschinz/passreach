@@ -853,6 +853,14 @@ Clients keep their verified commits (without old records) and chain entries for 
   the latest uploaded entries name. The server accepts the upload only if the first entry
   links to its head, all signing rules of §5.3 hold for every entry, and every envelope
   hash matches; otherwise `ChainConflict` or `BadSignature`.
+- **A lost entry that ends a device (SCR-20, ADR 0777).** A `device_revoke` or
+  `rotation_begin` cuts the ended devices off at its `vault_heads` (§6.4). If the vaults
+  went on differently since, putting that entry back would make every client refuse them
+  for good. So the server takes it back only if each head it names is a commit of its own
+  history and none of the ended devices has a commit after it; otherwise `HeadsStale`,
+  and nothing changes. A head the server has not reached is taken only in the restore
+  phase or with a session of the account. A client **MUST** compare its vaults with the
+  server's before it re-uploads chain entries, and upload none if one of them forked.
 - **Authentication of `/restore` (ADR 0122).** The device's own `device_add` may have been
   lost with the backup, so it may be unknown to the restored server and unable to log in.
   `POST /v1/account/restore` therefore needs **no session token** as long as every entry is
@@ -891,12 +899,23 @@ Clients keep their verified commits (without old records) and chain entries for 
   `server_id` and the account keys it holds, and merges its own vault state onto it by the
   rules of §7, so that no local change is lost: what differs on both sides becomes a
   conflict. A device whose `device_add` the server lost joins again under its own id and
-  keys with the kit login (§9.2). The old branch is replaced in one storage transaction.
-  It refuses if the account keys of the two branches differ, or if the local chain has
+  keys with the kit login (§9.2). The old branch is replaced in one storage transaction,
+  which also stores a new random **branch id**: another process of the same device that
+  finds another id than the one it loaded drops its chain and vaults, loads the new ones
+  and merges what it had not stored yet onto them.
+  It refuses if the account keys of the two branches differ, or if either chain has
   revoked the device itself. It **MUST refuse** a server branch that
   contains a chain entry or a commit signed by a device that the local verified chain has
   revoked or excluded (`device_revoke`, `rotation_begin`), and names that device in the UI
-  (ADR 0122): re-anchoring must never re-admit a removed device.
+  (ADR 0122): re-anchoring must never re-admit a removed device. It names the devices that
+  one let in as well. Removing them again does not lift this refusal; the user removes
+  them, rotates the keys (§8) and takes this device's items over by export and import.
+- **A device that holds more than the server's chain leaves it (SCR-20, ADR 0777).** If a
+  fetched chain ends a device and thereby cuts off commits the client has verified and
+  stored, the client keeps its own chain and state, stays readable and exportable, and
+  reports ServerUntrusted (`CommitAfterRevoke`). This includes its own removal: a device
+  with verified commits or unsent changes the others do not have keeps them. It cannot
+  re-anchor, because it was removed.
 - **Restore phase (SCR-18, SCR-20, ADR 0765, ADR 0775).** After `passreachd restore` every account of the
   server is in the restore phase: it takes only what brings back lost data. Otherwise a
   device that never saw the lost commits could write first, and the devices that hold them
@@ -926,7 +945,9 @@ Clients keep their verified commits (without old records) and chain entries for 
     same request is its own, it holds everything the calling device has stated, and
     `finish_without` names every other device that is still missing; otherwise the phase
     goes on and the answer names who is missing. The administrator can end it with
-    `passreach-admin accounts reopen`. A device given up this way should be removed next.
+    `passreach-admin accounts reopen`. A device given up this way that is gone for good
+    should be removed next. A client **MUST** say that a removed device can no longer
+    bring its changes over, only export them.
   - **A device that comes too late** finds a fork. It stays readable, takes nothing over and
     offers the re-anchoring below.
 

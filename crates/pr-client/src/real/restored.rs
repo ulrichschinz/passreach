@@ -26,8 +26,8 @@ use pr_vault::{Keyring, OutboxEntry, Replica};
 
 use super::chainstate::{self, Boot, anchored, restoring, untrusted};
 use super::{
-    RealClient, Vaults, derive_password, edits, internal, keyring, now_secs, outbox, persist,
-    reupload, sync_err, vk_account,
+    RealClient, Vaults, branch, derive_password, edits, internal, keyring, now_secs, outbox,
+    persist, reupload, sync_err, vk_account,
 };
 use crate::*;
 
@@ -98,6 +98,38 @@ fn own_changes(r: &Replica, pages: &[CommitsResponse], fork: Option<u64>) -> Vec
         });
     }
     out
+}
+
+/// The devices `own` knows as removed that have signed an entry of `server`
+/// after the last one both have, with every device they let in there
+/// (`spec/protocol.md` §6.9). Removing them there does not undo that.
+fn signed_by_removed(own: &ChainState, server: &ChainState) -> Option<ReanchorBlock> {
+    let mut names = BTreeSet::new();
+    let mut let_in = BTreeSet::new();
+    let mut friends = BTreeSet::new();
+    for e in server.events() {
+        if own.entry_hash(e.seq) == server.entry_hash(e.seq) {
+            continue;
+        }
+        let Some(signer) = e.signer else {
+            continue;
+        };
+        let removed = own.device(&signer).filter(|d| !d.is_active());
+        if let Some(d) = removed {
+            names.insert(d.name.clone());
+        }
+        if (removed.is_some() || friends.contains(&signer))
+            && e.kind == "device_add"
+            && let Some(d) = e.subject.and_then(|id| server.device(&id))
+        {
+            friends.insert(d.cert.device_id);
+            let_in.insert(d.name.clone());
+        }
+    }
+    (!names.is_empty()).then(|| ReanchorBlock::WrittenByRemoved {
+        names: names.into_iter().collect(),
+        let_in: let_in.into_iter().collect(),
+    })
 }
 
 impl RealClient {
@@ -226,7 +258,13 @@ impl RealClient {
     }
 
     /// Why this device must not or cannot join the server's branch.
-    async fn blocked(&self, server: &ChainState) -> ClientResult<Option<ReanchorBlock>> {
+    /// `refused`: the entries the server lacks cannot go there any more
+    /// ([`chainstate::FORKED`]).
+    async fn blocked(
+        &self,
+        server: &ChainState,
+        refused: bool,
+    ) -> ClientResult<Option<ReanchorBlock>> {
         let rotating = match &self.storage {
             Some(s) => s.load_rekey_pending().await?.is_some(),
             None => false,
@@ -243,7 +281,10 @@ impl RealClient {
             {
                 return Ok(Some(ReanchorBlock::KeysDiffer));
             }
-            if own.require_at_least(&server.head()).is_ok() {
+            if let Some(b) = signed_by_removed(own, server) {
+                return Ok(Some(b));
+            }
+            if !refused && own.require_at_least(&server.head()).is_ok() {
                 // It gets this device's entries back, removals included.
                 return Ok(None);
             }
@@ -258,6 +299,7 @@ impl RealClient {
 
     pub(super) async fn reanchor_preview_impl(&self) -> ClientResult<ReanchorPreview> {
         self.with_vaults(|_, _| Ok(()))?;
+        self.follow_branch().await?;
         let api = self.with_account(|a| Ok(a.api.clone()))?;
         let server = self.server_chain(&api).await?.0;
         let trust = self.lock_inner().trust;
@@ -273,18 +315,73 @@ impl RealClient {
                     | UntrustedReason::ChainFork
                     | UntrustedReason::HeadHash
                     | UntrustedReason::Rollback
+                    | UntrustedReason::CommitAfterRevoke
             }
         );
         let needed = left || forked;
+        let mut block = None;
+        if needed {
+            block = self.blocked(&server, self.upload_refused()).await?;
+            if matches!(block, None | Some(ReanchorBlock::RemovedDevices { .. }))
+                && let Some(b) = self.written_by_removed(&api).await?
+            {
+                block = Some(b);
+            }
+        }
         Ok(ReanchorPreview {
             local_changes_lost: 0,
             needed,
-            block: if needed {
-                self.blocked(&server).await?
-            } else {
-                None
-            },
+            block,
         })
+    }
+
+    /// The last sync ended with [`chainstate::FORKED`].
+    fn upload_refused(&self) -> bool {
+        chainstate::trust_after(&chainstate::FORKED) == Some(self.lock_inner().trust)
+    }
+
+    /// The devices this one knows as removed that have written commits this
+    /// device does not have. Only for the text: [`Self::server_side`] judges
+    /// the verified commits. `None` without a session.
+    async fn written_by_removed(&self, api: &Api) -> ClientResult<Option<ReanchorBlock>> {
+        let removed = self.with_account(|a| {
+            let gone = a.chain.devices().filter(|d| !d.is_active());
+            Ok(gone
+                .map(|d| (d.cert.device_id, d.name.clone()))
+                .collect::<BTreeMap<_, _>>())
+        })?;
+        if removed.is_empty() || !api.has_token() {
+            return Ok(None);
+        }
+        let mut names = BTreeSet::new();
+        for personal in [false, true] {
+            let vault_id = self.with_vaults(|v, _| Ok(*v.side(personal).0.state().vault_id()))?;
+            let mut after = None;
+            loop {
+                let page = api.commits(&vault_id, after).await.map_err(sync_err)?;
+                let last = page.commits.last().map(|c| c.content.value().counter);
+                self.with_vaults(|v, _| {
+                    let (r, _, _) = v.side(personal);
+                    for signed in &page.commits {
+                        let c = signed.content.value();
+                        if r.commit_hash_at(c.counter) != Some(pr_vault::commit_hash(signed)) {
+                            names.extend(removed.get(&c.author_device_id).cloned());
+                        }
+                    }
+                    Ok(())
+                })?;
+                if last <= after || last >= Some(page.head.counter) {
+                    break;
+                }
+                after = last;
+            }
+        }
+        Ok(
+            (!names.is_empty()).then(|| ReanchorBlock::WrittenByRemoved {
+                names: names.into_iter().collect(),
+                let_in: Vec::new(),
+            }),
+        )
     }
 
     pub(super) async fn reanchor_impl(
@@ -293,12 +390,14 @@ impl RealClient {
     ) -> ClientResult<ReanchorOutcome> {
         let generation = self.cut.generation();
         let _pass = self.sync_gate.enter().await;
+        self.follow_branch().await?;
         // Everything this device has is on its disk first.
         self.flush(false).await?;
         self.flush(true).await?;
         let api = self.with_account(|a| Ok(a.api.clone()))?;
         let mut server = self.server_chain(&api).await?;
-        self.refuse_blocked(&server.0).await?;
+        self.refuse_blocked(&server.0, self.upload_refused())
+            .await?;
         // Also the proof that the user wants this (never automatic).
         let unlocked = self.open_server_envelope(&server, &password).await?;
         server = self.be_known(&api, server, &unlocked).await?;
@@ -329,8 +428,8 @@ impl RealClient {
         })
     }
 
-    async fn refuse_blocked(&self, server: &ChainState) -> ClientResult<()> {
-        match self.blocked(server).await? {
+    async fn refuse_blocked(&self, server: &ChainState, refused: bool) -> ClientResult<()> {
+        match self.blocked(server, refused).await? {
             None => Ok(()),
             Some(b) => Err(ClientError::InvalidState {
                 reason: format!("this device cannot take over the server state: {b:?}"),
@@ -358,6 +457,7 @@ impl RealClient {
             ))
         })?;
         let mut server = server;
+        let mut refused = false;
         if !server.0.is_active(&id) {
             // Of its own, so that nothing else uses the enrolment token.
             let enroll = Api::new(&base, self.http.clone(), server_id);
@@ -369,9 +469,9 @@ impl RealClient {
                 ClientError::BadCredentials => restoring(),
                 e => e,
             })?;
-            if own.require_at_least(&server.0.head()).is_ok() {
-                self.upload_missing(&enroll).await?;
-            } else {
+            refused = own.require_at_least(&server.0.head()).is_err()
+                || self.upload_or_refused(&enroll).await?;
+            if refused {
                 let cert = own
                     .device(&id)
                     .ok_or_else(|| internal("own device not in the chain"))?
@@ -399,16 +499,26 @@ impl RealClient {
             server = self.server_chain(api).await?;
             let behind = own.require_at_least(&server.0.head()).is_ok()
                 && own.head_seq() > server.0.head_seq();
-            if !behind {
+            if !behind || refused {
                 break;
             }
-            self.upload_missing(api).await?;
+            refused = self.upload_or_refused(api).await?;
         }
-        self.refuse_blocked(&server.0).await?;
+        self.refuse_blocked(&server.0, refused).await?;
         if server.0.is_active(&id) {
             Ok(server)
         } else {
             Err(restoring())
+        }
+    }
+
+    /// [`RealClient::upload_missing`]; `true` if the entries cannot go to the
+    /// server any more, so that this device joins its chain without them.
+    async fn upload_or_refused(&self, api: &Api) -> ClientResult<bool> {
+        match self.upload_missing(api).await {
+            Ok(()) => Ok(false),
+            Err(e) if e == chainstate::FORKED => Ok(true),
+            Err(e) => Err(e),
         }
     }
 
@@ -495,7 +605,7 @@ impl RealClient {
             personal_keys: Keyring::new(),
             account_disk: outbox::VaultDisk::new(),
             personal_disk: outbox::VaultDisk::new(),
-            forms: edits::Forms::new()?,
+            forms: edits::Forms::new()?.on_another_branch(),
             imports: Vec::new(),
         };
         Self::load_personal_keys(&mut fresh, &personal_id)?;
@@ -510,13 +620,21 @@ impl RealClient {
         saved.head_seq = head.seq;
         saved.head_hash = head.entry_hash;
         let mut slot = Some((fresh, chain, pw, key));
+        let from = self.with_account(|a| Ok(a.branch.clone()))?;
         for _ in 0..MAX_ROUNDS {
             let _write = self.write_gate.enter().await;
             if let Some(n) = self
-                .join_once(&sides, &saved, &pages, &account_id, &mut slot, generation)
+                .join_once(
+                    &sides,
+                    &saved,
+                    &pages,
+                    &account_id,
+                    &mut slot,
+                    generation,
+                    &from,
+                )
                 .await?
             {
-                self.set_stored_head(Some(head));
                 return Ok(n);
             }
         }
@@ -524,7 +642,10 @@ impl RealClient {
     }
 
     /// One attempt of [`Self::join`], in the write gate. `None`: something
-    /// was changed meanwhile, here or by another process.
+    /// was changed meanwhile, here or by another process. `from` is the
+    /// branch the device leaves: if another process has left it already, this
+    /// one has followed, with what only it had, and nothing is left to do.
+    #[expect(clippy::too_many_arguments, reason = "one call site")]
     async fn join_once(
         &self,
         sides: &[Side; 2],
@@ -538,9 +659,12 @@ impl RealClient {
             pr_format::KeyEnvelope,
         )>,
         generation: u64,
+        from: &Option<Vec<u8>>,
     ) -> ClientResult<Option<u32>> {
+        let mut name = vec![0u8; 16];
+        pr_crypto::random_bytes(&mut name).map_err(internal)?;
         let mut ops = match &self.storage {
-            Some(s) => s.replace_chain_ops(saved, boot).await?,
+            Some(s) => s.replace_chain_ops(saved, boot, &name).await?,
             None => Vec::new(),
         };
         let mut carried = 0;
@@ -581,6 +705,9 @@ impl RealClient {
             stamps.push(stamp);
             plans.push((plan, replica, disk));
         }
+        if self.with_account(|a| Ok(a.branch != *from))? {
+            return Ok(Some(0));
+        }
         if let Some(storage) = &self.storage {
             for (plan, _, _) in &mut plans {
                 ops.append(&mut plan.take_ops());
@@ -601,6 +728,10 @@ impl RealClient {
             }
         }
         // The disk is the new state from here on.
+        self.set_stored_head(Some(pr_format::ChainHead {
+            seq: saved.head_seq,
+            entry_hash: saved.head_hash,
+        }));
         let mut g = self.lock_inner();
         let a = g.account.as_mut().ok_or(ClientError::NoAccount)?;
         let Some((mut fresh, chain, pw, key)) = slot.take() else {
@@ -609,30 +740,30 @@ impl RealClient {
         a.chain = chain;
         a.pw_envelope = pw;
         a.key_envelope = key;
+        a.branch = Some(name);
         let old = a.vaults.take();
         let Some(old) = old.filter(|_| self.cut.generation() == generation) else {
             // Locked meanwhile: the next unlock finds the new state.
             return Ok(Some(carried));
         };
-        let mut late = false;
         for ((r, stamp), (plan, replica, disk)) in [&old.account, &old.personal]
             .into_iter()
             .zip(&stamps)
             .zip(plans)
         {
-            late |= !r
-                .pending()
-                .map(|(id, s)| (*id, s))
-                .eq(stamp.iter().copied());
             let personal = replica.state().vault_id() == fresh.personal.state().vault_id();
-            let (r, _, d) = fresh.side(personal);
-            (*r, *d) = (replica, disk);
-            outbox::done(r, d, plan);
-        }
-        if late {
-            // A change made during the write is in neither. Its own save
-            // waits for this gate and fails now, so the user hears of it.
-            return Err(ClientError::Locked);
+            let (new, _, d) = fresh.side(personal);
+            (*new, *d) = (replica, disk);
+            outbox::done(new, d, plan);
+            // Changes made during the write: their own saves wait for this
+            // gate and find them here.
+            branch::lay_on(new, r, |id, s| stamp.contains(&(*id, s)));
+            for (id, _) in stamp {
+                if r.current(id).is_none() && new.current(id).is_some() {
+                    // A new item that was deleted again.
+                    let _ = new.delete(id);
+                }
+            }
         }
         a.vaults = Some(fresh);
         Ok(Some(carried))

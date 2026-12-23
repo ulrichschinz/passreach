@@ -1,7 +1,7 @@
 # SCR-20 — A person ends the restore phase, and a late device can come back
 
 - Status: **proposed** 2026-12-23, owner review pending.
-- Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776.
+- Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776, ADR 0777.
 - Affected: `spec/protocol.md` §6.9, `spec/api.md` §2.6, `spec/errors.md`,
   `spec/cddl/70-api.cddl`, `spec/vectors/api/Reconcile{Request,Response}.json`,
   `spec/vectors/api/RestorePhase.json` (new), `spec/tools/gen_vectors.py`,
@@ -20,8 +20,15 @@
 4. Client API: `SyncApi::restore_phase`, `SyncApi::finish_restore`,
    `Account::recovery_code_lost`, `RestorePhase`, `RestoreDevice`,
    `ReanchorBlock`, new fields in `ReanchorPreview` and `ReanchorOutcome`.
+5. `POST /v1/account/restore` answers `HeadsStale` if the vaults went on without a
+   `device_revoke` or `rotation_begin` in the upload. Before, the entry was taken
+   and every client refused the vault from then on.
+6. Client API: `ReanchorBlock::WrittenByRemoved { names, let_in }`: a device this one
+   knows as removed has written on the server's branch, or let others in.
+7. A device keeps its own verified branch if the server's chain cuts off commits it
+   holds, also after its own removal.
 
-No error code changes.
+No error code is new. `HeadsStale` gets a second endpoint.
 
 ## Vectors
 `spec_manifest::PINNED`: 148 structures, 257 valid, 1183 invalid.

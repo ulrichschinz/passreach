@@ -588,8 +588,11 @@ an account; `account_id`s are random and bootstrap already answers `NotFound`); 
 not on the server head → `409 ChainConflict` — also when the first entry is a `genesis`
 entry, which never links to the head of an account the server holds (SCR-08, ADR 0127);
 a signing rule → `422 BadSignature`; more
-than key 8 entries → `413 TooLarge`. `vault_heads` are historic here and not compared
-(no `HeadsStale`). **Verifiers after a restore (ADR 0122):** when the server accepts an
+than key 8 entries → `413 TooLarge`. `vault_heads` are historic here and need not be the
+current heads, but the vaults must not have gone on without the entry (ADR 0777): a
+`device_revoke` or `rotation_begin` one of whose heads is not in the vault's history, or
+after whose heads a device it ends has a commit → `409 HeadsStale`. A head beyond the
+server's is taken in the restore phase or with a session token, otherwise `HeadsStale`. **Verifiers after a restore (ADR 0122):** when the server accepts an
 upload that contains a `pw_envelope_hash` or `identity_rotate` entry it deletes the
 `k_auth` verifier, and when it contains a `recovery_set`, `recovery_revoke` or
 `identity_rotate` entry it deletes the `recovery_auth` verifier, and the stored recovery
@@ -597,7 +600,7 @@ envelope becomes the one field 4 carries — none if field 4 is absent, because 
 latest of those entries is a `recovery_revoke` or `identity_rotate` (`protocol.md` §4.4).
 An upload without these entry types leaves envelope and verifier unchanged. Until `PUT /v1/account/verifiers` sets a new one,
 the matching login answers `BadCredentials`. Rotation grants are not restored (SCR-01 B1).
-Errors: `ChainConflict`, `BadSignature`, `NotFound`, `BadRequest`, `TooLarge`,
+Errors: `ChainConflict`, `BadSignature`, `HeadsStale`, `NotFound`, `BadRequest`, `TooLarge`,
 `RateLimited`.
 
 **`PUT /v1/account/verifiers`** — auth: Token (a device active after the restore). ADR 0122.

@@ -7,9 +7,9 @@
 use pr_mock_server::cbor::{Value, encode};
 use pr_mock_server::util::h;
 
-use crate::fixtures::{Account, Ids, VaultModel, b, content_hash, hexs, record, u};
+use crate::fixtures::{Account, Ids, VaultModel, b, content_hash, hexs, login, record, u};
 use crate::harness::{Cap, Client, Env};
-use crate::rekey_restore::rekey_request;
+use crate::rekey_restore::{head_seq, rekey_request};
 use crate::require;
 
 fn commits_path(vault: &[u8; 16]) -> String {
@@ -150,7 +150,8 @@ async fn revoked_author_writes_only_up_to_its_cut_off() {
         .post_v("/v1/account/chain", &Value::map([(1, revoke.clone())]))
         .await
         .err("HeadsStale");
-    // ... but a restore upload does not compare them (historic heads).
+    // ... but a restore upload may name fewer, if the removed device has
+    // written nothing there.
     env.client()
         .post_v(
             "/v1/account/restore",
@@ -173,7 +174,7 @@ async fn revoked_author_writes_only_up_to_its_cut_off() {
     // then commit 1 itself (at the cut-off, recorded hash) is accepted
     // from device 1; another commit 1 of device 2 is not.
     env.restore(backup).await;
-    env.client()
+    client
         .post_v(
             "/v1/account/restore",
             &Value::map([(1, Value::Array(vec![revoke]))]),
@@ -197,6 +198,60 @@ async fn revoked_author_writes_only_up_to_its_cut_off() {
         )
         .await
         .ok("CommitPushResponse");
+}
+
+/// An entry that ends a device is put back only if its vault heads lie in the
+/// history the server has, with nothing by that device after them: otherwise
+/// every client would refuse the vault for good (protocol.md §6.9, ADR 0777).
+#[tokio::test]
+async fn a_lost_removal_is_refused_once_the_vaults_went_on() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let me = acc.device;
+    let d2 = acc.add_device(&client).await;
+    let second = env.client().with_token(&login(&env, &d2).await);
+    let backup = env.backup().await;
+    // Lost: a commit of device 1, and the removal of device 2 after it.
+    let mut lost = acc.clone();
+    let (r, _) = push_as(&client, &mut lost.personal, me, 1, 1).await;
+    r.ok("CommitPushResponse");
+    let removal = |heads: Value| {
+        let entry = acc.entry(
+            "device_revoke",
+            Value::map([(1, b(&d2)), (2, heads)]),
+            Some(&me),
+        );
+        Value::map([(1, Value::Array(vec![entry]))])
+    };
+    let path = "/v1/account/restore";
+    let (before, after) = (removal(acc.vault_heads()), removal(lost.vault_heads()));
+    env.restore(backup).await;
+    // The server has not reached the heads: it cannot tell. Only a device
+    // with a session, which has compared them itself, may say so.
+    env.client().post_v(path, &after).await.err("HeadsStale");
+    // Another commit there.
+    let mut pv = acc.personal.clone();
+    push_as(&second, &mut pv, d2, 1, 2)
+        .await
+        .0
+        .ok("CommitPushResponse");
+    client.post_v(path, &after).await.err("HeadsStale");
+    // The heads are in the history, but the removed device wrote after them.
+    client.post_v(path, &before).await.err("HeadsStale");
+    assert_eq!(head_seq(&client).await, 1);
+    // Up to where it wrote the removal is taken.
+    let mut now = acc.clone();
+    now.personal = pv.clone();
+    push_as(&client, &mut pv, me, 1, 3)
+        .await
+        .0
+        .ok("CommitPushResponse");
+    let last = removal(now.vault_heads());
+    env.client()
+        .post_v(path, &last)
+        .await
+        .ok("ChainAppendResponse");
 }
 
 /// A device left out of a rotation (`rotation_begin`) is cut off like a

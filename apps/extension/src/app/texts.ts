@@ -155,6 +155,8 @@ export const APP_IDS = [
   "late-block-keys",
   "late-block-removed",
   "late-block-devices",
+  "late-block-written",
+  "late-block-let-in",
   "health-checked",
   "health-more",
   "health-no-second-factor",

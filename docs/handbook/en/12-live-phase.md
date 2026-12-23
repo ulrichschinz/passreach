@@ -413,7 +413,8 @@ passreach after-restore confirm
 
 **A device is lost or no longer used?** Confirm that you go on without it (in the
 extension with the tick beside its name, in the CLI with `confirm --lost <device>`),
-and then remove it from the device list.
+and then remove it from the device list. If it could still turn up, leave it there: a
+removed device can only export its changes, not bring them over.
 
 **A forgotten device turns up later?** It says that it has fallen behind. Choose
 **Bring changes over** there, or run `passreach after-restore bring-over`.

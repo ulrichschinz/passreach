@@ -34,9 +34,21 @@ pub(super) struct Forms {
     next: u64,
     /// Contents that were shown without having a revision, oldest first.
     bases: VecDeque<(Id16, u64, ItemBody)>,
+    /// The vaults were built anew from another branch of the account: a
+    /// record's revision number may name another content there than a form
+    /// that is still open has shown (ADR 0777).
+    renumbered: bool,
 }
 
 impl Forms {
+    /// These forms after the vaults moved to another branch: views get
+    /// numbers of their own from now on, and the revision numbers of the old
+    /// branch name nothing, so an edit of such a form is merged without base.
+    pub(super) const fn on_another_branch(mut self) -> Self {
+        self.renumbered = true;
+        self
+    }
+
     pub(super) fn new() -> ClientResult<Self> {
         let mut salt = [0u8; 32];
         pr_crypto::random_bytes(&mut salt).map_err(internal)?;
@@ -47,13 +59,15 @@ impl Forms {
             salt,
             next: LOCAL_REVISIONS + (u64::from_be_bytes(start) >> 13),
             bases: VecDeque::new(),
+            renumbered: false,
         })
     }
 
     /// The number a view of `body` carries: the record's revision if that is
     /// what the user sees, else a number for this local content.
     fn revision(&mut self, r: &Replica, id: &Id16, body: &ItemBody) -> u64 {
-        if let Some(item) = r.item(id)
+        if !self.renumbered
+            && let Some(item) = r.item(id)
             && let pr_vault::ItemStatus::Open(c) = item.status()
             && c.body() == Some(body)
         {
@@ -83,6 +97,9 @@ impl Forms {
                 .iter()
                 .find(|(i, n, _)| i == id && *n == revision)
                 .map(|(_, _, b)| b.clone());
+        }
+        if self.renumbered {
+            return None;
         }
         r.item(id)?
             .history()

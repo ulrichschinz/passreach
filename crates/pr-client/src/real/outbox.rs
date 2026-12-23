@@ -176,6 +176,14 @@ impl VaultDisk {
         !self.loaded || self.owed.is_some()
     }
 
+    /// The disk holds the change of `id` as it was at `stamp`, or another
+    /// process has dealt with it.
+    pub(super) fn holds(&self, id: &Id16, stamp: u64) -> bool {
+        [&self.saved, &self.passed_on]
+            .iter()
+            .any(|m| m.get(id) == Some(&stamp))
+    }
+
     /// Pages the replica has taken over and the disk not yet.
     pub(super) fn unwritten_pages(&self) -> impl Iterator<Item = CommitsResponse> {
         self.pages
@@ -268,7 +276,7 @@ pub(super) fn replace(
 }
 
 /// A consistent copy of what the disk holds of a vault.
-struct Snapshot {
+pub(super) struct Snapshot {
     generation: Option<Vec<u8>>,
     rows: Entries,
     pages: Entries,
@@ -289,10 +297,7 @@ fn plan(
     let mut order = d.order;
     for (id, stamp) in r.pending() {
         pending.insert(*id);
-        if [&d.saved, &d.passed_on]
-            .iter()
-            .any(|m| m.get(id) == Some(&stamp))
-        {
+        if d.holds(id, stamp) {
             continue;
         }
         let entry = r
@@ -468,7 +473,7 @@ fn replay(r: &mut Replica, keys: &Keyring, authors: &AuthorTable, pages: &Entrie
 }
 
 /// Brings the replica to what the disk holds.
-fn take_over(
+pub(super) fn take_over(
     r: &mut Replica,
     d: &mut VaultDisk,
     keys: &Keyring,
@@ -722,11 +727,21 @@ impl RealClient {
     }
 
     pub(super) async fn refresh_in_gate(&self, personal: bool) -> ClientResult<()> {
-        let (vault_id, head, session) = self.with_vaults(|v, _| {
-            let (r, _, d) = v.side(personal);
-            Ok((*r.state().vault_id(), pr_sync::pull_after(r), d.session))
-        })?;
-        let snapshot = self.read_disk(&vault_id, head).await?;
+        let (vault_id, session, snapshot) = loop {
+            if self.follow_in_gate().await? {
+                // Both vaults are as on disk now.
+                return Ok(());
+            }
+            let (vault_id, head, session) = self.with_vaults(|v, _| {
+                let (r, _, d) = v.side(personal);
+                Ok((*r.state().vault_id(), pr_sync::pull_after(r), d.session))
+            })?;
+            let snapshot = self.read_disk(&vault_id, head).await?;
+            // Another process joined another branch meanwhile (ADR 0777).
+            if self.same_branch().await? {
+                break (vault_id, session, snapshot);
+            }
+        };
         self.with_vaults(|v, a| {
             let device = a.device.as_ref().ok_or(ClientError::Locked)?;
             let authors = pr_sync::authors(&a.chain, &[vault_id]);
@@ -741,7 +756,11 @@ impl RealClient {
 
     /// Reads the rows of a vault and the pages after `head`, all of one
     /// generation.
-    async fn read_disk(&self, vault_id: &Id16, head: Option<u64>) -> ClientResult<Snapshot> {
+    pub(super) async fn read_disk(
+        &self,
+        vault_id: &Id16,
+        head: Option<u64>,
+    ) -> ClientResult<Snapshot> {
         let Some(storage) = &self.storage else {
             return Err(internal("no storage"));
         };

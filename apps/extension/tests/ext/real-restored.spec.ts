@@ -131,7 +131,7 @@ test("a person sees who is missing and confirms without the lost device", async 
     await waitFor(d, () => document.querySelector<HTMLButtonElement>('[data-restored="finish"] button')?.disabled === false, null);
     await click(d, '[data-restored="finish"] button');
     await panel(d, "note");
-    expect(await text(d, "note")).toContain("remove every device you no longer have");
+    expect(await text(d, "note")).toContain("After that you can only export them there.");
     await expect.poll(async () => ((await send(d, "app.state", {})).value as { status: { trust: { kind: string }; pendingWrites: number } }).status, { timeout: 20_000 }).toMatchObject({ trust: { kind: "ok" }, pendingWrites: 0 });
   } finally {
     await w.close();

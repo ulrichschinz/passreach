@@ -7,7 +7,7 @@
 //! byte.
 
 use pr_api_contract::vectors;
-use pr_mock_server::cbor::{Value, decode, encode};
+use pr_mock_server::cbor::{Value, decode};
 
 use crate::fixtures::{Id, login};
 use crate::harness::{Client, Env};
@@ -101,14 +101,6 @@ impl Sample {
         assert_eq!(r.body, vb("ChainAppendResponse", "basic"));
     }
 
-    /// Restore-uploads `entries` of the sample chain (with the envelopes
-    /// they name, taken from the request vectors).
-    pub async fn restore(&self, env: &Env, body: &Value) -> crate::harness::Resp {
-        env.client()
-            .post("/v1/account/restore", &encode(body))
-            .await
-    }
-
     /// Brings the server chain to seq 4 (device 2 revoked) with the restore
     /// vectors `password-change` and `no-envelopes` and entry 4.
     pub async fn to_seq_4(&self, env: &Env) {
@@ -127,8 +119,14 @@ impl Sample {
             )
             .await
             .ok("ChainAppendResponse");
+        // This removal names heads the server has not reached: outside the
+        // restore phase only a device of the account may say so (ADR 0777).
         let body = Value::map([(1, Value::Array(vec![self.full[4].clone()]))]);
-        let v = self.restore(env, &body).await.ok("ChainAppendResponse");
+        let v = self
+            .client
+            .post_v("/v1/account/restore", &body)
+            .await
+            .ok("ChainAppendResponse");
         assert_eq!(v.get(1).and_then(Value::as_uint), Some(4));
     }
 }

@@ -973,7 +973,7 @@
     {"locale": "en", "id": "restored-finish", "args": {}, "text": "Confirm that no device is missing"},
     {"locale": "en", "id": "restored-refresh", "args": {}, "text": "Check again"},
     {"locale": "en", "id": "restored-done", "args": {}, "text": "Confirmed. Your devices sync again."},
-    {"locale": "en", "id": "restored-remove-next", "args": {}, "text": "Now remove every device you no longer have from the device list."},
+    {"locale": "en", "id": "restored-remove-next", "args": {}, "text": "Is one of these devices gone for good? Then remove it from the device list. If it could still turn up, leave it in the list: it can bring its changes over only as long as it was not removed. After that you can only export them there."},
     {"locale": "en", "id": "restored-link", "args": {}, "text": "Your server was restored from a backup. Check whether a device is missing."},
     {"locale": "en", "id": "late-title", "args": {}, "text": "This device has fallen behind"},
     {"locale": "en", "id": "late-body", "args": {}, "text": "The other devices went on without this one after the server was restored from a backup. Your items here are complete and stay readable, but nothing is sent or received any more. If nobody restored the server, do not go on here: ask the person who runs it."},
@@ -996,8 +996,10 @@
     {"locale": "en", "id": "late-done", "args": {"count": 1.5}, "text": "This device syncs again. The changes to \u20681.5\u2069 items were brought over."},
     {"locale": "en", "id": "late-done", "args": {"count": 1000000}, "text": "This device syncs again. The changes to \u20681000000\u2069 items were brought over."},
     {"locale": "en", "id": "late-block-keys", "args": {}, "text": "This is not possible here, because the keys of the account differ. Export your items on this device, sign in again with the current emergency kit and import the file there."},
-    {"locale": "en", "id": "late-block-removed", "args": {}, "text": "This is not possible here, because this device was removed from the account. Export your items on this device, add it again as a new device and import the file there."},
+    {"locale": "en", "id": "late-block-removed", "args": {}, "text": "This is not possible here, because this device was removed from the account. What only this device has is still readable here. Export your items on this device, add it again as a new device and import the file there."},
     {"locale": "en", "id": "late-block-devices", "args": {}, "text": "This device knows that these devices were removed, but the server lets them in again: \u2068{$names}\u2069. Remove them on another device first, then try again here."},
+    {"locale": "en", "id": "late-block-written", "args": {}, "text": "This device knows that these devices were removed, but they have changed your account on the server since: \u2068{$names}\u2069. This device does not take that over, and removing them again does not undo it. On another device, check the items, remove those devices and change the keys of the account. Then export your items on this device, sign in again with the new emergency kit and import the file there."},
+    {"locale": "en", "id": "late-block-let-in", "args": {}, "text": "They also let these devices in: \u2068{$names}\u2069. Remove every one you do not know."},
     {"locale": "de", "id": "common-cancel", "args": {}, "text": "Abbrechen"},
     {"locale": "de", "id": "dialog-close", "args": {}, "text": "Schlie\u00dfen"},
     {"locale": "de", "id": "field-username", "args": {}, "text": "Benutzername"},
@@ -1939,7 +1941,7 @@
     {"locale": "de", "id": "restored-finish", "args": {}, "text": "Best\u00e4tigen, dass kein Ger\u00e4t fehlt"},
     {"locale": "de", "id": "restored-refresh", "args": {}, "text": "Noch einmal pr\u00fcfen"},
     {"locale": "de", "id": "restored-done", "args": {}, "text": "Best\u00e4tigt. Deine Ger\u00e4te gleichen sich wieder ab."},
-    {"locale": "de", "id": "restored-remove-next", "args": {}, "text": "Entferne jetzt jedes Ger\u00e4t, das du nicht mehr hast, aus der Ger\u00e4teliste."},
+    {"locale": "de", "id": "restored-remove-next", "args": {}, "text": "Ist eines dieser Ger\u00e4te endg\u00fcltig weg? Dann entferne es aus der Ger\u00e4teliste. K\u00f6nnte es noch einmal auftauchen, lass es in der Liste: Es kann seine \u00c4nderungen nur \u00fcbernehmen, solange es nicht entfernt wurde. Danach kannst du sie dort nur noch exportieren."},
     {"locale": "de", "id": "restored-link", "args": {}, "text": "Dein Server wurde aus einer Sicherung wiederhergestellt. Pr\u00fcfe, ob ein Ger\u00e4t fehlt."},
     {"locale": "de", "id": "late-title", "args": {}, "text": "Dieses Ger\u00e4t ist zur\u00fcckgeblieben"},
     {"locale": "de", "id": "late-body", "args": {}, "text": "Die anderen Ger\u00e4te haben ohne dieses weitergemacht, nachdem der Server aus einer Sicherung wiederhergestellt wurde. Deine Eintr\u00e4ge hier sind vollst\u00e4ndig und bleiben lesbar, aber es wird nichts mehr gesendet oder empfangen. Hat niemand den Server wiederhergestellt, mach hier nicht weiter: Frag die Person, die ihn betreibt."},
@@ -1962,7 +1964,9 @@
     {"locale": "de", "id": "late-done", "args": {"count": 1.5}, "text": "Dieses Ger\u00e4t gleicht sich wieder ab. Die \u00c4nderungen an \u20681.5\u2069 Eintr\u00e4gen wurden \u00fcbernommen."},
     {"locale": "de", "id": "late-done", "args": {"count": 1000000}, "text": "Dieses Ger\u00e4t gleicht sich wieder ab. Die \u00c4nderungen an \u20681000000\u2069 Eintr\u00e4gen wurden \u00fcbernommen."},
     {"locale": "de", "id": "late-block-keys", "args": {}, "text": "Das geht hier nicht, weil sich die Schl\u00fcssel des Kontos unterscheiden. Exportiere deine Eintr\u00e4ge auf diesem Ger\u00e4t, melde es mit dem aktuellen Notfallkit neu an und importiere die Datei dort."},
-    {"locale": "de", "id": "late-block-removed", "args": {}, "text": "Das geht hier nicht, weil dieses Ger\u00e4t aus dem Konto entfernt wurde. Exportiere deine Eintr\u00e4ge auf diesem Ger\u00e4t, f\u00fcge es als neues Ger\u00e4t wieder hinzu und importiere die Datei dort."},
-    {"locale": "de", "id": "late-block-devices", "args": {}, "text": "Dieses Ger\u00e4t wei\u00df, dass diese Ger\u00e4te entfernt wurden, der Server l\u00e4sst sie aber wieder zu: \u2068{$names}\u2069. Entferne sie zuerst auf einem anderen Ger\u00e4t und versuche es dann hier noch einmal."}
+    {"locale": "de", "id": "late-block-removed", "args": {}, "text": "Das geht hier nicht, weil dieses Ger\u00e4t aus dem Konto entfernt wurde. Was nur dieses Ger\u00e4t hat, ist hier weiterhin lesbar. Exportiere deine Eintr\u00e4ge auf diesem Ger\u00e4t, f\u00fcge es als neues Ger\u00e4t wieder hinzu und importiere die Datei dort."},
+    {"locale": "de", "id": "late-block-devices", "args": {}, "text": "Dieses Ger\u00e4t wei\u00df, dass diese Ger\u00e4te entfernt wurden, der Server l\u00e4sst sie aber wieder zu: \u2068{$names}\u2069. Entferne sie zuerst auf einem anderen Ger\u00e4t und versuche es dann hier noch einmal."},
+    {"locale": "de", "id": "late-block-written", "args": {}, "text": "Dieses Ger\u00e4t wei\u00df, dass diese Ger\u00e4te entfernt wurden, sie haben dein Konto auf dem Server aber seitdem ge\u00e4ndert: \u2068{$names}\u2069. Das \u00fcbernimmt dieses Ger\u00e4t nicht, und sie noch einmal zu entfernen macht es nicht r\u00fcckg\u00e4ngig. Pr\u00fcfe auf einem anderen Ger\u00e4t die Eintr\u00e4ge, entferne diese Ger\u00e4te und \u00e4ndere die Schl\u00fcssel des Kontos. Exportiere dann deine Eintr\u00e4ge auf diesem Ger\u00e4t, melde es mit dem neuen Notfallkit neu an und importiere die Datei dort."},
+    {"locale": "de", "id": "late-block-let-in", "args": {}, "text": "Sie haben auch diese Ger\u00e4te zugelassen: \u2068{$names}\u2069. Entferne jedes, das du nicht kennst."}
   ]
 }

@@ -496,6 +496,7 @@ impl RealClient {
                 personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
+                branch: None,
             });
         }
         self.open_vaults(keys.urk).await?;

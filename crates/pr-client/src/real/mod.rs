@@ -34,6 +34,7 @@
 //!   against `GET /v1/server`.
 
 mod attach;
+mod branch;
 mod chainstate;
 mod cut;
 mod devices;
@@ -471,6 +472,9 @@ struct AccountState {
     personal_vault_id: Id16,
     vaults: Option<Vaults>,
     last_sync: Option<u64>,
+    /// The branch on disk that the chain and the vaults here belong to
+    /// ([`persist::Storage::branch`]).
+    branch: Option<Vec<u8>>,
 }
 
 struct Inner {
@@ -616,6 +620,9 @@ impl RealClient {
             return Ok(self.status_now());
         };
         self.load_settings(storage).await?;
+        // First: if another process joins another branch meanwhile, what is
+        // read below counts as the old one and is read again.
+        let branch = storage.branch().await?;
         let Some((mut saved, sealed, ask)) = storage.load().await? else {
             return Ok(self.status_now());
         };
@@ -637,6 +644,18 @@ impl RealClient {
         let pin = pr_format::ChainHead {
             seq: saved.head_seq,
             entry_hash: saved.head_hash,
+        };
+        let server = match (&local, server) {
+            (Some(l), Ok(s))
+                if s.0.require_at_least(&l.0.head()).is_ok()
+                    && l.0.require_at_least(&pin).is_ok()
+                    && self
+                        .cuts_off(&l.0, &s.0, &saved.device_id, &saved.personal_vault_id)
+                        .await? =>
+            {
+                Err(chainstate::untrusted(UntrustedReason::CommitAfterRevoke))
+            }
+            (_, s) => s,
         };
         let start = chainstate::choose(local, server, &pin)?;
         let (chain, pw_env, key_env, pages) = start.boot;
@@ -672,6 +691,7 @@ impl RealClient {
             personal_vault_id: saved.personal_vault_id,
             vaults: None,
             last_sync,
+            branch,
         });
         drop(g);
         Ok(self.status_now())
@@ -1113,7 +1133,8 @@ impl RealClient {
     /// commit pages and outbox (ADR 0680 step 4), then from the server. If
     /// the local copy opens, no answer of the server and no missing answer
     /// keeps the user out (ADR 0726); the status shows it. The one exception
-    /// is the pinned server saying that this device was removed. If the
+    /// is the pinned server saying that this device was removed, unless the
+    /// device holds something the others do not have (ADR 0777). If the
     /// account has moved on to a newer epoch, the vaults open with the old
     /// keys and take the new ones over like an unlocked device.
     ///
@@ -1206,6 +1227,17 @@ impl RealClient {
             self.set_trust(TrustState::Restoring);
         }
         let online = online.map(drop);
+        if online == Err(ClientError::DeviceRevoked)
+            && disk.is_ok()
+            && keys.is_ok()
+            && self.holds_more().await
+        {
+            // Nobody else has it: it can still be read and exported here.
+            self.set_trust(TrustState::ServerUntrusted {
+                reason: UntrustedReason::CommitAfterRevoke,
+            });
+            return Ok(());
+        }
         match (online, disk, keys) {
             (Err(e @ (ClientError::DeviceRevoked | ClientError::Locked)), ..) => Err(e),
             (Err(e), Ok(()), Ok(())) => {
@@ -1441,6 +1473,7 @@ impl RealClient {
                     imports: Vec::new(),
                 }),
                 last_sync: Some(now),
+                branch: None,
             });
         }
         self.save_local_envelope().await;
@@ -1530,6 +1563,7 @@ impl RealClient {
                 personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
+                branch: None,
             });
         }
         self.open_vaults(keys.urk).await?;
@@ -1538,6 +1572,7 @@ impl RealClient {
 
     async fn unlock_impl(&self, password: SecretString) -> ClientResult<Status> {
         let generation = self.cut.generation();
+        self.follow_branch().await?;
         let unfit = self.with_account(|a| {
             let fits = pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).is_ok();
             Ok((!fits).then(|| a.chain.clone()))
@@ -1736,6 +1771,7 @@ impl RealClient {
 
     async fn sync_once(&self) -> ClientResult<SyncReport> {
         self.with_vaults(|_, _| Ok(()))?;
+        self.follow_branch().await?;
         self.login().await?;
         // The chain on disk only moves forward, and before the vaults.
         self.refresh_account_chain().await?;

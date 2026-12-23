@@ -64,7 +64,7 @@ restored-ask-check = Es kam kein Gerät dazu, oder es steht jetzt in der Liste
 restored-finish = Bestätigen, dass kein Gerät fehlt
 restored-refresh = Noch einmal prüfen
 restored-done = Bestätigt. Deine Geräte gleichen sich wieder ab.
-restored-remove-next = Entferne jetzt jedes Gerät, das du nicht mehr hast, aus der Geräteliste.
+restored-remove-next = Ist eines dieser Geräte endgültig weg? Dann entferne es aus der Geräteliste. Könnte es noch einmal auftauchen, lass es in der Liste: Es kann seine Änderungen nur übernehmen, solange es nicht entfernt wurde. Danach kannst du sie dort nur noch exportieren.
 restored-link = Dein Server wurde aus einer Sicherung wiederhergestellt. Prüfe, ob ein Gerät fehlt.
 
 ## Ein Gerät, ohne das die anderen weitergemacht haben.
@@ -81,6 +81,10 @@ late-done = { $count ->
    *[other] Dieses Gerät gleicht sich wieder ab. Die Änderungen an { $count } Einträgen wurden übernommen.
 }
 late-block-keys = Das geht hier nicht, weil sich die Schlüssel des Kontos unterscheiden. Exportiere deine Einträge auf diesem Gerät, melde es mit dem aktuellen Notfallkit neu an und importiere die Datei dort.
-late-block-removed = Das geht hier nicht, weil dieses Gerät aus dem Konto entfernt wurde. Exportiere deine Einträge auf diesem Gerät, füge es als neues Gerät wieder hinzu und importiere die Datei dort.
+late-block-removed = Das geht hier nicht, weil dieses Gerät aus dem Konto entfernt wurde. Was nur dieses Gerät hat, ist hier weiterhin lesbar. Exportiere deine Einträge auf diesem Gerät, füge es als neues Gerät wieder hinzu und importiere die Datei dort.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
 late-block-devices = Dieses Gerät weiß, dass diese Geräte entfernt wurden, der Server lässt sie aber wieder zu: { $names }. Entferne sie zuerst auf einem anderen Gerät und versuche es dann hier noch einmal.
+# $names (text) – Namen der Geräte, durch Kommas getrennt.
+late-block-written = Dieses Gerät weiß, dass diese Geräte entfernt wurden, sie haben dein Konto auf dem Server aber seitdem geändert: { $names }. Das übernimmt dieses Gerät nicht, und sie noch einmal zu entfernen macht es nicht rückgängig. Prüfe auf einem anderen Gerät die Einträge, entferne diese Geräte und ändere die Schlüssel des Kontos. Exportiere dann deine Einträge auf diesem Gerät, melde es mit dem neuen Notfallkit neu an und importiere die Datei dort.
+# $names (text) – Namen der Geräte, durch Kommas getrennt.
+late-block-let-in = Sie haben auch diese Geräte zugelassen: { $names }. Entferne jedes, das du nicht kennst.

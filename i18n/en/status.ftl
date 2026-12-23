@@ -64,7 +64,7 @@ restored-ask-check = No device was added later, or it is in the list now
 restored-finish = Confirm that no device is missing
 restored-refresh = Check again
 restored-done = Confirmed. Your devices sync again.
-restored-remove-next = Now remove every device you no longer have from the device list.
+restored-remove-next = Is one of these devices gone for good? Then remove it from the device list. If it could still turn up, leave it in the list: it can bring its changes over only as long as it was not removed. After that you can only export them there.
 restored-link = Your server was restored from a backup. Check whether a device is missing.
 
 ## A device the others went on without.
@@ -81,6 +81,10 @@ late-done = { $count ->
    *[other] This device syncs again. The changes to { $count } items were brought over.
 }
 late-block-keys = This is not possible here, because the keys of the account differ. Export your items on this device, sign in again with the current emergency kit and import the file there.
-late-block-removed = This is not possible here, because this device was removed from the account. Export your items on this device, add it again as a new device and import the file there.
+late-block-removed = This is not possible here, because this device was removed from the account. What only this device has is still readable here. Export your items on this device, add it again as a new device and import the file there.
 # $names (text) – names of the devices, separated by commas.
 late-block-devices = This device knows that these devices were removed, but the server lets them in again: { $names }. Remove them on another device first, then try again here.
+# $names (text) – names of the devices, separated by commas.
+late-block-written = This device knows that these devices were removed, but they have changed your account on the server since: { $names }. This device does not take that over, and removing them again does not undo it. On another device, check the items, remove those devices and change the keys of the account. Then export your items on this device, sign in again with the new emergency kit and import the file there.
+# $names (text) – names of the devices, separated by commas.
+late-block-let-in = They also let these devices in: { $names }. Remove every one you do not know.

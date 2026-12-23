@@ -77,7 +77,7 @@ pub fn rekey_request_with(
     (req, begin, rotate)
 }
 
-async fn head_seq(client: &Client) -> u64 {
+pub async fn head_seq(client: &Client) -> u64 {
     let v = client.get("/v1/account").await.ok("AccountResponse");
     v.get(2)
         .and_then(|h| h.at(0))
@@ -359,7 +359,12 @@ async fn restore_rule_vectors() {
     c.post_v("/v1/account/restore", &zero)
         .await
         .err("BadSignature");
+    // Heads the server has not reached: only with a session (ADR 0777).
     c.post_v("/v1/account/restore", &body)
+        .await
+        .err("HeadsStale");
+    s.client
+        .post_v("/v1/account/restore", &body)
         .await
         .ok("ChainAppendResponse");
     for id in [
@@ -373,12 +378,13 @@ async fn restore_rule_vectors() {
             .err("BadRequest");
     }
     assert_eq!(head_seq(&s.client).await, 4);
-    c.post(
-        "/v1/account/restore",
-        &vb("RestoreUploadRequest", "rotation-pair"),
-    )
-    .await
-    .ok("ChainAppendResponse");
+    s.client
+        .post(
+            "/v1/account/restore",
+            &vb("RestoreUploadRequest", "rotation-pair"),
+        )
+        .await
+        .ok("ChainAppendResponse");
     assert_eq!(head_seq(&s.client).await, 7);
     // An unknown account.
     let unknown = Account::build();

@@ -41,6 +41,12 @@ pub(super) const fn untrusted(reason: UntrustedReason) -> ClientError {
     ClientError::ServerUntrusted { reason }
 }
 
+/// The vaults on the server went on without what this device's chain says
+/// about them: a removal or key rotation in it names heads that are not in
+/// their history, and uploading it would shut every device out of the vault
+/// (ADR 0777). A person has to join the branches.
+pub(super) const FORKED: ClientError = untrusted(UntrustedReason::ChainFork);
+
 /// A verified chain with the envelopes current at its head and the pages it
 /// was built from.
 pub(super) type Boot = (ChainState, PwEnvelope, KeyEnvelope, Vec<Vec<u8>>);
@@ -461,6 +467,16 @@ impl RealClient {
                 return Err(untrusted(UntrustedReason::EnvelopeNotAnchored));
             }
         };
+        // Commits only the memory holds so far count as well.
+        if self.with_vaults(|_, _| Ok(())).is_ok() {
+            let _ = self.flush(false).await;
+            let _ = self.flush(true).await;
+        }
+        let (local, own, personal) =
+            self.with_account(|a| Ok((a.chain.clone(), a.device_id, a.personal_vault_id)))?;
+        if self.cuts_off(&local, &chain, &own, &personal).await? {
+            return Err(untrusted(UntrustedReason::CommitAfterRevoke));
+        }
         let head = chain.head();
         if let Some(storage) = &self.storage {
             let mut saved = self.saved_now()?;
@@ -548,8 +564,26 @@ impl RealClient {
     /// caller has checked to be an ancestor of the local head
     /// (`spec/protocol.md` §6.9). Another device may be doing the same: a
     /// `ChainConflict` is no error, the caller looks again.
+    ///
+    /// # Errors
+    /// [`FORKED`] if an entry ends the signing power of devices at vault
+    /// heads that are not in the history the server has.
     async fn upload_chain(&self, api: &Api, server_seq: u64) -> ClientResult<()> {
         self.set_trust(TrustState::ServerBehind);
+        let (ends, added, session) = self.with_account(|a| {
+            let mut missing = a.chain.events().iter().filter(|e| e.seq > server_seq);
+            let ends = missing
+                .clone()
+                .any(|e| matches!(e.kind, "device_revoke" | "rotation_begin"));
+            let added = missing
+                .find(|e| e.subject == Some(a.device_id))
+                .map(|e| e.seq);
+            let main = std::ptr::eq(api, Arc::as_ptr(&a.api));
+            Ok((ends, added, main && api.has_token()))
+        })?;
+        if ends && session && self.vaults_forked(api).await? {
+            return Err(FORKED);
+        }
         let storage = self.storage.as_ref().ok_or_else(restoring)?;
         let chain = self.with_account(|a| Ok(a.chain.clone()))?;
         let mut entries = Vec::new();
@@ -572,6 +606,21 @@ impl RealClient {
         let (Some(last), true) = (last, complete) else {
             return Err(restoring());
         };
+        // Without a session nobody can compare the vaults first: the entry
+        // that lets this device log in goes alone, the rest follows then.
+        if ends
+            && !session
+            && let Some(own) = added
+        {
+            let n = entries.partition_point(|e| e.entry().seq <= own);
+            let (pw, key) = (&last.pw_envelope, &last.key_envelope);
+            let first = entries.get(..n).unwrap_or_default().to_vec();
+            if n <= pr_format::limits::MAX_PAGE
+                && restore_request(first, pw, key, last.recovery_envelope.as_ref()).is_some()
+            {
+                entries.truncate(n);
+            }
+        }
         while !entries.is_empty() {
             // As many entries as one upload takes, never a split rotation
             // pair, and only entries whose envelopes are still the current
@@ -598,6 +647,7 @@ impl RealClient {
             }
             match api.restore_upload(&req).await {
                 Ok(_) => {}
+                Err(SyncError::Api { code, .. }) if code == "HeadsStale" => return Err(FORKED),
                 Err(SyncError::Api { status: 409, .. }) => return Ok(()),
                 // The entry of a kit or recovery login, without a session.
                 Err(SyncError::Api { code, .. }) if code == "Forbidden" => {
@@ -609,6 +659,41 @@ impl RealClient {
         }
         api.ask_heads_again();
         Ok(())
+    }
+
+    /// Whether the server's history of a vault is another one than this
+    /// device's, as far as this device can tell. Needs a session.
+    async fn vaults_forked(&self, api: &Api) -> ClientResult<bool> {
+        for personal in [false, true] {
+            let (vault_id, head) = self.with_vaults(|v, _| {
+                let (r, _, _) = v.side(personal);
+                Ok((*r.state().vault_id(), r.state().head().cloned()))
+            })?;
+            let Some(head) = head else {
+                continue;
+            };
+            let page = api.commits_limited(&vault_id, Some(head.counter), Some(1));
+            let page = match page.await {
+                Ok(p) => p,
+                Err(SyncError::Api { status: 404, .. }) => continue,
+                Err(SyncError::Api { code, .. }) if code == "SnapshotRequired" => continue,
+                Err(e) => return Err(sync_err(e)),
+            };
+            let forked = if page.head.counter <= head.counter {
+                self.with_vaults(|v, _| {
+                    let (r, _, _) = v.side(personal);
+                    let ours = r.commit_hash_at(page.head.counter);
+                    Ok(ours.is_some_and(|h| h != page.head.commit_hash))
+                })?
+            } else {
+                let next = page.commits.first();
+                next.is_some_and(|c| c.content.value().parent_hash != head.commit_hash)
+            };
+            if forked {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// After an unlock with the master password: sets the verifier of the
@@ -830,6 +915,7 @@ mod tests {
             personal_vault_id: [0; 16],
             vaults: None,
             last_sync: None,
+            branch: None,
         });
         let other = account();
         let refused = [

@@ -519,7 +519,10 @@ Was kein Gerät mehr hat, ist verloren.
 
 **Ein Gerät in der Liste hast du nicht mehr** (verloren, kaputt, oder ein
 abgebrochenes Hinzufügen)? Kreuze es beim Bestätigen an, oder nenne es mit
-`--lost`. Entferne es danach aus der Geräteliste: Vorher behält es seinen Zugang.
+`--lost`. Ist es endgültig weg, entferne es danach aus der Geräteliste: Vorher behält
+es seinen Zugang. Könnte es noch einmal auftauchen, lass es in der Liste. Ein
+entferntes Gerät bleibt lesbar, wenn es etwas hat, was den anderen fehlt. Es kann
+seine Änderungen aber nicht mehr übernehmen, nur noch exportieren.
 
 Wer den Server betreibt, kann die Phase auch dort beenden. Der Befehl zeigt
 dieselben Angaben und ändert erst mit `--yes` etwas:
@@ -563,8 +566,15 @@ Du gibst das Master-Passwort ein, das deine anderen Geräte verwenden. Das Gerä
 schließt sich ihnen wieder an und nimmt mit, was nur es hat. Wurde ein Eintrag auf
 beiden Seiten geändert, zeigt PassReach beide Werte.
 
-Geht das nicht, zum Beispiel weil die Schlüssel des Kontos inzwischen erneuert
-wurden, sagt PassReach es. Dann bleibt der Weg über eine Datei:
+Vielleicht nennt PassReach Geräte, die du entfernt hattest und die der Server wieder
+zulässt, weil das Entfernen mit der Sicherung verloren ging. Entferne sie auf einem
+anderen Gerät noch einmal und versuche es dann erneut. Hat ein solches Gerät auf dem
+wiederhergestellten Server schon etwas geschrieben, schließt sich dieses hier nicht an:
+Prüfe auf einem anderen Gerät die Einträge, entferne die genannten Geräte,
+[ändere die Schlüssel](07-sync-and-devices.md#schlüsselrotation) und nimm dann den Weg über eine Datei.
+
+Geht das nicht, zum Beispiel weil die Schlüssel des Kontos inzwischen erneuert wurden
+oder dieses Gerät entfernt wurde, sagt PassReach es. Dann bleibt der Weg über eine Datei:
 
 1. `passreach export --out DATEI`, oder in der Erweiterung **Einstellungen → Daten
    → Verschlüsselt exportieren**. Das geht, während der Server abgelehnt wird.

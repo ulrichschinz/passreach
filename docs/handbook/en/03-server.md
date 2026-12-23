@@ -485,8 +485,10 @@ What to do:
 What no device holds any more is lost.
 
 **A device in the list is gone** (lost, broken, or an enrolment that broke off)?
-Tick it when you confirm, or name it with `--lost`. Then remove it from the device
-list: until you do, it keeps its access.
+Tick it when you confirm, or name it with `--lost`. If it is gone for good, then
+remove it from the device list: until you do, it keeps its access. If it could still
+turn up, leave it in the list. A removed device stays readable if it has something the
+others do not, but it can no longer bring its changes over, only export them.
 
 Whoever runs the server can end the phase there as well. The command shows the same
 facts and changes nothing without `--yes`:
@@ -529,8 +531,14 @@ You enter the master password your other devices use. The device joins them agai
 takes along what only it has. If an item was changed on both sides, PassReach shows
 both values.
 
+PassReach may name devices that you had removed and that the server lets in again,
+because the removal was lost with the backup. Remove them once more on another device,
+then try again. If such a device has already written something on the restored server,
+this one does not join: check the items on another device, remove the named devices and
+[change the keys](07-sync-and-devices.md#key-rotation), then use a file as below.
+
 If that is not possible, for example because the keys of the account were renewed
-meanwhile, PassReach says so. Then the way is a file:
+meanwhile or this device was removed, PassReach says so. Then the way is a file:
 
 1. `passreach export --out FILE`, or in the extension **Settings → Data → Export
    encrypted**. This works while the server is refused.

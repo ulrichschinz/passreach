@@ -196,12 +196,23 @@ fn bring_over(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 }
 
 fn block_text(b: &ReanchorBlock) -> String {
+    let list = |names: &[String]| {
+        let names: Vec<String> = names.iter().map(|n| shown(n)).collect();
+        names.join(", ")
+    };
     match b {
         ReanchorBlock::KeysDiffer => tr("late-block-keys"),
         ReanchorBlock::DeviceRemoved => tr("late-block-removed"),
         ReanchorBlock::RemovedDevices { names } => {
-            let names: Vec<String> = names.iter().map(|n| shown(n)).collect();
-            tr_arg("late-block-devices", "names", &names.join(", "))
+            tr_arg("late-block-devices", "names", &list(names))
+        }
+        ReanchorBlock::WrittenByRemoved { names, let_in } => {
+            let mut text = tr_arg("late-block-written", "names", &list(names));
+            if !let_in.is_empty() {
+                text.push(' ');
+                text.push_str(&tr_arg("late-block-let-in", "names", &list(let_in)));
+            }
+            text
         }
     }
 }

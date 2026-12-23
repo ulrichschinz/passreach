@@ -480,6 +480,15 @@ wire! {
             /// Their names.
             names: Vec<String>,
         },
+        /// Devices this device knows as removed have changed the account or
+        /// a vault there. Removing them there does not undo that: this
+        /// device never takes it over (`spec/protocol.md` §6.9).
+        WrittenByRemoved {
+            /// Their names.
+            names: Vec<String>,
+            /// The devices they let in, and those let in by these.
+            let_in: Vec<String>,
+        },
     }
 }
 

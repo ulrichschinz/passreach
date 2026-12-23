@@ -432,7 +432,9 @@ passreach after-restore confirm
 
 **Ein Gerät ist verloren oder nicht mehr in Gebrauch?** Bestätige, dass du ohne es
 weitermachst (in der Erweiterung mit dem Häkchen neben seinem Namen, in der CLI mit
-`confirm --lost <gerät>`), und entferne es danach aus der Geräteliste.
+`confirm --lost <gerät>`), und entferne es danach aus der Geräteliste. Könnte es noch
+einmal auftauchen, lass es dort: Ein entferntes Gerät kann seine Änderungen nur noch
+exportieren, nicht mehr übernehmen.
 
 **Ein vergessenes Gerät taucht später auf?** Es meldet, dass es zurückgeblieben ist.
 Wähle dort **Änderungen übernehmen** oder gib `passreach after-restore bring-over`

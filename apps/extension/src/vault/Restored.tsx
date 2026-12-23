@@ -167,7 +167,12 @@ function Late({ late, onDone }: { late: ReanchorPreview; onDone: (text: string) 
         ? t("late-block-keys")
         : block.kind === "deviceRemoved"
           ? t("late-block-removed")
-          : t("late-block-devices", { names: block.names.join(", ") });
+          : block.kind === "removedDevices"
+            ? t("late-block-devices", { names: block.names.join(", ") })
+            : [
+                t("late-block-written", { names: block.names.join(", ") }),
+                ...(block.letIn.length === 0 ? [] : [t("late-block-let-in", { names: block.letIn.join(", ") })]),
+              ].join(" ");
   return (
     <section class="pr-card" data-restored="late">
       <h2 class="pr-device__name">{t("late-title")}</h2>

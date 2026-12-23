@@ -51,6 +51,9 @@ const MAX_ROUNDS: usize = 5;
 /// (`local_seal`, ADR 0722).
 pub(super) const META_EPOCH_KEYS: &[u8] = b"epoch-keys";
 const META_BOOT: &[u8] = b"boot/";
+/// A random id that changes when the device joins another branch of the
+/// account (`spec/protocol.md` §6.9, ADR 0777). Nothing until then.
+const META_BRANCH: &[u8] = b"branch";
 /// Time (Unix seconds, u64 big-endian) of the last successful sync; not
 /// secret, kept next to the pinned chain head so it survives restarts.
 const META_LAST_SYNC: &[u8] = b"last-sync";
@@ -668,15 +671,27 @@ impl Storage {
         Ok(account.and_then(|b| Saved::decode(&b)).map(|s| s.head_seq))
     }
 
-    /// The writes that put another branch of the chain in the place of the
-    /// stored one, however long that is (`spec/protocol.md` §6.9 "Deliberate
-    /// re-anchoring").
+    /// The writes that put another branch of the chain, named `branch`, in
+    /// the place of the stored one, however long that is
+    /// (`spec/protocol.md` §6.9 "Deliberate re-anchoring").
     pub async fn replace_chain_ops(
         &self,
         saved: &Saved,
         pages: &[Vec<u8>],
+        branch: &[u8],
     ) -> ClientResult<Vec<StoreOp>> {
-        self.chain_ops(None, saved, pages).await
+        let mut ops = self.chain_ops(None, saved, pages).await?;
+        ops.push(StoreOp::Put {
+            table: Table::Meta,
+            key: META_BRANCH.to_vec(),
+            value: branch.to_vec(),
+        });
+        Ok(ops)
+    }
+
+    /// The branch the stored chain and vaults belong to.
+    pub async fn branch(&self) -> ClientResult<Option<Vec<u8>>> {
+        self.meta(META_BRANCH).await
     }
 
     /// The writes of [`Self::save_chain`]; `account` is the stored metadata.

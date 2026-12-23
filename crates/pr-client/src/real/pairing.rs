@@ -651,6 +651,7 @@ impl RealClient {
             personal_vault_id: [0; 16],
             vaults: None,
             last_sync: None,
+            branch: None,
         });
         stage.open_joined(&urk).await?;
         stage.check_vault_heads(&payload.vault_heads)?;
