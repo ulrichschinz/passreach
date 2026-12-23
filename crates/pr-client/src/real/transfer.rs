@@ -257,7 +257,7 @@ impl RealClient {
             })?;
         // Locked is told apart from a wrong password.
         self.with_vaults(|_, _| Ok(()))?;
-        drop(self.prove(request.proof, false).await?);
+        self.prove_here(request.proof).await?;
         let params = KdfParams::DEFAULT;
         let salt = passreach::fresh_salt().map_err(internal)?;
         let a = self.file_kdf(&password, salt, &params).await?;

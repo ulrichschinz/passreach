@@ -816,6 +816,34 @@ impl RealClient {
         Ok(Some((urk, set.epoch)))
     }
 
+    /// Whether `password` opens the envelope kept with this device's keys,
+    /// while those are of an epoch before the chain's. Once a rotation is
+    /// taken over only the current envelope counts. Changes nothing.
+    pub(super) async fn opens_kept_keys(&self, password: &SecretString) -> ClientResult<bool> {
+        let Some(storage) = &self.storage else {
+            return Ok(false);
+        };
+        let (account_id, epoch, ask) = self.with_account(|a| {
+            let ask = AccountSecretKey::from_bytes(a.ask.expose());
+            Ok((*a.chain.account_id(), a.chain.epoch(), ask))
+        })?;
+        let sets = storage.key_sets().await?;
+        if sets.iter().any(|s| s.epoch >= epoch) {
+            return Ok(false);
+        }
+        for set in &sets {
+            let kdf = pr_account::envelope_kdf(&set.envelope).map_err(internal)?;
+            let salt = set.envelope.salt;
+            let pw = derive_password(self.platform(), password, salt, &kdf).await?;
+            match pr_account::open_local_pw_envelope(&set.envelope, &pw, &ask, &account_id) {
+                Ok(_) => return Ok(true),
+                Err(pr_account::AccountError::Decrypt) => {}
+                Err(e) => return Err(internal(e)),
+            }
+        }
+        Ok(false)
+    }
+
     /// The keys of the chain's newest epoch for this device: from its
     /// rotation grant (checked as `spec/protocol.md` §8.2 demands), or, for
     /// the device that rotated, from its own write-ahead record (ADR 0121),

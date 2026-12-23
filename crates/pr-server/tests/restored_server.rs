@@ -1268,6 +1268,10 @@ async fn a_grant_of_an_earlier_rotation_tells_the_way_out() {
         proof: pw_proof(PW),
         export_password: Some("export password 1".into()),
     };
+    let mut wrong = request.clone();
+    wrong.proof = pw_proof(PW2);
+    let r = b.transfer().export(wrong).await;
+    assert!(matches!(r, Err(ClientError::WrongPassword { .. })), "{r:?}");
     let file = b.transfer().export(request).await.unwrap();
     // Unlocking has set A's sign-in verifier again.
     drop(da.reopen().await);

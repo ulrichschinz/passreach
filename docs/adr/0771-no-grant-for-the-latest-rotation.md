@@ -18,7 +18,12 @@ nowhere else.
   sign in again with the new emergency kit, import. The trust state is
   `GrantRejected` until a sync succeeds, also after a restart with the server
   reachable.
-- The local vault stays open and usable as before (ADR 0726).
+- The local vault stays open and usable as before (ADR 0726). The master password
+  that opens it is also enough to export and to confirm access there. Before,
+  the export the text asks for refused the right password, because the current
+  envelope needs the Account Secret Key this device never got. This holds only
+  while the device has no keys of the chain's epoch; nothing else that asks for
+  the master password changes.
 
 ## Consequences
 Bringing grants back after a restore would spare the user this. It needs a new
