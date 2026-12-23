@@ -679,7 +679,9 @@ async fn phase(c: &RealClient) -> RestorePhase {
 
 fn missing(p: &RestorePhase) -> Vec<&str> {
     let m = p.devices.iter().filter(|d| d.missing);
-    m.map(|d| d.device.name.as_str()).collect()
+    let mut names: Vec<&str> = m.map(|d| d.device.name.as_str()).collect();
+    names.sort_unstable();
+    names
 }
 
 /// The user at `c` ends the phase, without the devices named `lost`.

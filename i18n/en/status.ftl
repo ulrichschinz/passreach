@@ -57,7 +57,7 @@ restored-connected = connected
 restored-missing = still missing: unlock it once while it is online
 restored-this-device = this device
 # $name (text) – name of the device.
-restored-lost = I no longer have “{ $name }”. Go on without it.
+restored-lost = I no longer have “{ $name }”. Go on without this device.
 restored-ask = Did you add another device after the backup was made?
 restored-ask-body = The server does not know such a device, so it is not in the list. Unlock it first and wait until it shows up here. A device you forget now stays readable, but it no longer syncs until you bring its changes over there.
 restored-ask-check = No device was added later, or it is in the list now

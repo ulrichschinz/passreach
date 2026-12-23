@@ -827,7 +827,7 @@ fn raw_and_errors() {
     assert_eq!(ids.len(), Rule::ALL.len());
     assert_eq!(Stage::Rule.name(), "rule");
     assert!(roundtrip("NoSuchStructure", &[]).is_none());
-    assert_eq!(STRUCTURES.len(), 139);
+    assert_eq!(STRUCTURES.len(), 140);
     assert_eq!(VaultHeads::NAME, "vault-heads");
     // id-map limit: 1025 ids
     let entries: Vec<(Vec<u8>, Vec<u8>)> = (0u16..1025)

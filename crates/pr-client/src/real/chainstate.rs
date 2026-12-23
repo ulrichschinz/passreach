@@ -607,6 +607,7 @@ impl RealClient {
             }
             entries.drain(..n);
         }
+        api.ask_heads_again();
         Ok(())
     }
 

@@ -104,6 +104,7 @@ test("a person sees who is missing and confirms without the lost device", async 
     const kit = await send(d, "setup.create", { link: w.invite, password: PASSWORD });
     expect(kit.ok, JSON.stringify(kit.failure)).toBe(true);
     await send(d, "setup.kitStored", {});
+    await d.open("vault.html");
     writeFileSync(join(w.dir, "kit"), (kit.value as { link: string }).link);
     w.cli("lost", ["login", "--kit-file", join(w.dir, "kit"), "--device-name", "old laptop"]);
     expect((await send(d, "sync.now", {})).ok).toBe(true);
@@ -112,11 +113,11 @@ test("a person sees who is missing and confirms without the lost device", async 
 
     await d.open("vault.html");
     await send(d, "sync.now", {});
+    await d.open("vault.html#diagnosis");
+    await panel(d, "phase");
     // Reading and saving go on; the change waits.
     expect((await send(d, "vault.create", { draft: draft("Waiting") })).ok).toBe(true);
     expect(await names(d)).toContain("Waiting");
-    await d.open("vault.html#diagnosis");
-    await panel(d, "phase");
     const shown = await text(d, "phase");
     expect(shown).toMatch(/The backup was made on .*\d{4}/);
     expect(shown).toContain("old laptop: still missing");
@@ -152,6 +153,7 @@ test("a device the others went on without brings its changes over", async ({ dri
     await d.open("setup.html");
     const s = await send(d, "account.login", { serverUrl: new URL(decodeURIComponent(/u=([^&]+)/.exec(kit)?.[1] ?? "")).origin, secret: kit, password: PASSWORD });
     expect(s.ok, JSON.stringify(s.failure)).toBe(true);
+    await d.open("vault.html");
     expect((await send(d, "vault.create", { draft: draft("Only here") })).ok).toBe(true);
     expect((await send(d, "sync.now", {})).ok).toBe(true);
     expect((await send(d, "lock.lock", {})).ok).toBe(true);

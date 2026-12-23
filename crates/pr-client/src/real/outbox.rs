@@ -194,9 +194,9 @@ impl VaultDisk {
 
     /// The replica is at the server's head: a head this device had stored
     /// before must be part of its history (`spec/protocol.md` §6.4). A server
-    /// that has not got so far lost it in a restore: that head cannot be
-    /// checked, so this device waits for one that brings the commits back
-    /// (§6.9), and [`Self::incomplete`] keeps it from writing meanwhile.
+    /// that has not got so far may have lost it in a restore: the head stays
+    /// owed, and `check_owes_nothing` judges it once the server has said
+    /// whether it is in the restore phase (§6.9).
     pub(super) fn check_owed(&mut self, r: &Replica) -> ClientResult<()> {
         if let Some(h) = &self.owed {
             if r.state().head().is_none_or(|now| now.counter < h.counter) {

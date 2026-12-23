@@ -116,10 +116,17 @@ impl RealClient {
         }
     }
 
-    /// Whether this device knows of commits that neither its damaged pages
-    /// nor the server have: writing now would fork the vault.
-    pub(super) fn owes_commits(&self) -> ClientResult<bool> {
-        self.with_vaults(|v, _| Ok([&v.account_disk, &v.personal_disk].iter().any(|d| d.owes())))
+    /// Outside the restore phase: whether the server has everything this
+    /// device knows of. If its pages are damaged and the server is behind its
+    /// stored head, nobody can tell a restore from a server set back
+    /// (`spec/protocol.md` §6.4). During the phase the device waits instead.
+    pub(super) fn check_owes_nothing(&self) -> ClientResult<()> {
+        self.with_vaults(|v, _| {
+            if v.account_disk.owes() || v.personal_disk.owes() {
+                return Err(untrusted(UntrustedReason::Rollback));
+            }
+            Ok(())
+        })
     }
 
     pub(super) async fn restore_phase_impl(&self) -> ClientResult<Option<RestorePhase>> {

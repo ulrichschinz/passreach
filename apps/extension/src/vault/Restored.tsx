@@ -20,7 +20,6 @@ function when(epochSecs: number): string {
 }
 
 export function Restored({ status }: { status: Status }) {
-  const t = useAppText();
   const [phase, setPhase] = useState<RestorePhase | null>(null);
   const [late, setLate] = useState<ReanchorPreview | null>(null);
   const [note, setNote] = useState<string | undefined>(undefined);

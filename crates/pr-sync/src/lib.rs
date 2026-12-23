@@ -756,6 +756,13 @@ impl Api {
         self.heads_due.load(Ordering::SeqCst)
     }
 
+    /// The server is behind this device although the session goes on: it was
+    /// set back without a restore phase. Its next answer to the heads also
+    /// says which login verifiers it lacks now (SCR-20).
+    pub fn ask_heads_again(&self) {
+        self.heads_due.store(true, Ordering::SeqCst);
+    }
+
     /// `POST /v1/account/reconcile`: states the heads this device has
     /// verified itself, or ends the restore phase in the user's name (SCR-20).
     /// With a `phase` in the answer the account takes only what the server

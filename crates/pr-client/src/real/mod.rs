@@ -1194,7 +1194,11 @@ impl RealClient {
                     .map_err(internal)
             })?;
             self.pull_vault(true).await?;
-            Ok(self.state_heads().await? || self.owes_commits()?)
+            let waits = self.state_heads().await?;
+            if !waits {
+                self.check_owes_nothing()?;
+            }
+            Ok(waits)
         }
         .await;
         self.note_outcome(&online);
@@ -1765,7 +1769,11 @@ impl RealClient {
             let new = u32::try_from(new.count()).unwrap_or(u32::MAX);
             Ok(new.saturating_add(split))
         })?;
-        if self.state_heads().await? || self.owes_commits()? {
+        let waits = self.state_heads().await?;
+        if !waits {
+            self.check_owes_nothing()?;
+        }
+        if waits {
             // Other devices may hold commits the server lost: what is new
             // here waits in the outbox, or it would fork the vault.
             self.flush(false).await?;
