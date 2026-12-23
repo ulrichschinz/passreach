@@ -6,7 +6,7 @@
 // frame, a sandboxed document; and what the popup's questions must say.
 // Needs the build with PR_DEV_HOSTS=1 (host permission for the test sites).
 
-import { click, devHosts, fill, send, waitFor, waitReady, type ExtDriver } from "./driver";
+import { click, devHosts, fill, reloadPage, send, waitFor, waitReady, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
 import { addLogin, LOGIN, openTab, serve, STORED, valuesIn, type Pages, type Sites } from "./sites";
 
@@ -39,7 +39,7 @@ const fillItem = (d: ExtDriver, id: string, confirm: string, origin: string, tab
 async function popupFor(d: ExtDriver, url: string): Promise<number> {
   await d.open("popup.html");
   const tab = await openTab(d, url);
-  await d.evaluate(() => { location.reload(); }, null).catch(() => undefined);
+  await reloadPage(d);
   await waitFor(d, (h) => document.querySelector(".pr-popup__host")?.textContent.includes(h) === true, new URL(url).hostname, 30000);
   return tab;
 }

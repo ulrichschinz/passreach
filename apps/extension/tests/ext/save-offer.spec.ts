@@ -7,7 +7,7 @@
 // for that site only.
 // Needs the build with PR_DEV_HOSTS=1 (host permission for the test sites).
 
-import { click, devHosts, jump, send, waitFor, type ExtDriver } from "./driver";
+import { click, devHosts, jump, reloadPage, send, waitFor, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
 import { PW, unlockedVault, type World } from "./daily-world";
 import { addLogin, openTab, serve, STORED, type Pages, type Sites } from "./sites";
@@ -84,7 +84,7 @@ async function popup(d: ExtDriver): Promise<Shown> {
 }
 /** Loads the popup page anew beside the active web tab and waits for the card about `origin`. */
 async function card(d: ExtDriver, origin: string): Promise<string> {
-  await d.evaluate(() => { location.reload(); }, null).catch(() => undefined);
+  await reloadPage(d);
   await shown(d, origin);
   return d.evaluate(() => (document.querySelector(".pr-prompt") as HTMLElement).innerText, null);
 }

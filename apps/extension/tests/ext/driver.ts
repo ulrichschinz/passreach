@@ -188,6 +188,21 @@ export async function fill(d: ExtDriver, selector: string, value: string): Promi
   if (!found) throw new Error(`no input: ${selector}`);
 }
 
+/**
+ * Reloads the page and waits for the new document. The call returns before
+ * the old one is gone: without the mark, a wait after it can still be met by
+ * the old document, and the next step then fails in the middle of the change.
+ */
+export async function reloadPage(d: ExtDriver): Promise<void> {
+  await d
+    .evaluate(() => {
+      (globalThis as { oldDocument?: boolean }).oldDocument = true;
+      location.reload();
+    }, null)
+    .catch(() => undefined);
+  await waitFor(d, () => !("oldDocument" in globalThis) && document.readyState === "complete", null, 30000);
+}
+
 /** Waits until `fn` returns true in the page. */
 export async function waitFor<A>(d: ExtDriver, fn: (arg: A) => boolean, arg: A, timeoutMs = 15000): Promise<void> {
   const until = Date.now() + timeoutMs;
