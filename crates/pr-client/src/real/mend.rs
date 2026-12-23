@@ -64,7 +64,7 @@ impl RealClient {
                     let damaged = matches!(i.status(), ItemStatus::Damaged { .. });
                     let revision = i.record().revision;
                     let usable = r.usable_body(id).is_some() && revision < u64::MAX;
-                    damaged.then(|| (*id, revision, *by, usable))
+                    damaged.then_some((*id, revision, *by, usable))
                 })
                 .collect();
             let mut writers = Writers::new();

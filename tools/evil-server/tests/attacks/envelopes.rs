@@ -3,8 +3,11 @@
 
 //! Exchanged and weakened envelopes, forged bootstrap data.
 
-use pr_client::{AccessProof, Client, SecretString};
-use pr_evil_server::attacks;
+use std::sync::{Arc, Mutex};
+
+use pr_client::{AccessProof, Client, ClientError, SecretString};
+use pr_evil_server::{Reply, attacks};
+use pr_mock_server::cbor::{self, Value};
 
 use crate::world::{PW, Refusal, World, cases};
 
@@ -150,4 +153,61 @@ async fn bootstrap_of_another_account() {
     assert!(w.evil.fired() > 0);
     assert!(!new.is_unlocked());
     w.opens_its_own_copy(Refusal::Untrusted).await;
+}
+
+/// The genesis entry as a test version before SCR-22 wrote it: without the
+/// personal vault and the commitment to the first root.
+fn as_before_scr22(body: &[u8]) -> (Vec<u8>, [u8; 32]) {
+    let mut v = cbor::decode(body).unwrap();
+    let Value::Map(m) = &mut v else {
+        panic!("a map")
+    };
+    let Some((_, Value::Array(chain))) = m.iter_mut().find(|(k, _)| *k == Value::Uint(1)) else {
+        panic!("a chain")
+    };
+    let Value::Array(signed) = &mut chain[0] else {
+        panic!("a signed entry")
+    };
+    let Value::Embedded { inner, .. } = &signed[0] else {
+        panic!("an embedded entry")
+    };
+    let mut entry = (**inner).clone();
+    let Value::Array(parts) = &mut entry else {
+        panic!("an entry")
+    };
+    let Value::Map(payload) = &mut parts[6] else {
+        panic!("a payload")
+    };
+    payload.retain(|(k, _)| ![7, 8].map(Value::Uint).contains(k));
+    let hash = pr_crypto::h(&cbor::encode(&entry));
+    signed[0] = Value::embed(entry);
+    (cbor::encode(&v), hash)
+}
+
+/// An account of a test version before SCR-22: a device that signs in is told
+/// what it is, but only if that is the account its kit names. Otherwise the
+/// server could claim it of any account (ADR 0804).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_of_an_older_test_version() {
+    let mut w = World::new().await;
+    let seen = Arc::new(Mutex::new([0u8; 32]));
+    let note = seen.clone();
+    w.evil.attack(attacks::after(move |req, reply, _| {
+        let boot = req.is("GET", "/v1/account/bootstrap", "") && reply.status == 200;
+        boot.then(|| {
+            let (body, hash) = as_before_scr22(&reply.body);
+            *note.lock().unwrap() = hash;
+            Reply::new(200, body)
+        })
+    }));
+    let (_, r) = w.kit_login().await;
+    Refusal::Untrusted.check(r);
+
+    let own = w.kit.expose().to_owned();
+    let g = own.split('&').find(|p| p.starts_with("g=")).unwrap();
+    let hash = pr_account::base32_encode(&*seen.lock().unwrap());
+    w.kit = own.replace(g, &format!("g={hash}")).as_str().into();
+    let (new, r) = w.kit_login().await;
+    assert_eq!(r.err(), Some(ClientError::AccountFormatOld));
+    assert!(!new.is_unlocked());
 }
