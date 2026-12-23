@@ -818,7 +818,7 @@ fn restore(app: &Shared, id: usize) -> ApiResult<()> {
 
 fn begin_restoring(app: &Shared) {
     let now = lock(&app.control).now();
-    lock(&app.domain).begin_restoring(now);
+    lock(&app.domain).begin_restoring(now, None);
 }
 
 #[derive(Debug)]

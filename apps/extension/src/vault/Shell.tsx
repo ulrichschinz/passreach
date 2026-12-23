@@ -204,6 +204,13 @@ export function VaultApp() {
             </a>
           </p>
         ) : null}
+        {unlocked && status.trust.kind === "restoring" && section !== "diagnosis" ? (
+          <p class="pr-note" role="status">
+            <a class="pr-link" href="#diagnosis">
+              {t("restored-link")}
+            </a>
+          </p>
+        ) : null}
         {main}
       </main>
       <StatusThread state={thread} notice={notice} banner={false} {...(unlocked ? { onSync: sync } : {})} onOpen={() => { go("diagnosis"); }} />

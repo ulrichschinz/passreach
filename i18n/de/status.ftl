@@ -47,8 +47,52 @@ diag-ok = In Ordnung.
 diag-skipped = Nicht geprüft, weil ein Schritt davor nicht geklappt hat.
 diag-vault-current = Dein Tresor ist auf dem neuesten Stand.
 diag-vault-behind = Dem Server fehlen Änderungen, die dieses Gerät schon hat, etwa nach dem Zurückspielen einer Sicherung. Dieses Gerät reicht sie nach. Es geht nichts verloren, und für dich ist nichts zu tun.
-diag-vault-restoring = Dein Server wurde aus einer Sicherung wiederhergestellt und wartet, bis sich alle deine Geräte verbunden haben. Entsperre jedes einmal. Was du bis dahin änderst, bleibt auf diesem Gerät gespeichert und wird später gesendet. Hast du eines der Geräte nicht mehr, sag der Person Bescheid, die den Server betreibt.
+diag-vault-restoring = Dein Server wurde aus einer Sicherung wiederhergestellt und wartet auf deine Geräte. Entsperre jedes einmal und bestätige dann auf einem davon, dass keines fehlt. Was du bis dahin änderst, bleibt auf diesem Gerät gespeichert und wird später gesendet.
 diag-login-expired = Die Anmeldung ist abgelaufen. Entsperre deinen Tresor, dann meldet sich dieses Gerät neu an.
 diag-login-revoked = Dieses Gerät hat keinen Zugang mehr zu deinem Tresor. Wenn du es weiter nutzen willst, füge es von einem anderen Gerät aus neu hinzu.
 diag-more = Eine ausführliche Diagnose zeigt der Befehl „passreach doctor“ im Terminal.
 diag-vault-pending = { $count } Änderungen warten auf den Server.
+
+## Nach dem Zurückspielen einer Sicherung: wer fehlt, und ein Mensch bestätigt.
+
+restored-title = Dein Server wurde aus einer Sicherung wiederhergestellt
+restored-intro = Neue Änderungen warten auf jedem Gerät, bis du bestätigst, dass kein Gerät fehlt. Deine Einträge bleiben lesbar, und was du änderst, bleibt bis dahin auf diesem Gerät gespeichert.
+# $date (text) – Datum und Uhrzeit, schon formatiert.
+restored-backup-at = Die Sicherung ist vom { $date }.
+restored-backup-unknown = Die Sicherung enthält keine Angabe, wann sie gemacht wurde.
+restored-devices = Geräte, die der Server kennt
+restored-connected = verbunden
+restored-missing = fehlt noch: einmal entsperren, während es online ist
+restored-this-device = dieses Gerät
+# $name (text) – Name des Geräts.
+restored-lost = „{ $name }“ habe ich nicht mehr. Ohne dieses Gerät weitermachen.
+restored-ask = Hast du nach dieser Sicherung noch ein Gerät hinzugefügt?
+restored-ask-body = So ein Gerät kennt der Server nicht, deshalb steht es nicht in der Liste. Entsperre es zuerst und warte, bis es hier auftaucht. Ein Gerät, das du jetzt vergisst, bleibt lesbar, gleicht sich aber nicht mehr ab, bis du dort seine Änderungen übernimmst.
+restored-ask-check = Es kam kein Gerät dazu, oder es steht jetzt in der Liste
+restored-finish = Bestätigen, dass kein Gerät fehlt
+restored-refresh = Noch einmal prüfen
+restored-done = Bestätigt. Deine Geräte gleichen sich wieder ab.
+restored-remove-next = Ist eines dieser Geräte endgültig weg? Dann entferne es aus der Geräteliste. Könnte es noch einmal auftauchen, lass es in der Liste: Es kann seine Änderungen nur übernehmen, solange es nicht entfernt wurde. Danach kannst du sie dort nur noch exportieren.
+restored-link = Dein Server wurde aus einer Sicherung wiederhergestellt. Prüfe, ob ein Gerät fehlt.
+
+## Ein Gerät, ohne das die anderen weitergemacht haben.
+
+late-title = Dieses Gerät ist zurückgeblieben
+late-body = Die anderen Geräte haben ohne dieses weitergemacht, nachdem der Server aus einer Sicherung wiederhergestellt wurde. Deine Einträge hier sind vollständig und bleiben lesbar, aber es wird nichts mehr gesendet oder empfangen. Hat niemand den Server wiederhergestellt, mach hier nicht weiter: Frag die Person, die ihn betreibt.
+late-help = Übernimm deine Änderungen: Dieses Gerät schließt sich den anderen wieder an und nimmt alles mit, was nur hier vorhanden ist. Wurde ein Eintrag auf beiden Seiten geändert, siehst du beide Werte und wählst aus.
+late-password = Gib das Master-Passwort ein, das deine anderen Geräte verwenden. Es kann ein älteres sein als hier; danach gilt es auch auf diesem Gerät.
+late-confirm = Änderungen übernehmen
+# $count (number) – Einträge, deren Änderungen mitgenommen wurden.
+late-done = { $count ->
+    [0] Dieses Gerät gleicht sich wieder ab. Es hatte nichts, was den anderen fehlte.
+    [one] Dieses Gerät gleicht sich wieder ab. Die Änderungen an 1 Eintrag wurden übernommen.
+   *[other] Dieses Gerät gleicht sich wieder ab. Die Änderungen an { $count } Einträgen wurden übernommen.
+}
+late-block-keys = Das geht hier nicht, weil sich die Schlüssel des Kontos unterscheiden. Exportiere deine Einträge auf diesem Gerät, melde es mit dem aktuellen Notfallkit neu an und importiere die Datei dort.
+late-block-removed = Das geht hier nicht, weil dieses Gerät aus dem Konto entfernt wurde. Was nur dieses Gerät hat, ist hier weiterhin lesbar. Exportiere deine Einträge auf diesem Gerät, füge es als neues Gerät wieder hinzu und importiere die Datei dort.
+# $names (text) – Namen der Geräte, durch Kommas getrennt.
+late-block-devices = Dieses Gerät weiß, dass diese Geräte entfernt wurden, der Server lässt sie aber wieder zu: { $names }. Entferne sie zuerst auf einem anderen Gerät und versuche es dann hier noch einmal.
+# $names (text) – Namen der Geräte, durch Kommas getrennt.
+late-block-written = Dieses Gerät weiß, dass diese Geräte entfernt wurden, sie haben dein Konto auf dem Server aber seitdem geändert: { $names }. Das übernimmt dieses Gerät nicht, und sie noch einmal zu entfernen macht es nicht rückgängig. Prüfe auf einem anderen Gerät die Einträge, entferne diese Geräte und ändere die Schlüssel des Kontos. Exportiere dann deine Einträge auf diesem Gerät, melde es mit dem neuen Notfallkit neu an und importiere die Datei dort.
+# $names (text) – Namen der Geräte, durch Kommas getrennt.
+late-block-let-in = Sie haben auch diese Geräte zugelassen: { $names }. Entferne jedes, das du nicht kennst.

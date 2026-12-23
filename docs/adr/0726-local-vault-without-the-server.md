@@ -21,7 +21,8 @@ started offline never learned the server key and could not sync any more.
 2. **Unlock.** First the stored pages and outbox are opened, then the server
    is asked. If the local part succeeded, a failure of the second part is
    shown in the status only. Exception: `DeviceRevoked`, which only the
-   pinned server can sign.
+   pinned server can sign. (ADR 0777: not if the device holds
+   changes the others do not have.)
 3. **Rotation elsewhere.** If a locked device cannot fetch its grant, the
    old keys open the local vault; a later sync takes the new keys over. For
    this the device keeps the newest password envelope of the epoch its keys

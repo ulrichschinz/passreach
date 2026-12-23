@@ -141,6 +141,7 @@ recovery-title = Wiederherstellungs-Code
 recovery-intro = Mit einem Wiederherstellungs-Code und deinem Notfallkit kannst du ein neues Master-Passwort setzen, falls du es vergisst. Wer beides hat, kann deinen Tresor öffnen.
 recovery-on = Ein Wiederherstellungs-Code ist eingerichtet.
 recovery-off = Es ist kein Wiederherstellungs-Code eingerichtet. Vergisst du das Master-Passwort, hilft nur ein anderes Gerät dieses Kontos.
+recovery-lost = Dein Wiederherstellungs-Code gilt nicht mehr, weil der Server aus einer Sicherung wiederhergestellt wurde. Erstelle einen neuen.
 recovery-create = Wiederherstellungs-Code erstellen
 recovery-replace = Wiederherstellungs-Code ersetzen
 recovery-replace-note = Der alte Code funktioniert dann nicht mehr.

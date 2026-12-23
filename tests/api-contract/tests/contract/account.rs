@@ -74,12 +74,13 @@ async fn whole_sample_chain_through_restore_and_enroll() {
     let s = Sample::create(&env).await;
     s.to_seq_4(&env).await;
     let c = env.client();
-    c.post(
-        "/v1/account/restore",
-        &vb("RestoreUploadRequest", "rotation-pair"),
-    )
-    .await
-    .ok("ChainAppendResponse");
+    s.client
+        .post(
+            "/v1/account/restore",
+            &vb("RestoreUploadRequest", "rotation-pair"),
+        )
+        .await
+        .ok("ChainAppendResponse");
     c.post(
         "/v1/account/restore",
         &vb("RestoreUploadRequest", "recovery-set"),
@@ -694,7 +695,7 @@ async fn recovery_update_from_the_vector() {
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     let s = Sample::create(&env).await;
     s.to_seq_4(&env).await;
-    env.client()
+    s.client
         .post(
             "/v1/account/restore",
             &vb("RestoreUploadRequest", "rotation-pair"),

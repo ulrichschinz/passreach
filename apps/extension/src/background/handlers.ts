@@ -514,6 +514,7 @@ export function createHandlers(ctx: Context): Handlers {
       return null;
     },
     "recovery.status": async () => c().hasRecoveryCode(),
+    "recovery.lost": async () => c().recoveryCodeLost(),
     "account.securityLog": async () => c().securityLog(),
     // A locked device keeps its id (ADR 0125); a new device joins with the kit link.
     "recovery.login": async ({ code, newPassword, kit }) => {
@@ -570,6 +571,33 @@ export function createHandlers(ctx: Context): Handlers {
       const r = await c().syncNow();
       status(c().status());
       return r;
+    },
+    "restored.look": async () => {
+      try {
+        const phase = (await c().syncRestorePhase()) ?? null;
+        return { phase, late: null };
+      } catch (e) {
+        const late = await c().syncReanchorPreview().catch(() => undefined);
+        if (late?.needed !== true) throw e;
+        return { phase: null, late };
+      } finally {
+        status(c().status());
+      }
+    },
+    "restored.finish": async ({ headSeq, lost }) => {
+      try {
+        await c().syncFinishRestore(headSeq, lost);
+      } finally {
+        status(c().status());
+      }
+      return null;
+    },
+    "restored.bringOver": async ({ password }) => {
+      try {
+        return (await c().syncReanchor(password)).carriedOver;
+      } finally {
+        status(c().status());
+      }
     },
     "setup.invite": async ({ link }) => {
       const info = await c().inspectInvite(link);

@@ -534,6 +534,8 @@ closed_map! {
         req 1 => pub chain_head: ChainHead,
         /// Heads of the vaults the device holds.
         req 2 => pub vault_heads: VaultHeads,
+        /// A person ends the phase, without these devices (SCR-20).
+        opt 3 => pub finish_without: Vec<Id16> as List<Id16, 0, 64>,
     }
 }
 
@@ -542,6 +544,23 @@ closed_map! {
     pub struct ReconcileResponse {
         /// Whether the account is still in the restore phase.
         req 1 => pub restoring: bool,
+        /// Whether the server holds a `k_auth` verifier (SCR-20).
+        req 2 => pub k_auth_set: bool,
+        /// Whether the server holds a `recovery_auth` verifier (SCR-20).
+        req 3 => pub recovery_auth_set: bool,
+        /// The state of the phase while it lasts (SCR-20).
+        opt 4 => pub phase: RestorePhase,
+    }
+}
+
+closed_map! {
+    /// What an account in the restore phase waits for (SCR-20, ADR 0775).
+    pub struct RestorePhase {
+        /// Active devices that have not stated their heads, or stated some
+        /// the server does not hold.
+        req 1 => pub waiting: Vec<Id16> as List<Id16, 0, 64>,
+        /// When the backup was made, if it says so.
+        opt 2 => pub backup_at: u64,
     }
 }
 

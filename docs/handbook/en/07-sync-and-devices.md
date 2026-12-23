@@ -290,7 +290,7 @@ This works on both the CLI and the extension (ADR 0680):
 - **An answer that is not genuine changes nothing on the device.** It opens its
   own copy, shows what is wrong and takes nothing over.
 - After a restored server backup, new changes wait on the device until all
-  devices of the account have connected
+  devices of the account have connected and you confirm that none is missing
   ([chapter 3](03-server.md#what-a-restore-means-for-clients)).
 
 ## Several servers

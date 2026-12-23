@@ -22,6 +22,10 @@ pub struct SeenKey {
     /// This device saw it appear: in the first revision of the item, or in
     /// one after a revision without a key for this epoch.
     pub born: bool,
+    /// The lowest commit counter of a record it opened on the branch of the
+    /// account this device came from, if both branches have that commit
+    /// ([`Replica::keep_vault_key`](crate::Replica::keep_vault_key)).
+    pub used: Option<u64>,
 }
 
 type Epochs = BTreeMap<u32, Vec<SeenKey>>;
@@ -69,12 +73,80 @@ impl SeenKeys {
             known.push(SeenKey {
                 key: key.clone(),
                 born: appeared && known.is_empty(),
+                used: None,
             });
         }
+    }
+
+    /// Takes over a key this device has read on another branch of the
+    /// account. In front: whatever is written here later never displaces it.
+    pub(crate) fn keep(
+        &mut self,
+        vault_id: &Id16,
+        epoch: u32,
+        key: &Secret<32>,
+        used: Option<u64>,
+    ) {
+        let epochs = self.0.entry(*vault_id).or_default();
+        let known = epochs.entry(epoch).or_default();
+        if let Some(k) = known.iter_mut().find(|k| k.key == *key) {
+            k.used = used.or(k.used);
+            return;
+        }
+        known.truncate(MAX_KEYS - 1);
+        known.insert(
+            0,
+            SeenKey {
+                key: key.clone(),
+                born: false,
+                used,
+            },
+        );
     }
 
     pub(crate) fn of(&self, vault_id: &Id16) -> impl Iterator<Item = (u32, &[SeenKey])> {
         let epochs = self.0.get(vault_id).into_iter().flatten();
         epochs.map(|(e, k)| (*e, k.as_slice()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const V: Id16 = [7; 16];
+
+    fn key(n: u8) -> Secret<32> {
+        Secret::new([n; 32])
+    }
+
+    fn seen(k: &SeenKeys) -> Vec<(u32, u8, Option<u64>)> {
+        let all = k.of(&V);
+        all.flat_map(|(e, ks)| ks.iter().map(move |k| (e, k.key.expose()[0], k.used)))
+            .collect()
+    }
+
+    #[test]
+    fn a_key_of_another_branch_is_kept_once_and_in_front() {
+        let mut k = SeenKeys::default();
+        k.keep(&V, 1, &key(1), None);
+        k.keep(&V, 1, &key(2), Some(9));
+        assert_eq!(seen(&k), [(1, 2, Some(9)), (1, 1, None)]);
+        // Known already: only what is known about its use is added.
+        k.keep(&V, 1, &key(1), Some(4));
+        k.keep(&V, 1, &key(2), None);
+        assert_eq!(seen(&k), [(1, 2, Some(9)), (1, 1, Some(4))]);
+        assert!(k.of(&[8; 16]).next().is_none());
+    }
+
+    #[test]
+    fn a_full_epoch_still_takes_a_key_of_another_branch() {
+        let mut k = SeenKeys::default();
+        for n in 0..40 {
+            k.keep(&V, 0, &key(n), None);
+        }
+        let all = seen(&k);
+        assert_eq!(all.len(), MAX_KEYS);
+        assert_eq!(all[0], (0, 39, None));
     }
 }

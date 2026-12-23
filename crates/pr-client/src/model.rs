@@ -442,6 +442,8 @@ wire! {
         /// The UI offers to save it; [`crate::Transfer::plan_import`] with
         /// [`ImportFormat::PassReachEncrypted`] reads it back.
         pub safety_export: Option<ExportFile>,
+        /// Items whose changes this device brought along (SCR-20).
+        pub carried_over: u32,
     }
 }
 
@@ -452,6 +454,68 @@ wire! {
         /// Local changes that would be dropped (an encrypted export is
         /// written first).
         pub local_changes_lost: u32,
+        /// The other devices went on without this one, or the server does
+        /// not know it any more: no sync will get further by itself (SCR-20).
+        pub needed: bool,
+        /// Why `reanchor` would refuse, if it would (SCR-20).
+        pub block: Option<ReanchorBlock>,
+    }
+}
+
+wire! {
+    /// Why this device cannot take over the server state (SCR-20). Its items
+    /// stay readable; an export brings them over by hand.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(feature = "wasm", serde(tag = "kind"))]
+    pub enum ReanchorBlock {
+        /// The account has other keys there than here (a key rotation that
+        /// one side does not know).
+        KeysDiffer,
+        /// This device was removed there.
+        DeviceRemoved,
+        /// Devices this device knows as removed are in use there
+        /// (`spec/protocol.md` §6.9: they are never let back in). Remove them
+        /// there first.
+        RemovedDevices {
+            /// Their names.
+            names: Vec<String>,
+        },
+        /// Devices this device knows as removed have changed the account or
+        /// a vault there. Removing them there does not undo that: this
+        /// device never takes it over (`spec/protocol.md` §6.9).
+        WrittenByRemoved {
+            /// Their names.
+            names: Vec<String>,
+            /// The devices they let in, and those let in by these.
+            let_in: Vec<String>,
+        },
+    }
+}
+
+wire! {
+    /// The wait for the devices after the server was restored from a backup
+    /// (`spec/protocol.md` §6.9, SCR-20).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RestorePhase {
+        /// Position of the account chain the list is from, for
+        /// [`crate::SyncApi::finish_restore`].
+        pub head_seq: u64,
+        /// When the backup was made (Unix seconds), if it says so.
+        pub backup_at: Option<u64>,
+        /// The devices the server knows and that are not removed.
+        pub devices: Vec<RestoreDevice>,
+    }
+}
+
+wire! {
+    /// One device in [`RestorePhase`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RestoreDevice {
+        /// The device.
+        pub device: Device,
+        /// It has not connected since, or not everything it had has come
+        /// back yet.
+        pub missing: bool,
     }
 }
 

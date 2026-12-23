@@ -524,11 +524,9 @@ async fn unsupported_calls_fail_closed() {
             what: NotFoundKind::Conflict
         }
     );
-    unsupported(
-        c.sync().reanchor_preview().await.map(drop),
-        "reanchor_preview",
-    );
-    unsupported(c.sync().reanchor(PW.into()).await.map(drop), "reanchor");
+    // Nothing was restored: no phase, and nothing to bring over (SCR-20).
+    assert_eq!(c.sync().restore_phase().await, Ok(None));
+    assert!(!c.sync().reanchor_preview().await.unwrap().needed);
     // Unknown pairing ids are not an "unsupported" case: typed not-found
     // or refused, never a success.
     assert!(

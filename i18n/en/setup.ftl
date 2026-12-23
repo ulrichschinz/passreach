@@ -141,6 +141,7 @@ recovery-title = Recovery code
 recovery-intro = With a recovery code and your emergency kit you can set a new master password if you forget it. Anyone who has both can open your vault.
 recovery-on = A recovery code is set up.
 recovery-off = No recovery code is set up. If you forget the master password, only another device of this account can help.
+recovery-lost = Your recovery code no longer works, because the server was restored from a backup. Create a new one.
 recovery-create = Create a recovery code
 recovery-replace = Replace the recovery code
 recovery-replace-note = The old code stops working.

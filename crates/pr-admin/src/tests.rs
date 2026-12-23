@@ -458,6 +458,10 @@ fn a_restored_account_is_reopened() {
     assert!(state(&d).contains("restoring 20"), "{}", state(&d));
     let shown = cmd(&d, &["accounts", "reopen", "all"]).unwrap();
     assert!(shown.contains("Nothing changed"), "{shown}");
+    // What the person needs to decide.
+    assert!(shown.contains("made at an unknown time"), "{shown}");
+    assert!(shown.contains("STILL MISSING"), "{shown}");
+    assert!(shown.contains("added\nafter the backup"), "{shown}");
     assert!(state(&d).contains("restoring 20"));
     let id = field(&shown, "restoring").to_owned();
     let done = cmd(&d, &["accounts", "reopen", &id, "--yes"]).unwrap();

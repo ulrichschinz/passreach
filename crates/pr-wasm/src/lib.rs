@@ -607,6 +607,9 @@ api! {
     /// `account().has_recovery_code()`.
     "hasRecoveryCode" fn has_recovery_code() -> "Promise<boolean>"
         |c| c.account().has_recovery_code();
+    /// `account().recovery_code_lost()`.
+    "recoveryCodeLost" fn recovery_code_lost() -> "Promise<boolean>"
+        |c| c.account().recovery_code_lost();
     /// `account().rotate_keys(stay, proof)`.
     "rotateKeys" fn rotate_keys(stay: pr_client::StayChoice = "StayChoice", proof: AccessProof = "AccessProof") -> "Promise<RotationProgress>"
         |c| c.account().rotate_keys(stay, proof);
@@ -739,6 +742,12 @@ api! {
     /// `sync().reanchor(password)`.
     "syncReanchor" fn sync_reanchor(password: SecretString = "string") -> "Promise<ReanchorOutcome>"
         |c| c.sync().reanchor(password);
+    /// `sync().restore_phase()`.
+    "syncRestorePhase" fn sync_restore_phase() -> "Promise<RestorePhase | undefined>"
+        |c| c.sync().restore_phase();
+    /// `sync().finish_restore(head_seq, lost)`.
+    "syncFinishRestore" fn sync_finish_restore(head_seq: u64 = "number", lost: Vec<pr_client::DeviceId> = "string[]") -> "Promise<SyncReport>"
+        |c| c.sync().finish_restore(head_seq, lost);
 
     /// `devices().list()`.
     "devicesList" fn devices_list() -> "Promise<Device[]>"

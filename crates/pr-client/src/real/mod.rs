@@ -34,6 +34,7 @@
 //!   against `GET /v1/server`.
 
 mod attach;
+mod branch;
 mod chainstate;
 mod cut;
 mod devices;
@@ -50,6 +51,7 @@ mod pairing;
 mod passkeys;
 mod persist;
 mod recovery;
+mod restored;
 mod reupload;
 mod rotation;
 mod seclog;
@@ -515,6 +517,9 @@ struct AccountState {
     personal_vault_id: Id16,
     vaults: Option<Vaults>,
     last_sync: Option<u64>,
+    /// The branch on disk that the chain and the vaults here belong to
+    /// ([`persist::Storage::branch`]).
+    branch: Option<Vec<u8>>,
 }
 
 struct Inner {
@@ -534,6 +539,11 @@ struct Inner {
     pairings: std::collections::HashMap<Id16, pairing::Started>,
     /// The pairing this new device answered.
     joining: Option<pairing::Joining>,
+    /// What the server said last about the restore phase; `None` without one.
+    phase: Option<pr_format::RestorePhase>,
+    /// Whether the server holds the verifier of a recovery login, as far as
+    /// it has said so.
+    recovery_auth_set: Option<bool>,
 }
 
 impl Default for Inner {
@@ -547,6 +557,8 @@ impl Default for Inner {
             kept_outbox: std::collections::HashMap::new(),
             pairings: std::collections::HashMap::new(),
             joining: None,
+            phase: None,
+            recovery_auth_set: None,
         }
     }
 }
@@ -653,6 +665,9 @@ impl RealClient {
             return Ok(self.status_now());
         };
         self.load_settings(storage).await?;
+        // First: if another process joins another branch meanwhile, what is
+        // read below counts as the old one and is read again.
+        let branch = storage.branch().await?;
         let Some((mut saved, sealed, ask)) = storage.load().await? else {
             return Ok(self.status_now());
         };
@@ -674,6 +689,18 @@ impl RealClient {
         let pin = pr_format::ChainHead {
             seq: saved.head_seq,
             entry_hash: saved.head_hash,
+        };
+        let server = match (&local, server) {
+            (Some(l), Ok(s))
+                if s.0.require_at_least(&l.0.head()).is_ok()
+                    && l.0.require_at_least(&pin).is_ok()
+                    && self
+                        .cuts_off(&l.0, &s.0, &saved.device_id, &saved.personal_vault_id)
+                        .await? =>
+            {
+                Err(chainstate::untrusted(UntrustedReason::CommitAfterRevoke))
+            }
+            (_, s) => s,
         };
         let start = chainstate::choose(local, server, &pin)?;
         let (chain, pw_env, key_env, pages) = start.boot;
@@ -709,6 +736,7 @@ impl RealClient {
             personal_vault_id: saved.personal_vault_id,
             vaults: None,
             last_sync,
+            branch,
         });
         drop(g);
         Ok(self.status_now())
@@ -1231,7 +1259,8 @@ impl RealClient {
     /// commit pages and outbox (ADR 0680 step 4), then from the server. If
     /// the local copy opens, no answer of the server and no missing answer
     /// keeps the user out (ADR 0726); the status shows it. The one exception
-    /// is the pinned server saying that this device was removed. If the
+    /// is the pinned server saying that this device was removed, unless the
+    /// device holds something the others do not have (ADR 0777). If the
     /// account has moved on to a newer epoch, the vaults open with the old
     /// keys and take the new ones over like an unlocked device.
     ///
@@ -1296,7 +1325,9 @@ impl RealClient {
         // give the vaults; the next save or sync reads it again.
         let _ = self.load_epoch_keys().await;
         let account_disk = self.refresh(false).await;
+        let kept = self.kept_keys().await.unwrap_or_default();
         let keys = self.with_vaults(|v, _| {
+            mend::keep(&mut v.account, &pid, &kept);
             v.told = mend::told_before(&v.account);
             Self::load_personal_keys(v, &pid)
         });
@@ -1317,7 +1348,11 @@ impl RealClient {
                     .map_err(internal)
             })?;
             self.pull_vault(true).await?;
-            self.state_heads().await
+            let waits = self.state_heads().await?;
+            if !waits {
+                self.check_owes_nothing()?;
+            }
+            Ok(waits)
         }
         .await;
         self.note_outcome(&online);
@@ -1325,6 +1360,17 @@ impl RealClient {
             self.set_trust(TrustState::Restoring);
         }
         let online = online.map(drop);
+        if online == Err(ClientError::DeviceRevoked)
+            && disk.is_ok()
+            && keys.is_ok()
+            && self.holds_more().await
+        {
+            // Nobody else has it: it can still be read and exported here.
+            self.set_trust(TrustState::ServerUntrusted {
+                reason: UntrustedReason::CommitAfterRevoke,
+            });
+            return Ok(());
+        }
         match (online, disk, keys) {
             (Err(e @ (ClientError::DeviceRevoked | ClientError::Locked)), ..) => Err(e),
             (Err(e), Ok(()), Ok(())) => {
@@ -1570,6 +1616,7 @@ impl RealClient {
                     imports: Vec::new(),
                 }),
                 last_sync: Some(now),
+                branch: None,
             });
         }
         self.save_local_envelope().await;
@@ -1658,6 +1705,7 @@ impl RealClient {
                 personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
+                branch: None,
             });
         }
         self.open_vaults(keys.urk).await?;
@@ -1666,6 +1714,7 @@ impl RealClient {
 
     async fn unlock_impl(&self, password: SecretString) -> ClientResult<Status> {
         let generation = self.cut.generation();
+        self.follow_branch().await?;
         let unfit = self.with_account(|a| {
             let fits = pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).is_ok();
             Ok((!fits).then(|| a.chain.clone()))
@@ -1752,7 +1801,7 @@ impl RealClient {
         }
         self.open_vaults_at(urk, epoch, generation).await?;
         if let Some((k_auth, envelope)) = k_auth {
-            self.restore_with_kit_login(&k_auth).await;
+            self.restore_with_kit_login(password, &k_auth).await;
             self.renew_k_auth(&k_auth, &envelope).await;
         }
         Ok(())
@@ -1877,6 +1926,7 @@ impl RealClient {
 
     async fn sync_once(&self) -> ClientResult<SyncReport> {
         self.with_vaults(|_, _| Ok(()))?;
+        self.follow_branch().await?;
         self.login().await?;
         // The chain on disk only moves forward, and before the vaults.
         self.refresh_account_chain().await?;
@@ -1887,12 +1937,16 @@ impl RealClient {
         let _ = self.refresh(false).await;
         let _ = self.refresh(true).await;
         // A restored server takes back only what a device has stated.
-        self.state_heads().await?;
+        let restoring = self.state_heads().await?;
         // Another device rotated the keys: take the new epoch over first
         // (R-02, `spec/protocol.md` §8.2).
         self.adopt_rotation().await?;
         let (mut pulled, _) = self.pull_vault(false).await?;
-        self.mend_account_vault().await?;
+        if !restoring {
+            // In the restore phase another device may still bring back what
+            // is missing: the records are judged after it.
+            self.mend_account_vault().await?;
+        }
         let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
         self.with_vaults(|v, _| {
             Self::load_personal_keys(v, &pid)?;
@@ -1907,7 +1961,9 @@ impl RealClient {
             // A record that opened now may tell which key is the right one.
             let _ = Self::load_personal_keys(v, &a.personal_vault_id);
             v.personal.reopen(&v.personal_keys).map_err(internal)?;
-            Self::judge_personal(v, &a.chain, &a.device_id);
+            if !restoring {
+                Self::judge_personal(v, &a.chain, &a.device_id);
+            }
             Ok(())
         })?;
         let new_conflicts = self.with_vaults(|v, _| {
@@ -1918,7 +1974,11 @@ impl RealClient {
             let new = u32::try_from(new.count()).unwrap_or(u32::MAX);
             Ok(new.saturating_add(split))
         })?;
-        if self.state_heads().await? {
+        let waits = self.state_heads().await?;
+        if !waits {
+            self.check_owes_nothing()?;
+        }
+        if waits {
             // Other devices may hold commits the server lost: what is new
             // here waits in the outbox, or it would fork the vault.
             self.flush(false).await?;
@@ -2125,11 +2185,19 @@ impl SyncApi for RealClient {
     }
 
     fn reanchor_preview(&self) -> ApiFuture<'_, ReanchorPreview> {
-        unsup("reanchor")
+        Box::pin(self.reanchor_preview_impl())
     }
 
-    fn reanchor(&self, _password: SecretString) -> ApiFuture<'_, ReanchorOutcome> {
-        unsup("reanchor")
+    fn reanchor(&self, password: SecretString) -> ApiFuture<'_, ReanchorOutcome> {
+        Box::pin(self.reanchor_impl(password))
+    }
+
+    fn restore_phase(&self) -> ApiFuture<'_, Option<RestorePhase>> {
+        Box::pin(self.restore_phase_impl())
+    }
+
+    fn finish_restore(&self, head_seq: u64, lost: Vec<DeviceId>) -> ApiFuture<'_, SyncReport> {
+        Box::pin(self.finish_restore_impl(head_seq, lost))
     }
 }
 

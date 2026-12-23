@@ -20,6 +20,7 @@ mod extra;
 mod keys;
 mod lineedit;
 mod native;
+mod restored;
 mod term;
 mod transfer;
 
@@ -79,6 +80,13 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
+  after-restore [status]          after the server was restored from a backup:
+                                  which devices are missing
+  after-restore confirm [--lost DEVICE]… [--yes]
+                                  no device is missing: let them sync again
+                                  (--lost: go on without this one)
+  after-restore bring-over        on a device the others went on without:
+                                  bring its changes over (master password)
   log [--limit N]                 security log: devices added/revoked, password,
                                   recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
@@ -239,6 +247,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "pair" => cmd::pair(ctx, args)?,
         "devices" => cmd::devices(ctx, args)?,
         "recovery-code" => cmd::recovery_code(ctx, args)?,
+        "after-restore" => restored::after_restore(ctx, args)?,
         "recover" => cmd::recover(ctx, args)?,
         "passwd" | "change-password" => cmd::passwd(ctx, args)?,
         "kit" | "emergency-kit" => cmd::kit(ctx, args)?,
@@ -386,6 +395,7 @@ fn shell(client: &dyn pr_client::Client) -> ExitCode {
 /// Commands offered by Tab at the start of a shell line.
 const SHELL_COMMANDS: &[&str] = &[
     "add",
+    "after-restore",
     "archive",
     "attach",
     "change-password",

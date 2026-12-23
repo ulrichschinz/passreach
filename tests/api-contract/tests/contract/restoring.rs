@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! The restore phase of an account (protocol.md §6.9, SCR-18):
+//! The restore phase of an account (protocol.md §6.9, SCR-18, SCR-20):
 //! `POST /v1/account/reconcile` and what the server refuses until every
-//! active device has stated its heads and the server holds them.
+//! active device has stated its heads, the server holds them and a person
+//! has said that no device is missing.
 
 use pr_mock_server::cbor::Value;
 
@@ -37,7 +38,34 @@ async fn reconcile(c: &Client, req: &Value) -> bool {
         .post_v("/v1/account/reconcile", req)
         .await
         .ok("ReconcileResponse");
-    v.get(1) == Some(&Value::Bool(true))
+    let on = v.get(1) == Some(&Value::Bool(true));
+    assert_eq!(
+        on,
+        v.get(4).is_some(),
+        "the phase and its state go together"
+    );
+    on
+}
+
+/// The devices the phase waits for, as the answer to `req` says.
+async fn waiting(c: &Client, req: &Value) -> Vec<Vec<u8>> {
+    let v = c
+        .post_v("/v1/account/reconcile", req)
+        .await
+        .ok("ReconcileResponse");
+    let Some(Value::Array(ids)) = v.get(4).and_then(|p| p.get(1)) else {
+        panic!("not in the phase: {v:?}")
+    };
+    ids.iter().map(|i| i.as_bytes().unwrap().to_vec()).collect()
+}
+
+/// The same statement, by a person who ends the phase without `lost`.
+fn finish(req: &Value, lost: &[&[u8]]) -> Value {
+    let mut req = req.clone();
+    if let Value::Map(fields) = &mut req {
+        fields.push((u(3), Value::Array(lost.iter().map(|id| b(id)).collect())));
+    }
+    req
 }
 
 /// Pushes commit `n` of the personal vault as it was.
@@ -97,8 +125,21 @@ async fn nothing_new_is_taken_until_every_device_has_reconciled() {
     second.post_v(&path, &fork).await.err("HeadMoved");
     assert!(reconcile(&first, &own).await, "commit 3 is missing");
     upload(&first, &acc, 3).await.ok("CommitPushResponse");
-    // That was all: the phase ended with this commit.
-    assert!(!reconcile(&second, &heads(&acc, 1, personal_at(&acc, 1))).await);
+    // That was all the server knows of. Nobody has said that there is no
+    // other device, so the phase goes on (ADR 0775).
+    let own = heads(&acc, 1, personal_at(&acc, 1));
+    assert!(waiting(&second, &own).await.is_empty());
+    second.post_v(&path, &fork).await.err("HeadMoved");
+    let r = crate::fixtures::record(&acc.personal.id, &[9; 16], 1, None, 1, 9);
+    let new = acc.personal.next(std::slice::from_ref(&r), &[]);
+    let new = VaultModel::push_body(&new, &[r]);
+    second.post_v(&path, &new).await.err("Restoring");
+    let pairing = Value::map([(1, b(&Ids::new().id()))]);
+    second
+        .post_v("/v1/pairing", &pairing)
+        .await
+        .err("Restoring");
+    assert!(!reconcile(&second, &finish(&own, &[])).await);
     acc.personal.push_new_items(&second, 1, 4).await;
 }
 
@@ -148,7 +189,8 @@ async fn the_chain_takes_only_restore_uploads() {
     // The device that came back with the entry has not stated its heads.
     assert!(reconcile(&first, &own).await);
     let second = env.client().with_token(&login(&env, &d2).await);
-    assert!(!reconcile(&second, &own).await);
+    assert!(waiting(&second, &own).await.is_empty());
+    assert!(!reconcile(&second, &finish(&own, &[])).await);
     first.post_v("/v1/pairing", &pairing).await.ok_empty();
 }
 
@@ -174,7 +216,11 @@ async fn heads_of_another_history_are_refused() {
         fields[1].1 = Value::Map(vec![(b(&other.personal.id), head)]);
     }
     client.post_v(path, &foreign).await.err("Forbidden");
-    // Still in the phase; an honest statement ends it for this account.
+    // Still in the phase; a person can end it after an honest statement.
+    client
+        .post_v(path, &finish(&fork, &[]))
+        .await
+        .err("HeadMoved");
     let pw = pw_env(&acc.id, 5);
     let entry = acc.entry(
         "pw_envelope_hash",
@@ -189,9 +235,44 @@ async fn heads_of_another_history_are_refused() {
         .put_v("/v1/account/envelope", &change)
         .await
         .err("Restoring");
-    assert!(!reconcile(&client, &good).await);
+    assert!(!reconcile(&client, &finish(&good, &[])).await);
     client
         .put_v("/v1/account/envelope", &change)
         .await
         .ok_empty();
+}
+
+/// A person ends the phase only for what they have seen: devices that are
+/// missing must be named, the device list must be the server's, and the
+/// device itself must have brought back what it holds.
+#[tokio::test]
+async fn the_phase_ends_only_without_the_devices_a_person_names() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, first) = Account::create(&env).await;
+    let d2 = acc.add_device(&first).await;
+    let d3 = acc.add_device(&first).await;
+    let backup = env.backup().await;
+    acc.personal.push_new_items(&first, 1, 1).await;
+    env.restore_with_phase(backup).await;
+    let second = env.client().with_token(&login(&env, &d2).await);
+
+    let behind = heads(&acc, 2, personal_at(&acc, 0));
+    let own = heads(&acc, 2, personal_at(&acc, 1));
+    let me = acc.device;
+    // Nobody named, a wrong one named, itself named while a commit is missing.
+    assert!(reconcile(&second, &finish(&behind, &[])).await);
+    assert!(reconcile(&second, &finish(&behind, &[&d3])).await);
+    assert!(reconcile(&first, &finish(&own, &[&me, &d3])).await);
+    assert_eq!(waiting(&first, &own).await, [me.to_vec(), d3.to_vec()]);
+    upload(&first, &acc, 1).await.ok("CommitPushResponse");
+    assert_eq!(waiting(&first, &own).await, [d3.to_vec()]);
+    // An older device list than the server's.
+    let old = heads(&acc, 1, personal_at(&acc, 1));
+    assert!(reconcile(&first, &finish(&old, &[&d3])).await);
+    assert!(!reconcile(&first, &finish(&own, &[&d3])).await);
+    // The one left behind may come back later.
+    let third = env.client().with_token(&login(&env, &d3).await);
+    assert!(!reconcile(&third, &own).await);
+    acc.personal.push_new_items(&third, 1, 2).await;
 }

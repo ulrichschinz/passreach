@@ -117,6 +117,24 @@ pub(super) fn unfinished() -> ClientError {
     }
 }
 
+/// The row at `place` with `plain`, sealed under the device keys.
+pub(super) fn sealed_row(
+    device: &pr_account::DeviceKeys,
+    account_id: &Id16,
+    place: &[u8],
+    plain: &[u8],
+) -> ClientResult<StoreOp> {
+    // The padding stays when the row is opened.
+    let mut row = zeroize::Zeroizing::new(Vec::with_capacity(plain.len() + 4));
+    row.extend_from_slice(&u32::try_from(plain.len()).map_err(internal)?.to_be_bytes());
+    row.extend_from_slice(plain);
+    Ok(StoreOp::Put {
+        table: Table::Meta,
+        key: place.to_vec(),
+        value: local_seal::seal(device, account_id, place, &row)?,
+    })
+}
+
 /// The device keys of the first set that opens under `urk`, and their
 /// sealed form.
 fn open_any(
@@ -501,53 +519,35 @@ impl RealClient {
         let Some(storage) = &self.storage else {
             return Ok(());
         };
-        let key = persist::META_EPOCH_KEYS.to_vec();
-        let len = keys.len() * 36;
-        let mut plain = zeroize::Zeroizing::new(Vec::with_capacity(len + 4));
-        plain.extend_from_slice(&u32::try_from(len).map_err(internal)?.to_be_bytes());
+        let mut plain = zeroize::Zeroizing::new(Vec::with_capacity(keys.len() * 36));
         for (e, k) in keys {
             plain.extend_from_slice(&e.to_be_bytes());
             plain.extend_from_slice(k.as_bytes());
         }
-        let value = local_seal::seal(device, account_id, &key, &plain)?;
-        storage
-            .store
-            .commit(vec![StoreOp::Put {
-                table: Table::Meta,
-                key,
-                value,
-            }])
-            .await
-            .map_err(internal)
+        let row = sealed_row(device, account_id, persist::META_EPOCH_KEYS, &plain)?;
+        storage.store.commit(vec![row]).await.map_err(internal)
     }
 
-    /// The kept account vault keys on the disk; none if they do not open.
-    async fn stored_epoch_keys(
+    /// The content of the row at `place`; empty if it does not open.
+    pub(super) async fn open_row(
         &self,
         device: &pr_account::DeviceKeys,
         account_id: &Id16,
-    ) -> ClientResult<Vec<(u32, SymmetricKey)>> {
+        place: &[u8],
+    ) -> ClientResult<zeroize::Zeroizing<Vec<u8>>> {
+        let mut out = zeroize::Zeroizing::new(Vec::new());
         let Some(storage) = &self.storage else {
-            return Ok(Vec::new());
+            return Ok(out);
         };
-        let key = persist::META_EPOCH_KEYS;
-        let stored = storage.store.get(Table::Meta, key).await;
-        let Some(bytes) = stored.map_err(internal)? else {
-            return Ok(Vec::new());
-        };
-        let plain = local_seal::open(device, account_id, key, &bytes);
-        let keys = plain.as_ref().and_then(|p| {
-            let (n, rest) = p.expose().split_first_chunk::<4>()?;
-            rest.get(..usize::try_from(u32::from_be_bytes(*n)).ok()?)
-        });
-        let parts = keys.unwrap_or_default().as_chunks::<36>().0.iter();
-        Ok(parts
-            .filter_map(|part| {
-                let (e, k) = part.split_first_chunk::<4>()?;
-                let k = SymmetricKey::from_bytes(k.try_into().ok()?);
-                Some((u32::from_be_bytes(*e), k))
-            })
-            .collect())
+        let stored = storage.store.get(Table::Meta, place).await;
+        if let Some(bytes) = stored.map_err(internal)?
+            && let Some(p) = local_seal::open(device, account_id, place, &bytes)
+            && let Some((n, rest)) = p.expose().split_first_chunk::<4>()
+        {
+            let len = usize::try_from(u32::from_be_bytes(*n)).map_err(internal)?;
+            out.extend_from_slice(rest.get(..len).unwrap_or_default());
+        }
+        Ok(out)
     }
 
     /// Takes the kept account vault keys back at unlock.
@@ -558,10 +558,15 @@ impl RealClient {
                 *a.chain.account_id(),
             ))
         })?;
-        let keys = self.stored_epoch_keys(&device, &account_id).await?;
+        let place = persist::META_EPOCH_KEYS;
+        let row = self.open_row(&device, &account_id, place).await?;
         self.with_vaults(|v, _| {
             let own = v.account_keys.current_epoch().unwrap_or(0);
-            for (e, k) in keys {
+            for (e, k) in row.as_chunks::<36>().0.iter().filter_map(|part| {
+                let (e, k) = part.split_first_chunk::<4>()?;
+                let k = SymmetricKey::from_bytes(k.try_into().ok()?);
+                Some((u32::from_be_bytes(*e), k))
+            }) {
                 if e < own && v.account_keys.key(e).is_none() {
                     v.account_keys.insert(e, k);
                 }

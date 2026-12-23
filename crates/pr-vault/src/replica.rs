@@ -409,6 +409,20 @@ impl Replica {
         self.seen_keys.of(vault_id)
     }
 
+    /// Counts `key` among the keys of `epoch` that were ever seen for the
+    /// vault `vault_id`: this device has read it before its replica was built
+    /// anew from another branch of the account (ADR 0795). `used`: the lowest
+    /// counter of a commit both branches have with a record it opened.
+    pub fn keep_vault_key(
+        &mut self,
+        vault_id: &Id16,
+        epoch: u32,
+        key: &pr_format::Secret<32>,
+        used: Option<u64>,
+    ) {
+        self.seen_keys.keep(vault_id, epoch, key, used);
+    }
+
     /// Learns also from the content the waiting changes are based on, where
     /// the server still has that revision and this device has no key for it
     /// any more: after a lock, a client without storage may have no other

@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// After the server was restored from a backup (spec/protocol.md §6.9,
+// SCR-20): who is missing, the question only a person can answer, and the
+// way back for a device the others went on without. Part of "Check
+// connection"; nothing is shown while the server is trusted.
+
+import { useEffect, useState } from "preact/hooks";
+import { request } from "../shared/channel";
+import type { ReanchorPreview, RestorePhase, Status } from "../shared/core";
+import { l10n } from "../app/boot";
+import { PasswordDialog } from "../app/PasswordDialog";
+import { failureKind, failureText } from "../app/state";
+import { useAppText } from "../app/texts";
+import { Button } from "../ui";
+
+function when(epochSecs: number): string {
+  return new Intl.DateTimeFormat(l10n.locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(epochSecs * 1000));
+}
+
+export function Restored({ status }: { status: Status }) {
+  const [phase, setPhase] = useState<RestorePhase | null>(null);
+  const [late, setLate] = useState<ReanchorPreview | null>(null);
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const [tick, setTick] = useState(0);
+  const kind = status.trust.kind;
+  const asks = status.lock === "unlocked" && (kind === "restoring" || kind === "serverBehind" || kind === "serverUntrusted");
+  useEffect(() => {
+    if (!asks) return;
+    let live = true;
+    request("restored.look", {}).then(
+      (r) => {
+        if (!live) return;
+        setPhase(r.phase);
+        setLate(r.late);
+      },
+      () => {
+        // The steps of the diagnosis say what is wrong.
+        if (live) {
+          setPhase(null);
+          setLate(null);
+        }
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [asks, kind, tick]);
+  const look = () => {
+    setTick((n) => n + 1);
+  };
+  const done = (text: string) => {
+    setPhase(null);
+    setLate(null);
+    setNote(text);
+  };
+  return (
+    <>
+      {note === undefined ? null : (
+        <p class="pr-note" role="status" data-restored="note">
+          {note}
+        </p>
+      )}
+      {phase !== null ? <Phase phase={phase} onLook={look} onDone={done} /> : null}
+      {late !== null ? <Late late={late} onDone={done} /> : null}
+    </>
+  );
+}
+
+function Phase({ phase, onLook, onDone }: { phase: RestorePhase; onLook: () => void; onDone: (text: string) => void }) {
+  const t = useAppText();
+  const [lost, setLost] = useState<string[]>([]);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const missing = phase.devices.filter((d) => d.missing);
+  const open = missing.filter((d) => d.device.thisDevice || !lost.includes(d.device.id));
+  const finish = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const ids = missing.map((d) => d.device.id);
+      await request("restored.finish", { headSeq: phase.headSeq, lost: ids });
+      onDone(ids.length === 0 ? t("restored-done") : `${t("restored-done")} ${t("restored-remove-next")}`);
+    } catch (e) {
+      setError(failureText(l10n, e));
+      // The list has changed: the answers were for another one.
+      if (failureKind(e) === "devicesChanged") {
+        setSure(false);
+        setLost([]);
+        onLook();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section class="pr-card" data-restored="phase">
+      <h2 class="pr-device__name">{t("restored-title")}</h2>
+      <p class="pr-note">{t("restored-intro")}</p>
+      <p>{phase.backupAt === undefined ? t("restored-backup-unknown") : t("restored-backup-at", { date: when(phase.backupAt) })}</p>
+      <h3>{t("restored-devices")}</h3>
+      <ul>
+        {phase.devices.map((d) => (
+          <li key={d.device.id}>
+            {d.device.name}
+            {d.device.thisDevice ? ` (${t("restored-this-device")})` : ""}: <span class="pr-secondary">{t(d.missing ? "restored-missing" : "restored-connected")}</span>
+          </li>
+        ))}
+      </ul>
+      <div>
+        <Button variant="ruled" onClick={onLook}>
+          {t("restored-refresh")}
+        </Button>
+      </div>
+      {missing
+        .filter((d) => !d.device.thisDevice)
+        .map((d) => (
+          <label key={d.device.id} class="pr-choice" data-restored="lost">
+            <input
+              type="checkbox"
+              checked={lost.includes(d.device.id)}
+              onChange={() => {
+                setLost(lost.includes(d.device.id) ? lost.filter((x) => x !== d.device.id) : [...lost, d.device.id]);
+              }}
+            />
+            <span>{t("restored-lost", { name: d.device.name })}</span>
+          </label>
+        ))}
+      <p>
+        <strong>{t("restored-ask")}</strong>
+      </p>
+      <p class="pr-note">{t("restored-ask-body")}</p>
+      <label class="pr-choice" data-restored="sure">
+        <input
+          type="checkbox"
+          checked={sure}
+          onChange={() => {
+            setSure(!sure);
+          }}
+        />
+        <span>{t("restored-ask-check")}</span>
+      </label>
+      {error === undefined ? null : (
+        <p class="pr-note" role="alert">
+          {error}
+        </p>
+      )}
+      <div data-restored="finish">
+        <Button variant="filled" busy={busy} disabled={!sure || open.length > 0} onClick={() => void finish()}>
+          {t("restored-finish")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function Late({ late, onDone }: { late: ReanchorPreview; onDone: (text: string) => void }) {
+  const t = useAppText();
+  const [asking, setAsking] = useState(false);
+  const block = late.block;
+  const why =
+    block === undefined
+      ? t("late-help")
+      : block.kind === "keysDiffer"
+        ? t("late-block-keys")
+        : block.kind === "deviceRemoved"
+          ? t("late-block-removed")
+          : block.kind === "removedDevices"
+            ? t("late-block-devices", { names: block.names.join(", ") })
+            : [
+                t("late-block-written", { names: block.names.join(", ") }),
+                ...(block.letIn.length === 0 ? [] : [t("late-block-let-in", { names: block.letIn.join(", ") })]),
+              ].join(" ");
+  return (
+    <section class="pr-card" data-restored="late">
+      <h2 class="pr-device__name">{t("late-title")}</h2>
+      <p>{t("late-body")}</p>
+      <p>{why}</p>
+      {block === undefined ? (
+        <div>
+          <Button
+            variant="filled"
+            onClick={() => {
+              setAsking(true);
+            }}
+          >
+            {t("late-confirm")}
+          </Button>
+        </div>
+      ) : null}
+      {asking ? (
+        <PasswordDialog
+          title={t("late-confirm")}
+          note={t("late-password")}
+          onClose={() => {
+            setAsking(false);
+          }}
+          onPassword={async (password) => {
+            const count = await request("restored.bringOver", { password });
+            setAsking(false);
+            onDone(t("late-done", { count }));
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

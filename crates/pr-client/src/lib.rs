@@ -116,10 +116,11 @@ pub use model::{
     ItemConflicts, LockReason, NewDevice, PairingOffer, PairingPeer, PairingSession, PairingStatus,
     PasskeyAssertion, PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest,
     PassphraseOptions, PasswordOptions, PendingSave, PendingSaveKind, PlatformKeyAssertion,
-    ReanchorOutcome, ReanchorPreview, Resolution, RevokeOutcome, RotationProgress, SecurityEvent,
-    SecurityEventKind, Settings, StayChoice, StayDevice, StayDoubt, StayPreview, SyncPhase,
-    SyncReport, SyncState, Template, TemplateField, TimeoutAction, TotpCode, TotpSetup,
-    UnlockMethods, UserVerification, UsernameOptions, VaultInfo, VaultKind, WasUnlocked,
+    ReanchorBlock, ReanchorOutcome, ReanchorPreview, Resolution, RestoreDevice, RestorePhase,
+    RevokeOutcome, RotationProgress, SecurityEvent, SecurityEventKind, Settings, StayChoice,
+    StayDevice, StayDoubt, StayPreview, SyncPhase, SyncReport, SyncState, Template, TemplateField,
+    TimeoutAction, TotpCode, TotpSetup, UnlockMethods, UserVerification, UsernameOptions,
+    VaultInfo, VaultKind, WasUnlocked,
 };
 pub use secret::{SecretBytes, SecretString};
 pub use status::{AccountInfo, Connection, LockState, Status, TrustState};

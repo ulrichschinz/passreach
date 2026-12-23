@@ -29,6 +29,7 @@ const VALUED: &[&str] = &[
     "type",
     "data-dir",
     "device-name",
+    "lost",
     "kit-file",
     "link-file",
     "seed",

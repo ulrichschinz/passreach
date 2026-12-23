@@ -47,8 +47,52 @@ diag-ok = OK.
 diag-skipped = Not checked, because an earlier step did not work.
 diag-vault-current = Your vault is up to date.
 diag-vault-behind = The server is missing changes that this device already has, for example after a backup was restored. This device sends them again. Nothing is lost, and there is nothing for you to do.
-diag-vault-restoring = Your server was restored from a backup and waits until all your devices have connected. Unlock each of them once. What you change until then is kept on this device and sent later. If you no longer have one of the devices, tell the person who runs the server.
+diag-vault-restoring = Your server was restored from a backup and waits for your devices. Unlock each of them once, then confirm on one of them that none is missing. What you change until then is kept on this device and sent later.
 diag-login-expired = Your sign-in has expired. Unlock your vault, and this device signs in again.
 diag-login-revoked = This device no longer has access to your vault. To keep using it, add it again from another device.
 diag-more = For a detailed diagnosis, run “passreach doctor” in a terminal.
 diag-vault-pending = { $count } changes are waiting for the server.
+
+## After the server was restored from a backup: who is missing, and a person confirms.
+
+restored-title = Your server was restored from a backup
+restored-intro = New changes wait on every device until you confirm that no device is missing. Your items stay readable, and what you change is kept on this device until then.
+# $date (text) – date and time, already formatted.
+restored-backup-at = The backup was made on { $date }.
+restored-backup-unknown = The backup does not say when it was made.
+restored-devices = Devices the server knows
+restored-connected = connected
+restored-missing = still missing: unlock it once while it is online
+restored-this-device = this device
+# $name (text) – name of the device.
+restored-lost = I no longer have “{ $name }”. Go on without this device.
+restored-ask = Did you add another device after the backup was made?
+restored-ask-body = The server does not know such a device, so it is not in the list. Unlock it first and wait until it shows up here. A device you forget now stays readable, but it no longer syncs until you bring its changes over there.
+restored-ask-check = No device was added later, or it is in the list now
+restored-finish = Confirm that no device is missing
+restored-refresh = Check again
+restored-done = Confirmed. Your devices sync again.
+restored-remove-next = Is one of these devices gone for good? Then remove it from the device list. If it could still turn up, leave it in the list: it can bring its changes over only as long as it was not removed. After that you can only export them there.
+restored-link = Your server was restored from a backup. Check whether a device is missing.
+
+## A device the others went on without.
+
+late-title = This device has fallen behind
+late-body = The other devices went on without this one after the server was restored from a backup. Your items here are complete and stay readable, but nothing is sent or received any more. If nobody restored the server, do not go on here: ask the person who runs it.
+late-help = Bring your changes over: this device joins the others again and takes along everything that only it has. If an item was changed on both sides, you see both values and choose.
+late-password = Enter the master password your other devices use. It may be an older one than here; afterwards it is the password on this device too.
+late-confirm = Bring changes over
+# $count (number) – items whose changes were taken along.
+late-done = { $count ->
+    [0] This device syncs again. It had nothing the others lacked.
+    [one] This device syncs again. The changes to 1 item were brought over.
+   *[other] This device syncs again. The changes to { $count } items were brought over.
+}
+late-block-keys = This is not possible here, because the keys of the account differ. Export your items on this device, sign in again with the current emergency kit and import the file there.
+late-block-removed = This is not possible here, because this device was removed from the account. What only this device has is still readable here. Export your items on this device, add it again as a new device and import the file there.
+# $names (text) – names of the devices, separated by commas.
+late-block-devices = This device knows that these devices were removed, but the server lets them in again: { $names }. Remove them on another device first, then try again here.
+# $names (text) – names of the devices, separated by commas.
+late-block-written = This device knows that these devices were removed, but they have changed your account on the server since: { $names }. This device does not take that over, and removing them again does not undo it. On another device, check the items, remove those devices and change the keys of the account. Then export your items on this device, sign in again with the new emergency kit and import the file there.
+# $names (text) – names of the devices, separated by commas.
+late-block-let-in = They also let these devices in: { $names }. Remove every one you do not know.

@@ -44,6 +44,54 @@ fn ls_search_get_on_sample_vault() {
     assert!(status.contains("unlocked"), "{status}");
 }
 
+/// SCR-20: who is missing is shown, nobody is given up unasked, and after
+/// the confirmation the removal of the lost devices is next.
+#[test]
+fn after_restore_names_the_missing_devices() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(&fake, "after-restore").unwrap();
+    assert!(out.contains("as usual"), "{out}");
+    assert!(run(&fake, "after-restore nonsense").is_err());
+
+    fake.set_trust(pr_client::TrustState::Restoring);
+    let devices = crate::exec::block_on(fake.devices().list()).unwrap();
+    let missing: Vec<&str> = devices
+        .iter()
+        .filter(|d| !d.this_device && !d.revoked)
+        .map(|d| d.name.as_str())
+        .collect();
+    assert!(!missing.is_empty());
+    assert!(run(&fake, "status").unwrap().contains("after-restore"));
+    let out = run(&fake, "after-restore").unwrap();
+    assert!(out.contains("UTC"), "{out}");
+    for name in &missing {
+        assert!(out.contains(name), "{out}");
+    }
+    let refused = run(&fake, "after-restore confirm --yes").unwrap_err();
+    assert!(refused.contains(missing[0]), "{refused}");
+    let lost: String = missing.iter().map(|n| format!(" --lost '{n}'")).collect();
+    let out = run(&fake, &format!("after-restore confirm --yes{lost}")).unwrap();
+    assert!(
+        out.contains(&format!("devices revoke \"{}\"", missing[0])),
+        "{out}"
+    );
+    let out = run(&fake, "after-restore").unwrap();
+    assert!(out.contains("as usual"), "{out}");
+}
+
+/// A device the others went on without is told so, and joins again.
+#[test]
+fn after_restore_explains_a_device_left_behind() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    fake.set_trust(pr_client::TrustState::ServerUntrusted {
+        reason: pr_client::UntrustedReason::ChainFork,
+    });
+    let out = run(&fake, "after-restore").unwrap();
+    assert!(out.contains("after-restore bring-over"), "{out}");
+    let e = run(&fake, "sync").unwrap_err();
+    assert!(e.contains("passreach after-restore"), "{e}");
+}
+
 #[test]
 fn add_edit_get_rm_roundtrip() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);

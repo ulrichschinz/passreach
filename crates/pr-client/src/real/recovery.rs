@@ -200,6 +200,7 @@ impl RealClient {
         arrived(&api, &chain, &req.entry, r)
             .await
             .map_err(sync_err)?;
+        self.lock_inner().recovery_auth_set = Some(true);
         self.take_own(next, None, &pages).await?;
         let text = code.to_text();
         Ok(SecretString::new(text.as_str()))
@@ -311,7 +312,18 @@ impl RealClient {
     }
 
     pub(super) fn has_recovery_code_now(&self) -> ClientResult<bool> {
-        self.with_account(|a| Ok(a.chain.recovery_envelope_hash().is_some()))
+        Ok(
+            self.with_account(|a| Ok(a.chain.recovery_envelope_hash().is_some()))?
+                && !self.recovery_code_lost_now()?,
+        )
+    }
+
+    /// The chain names a recovery code, but the server has said that it
+    /// holds no verifier for its login: a restore upload dropped it (ADR
+    /// 0122).
+    pub(super) fn recovery_code_lost_now(&self) -> ClientResult<bool> {
+        let named = self.with_account(|a| Ok(a.chain.recovery_envelope_hash().is_some()))?;
+        Ok(named && self.lock_inner().recovery_auth_set == Some(false))
     }
 
     /// The recovery login (`spec/protocol.md` §4.4): new device with a kit,
@@ -433,6 +445,7 @@ impl RealClient {
                 personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
+                branch: None,
             });
         }
         let at = (chain, pw_envelope, key_envelope, Vec::new());

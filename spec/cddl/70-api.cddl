@@ -181,13 +181,24 @@ VerifierUpdateRequest = {
   ? 2: key32,                      ; recovery_auth
 }
 
-; Restore phase (SCR-18, ADR 0765): the heads the calling device has verified
-; itself; the answer says whether the account is still in the phase.
+; Restore phase (SCR-18, SCR-20, ADR 0765, ADR 0775): the heads the calling
+; device has verified itself; the answer says whether the account is still in
+; the phase, and which verifiers the server holds.
 ReconcileRequest = {
   1: ChainHead,
   2: vault-heads,
+  ? 3: [0*64 device-id],           ; a person ends the phase without these devices (SCR-20)
 }
-ReconcileResponse = { 1: bool }  ; restoring
+ReconcileResponse = {
+  1: bool,                         ; restoring
+  2: bool,                         ; a k_auth verifier is set (SCR-20)
+  3: bool,                         ; a recovery_auth verifier is set (SCR-20)
+  ? 4: RestorePhase,               ; present if restoring is true
+}
+RestorePhase = {
+  1: [0*64 device-id],             ; active devices the phase still waits for
+  ? 2: timestamp,                  ; when the backup was made, if the backup says so
+}
 
 ChainAppendResponse = { 1: chain-seq-any }
 

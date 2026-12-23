@@ -467,6 +467,11 @@ pub struct AccountInfo {
     pub quota: u64,
     /// Since when it waits for its devices after a restore, if it does.
     pub restoring: Option<u64>,
+    /// When the backup it came from was made, if it says so.
+    pub backup_at: Option<u64>,
+    /// The devices not removed: name, when the server last saw it, and
+    /// whether a restore phase still waits for it.
+    pub active: Vec<(String, Option<u64>, bool)>,
 }
 
 /// What [`Domain::delete_account`] removed.
@@ -731,6 +736,15 @@ impl Domain {
                     .and_then(|i| i.note.clone()),
                 quota: a.quota_limit,
                 restoring: a.restoring.as_ref().map(|r| r.since),
+                backup_at: a.restoring.as_ref().and_then(|r| r.backup_at),
+                active: {
+                    let waiting = a.restoring.as_ref().map(|r| self.waiting_for(a, r));
+                    let missing = |id| waiting.as_ref().is_some_and(|w| w.contains(id));
+                    let active = a.devices.iter().filter(|(_, d)| d.active);
+                    active
+                        .map(|(id, d)| (d.name.clone(), d.last_seen, missing(id)))
+                        .collect()
+                },
             })
             .collect();
         v.sort_by_key(|a| a.id);
@@ -1515,6 +1529,49 @@ impl Domain {
             .collect()
     }
 
+    /// Whether the `vault_heads` of a re-uploaded entry that ends the signing
+    /// power of the devices `ended` lie in the history of the vaults here,
+    /// with nothing by those devices after them. Otherwise every client would
+    /// refuse the vault from then on (protocol.md §6.9, ADR 0777). A head the
+    /// server has not reached proves nothing: `ahead` says whether it passes.
+    fn heads_in_history(
+        &self,
+        acc: &Account,
+        heads: &Value,
+        ended: &[Id],
+        ahead: bool,
+    ) -> ApiResult<bool> {
+        let Value::Map(entries) = heads else {
+            return Ok(false);
+        };
+        for vid in &acc.vaults {
+            let Some(v) = self.vaults.get(vid) else {
+                continue;
+            };
+            let named = entries.iter().find(|(k, _)| k.as_bytes() == Some(&vid[..]));
+            let mut from = 0;
+            if let Some((_, head)) = named {
+                let (counter, hash): (u64, Hash) = (uint(elem(head, 0)?)?, fixed(elem(head, 1)?)?);
+                if counter > v.head_pair().0 {
+                    if ahead {
+                        continue;
+                    }
+                    return Ok(false);
+                }
+                if v.commit(counter).is_some_and(|c| c.hash != hash) {
+                    return Ok(false);
+                }
+                from = counter + 1;
+            }
+            for c in v.commits.iter().filter(|c| c.counter >= from) {
+                if ended.contains(&Commit::parse(&c.signed)?.author_device) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
     /// Appends one entry to `acc` after checking link and signing rules.
     fn apply_entry(&self, acc: &mut Account, e: &Entry, check_heads: bool) -> ApiResult<()> {
         // Defensive (ADR 0503): every caller has refused an entry of
@@ -1924,7 +1981,28 @@ impl Domain {
                     "genesis cannot be re-uploaded",
                 ));
             }
+            let before: Vec<Id> = acc
+                .devices
+                .iter()
+                .filter(|(_, d)| d.active)
+                .map(|(id, _)| *id)
+                .collect();
             self.apply_entry(&mut acc, e, false)?;
+            let ended: Vec<Id> = before.into_iter().filter(|d| !acc.is_active(d)).collect();
+            let heads = match e.typ.as_str() {
+                "device_revoke" => field(&e.payload, 2)?,
+                "rotation_begin" => field(&e.payload, 3)?,
+                _ => continue,
+            };
+            // A device with a session has compared the vaults itself; in the
+            // restore phase nobody writes anything new.
+            let ahead = acc.restoring.is_some() || matches!(caller, Some(Caller::Device { .. }));
+            if !self.heads_in_history(&acc, heads, &ended, ahead)? {
+                return Err(ApiError::new(
+                    "HeadsStale",
+                    "the vaults went on without this entry",
+                ));
+            }
         }
         if let Some(pw) = pw {
             acc.pw_env = pw;
@@ -1965,7 +2043,7 @@ impl Domain {
             None => None,
         };
         self.record_audit(account, device, "chain.append", ctx);
-        events.extend(self.settle(&account, ctx));
+        events.extend(self.nobody_missing(&account));
         Ok(Done {
             body: Value::map([(1, Value::Uint(head))]),
             events,
@@ -2498,7 +2576,7 @@ impl Domain {
             vault: c.vault,
             counter: 0,
         }];
-        events.extend(self.settle(&account, ctx));
+        events.extend(self.nobody_missing(&account));
         Ok(Done {
             body: empty(),
             events,
@@ -2712,7 +2790,7 @@ impl Domain {
             vault: *vault,
             counter: c.counter,
         }];
-        events.extend(self.settle(&account, ctx));
+        events.extend(self.nobody_missing(&account));
         Ok(Done { body, events })
     }
 

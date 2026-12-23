@@ -96,6 +96,13 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
+  after-restore [status]          after the server was restored from a backup:
+                                  which devices are missing
+  after-restore confirm [--lost DEVICE]… [--yes]
+                                  no device is missing: let them sync again
+                                  (--lost: go on without this one)
+  after-restore bring-over        on a device the others went on without:
+                                  bring its changes over (master password)
   log [--limit N]                 security log: devices added/revoked, password,
                                   recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
@@ -401,6 +408,25 @@ abgeschlossen. `--revoke-only` behält die Schlüssel: Der Server weist das Ger�
 ab dann ab, aber wer die Schlüssel schon von diesem Gerät hat, kann weiter
 lesen, was er kopiert hat. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
 
+### after-restore
+
+```sh
+passreach after-restore [status]
+passreach after-restore confirm [--lost GERÄT]… [--yes]
+passreach after-restore bring-over
+```
+
+Nur nach dem Zurückspielen einer Server-Sicherung
+([Kapitel 3](03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet)).
+Ohne Unterbefehl zeigt es, von wann die Sicherung ist, welche Geräte der Server
+kennt und welche noch fehlen. `confirm` fragt für jedes fehlende Gerät, ob du es
+nicht mehr hast, dann, ob nach der Sicherung ein Gerät dazukam, und lässt danach
+alle wieder abgleichen. `--lost` beantwortet die erste Frage für ein Gerät (Name
+oder ID), `--yes` die zweite; fehlt dann noch ein Gerät, das du nicht genannt hast,
+ändert der Befehl nichts. `bring-over` holt ein Gerät zurück, ohne das die anderen
+weitergemacht haben: Es fragt nach dem Master-Passwort der anderen Geräte und
+übernimmt alles, was nur dieses Gerät hat.
+
 ### recovery-code
 
 ```
@@ -582,7 +608,7 @@ bleibt gespeichert, wenn das Programm endet.
 | Feld | Werte |
 |---|---|
 | Vault (Tresor) | `no account`, `locked`, `unlocked` |
-| Server trust (Vertrauen in den Server) | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. Nach dem Zurückspielen einer Server-Sicherung: `server behind (re-uploading)` oder `restoring (waits for your other devices)`. `key grant rejected` ist geplant. `status` prüft den Tresor nicht und kann deshalb `ok` zeigen, während `ls` und `sync` mit `[ServerUntrusted]` scheitern; dann zählt der Fehler. |
+| Server trust (Vertrauen in den Server) | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. Nach dem Zurückspielen einer Server-Sicherung: `server behind (re-uploading)` oder `restoring (waits for your devices: passreach after-restore)`. `key grant rejected` ist geplant. `status` prüft den Tresor nicht und kann deshalb `ok` zeigen, während `ls` und `sync` mit `[ServerUntrusted]` scheitern; dann zählt der Fehler. |
 | Connection (Verbindung) | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 Was die Vertrauenszustände bedeuten:

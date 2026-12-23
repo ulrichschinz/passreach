@@ -16,10 +16,13 @@ use std::ops::RangeInclusive;
 use pr_account::ChainState;
 use pr_crypto::SymmetricKey;
 use pr_format::{Id16, ItemBody, Secret, VaultKeysBody, VaultKeysType, Wire};
+use pr_store::StoreOp;
 use pr_vault::{Author, ItemStatus, Keyring, Replica, VaultKeys as _};
 
+use super::persist::META_KEPT_KEYS;
 use super::{
-    AccountState, RealClient, Vaults, change_err, internal, keyring, now_secs, vault_keys_of,
+    AccountState, RealClient, Vaults, change_err, internal, keyring, now_secs, rotation,
+    vault_keys_of,
 };
 use crate::*;
 
@@ -113,7 +116,8 @@ pub(super) fn known_keys(account: &Replica, replica: &Replica, vault_id: &Id16) 
                 shared_items(account, vault_id)
                     .any(|(.., i)| i.keys.get(&u64::from(epoch)) == Some(&k.key))
             };
-            let used = replica.first_use(epoch, k.key.expose());
+            let uses = [replica.first_use(epoch, k.key.expose()), k.used];
+            let used = uses.into_iter().flatten().min();
             (used.unwrap_or(u64::MAX), !k.born, !now())
         };
         // Of equal ones the first.
@@ -128,6 +132,115 @@ pub(super) fn known_keys(account: &Replica, replica: &Replica, vault_id: &Id16) 
         }
     }
     ring.current_epoch().map(|_| ring)
+}
+
+/// A personal vault key this device has read on a branch of the account it
+/// has left since (ADR 0795).
+pub(super) struct Kept {
+    epoch: u32,
+    /// The lowest counter of a commit both branches have with a record the
+    /// key has opened: what tells the right key from an exchanged one.
+    used: Option<u64>,
+    key: Secret<32>,
+}
+
+/// Every key of the vault `old` that the account vault `account` has seen.
+/// The branch that comes has the same commits of `old` up to `fork`.
+pub(super) fn kept(account: &mut Replica, old: &Replica, fork: Option<u64>) -> Vec<Kept> {
+    account.learn_from_bases();
+    let mut out = Vec::new();
+    for (epoch, seen) in account.seen_vault_keys(old.state().vault_id()) {
+        for k in seen {
+            let uses = [old.first_use(epoch, k.key.expose()), k.used];
+            out.push(Kept {
+                epoch,
+                used: uses
+                    .into_iter()
+                    .flatten()
+                    .min()
+                    .filter(|n| Some(*n) <= fork),
+                key: k.key.clone(),
+            });
+        }
+    }
+    out
+}
+
+/// `account` was built from another branch of the account: it counts `keys`
+/// as seen as well.
+pub(super) fn keep(account: &mut Replica, vault_id: &Id16, keys: &[Kept]) {
+    for k in keys.iter().rev() {
+        account.keep_vault_key(vault_id, k.epoch, &k.key, k.used);
+    }
+}
+
+/// Epoch, first use (all ones: none), key.
+const KEPT_LEN: usize = 4 + 8 + 32;
+
+/// The row with `keys`. The branch they were read on goes from the disk, and
+/// the one that comes may not have them.
+pub(super) fn kept_row(
+    device: &pr_account::DeviceKeys,
+    account_id: &Id16,
+    keys: &[Kept],
+) -> ClientResult<StoreOp> {
+    let mut plain = zeroize::Zeroizing::new(Vec::with_capacity(keys.len() * KEPT_LEN));
+    for k in keys {
+        plain.extend_from_slice(&k.epoch.to_be_bytes());
+        plain.extend_from_slice(&k.used.unwrap_or(u64::MAX).to_be_bytes());
+        plain.extend_from_slice(k.key.expose());
+    }
+    rotation::sealed_row(device, account_id, META_KEPT_KEYS, &plain)
+}
+
+fn kept_of(row: &[u8]) -> Vec<Kept> {
+    let parts = row.as_chunks::<KEPT_LEN>().0.iter();
+    let one = |part: &[u8; KEPT_LEN]| {
+        let (epoch, rest) = part.split_first_chunk::<4>()?;
+        let (used, key) = rest.split_first_chunk::<8>()?;
+        Some(Kept {
+            epoch: u32::from_be_bytes(*epoch),
+            used: Some(u64::from_be_bytes(*used)).filter(|n| *n != u64::MAX),
+            key: Secret::new(key.try_into().ok()?),
+        })
+    };
+    parts.filter_map(one).collect()
+}
+
+/// The device that took the item with the keys of `vault_id` away on another
+/// branch, `new` with its commits `pages`: with a deletion, another kind of
+/// item, or a purge. This device knows the item from `old`. A record that does
+/// not open is named by [`RealClient::mend_account_vault`].
+pub(super) fn taken_away(
+    old: &Replica,
+    new: &Replica,
+    pages: &[pr_format::CommitsResponse],
+    vault_id: &Id16,
+) -> Option<Id16> {
+    if shared_items(new, vault_id).next().is_some() {
+        return None;
+    }
+    let held = |i: &pr_vault::LocalItem| {
+        let mut bodies = i.history();
+        bodies.any(|(_, b)| vault_keys_of(b, vault_id).is_some())
+    };
+    let known = old.items().iter().filter(|(_, i)| held(i));
+    let gone = known.map(|(id, _)| id).filter(|id| {
+        let now = new.item(id).map(pr_vault::LocalItem::status);
+        matches!(now, None | Some(ItemStatus::Open(_)))
+    });
+    let gone: BTreeSet<&Id16> = gone.collect();
+    let commits = pages.iter().rev().flat_map(|p| p.commits.iter().rev());
+    commits
+        .map(|c| c.content.value())
+        .find(|c| {
+            let written = c.ops.iter().map(|op| &op.item_id);
+            written.chain(&c.purged).any(|id| gone.contains(id))
+        })
+        .map(|c| c.author_device_id)
+        // Only the other vault has two branches, and this device has pulled
+        // the purge already.
+        .or_else(|| old.vault_keys_purged_by(vault_id).copied())
 }
 
 /// Brings the `vault-keys` item to what this device knows (`ring`), and with
@@ -301,6 +414,18 @@ pub(super) fn check_can_rotate(v: &Vaults, a: &AccountState) -> ClientResult<()>
 }
 
 impl RealClient {
+    /// The keys of [`kept_row`] on the disk; none if they do not open.
+    pub(super) async fn kept_keys(&self) -> ClientResult<Vec<Kept>> {
+        let (device, account_id) = self.with_account(|a| {
+            Ok((
+                a.device.clone().ok_or(ClientError::Locked)?,
+                *a.chain.account_id(),
+            ))
+        })?;
+        let row = self.open_row(&device, &account_id, META_KEPT_KEYS).await?;
+        Ok(kept_of(&row))
+    }
+
     /// The account vault is at the server's head: which of its records still
     /// wait for a key ([`account_waits`]).
     pub(super) fn judge_account(v: &mut Vaults, chain: &ChainState, own: &Id16) {
@@ -346,7 +471,7 @@ impl RealClient {
     }
 
     /// An entry in the security log for each of `writers`.
-    async fn tell(&self, writers: Vec<Id16>) {
+    pub(super) async fn tell(&self, writers: Vec<Id16>) {
         if writers.is_empty() {
             return;
         }

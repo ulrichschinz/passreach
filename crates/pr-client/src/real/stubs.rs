@@ -45,6 +45,10 @@ impl Account for RealClient {
     fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
         super::extras::ready(self.has_recovery_code_now())
     }
+
+    fn recovery_code_lost(&self) -> ApiFuture<'_, bool> {
+        super::extras::ready(self.recovery_code_lost_now())
+    }
     fn rotate_keys(&self, stay: StayChoice, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
         Box::pin(self.rotate_impl(proof, stay))
     }

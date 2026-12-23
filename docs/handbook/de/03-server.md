@@ -198,7 +198,8 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
   erstellten Sicherung; solche Sicherungen enthalten das Konto, bis sie gelöscht
   werden. Vorher den Server anhalten.
 - `accounts reopen ID|all --yes` beendet nach einem `passreachd restore` die
-  Wiederherstellungsphase eines Kontos oder aller Konten (siehe
+  Wiederherstellungsphase eines Kontos oder aller Konten; ohne `--yes` zeigt es,
+  von wann die Sicherung ist und welche Geräte noch fehlen (siehe
   [Sicherungen](#sicherungen)); `accounts list` zeigt sie als `restoring`.
 - `accounts export ID --key KEYFILE --out FILE` zieht eine Person auf einen
   eigenen Server um: Es schreibt eine verschlüsselte Kopie dieses Servers,
@@ -502,32 +503,48 @@ noch die Geräte. Damit kein Gerät vorher etwas anderes schreibt, versetzt
   Server fehlt: Einträge, Änderungen der Geräteliste, Passwortänderungen.
 - Neue Änderungen bleiben auf dem Gerät gespeichert und warten. Die Geräte zeigen
   sie als ausstehend an.
-- Die Phase eines Kontos endet von selbst, wenn jedes seiner aktiven Geräte einmal
-  mit Verbindung entsperrt wurde und der Server alles hat, was sie haben.
+- Die Phase endet nicht von selbst. Wenn alle Geräte da waren, bestätigst du
+  einmal, dass keines fehlt.
 
-Entsperre nach einem Zurückspielen also bald **jedes** Gerät. Was kein Gerät mehr
-hat, ist verloren.
+So gehst du vor:
 
-Ist ein Gerät verloren, kaputt oder nicht mehr in Gebrauch, kann die Phase nicht
-von selbst enden. Entsperre und synchronisiere zuerst alle Geräte, die du noch
-hast; beende sie dann von Hand:
+1. Entsperre bald **jedes** Gerät einmal, mit Verbindung und mit dem
+   Master-Passwort. Fang mit Geräten an, die du **nach** der Sicherung hinzugefügt
+   hast: Der Server kennt sie nicht und kann sie nicht nennen.
+2. Öffne auf einem Gerät in der Erweiterung **Verbindung prüfen** (der Hinweis oben
+   im Tresor führt dorthin), oder gib `passreach after-restore` ein. Du siehst, von
+   wann die Sicherung ist, welche Geräte der Server kennt und welches noch fehlt.
+3. Fehlt keins, bestätige es dort oder mit `passreach after-restore confirm`. Danach
+   gleichen sich alle Geräte wieder ab.
+
+Was kein Gerät mehr hat, ist verloren.
+
+**Ein Gerät in der Liste hast du nicht mehr** (verloren, kaputt, oder ein
+abgebrochenes Hinzufügen)? Kreuze es beim Bestätigen an, oder nenne es mit
+`--lost`. Ist es endgültig weg, entferne es danach aus der Geräteliste: Vorher behält
+es seinen Zugang. Könnte es noch einmal auftauchen, lass es in der Liste. Ein
+entferntes Gerät bleibt lesbar, wenn es etwas hat, was den anderen fehlt. Es kann
+seine Änderungen aber nicht mehr übernehmen, nur noch exportieren.
+
+Wer den Server betreibt, kann die Phase auch dort beenden. Der Befehl zeigt
+dieselben Angaben und ändert erst mit `--yes` etwas:
 
 ```sh
 sudo systemctl stop passreachd
-sudo passreach-admin --data /var/lib/passreach/data accounts list
+sudo passreach-admin --data /var/lib/passreach/data accounts reopen all
 sudo passreach-admin --data /var/lib/passreach/data accounts reopen all --yes
 sudo systemctl start passreachd
 ```
 
-**Hast du nur noch das Notfallkit** (kein Gerät mehr), musst du die Phase ebenfalls
-erst so beenden, denn währenddessen nimmt der Server kein neues Gerät auf.
+**Hast du nur noch das Notfallkit** (kein Gerät mehr), brauchst du diesen Befehl,
+denn während der Phase nimmt der Server kein neues Gerät auf.
 
 Was sich sonst ändert:
 
 - Zum Anmelden gelten Notfallkit und Master-Passwort **aus der Zeit der
   Sicherung**, bis ein Gerät, das neuere kennt, mit dem Master-Passwort entsperrt
   wurde. Ein nach der Sicherung erstellter Wiederherstellungs-Code muss neu
-  erstellt werden.
+  erstellt werden; `passreach recovery-code status` sagt es.
 - Ein Gerät, das nach der Sicherung widerrufen wurde, hat wieder Zugang, bis sich
   ein Gerät verbunden hat, das davon weiß. Prüfe danach `passreach devices`.
 - Anhänge, die nach der Sicherung hochgeladen wurden, kommen nicht von selbst
@@ -541,12 +558,28 @@ Was sich sonst ändert:
 **Nimm immer `passreachd restore`.** Wer das Datenverzeichnis kopiert oder die
 Maschine auf einen früheren Stand zurücksetzt, startet diese Phase nicht. Speichert
 dann ein Gerät zuerst, dem die neuesten Änderungen fehlen, hat das Konto zwei
-Verläufe, und die Geräte mit den verlorenen Änderungen lehnen den Server dauerhaft
-ab („Der Server zeigt einen Stand deines Tresors, der nicht zu dem passt ...“).
-Dasselbe kann geschehen, wenn du die Phase von Hand beendet hast und später noch
-ein Gerät mit verlorenen Änderungen auftaucht. Ein solches Gerät bleibt lesbar und
-behält, was du darauf speicherst, aber nichts davon erreicht ein anderes Gerät. Der
-Ausweg, für jedes Gerät, das ablehnt:
+Verläufe, und die Geräte mit den verlorenen Änderungen lehnen den Server ab.
+Dasselbe geschieht mit einem Gerät, das erst nach deiner Bestätigung auftaucht.
+
+**Ein Gerät ist zurückgeblieben.** Es bleibt lesbar und behält, was du darauf
+speicherst, aber nichts davon erreicht ein anderes Gerät. Hol es zurück:
+
+- in der Erweiterung **Verbindung prüfen → Änderungen übernehmen**, oder
+- `passreach after-restore bring-over`.
+
+Du gibst das Master-Passwort ein, das deine anderen Geräte verwenden. Das Gerät
+schließt sich ihnen wieder an und nimmt mit, was nur es hat. Wurde ein Eintrag auf
+beiden Seiten geändert, zeigt PassReach beide Werte.
+
+Vielleicht nennt PassReach Geräte, die du entfernt hattest und die der Server wieder
+zulässt, weil das Entfernen mit der Sicherung verloren ging. Entferne sie auf einem
+anderen Gerät noch einmal und versuche es dann erneut. Hat ein solches Gerät auf dem
+wiederhergestellten Server schon etwas geschrieben, schließt sich dieses hier nicht an:
+Prüfe auf einem anderen Gerät die Einträge, entferne die genannten Geräte,
+[ändere die Schlüssel](07-sync-and-devices.md#schlüsselrotation) und nimm dann den Weg über eine Datei.
+
+Geht das nicht, zum Beispiel weil die Schlüssel des Kontos inzwischen erneuert wurden
+oder dieses Gerät entfernt wurde, sagt PassReach es. Dann bleibt der Weg über eine Datei:
 
 1. `passreach export --out DATEI`, oder in der Erweiterung **Einstellungen → Daten
    → Verschlüsselt exportieren**. Das geht, während der Server abgelehnt wird.

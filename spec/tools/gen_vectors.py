@@ -1566,15 +1566,27 @@ RECONCILE = {1: CHAIN_LIST[2], 2: HEADS}
 add("ReconcileRequest", "api", [
     ("basic", "the chain head and vault heads a device has verified", RECONCILE),
     ("no-vaults", "a device that holds no vault yet", {1: CHAIN_LIST[2], 2: {}}),
+    ("finish", "a person ends the phase; every device has reported (SCR-20)", put(RECONCILE, [3], [])),
+    ("finish-without", "a person ends the phase without a lost device (SCR-20)", put(RECONCILE, [3], [DID2])),
 ], [
+    ("finish-flag", "the devices to go without are a flag", "cddl", put(RECONCILE, [3], True)),
     ("no-vault-heads", "vault heads are missing (must be present, possibly empty)", "cddl", drop(RECONCILE, [2])),
     ("short-vault-id", "a vault id has 15 bytes", "encoding", {1: CHAIN_LIST[2], 2: {VID[:15]: [3, bytes(32)]}}),
     ("head-is-counter", "a vault head without its hash", "cddl", {1: CHAIN_LIST[2], 2: {VID: 1}}),
 ], auto=("unknown", "drop"))
-add("ReconcileResponse", "api", [("open", "no restore phase", {1: False}),
-                                 ("restoring", "the account is in the restore phase", {1: True})], [
-    ("number", "restoring is 0 instead of false", "cddl", {1: 0}),
+RPHASE = {1: [DID2], 2: T0}
+add("ReconcileResponse", "api", [
+    ("open", "no restore phase", {1: False, 2: True, 3: False}),
+    ("restoring", "the account is in the restore phase and waits for a device", {1: True, 2: True, 3: True, 4: RPHASE}),
+], [
+    ("number", "restoring is 0 instead of false", "cddl", {1: 0, 2: True, 3: False}),
 ], auto=("unknown", "drop"))
+add("RestorePhase", "api", [
+    ("waiting", "one device is missing", RPHASE),
+    ("complete", "every known device has reported; the backup does not say when it was made", {1: []}),
+], [
+    ("short-device-id", "a device id has 15 bytes", "cddl", {1: [DID2[:15]]}),
+], auto=("unknown",))
 DGRANT = {1: DID, 2: sealed_to("rekey")}
 add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DGRANT)], [
     ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),

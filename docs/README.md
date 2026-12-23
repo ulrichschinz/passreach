@@ -127,6 +127,7 @@ Every change to a frozen contract (`spec/`, the public API of
 | [SCR-17](scr/SCR-17-passkey-replacement.md) | A registration never replaces a passkey silently |
 | [SCR-18](scr/SCR-18-restore-phase.md) | Restore phase: an account waits for its devices |
 | [SCR-19](scr/SCR-19-vault-keys-in-a-rotation.md) | Vault keys during and after a rotation |
+| [SCR-20](scr/SCR-20-end-of-the-restore-phase.md) | A person ends the restore phase; a late device comes back |
 | [SCR-21](scr/SCR-21-account-data-repaired.md) | Security log entry for repaired account data |
 
 Each SCR states its own status (proposed or applied) in its header.
