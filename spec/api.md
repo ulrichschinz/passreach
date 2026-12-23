@@ -605,11 +605,22 @@ Errors: `ChainConflict`, `BadSignature`, `NotFound`, `BadRequest`, `TooLarge`,
 (only if the user re-entered the recovery code; requires a valid recovery envelope)}`, at
 least one → `{}`. The server stores only the HMACs. Errors: `BadRequest`, `Forbidden`.
 
-**`POST /v1/account/reconcile`** — auth: Token. SCR-18, ADR 0765; `protocol.md` §6.9.
+**`POST /v1/account/reconcile`** — auth: Token. SCR-18, SCR-20, ADR 0765, ADR 0775;
+`protocol.md` §6.9.
 `ReconcileRequest {1: chain_head (ChainHead), 2: vault_heads ({vault_id => VaultHead} ≤
-1024)}` → `ReconcileResponse {1: restoring (bool)}`: the heads the calling device has
-verified itself, and whether the account is still in the restore phase. Outside the phase
-the answer is `false` and nothing is compared or stored. In the phase the statement replaces
+1024), 3?: finish_without ([device_id] ≤ 64)}` → `ReconcileResponse {1: restoring (bool),
+2: k_auth_set (bool), 3: recovery_auth_set (bool), 4?: phase (RestorePhase)}` with
+`RestorePhase {1: waiting ([device_id] ≤ 64), 2?: backup (timestamp)}`: the heads the
+calling device has verified itself, and whether the account is still in the restore phase.
+Fields 2 and 3 are present in every answer and say whether the server holds the verifiers
+for the kit login and the recovery login; a client sets a missing `k_auth` with
+`PUT /v1/account/verifiers` at the next master password it sees, and does not report a
+recovery code without a verifier as set up. `phase` is present exactly while `restoring`
+is `true`: the devices still missing and, if the backup states it, when it was made.
+`finish_without` ends the phase on behalf of a person (`protocol.md` §6.9); it counts only
+if `chain_head` is the server's head and it names every missing device but the caller, who
+must not be missing. If it does not count, that is no error: `restoring` stays `true`.
+Outside the phase the answer is `false` and nothing is compared or stored. In the phase the statement replaces
 an earlier one of the same device. A chain head at or below the server's head with another
 hash → `409 ChainConflict`; a vault head the server holds with another hash →
 `409 HeadMoved`; a vault of another account → `403 Forbidden`; nothing is stored then. A

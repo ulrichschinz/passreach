@@ -12,7 +12,8 @@ PassReach ist eine Alpha. Das solltest du vor deiner Entscheidung wissen:
   noch keine Sicherheitsprüfung.
 - Der Dauertest über 24 Stunden fehlt noch.
 - Nach dem Zurückspielen einer Server-Sicherung muss sich jedes Gerät einmal
-  verbinden, bevor das Konto neue Änderungen annimmt
+  verbinden, und du bestätigst, dass keines fehlt, bevor das Konto neue Änderungen
+  annimmt
   ([Wenn der Server verloren ist](#wenn-der-server-verloren-ist)).
 - Für das Handy gibt es keine App.
 
@@ -191,8 +192,20 @@ Die Liste muss deine Konto-ID zeigen (sie steht in deinem Notfallkit, und
 Zeit vor deinem Konto erwischt: Das Installationsskript macht gleich zu Beginn
 eine. Lösche das Probeverzeichnis und nimm eine neuere Datei.
 
-**Die volle Probe** öffnet auch deinen Tresor aus der Sicherung. Starte auf dem
-Server-Rechner den Probeserver:
+**Die volle Probe** öffnet auch deinen Tresor aus der Sicherung. Nach einem
+Zurückspielen wartet ein Konto auf seine Geräte und nimmt kein neues auf. Die
+Probekopie soll nicht warten, also gib sie frei. Achte auf `--data /trial`: Der
+Befehl gilt nur für die Kopie.
+
+```sh
+sudo docker run --rm --network none --user 10001:10001 \
+  -v /srv/passreach/trial:/trial \
+  -v /etc/passreach/seed-key:/seed-key:ro \
+  --entrypoint /usr/local/bin/passreach-admin \
+  passreach/passreachd:local --data /trial --seed-key /seed-key accounts reopen all --yes
+```
+
+Starte dann auf dem Server-Rechner den Probeserver:
 
 ```sh
 sudo docker run --rm --network host --user 10001:10001 \
@@ -404,23 +417,36 @@ Behalte `/srv/passreach/data.old` und `/srv/passreach/old-backup`, bis alles
 wieder funktioniert.
 
 **Entsperre dann jedes Gerät einmal.** Verbinde Tailscale wieder und entsperre
-jedes Gerät mit dem Master-Passwort. Jedes sendet zurück, was es hat und dem
-Server fehlt: Einträge, Änderungen der Geräteliste, Passwortänderungen. Bis jedes
-Gerät des Kontos das getan hat, warten neue Änderungen auf den Geräten, und der
-Status sagt, dass der Server auf deine anderen Geräte wartet.
+jedes Gerät mit dem Master-Passwort, zuerst die, die du nach der Sicherung
+hinzugefügt hast. Jedes sendet zurück, was es hat und dem Server fehlt: Einträge,
+Änderungen der Geräteliste, Passwortänderungen. Neue Änderungen warten solange auf
+den Geräten.
 
-**Ein Gerät ist verloren oder nicht mehr in Gebrauch?** Dann wartet das Konto
-weiter. Entsperre und synchronisiere zuerst alle Geräte, die du noch hast; gib es
-dann von Hand frei:
+**Bestätige dann einmal, dass kein Gerät fehlt**: in der Erweiterung unter
+**Verbindung prüfen**, oder
 
 ```sh
-sudo passreach-docker admin accounts list
+passreach after-restore                 # Zeit der Sicherung, Geräte, wer fehlt
+passreach after-restore confirm
+```
+
+**Ein Gerät ist verloren oder nicht mehr in Gebrauch?** Bestätige, dass du ohne es
+weitermachst (in der Erweiterung mit dem Häkchen neben seinem Namen, in der CLI mit
+`confirm --lost <gerät>`), und entferne es danach aus der Geräteliste.
+
+**Ein vergessenes Gerät taucht später auf?** Es meldet, dass es zurückgeblieben ist.
+Wähle dort **Änderungen übernehmen** oder gib `passreach after-restore bring-over`
+ein.
+
+**Du hast kein Gerät mehr, nur das Notfallkit?** Dann gib das Konto auf dem
+Server frei: Vorher nimmt er kein neues Gerät auf.
+
+```sh
+sudo passreach-docker admin accounts reopen all          # zeigt, welche Geräte fehlen
 sudo passreach-docker admin accounts reopen all --yes
 ```
 
-**Du hast kein Gerät mehr, nur das Notfallkit?** Führe zuerst dieselben zwei
-Befehle aus: Vorher nimmt der Server kein neues Gerät auf. Melde dich dann mit dem
-Kit und dem Passwort **aus der Zeit der Sicherung** an. Dass deine zu neu sind,
+Melde dich danach mit dem Kit und dem Passwort **aus der Zeit der Sicherung** an. Dass deine zu neu sind,
 erkennst du daran, dass `login` ein Passwort ablehnt, das sicher stimmt: „Das
 passt nicht. `[WrongPassword]`“. Hast du die alten nicht mehr, geh zu
 [Ohne brauchbare Sicherung](#ohne-brauchbare-sicherung).

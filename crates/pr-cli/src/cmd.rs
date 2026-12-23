@@ -402,7 +402,9 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let trust = match &s.trust {
         TrustState::Ok => "ok".to_owned(),
         TrustState::ServerBehind => "server behind (re-uploading)".to_owned(),
-        TrustState::Restoring => "restoring (waits for your other devices)".to_owned(),
+        TrustState::Restoring => {
+            "restoring (waits for your devices: `passreach after-restore`)".to_owned()
+        }
         TrustState::ServerUntrusted { reason } => format!("SERVER UNTRUSTED ({reason:?})"),
         TrustState::ServerIdentityMismatch => "SERVER IDENTITY MISMATCH".to_owned(),
         TrustState::GrantRejected => "key grant rejected".to_owned(),
@@ -684,7 +686,7 @@ fn seen_ago(t: u64) -> String {
     }
 }
 
-fn find_device<'a>(list: &'a [Device], query: &str) -> R<&'a Device> {
+pub(crate) fn find_device<'a>(list: &'a [Device], query: &str) -> R<&'a Device> {
     let q = query.to_lowercase();
     let hits: Vec<&Device> = list
         .iter()
@@ -1867,7 +1869,16 @@ pub fn sync(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if args.flag("watch") {
         return sync_watch(ctx);
     }
-    let r = api(ctx.client.sync().now())?;
+    let r = block_on(ctx.client.sync().now()).map_err(|e| {
+        // What a person can do about it (SCR-20).
+        let hint = match ctx.client.status().trust {
+            TrustState::Restoring | TrustState::ServerUntrusted { .. } => {
+                "\nMore: `passreach after-restore`"
+            }
+            _ => "",
+        };
+        client_err(&e) + hint
+    })?;
     say!(
         ctx,
         "Synced: {} received, {} sent, {} new conflict(s).",
@@ -2349,6 +2360,9 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             ensure_unlocked(ctx)?;
             if api(ctx.client.account().has_recovery_code())? {
                 say!(ctx, "A recovery code is set up.");
+            } else if api(ctx.client.account().recovery_code_lost())? {
+                say!(ctx, "{}", tr("recovery-lost"));
+                say!(ctx, "  passreach recovery-code create");
             } else {
                 say!(
                     ctx,

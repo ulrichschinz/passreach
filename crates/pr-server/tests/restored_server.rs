@@ -573,8 +573,8 @@ async fn waits(c: &RealClient) {
 /// `spec/protocol.md` §6.9 (SCR-18): after passreachd's own restore the device
 /// that never saw the lost changes comes first and wants to write. Without the
 /// phase that forks the vault for good (`a_fork_is_refused_...`). It waits, over
-/// a restart as well; the phase ends by itself when the last device has
-/// connected, and no change of anyone is lost.
+/// a restart as well; when the last device has connected, a person ends the
+/// phase (SCR-20), and no change of anyone is lost.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_device_that_missed_the_lost_changes_waits_for_the_others() {
     let mut s = Server::start("phase");
@@ -610,7 +610,9 @@ async fn a_device_that_missed_the_lost_changes_waits_for_the_others() {
     waits(&a).await;
     waits(&b).await;
     assert_eq!(b.status().pending_writes, 1);
-    c.sync().now().await.unwrap();
+    waits(&c).await;
+    waits(&b).await;
+    finish(&b, &[]).await.unwrap();
     sync_all(&[&b, &a, &c]).await;
     let want: BTreeSet<_> = [
         ("one", "new"),
@@ -658,13 +660,384 @@ async fn passreachds_own_restore_after_a_key_rotation() {
     let a = da.reopen().await;
     add(&a, "three").await;
     waits(&a).await;
-    b.sync().now().await.unwrap();
+    waits(&b).await;
+    waits(&a).await;
+    finish(&a, &[]).await.unwrap();
     sync_all(&[&a, &b, &c]).await;
     let want: BTreeSet<_> = [("one", "two"), ("three", "three")]
         .map(|(n, p)| (n.to_owned(), p.to_owned()))
         .into();
     for d in [&da, &db, &dc] {
         assert_eq!(content(&*d.reopen().await).await, want);
+    }
+}
+
+/// The restore phase as `c` shows it, which must be on.
+async fn phase(c: &RealClient) -> RestorePhase {
+    c.sync().restore_phase().await.unwrap().expect("a phase")
+}
+
+fn missing(p: &RestorePhase) -> Vec<&str> {
+    let m = p.devices.iter().filter(|d| d.missing);
+    m.map(|d| d.device.name.as_str()).collect()
+}
+
+/// The user at `c` ends the phase, without the devices named `lost`.
+async fn finish(c: &RealClient, lost: &[&str]) -> ClientResult<SyncReport> {
+    let p = phase(c).await;
+    let named = |d: &&RestoreDevice| lost.contains(&d.device.name.as_str());
+    let ids = p.devices.iter().filter(named);
+    let lost = ids.map(|d| d.device.id.clone()).collect();
+    c.sync().finish_restore(p.head_seq, lost).await
+}
+
+/// A device signed in with the kit after the backup, and no other one has
+/// synced since: neither the server nor any device knows it. The phase does
+/// not end by itself; the user, who is asked, unlocks it first (ADR 0775).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_unknown_to_everyone_is_not_forked_off() {
+    let mut s = Server::start("unknown");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    s.own_backup();
+    drop(a);
+    let b = join(&db, &kit, "b").await;
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    drop(b);
+    s.own_restore();
+
+    let a = da.reopen().await;
+    add(&a, "from-a").await;
+    waits(&a).await;
+    waits(&a).await;
+    assert_eq!(a.status().pending_writes, 1);
+    // What the user is shown: when the backup was made, and who is known.
+    let p = phase(&a).await;
+    assert!(p.backup_at.is_some_and(|t| t > 1_700_000_000), "{p:?}");
+    let names: Vec<_> = p.devices.iter().map(|d| d.device.name.as_str()).collect();
+    assert_eq!((names, missing(&p)), (vec!["a"], vec![]));
+    // The user remembers B and unlocks it.
+    let b = db.reopen().await;
+    let r = a.sync().finish_restore(p.head_seq, vec![]).await;
+    assert_eq!(r.err(), Some(ClientError::DevicesChanged));
+    waits(&b).await;
+    finish(&a, &[]).await.unwrap();
+    assert_eq!(a.sync().restore_phase().await, Ok(None));
+    sync_all(&[&a, &b]).await;
+    for d in [&da, &db] {
+        let want = items(&["one", "from-a", "from-b"]);
+        assert_eq!(content(&*d.reopen().await).await, want);
+    }
+}
+
+/// The user forgot B and ended the phase. B stays readable, says what
+/// happened, and joins the others with the master password: a new item, an
+/// edit both made, a deletion and an unsent change all come along. Its id
+/// stays, so there is no second device.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_comes_too_late_brings_its_changes_over() {
+    for chain_forks in [false, true] {
+        let mut s = Server::start(if chain_forks { "late1" } else { "late0" });
+        let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        let same = add(&a, "same").await;
+        let gone = add(&a, "gone").await;
+        let mine = add(&a, "mine").await;
+        let theirs = add(&a, "theirs").await;
+        a.sync().now().await.unwrap();
+        s.own_backup();
+        let b = join(&db, &kit, "b").await;
+        add(&b, "from-b").await;
+        set_password(&b, &same, "b1").await;
+        b.sync().now().await.unwrap();
+        set_password(&b, &same, "b2").await;
+        set_password(&b, &mine, "b").await;
+        b.vault().trash(gone.clone()).await.unwrap();
+        b.sync().now().await.unwrap();
+        s.own_restore();
+        waits(&a).await;
+        finish(&a, &[]).await.unwrap();
+        if chain_forks {
+            join(&dc, &kit, "c").await;
+        }
+        add(&a, "from-a").await;
+        set_password(&a, &same, "a").await;
+        set_password(&a, &theirs, "a").await;
+        a.sync().now().await.unwrap();
+
+        add(&b, "unsent").await;
+        assert!(b.sync().now().await.is_err());
+        assert_eq!(b.sync().restore_phase().await.is_err(), true);
+        let before = content(&b).await;
+        let b = db.reopen().await;
+        assert_eq!(content(&b).await, before);
+        let p = b.sync().reanchor_preview().await.unwrap();
+        assert!(p.needed && p.block.is_none(), "{p:?}, {:?}", b.status());
+        let wrong = b.sync().reanchor(SecretString::from(PW2)).await;
+        assert!(matches!(wrong, Err(ClientError::WrongPassword { .. })));
+        assert_eq!(content(&b).await, before);
+        let r = b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+        // from-b, same, mine, gone, unsent
+        assert_eq!(r.carried_over, 5);
+        assert!(r.safety_export.is_none());
+        assert_eq!(b.status().trust, TrustState::Ok);
+        assert_eq!(b.status().pending_writes, 0);
+        assert!(!b.sync().reanchor_preview().await.unwrap().needed);
+        sync_all(&[&a, &b]).await;
+        assert_eq!(b.status().conflicts, 1, "both changed `same`");
+        for d in [&da, &db] {
+            let c = d.reopen().await;
+            let mut got = content(&c).await;
+            assert_eq!(c.status().conflicts, 1);
+            got.retain(|(n, _)| n != "same");
+            let want = [
+                ("from-a", "from-a"),
+                ("from-b", "from-b"),
+                ("mine", "b"),
+                ("theirs", "a"),
+                ("unsent", "unsent"),
+            ];
+            let want: BTreeSet<_> = want.map(|(n, p)| (n.to_owned(), p.to_owned())).into();
+            assert_eq!(got, want);
+            let list = c.devices().list().await.unwrap();
+            assert_eq!(list.iter().filter(|d| d.name == "b").count(), 1);
+            sync_all(&[&c]).await;
+        }
+    }
+}
+
+/// `spec/protocol.md` §6.9: a branch in which a device is in use that this
+/// one knows as removed is refused, by name, and nothing changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_device_never_lets_a_removed_one_back_in() {
+    let mut s = Server::start("lateremoved");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    join(&dc, &kit, "stolen").await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    s.own_backup();
+    b.sync().now().await.unwrap();
+    revoke(&b, "stolen").await;
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b", "stolen"]).await.unwrap();
+    join(&Dev::new(), &kit, "d").await;
+    let refused = b.sync().now().await;
+    assert!(refused.is_err());
+    let p = b.sync().reanchor_preview().await.unwrap();
+    let names = vec!["stolen".to_owned()];
+    assert_eq!(p.block, Some(ReanchorBlock::RemovedDevices { names }));
+    let r = b.sync().reanchor(SecretString::from(PW)).await;
+    assert!(matches!(r, Err(ClientError::InvalidState { .. })), "{r:?}");
+    assert_eq!(content(&b).await, items(&["one"]));
+    // Removed there as well: now it may.
+    revoke(&a, "stolen").await;
+    b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    sync_all(&[&a, &b]).await;
+}
+
+/// Two processes of one device. The one that talks to the restored server
+/// first has not seen the device that joined after the backup; the other one
+/// has, and has stored it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_with_an_older_chain_knows_what_the_disk_knows() {
+    let mut s = Server::start("process");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    s.own_backup();
+    let p2 = da.reopen().await;
+    let b = join(&db, &kit, "b").await;
+    p2.sync().now().await.unwrap();
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    s.own_restore();
+    add(&a, "from-a").await;
+    waits(&a).await;
+    assert_eq!(missing(&phase(&a).await), ["b"]);
+    let r = finish(&a, &[]).await;
+    assert_eq!(r.err(), Some(ClientError::DevicesChanged));
+    let b = {
+        drop(b);
+        db.reopen().await
+    };
+    waits(&b).await;
+    finish(&a, &[]).await.unwrap();
+    sync_all(&[&a, &p2, &b]).await;
+    assert_eq!(content(&b).await, items(&["one", "from-a", "from-b"]));
+}
+
+/// A device whose stored pages are damaged knows from its stored head that
+/// there was more. It must say so: with the lower head it could load, nobody
+/// would seem to miss anything (ADR 0765).
+#[tokio::test(flavor = "multi_thread")]
+async fn damaged_pages_do_not_hide_what_the_server_lost() {
+    let mut s = Server::start("damaged");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    s.own_backup();
+    add(&b, "lost").await;
+    b.sync().now().await.unwrap();
+    a.sync().now().await.unwrap();
+    drop((a, b));
+    s.own_restore();
+    da.drop_rows(Table::Commits, &[]).await;
+    let a = da.reopen().await;
+    waits(&a).await;
+    assert_eq!(missing(&phase(&a).await), ["a", "b"]);
+    // Even without B: this device does not have what it knows of.
+    assert!(finish(&a, &["b"]).await.is_err());
+    let b = db.reopen().await;
+    waits(&b).await;
+    waits(&a).await;
+    assert_eq!(missing(&phase(&a).await), Vec::<&str>::new());
+    finish(&a, &[]).await.unwrap();
+    sync_all(&[&a, &b]).await;
+    assert_eq!(content(&a).await, items(&["one", "lost"]));
+}
+
+/// An enrolment that was cut off left a device in the chain that nobody has
+/// the keys of (`spec/api.md` §1.9). The app names it, the user goes on
+/// without it and removes it (SCR-20).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_nobody_has_does_not_block_the_phase() {
+    let mut s = Server::start("ghost");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    // Its keys go with the store.
+    join(&Dev::new(), &kit, "laptop").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &b]).await;
+    s.own_backup();
+    s.own_restore();
+    add(&a, "new").await;
+    for _ in 0..3 {
+        waits(&a).await;
+        waits(&b).await;
+    }
+    assert_eq!(missing(&phase(&a).await), ["laptop"]);
+    let r = finish(&a, &[]).await;
+    assert_eq!(r.err(), Some(ClientError::DevicesChanged));
+    finish(&a, &["laptop"]).await.unwrap();
+    sync_all(&[&a, &b]).await;
+    revoke(&a, "laptop").await;
+    sync_all(&[&a, &b]).await;
+    assert_eq!(content(&b).await, items(&["one", "new"]));
+}
+
+/// A device removed after the backup connects first and brings its own
+/// removal back; the server drops the kit login's verifier with it. Every
+/// other device sets it again at its next unlock.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_kit_works_again_whichever_device_came_first() {
+    let mut s = Server::start("deadkit");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    let c = join(&dc, &kit, "c").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &b, &c]).await;
+    s.own_backup();
+    change_password(&a, PW, PW2).await;
+    b.sync().now().await.unwrap();
+    c.sync().now().await.unwrap();
+    let list = a.devices().list().await.unwrap();
+    let id = list.into_iter().find(|d| d.name == "c").unwrap().id;
+    let stay = everyone(&a, Some(&id)).await.unwrap();
+    let r = a.devices().revoke(id, WasUnlocked::No, stay, pw_proof(PW2));
+    r.await.unwrap();
+    let _ = c.sync().now().await;
+    b.sync().now().await.unwrap();
+    drop((a, b));
+    s.own_restore();
+    let _ = c.sync().now().await;
+    drop(c);
+    let b = db.reopen_with(PW2).await.unwrap();
+    let a = da.reopen_with(PW2).await.unwrap();
+    waits(&a).await;
+    finish(&b, &[]).await.unwrap();
+    let d = try_join(&Dev::new(), &kit, "d", PW2).await.unwrap();
+    assert_eq!(content(&d).await, items(&["one"]));
+}
+
+/// A device that joined with the recovery code after the backup: the code
+/// login set a password of its own. With the same text it comes back by
+/// itself, with another one after the user has given the older one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_joined_with_the_recovery_code_comes_back() {
+    for new in [PW, PW2] {
+        let mut s = Server::start(if new == PW { "rec0" } else { "rec1" });
+        let (da, dx) = (Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        add(&a, "one").await;
+        let code = a.account().create_recovery_code(pw_proof(PW)).await;
+        let code = code.unwrap();
+        a.sync().now().await.unwrap();
+        s.own_backup();
+        let x = dx.client();
+        let device = NewDevice {
+            kit: kit.link.clone(),
+            device: info("x"),
+        };
+        x.onboarding()
+            .login_with_recovery_code(Some(device), code, SecretString::from(new))
+            .await
+            .unwrap();
+        add(&x, "from-x").await;
+        x.sync().now().await.unwrap();
+        drop(x);
+        s.own_restore();
+        waits(&a).await;
+        let x = dx.reopen_with(new).await.unwrap();
+        if new != PW {
+            assert!(x.sync().restore_phase().await.is_err(), "it is unknown");
+            let p = x.sync().reanchor_preview().await.unwrap();
+            assert!(p.needed && p.block.is_none(), "{p:?}");
+            x.sync().reanchor(SecretString::from(PW)).await.unwrap();
+        }
+        waits(&x).await;
+        let _ = a.sync().now().await;
+        waits(&a).await;
+        finish(&a, &[]).await.unwrap();
+        sync_all(&[&a, &x]).await;
+        assert_eq!(content(&a).await, items(&["one", "from-x"]));
+    }
+}
+
+/// The recovery code created after the backup: the server has no verifier
+/// for it any more, and every device says so until there is a new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recovery_code_the_server_lost_is_not_reported_as_set_up() {
+    let mut s = Server::start("code");
+    let da = Dev::new();
+    let (a, _) = account(&da, &s).await;
+    a.sync().now().await.unwrap();
+    s.own_backup();
+    let code = a.account().create_recovery_code(pw_proof(PW)).await;
+    code.unwrap();
+    assert!(a.account().has_recovery_code().await.unwrap());
+    s.own_restore();
+    waits(&a).await;
+    waits(&a).await;
+    finish(&a, &[]).await.unwrap();
+    let a = da.reopen().await;
+    assert!(!a.account().has_recovery_code().await.unwrap());
+    assert!(a.account().recovery_code_lost().await.unwrap());
+    let code = a.account().create_recovery_code(pw_proof(PW)).await;
+    code.unwrap();
+    for c in [&a, &da.reopen().await] {
+        assert!(c.account().has_recovery_code().await.unwrap());
+        assert!(!c.account().recovery_code_lost().await.unwrap());
     }
 }
 
@@ -1358,7 +1731,8 @@ async fn own_chain_changes_survive_a_restore_without_a_sync() {
         sync_all(&[&a]).await;
         let list = a.devices().list().await.unwrap();
         assert!(list.iter().any(|d| d.name == "c" && d.revoked));
-        assert!(a.account().has_recovery_code().await.unwrap());
+        // The entry is back; the server has no verifier for its login.
+        assert!(a.account().recovery_code_lost().await.unwrap());
         assert_eq!(c.sync().now().await, Err(ClientError::DeviceRevoked));
         // Offline too: the change is what this device starts with.
         da.net.set(Fault::Offline);

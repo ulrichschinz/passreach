@@ -10,48 +10,48 @@
    "id": "open",
    "valid": true,
    "description": "no restore phase",
-   "cbor": "a101f4"
+   "cbor": "a301f402f503f4"
   },
   {
    "id": "restoring",
    "valid": true,
-   "description": "the account is in the restore phase",
-   "cbor": "a101f5"
+   "description": "the account is in the restore phase and waits for a device",
+   "cbor": "a401f502f503f504a2018150f39325c7978adfd3b21583fbe6006a46021a6b1b3d00"
   },
   {
    "id": "number",
    "valid": false,
    "fails": "cddl",
    "reason": "restoring is 0 instead of false",
-   "cbor": "a10100"
+   "cbor": "a3010002f503f4"
   },
   {
    "id": "unknown-key",
    "valid": false,
    "fails": "cddl",
    "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
-   "cbor": "a201f418fa00"
+   "cbor": "a401f402f503f418fa00"
   },
   {
    "id": "missing-key",
    "valid": false,
    "fails": "cddl",
    "reason": "required key 1 is missing",
-   "cbor": "a0"
+   "cbor": "a202f503f4"
   },
   {
-   "id": "non-shortest-map-key",
+   "id": "trailing-byte",
    "valid": false,
    "fails": "encoding",
-   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
-   "cbor": "a11801f4"
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a301f402f503f400"
   },
   {
-   "id": "float-value",
+   "id": "non-shortest-length",
    "valid": false,
    "fails": "encoding",
-   "reason": "the value of the highest key is replaced by a floating-point number",
-   "cbor": "a101f93c00"
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b80301f402f503f4"
   }
  ]
 }

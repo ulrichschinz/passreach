@@ -696,6 +696,18 @@ impl Worker {
                 Ok(done)
             }
             "sync" => self.sync().await,
+            // The person who confirms after a restore that no device is
+            // missing (SCR-20). `done`: the phase is over.
+            "confirm" => {
+                let sync = self.client.sync();
+                if let Some(p) = sync.restore_phase().await? {
+                    if p.devices.iter().any(|d| d.missing) {
+                        return Ok(json!({"done": false}));
+                    }
+                    sync.finish_restore(p.head_seq, Vec::new()).await?;
+                }
+                Ok(json!({"done": true}))
+            }
             "dump" => self.dump().await,
             "trust" => {
                 let seen = self.trust.lock().map(|mut t| std::mem::take(&mut *t));

@@ -48,6 +48,7 @@ mod pairing;
 mod passkeys;
 mod persist;
 mod recovery;
+mod restored;
 mod reupload;
 mod rotation;
 mod seclog;
@@ -489,6 +490,11 @@ struct Inner {
     pairings: std::collections::HashMap<Id16, pairing::Started>,
     /// The pairing this new device answered.
     joining: Option<pairing::Joining>,
+    /// What the server said last about the restore phase; `None` without one.
+    phase: Option<pr_format::RestorePhase>,
+    /// Whether the server holds the verifier of a recovery login, as far as
+    /// it has said so.
+    recovery_auth_set: Option<bool>,
 }
 
 impl Default for Inner {
@@ -502,6 +508,8 @@ impl Default for Inner {
             kept_outbox: std::collections::HashMap::new(),
             pairings: std::collections::HashMap::new(),
             joining: None,
+            phase: None,
+            recovery_auth_set: None,
         }
     }
 }
@@ -1186,7 +1194,7 @@ impl RealClient {
                     .map_err(internal)
             })?;
             self.pull_vault(true).await?;
-            self.state_heads().await
+            Ok(self.state_heads().await? || self.owes_commits()?)
         }
         .await;
         self.note_outcome(&online);
@@ -1616,7 +1624,7 @@ impl RealClient {
         }
         self.open_vaults_at(urk, epoch, generation).await?;
         if let Some((k_auth, envelope)) = k_auth {
-            self.restore_with_kit_login(&k_auth).await;
+            self.restore_with_kit_login(password, &k_auth).await;
             self.renew_k_auth(&k_auth, &envelope).await;
         }
         Ok(())
@@ -1757,7 +1765,7 @@ impl RealClient {
             let new = u32::try_from(new.count()).unwrap_or(u32::MAX);
             Ok(new.saturating_add(split))
         })?;
-        if self.state_heads().await? {
+        if self.state_heads().await? || self.owes_commits()? {
             // Other devices may hold commits the server lost: what is new
             // here waits in the outbox, or it would fork the vault.
             self.flush(false).await?;
@@ -1958,11 +1966,19 @@ impl SyncApi for RealClient {
     }
 
     fn reanchor_preview(&self) -> ApiFuture<'_, ReanchorPreview> {
-        unsup("reanchor")
+        Box::pin(self.reanchor_preview_impl())
     }
 
-    fn reanchor(&self, _password: SecretString) -> ApiFuture<'_, ReanchorOutcome> {
-        unsup("reanchor")
+    fn reanchor(&self, password: SecretString) -> ApiFuture<'_, ReanchorOutcome> {
+        Box::pin(self.reanchor_impl(password))
+    }
+
+    fn restore_phase(&self) -> ApiFuture<'_, Option<RestorePhase>> {
+        Box::pin(self.restore_phase_impl())
+    }
+
+    fn finish_restore(&self, head_seq: u64, lost: Vec<DeviceId>) -> ApiFuture<'_, SyncReport> {
+        Box::pin(self.finish_restore_impl(head_seq, lost))
     }
 }
 

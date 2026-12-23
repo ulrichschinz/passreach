@@ -126,6 +126,7 @@ Every change to a frozen contract (`spec/`, the public API of
 | [SCR-16](scr/SCR-16-safety-number.md) | Safety number: 66 bits from a fixed word list |
 | [SCR-17](scr/SCR-17-passkey-replacement.md) | A registration never replaces a passkey silently |
 | [SCR-18](scr/SCR-18-restore-phase.md) | Restore phase: an account waits for its devices |
+| [SCR-20](scr/SCR-20-end-of-the-restore-phase.md) | A person ends the restore phase; a late device comes back |
 
 Each SCR states its own status (proposed or applied) in its header.
 

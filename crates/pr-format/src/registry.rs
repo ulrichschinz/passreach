@@ -169,6 +169,7 @@ wire! {
     VerifierUpdateRequest => REQ,
     ReconcileRequest => REQ,
     ReconcileResponse => MSG,
+    RestorePhase => MSG,
     ChainAppendResponse => MSG,
     EnvelopeUpdateRequest => REQ,
     RecoveryUpdateRequest => REQ,

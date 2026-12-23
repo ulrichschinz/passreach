@@ -165,6 +165,24 @@ impl VaultDisk {
             .then(|| self.owed.clone().or_else(|| r.state().head().cloned()))
     }
 
+    /// The stored head has not been reached.
+    pub(super) const fn owes(&self) -> bool {
+        self.owed.is_some()
+    }
+
+    /// The disk was not read, or its pages did not lead to its stored head:
+    /// there are commits this device cannot tell.
+    pub(super) const fn incomplete(&self) -> bool {
+        !self.loaded || self.owed.is_some()
+    }
+
+    /// Pages the replica has taken over and the disk not yet.
+    pub(super) fn unwritten_pages(&self) -> impl Iterator<Item = CommitsResponse> {
+        self.pages
+            .iter()
+            .filter_map(|(_, b)| CommitsResponse::decode(b).ok())
+    }
+
     /// Queues a page the replica has just taken over.
     pub(super) fn add_page(&mut self, r: &Replica, page: &CommitsResponse) -> ClientResult<()> {
         if let Some(h) = r.state().head() {
@@ -175,9 +193,15 @@ impl VaultDisk {
     }
 
     /// The replica is at the server's head: a head this device had stored
-    /// before must be part of its history (`spec/protocol.md` §6.4).
+    /// before must be part of its history (`spec/protocol.md` §6.4). A server
+    /// that has not got so far lost it in a restore: that head cannot be
+    /// checked, so this device waits for one that brings the commits back
+    /// (§6.9), and [`Self::incomplete`] keeps it from writing meanwhile.
     pub(super) fn check_owed(&mut self, r: &Replica) -> ClientResult<()> {
         if let Some(h) = &self.owed {
+            if r.state().head().is_none_or(|now| now.counter < h.counter) {
+                return Ok(());
+            }
             if r.commit_hash_at(h.counter) != Some(h.commit_hash) {
                 return Err(ClientError::ServerUntrusted {
                     reason: UntrustedReason::Rollback,
@@ -190,7 +214,7 @@ impl VaultDisk {
 }
 
 /// One transaction that brings the disk to the state of the replica.
-struct Plan {
+pub(super) struct Plan {
     session: u64,
     guard: Guard,
     ops: Vec<StoreOp>,
@@ -200,6 +224,47 @@ struct Plan {
     marker: Option<Hash32>,
     pages: usize,
     converted: usize,
+}
+
+impl Plan {
+    pub(super) fn take_ops(&mut self) -> Vec<StoreOp> {
+        core::mem::take(&mut self.ops)
+    }
+
+    pub(super) const fn guard(&self) -> &Guard {
+        &self.guard
+    }
+}
+
+/// The writes that put `r`, built from `pages`, in the place of everything
+/// `old` knows of the vault's rows, and what is known of them afterwards.
+/// Rows that do not open stay. The caller removes the old pages.
+pub(super) fn replace(
+    r: &Replica,
+    old: &VaultDisk,
+    pages: &[CommitsResponse],
+    device: &DeviceKeys,
+    account_id: &Id16,
+) -> ClientResult<(Plan, VaultDisk)> {
+    let mut d = VaultDisk::new();
+    d.loaded = true;
+    d.generation.clone_from(&old.generation);
+    d.rows.clone_from(&old.rows);
+    d.marker = old.marker;
+    d.converted.clone_from(&old.converted);
+    d.unreadable.clone_from(&old.unreadable);
+    d.order = old.order;
+    for page in pages {
+        let last = page.commits.last();
+        let last = last.ok_or_else(|| internal("an empty page"))?;
+        let head = VaultHead {
+            counter: last.content.value().counter,
+            commit_hash: pr_vault::commit_hash(last),
+        };
+        d.pages.push((head, page.encode().map_err(internal)?));
+    }
+    let plan = plan(r, &mut d, device, account_id)?;
+    Ok((plan.ok_or_else(|| internal("nothing to write"))?, d))
 }
 
 /// A consistent copy of what the disk holds of a vault.
@@ -318,7 +383,7 @@ fn plan(
 }
 
 /// The plan is on disk.
-fn done(r: &mut Replica, d: &mut VaultDisk, p: Plan) {
+pub(super) fn done(r: &mut Replica, d: &mut VaultDisk, p: Plan) {
     if d.session != p.session {
         return;
     }
@@ -656,7 +721,7 @@ impl RealClient {
         })
     }
 
-    async fn refresh_in_gate(&self, personal: bool) -> ClientResult<()> {
+    pub(super) async fn refresh_in_gate(&self, personal: bool) -> ClientResult<()> {
         let (vault_id, head, session) = self.with_vaults(|v, _| {
             let (r, _, d) = v.side(personal);
             Ok((*r.state().vault_id(), pr_sync::pull_after(r), d.session))

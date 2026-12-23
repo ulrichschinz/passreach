@@ -1,0 +1,50 @@
+{
+ "structure": "RestorePhase",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "waiting",
+   "valid": true,
+   "description": "one device is missing",
+   "cbor": "a2018150f39325c7978adfd3b21583fbe6006a46021a6b1b3d00"
+  },
+  {
+   "id": "complete",
+   "valid": true,
+   "description": "every known device has reported; the backup does not say when it was made",
+   "cbor": "a10180"
+  },
+  {
+   "id": "short-device-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a device id has 15 bytes",
+   "cbor": "a101814ff39325c7978adfd3b21583fbe6006a"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a3018150f39325c7978adfd3b21583fbe6006a46021a6b1b3d0018fa00"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the value of the highest key is replaced by a floating-point number",
+   "cbor": "a2018150f39325c7978adfd3b21583fbe6006a4602f93c00"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a2018150f39325c7978adfd3b21583fbe6006a46021a6b1b3d0000"
+  }
+ ]
+}

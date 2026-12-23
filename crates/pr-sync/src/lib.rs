@@ -757,19 +757,24 @@ impl Api {
     }
 
     /// `POST /v1/account/reconcile`: states the heads this device has
-    /// verified itself. `true`: the account is in the restore phase and takes
-    /// only what the server lost. A server without this endpoint has none.
-    pub async fn reconcile(&self, req: &ReconcileRequest) -> Result<bool, SyncError> {
+    /// verified itself, or ends the restore phase in the user's name (SCR-20).
+    /// With a `phase` in the answer the account takes only what the server
+    /// lost. `None`: a server without this endpoint, which has no phase.
+    pub async fn reconcile(
+        &self,
+        req: &ReconcileRequest,
+    ) -> Result<Option<ReconcileResponse>, SyncError> {
         let r = self
             .call_auth("POST", "/v1/account/reconcile", Some(encode(req)?))
             .await;
-        let restoring = match r {
-            Ok(body) => decode::<ReconcileResponse>(&body)?.restoring,
-            Err(SyncError::Api { status: 404, .. }) => false,
+        let answer = match r {
+            Ok(body) => Some(decode::<ReconcileResponse>(&body)?),
+            Err(SyncError::Api { status: 404, .. }) => None,
             Err(e) => return Err(e),
         };
+        let restoring = answer.as_ref().is_some_and(|a| a.restoring);
         self.heads_due.store(restoring, Ordering::SeqCst);
-        Ok(restoring)
+        Ok(answer)
     }
 
     /// `POST /v1/auth/emergency-kit`: the enrolment token, kept as the

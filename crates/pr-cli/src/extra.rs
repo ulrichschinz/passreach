@@ -1309,6 +1309,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("lock", "end the session"),
     ("status", "account, lock, server trust, sync state"),
     ("sync", "sync now"),
+    (
+        "after-restore",
+        "after a server restore: missing devices, confirm, bring over",
+    ),
     ("ls", "list items"),
     ("search", "full-text search"),
     ("get", "show an item"),

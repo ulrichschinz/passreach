@@ -559,9 +559,25 @@ pub fn converge(clients: &mut [&mut ClientProc]) -> Result<(), Finding> {
     converge_with(clients, |_| false)
 }
 
-/// As [`converge`] after a restore: until every device has connected, the
-/// server answers `Restoring` (`spec/protocol.md` §6.9).
+/// As [`converge`] after a restore: until every device has connected and a
+/// person has confirmed it on the first one, the server answers `Restoring`
+/// (`spec/protocol.md` §6.9).
 pub fn converge_restored(clients: &mut [&mut ClientProc]) -> Result<(), Finding> {
+    for _ in 0..20 {
+        // Errors: the rounds below judge them.
+        for c in clients.iter_mut() {
+            let _ = c.call(&json!({"op": "sync"}));
+        }
+        let Some(first) = clients.first_mut() else {
+            break;
+        };
+        if let Ok(Reply::Done(v)) = first.call(&json!({"op": "confirm"}))
+            && v["done"] == true
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
     converge_with(clients, |detail| detail.contains("Restoring"))
 }
 

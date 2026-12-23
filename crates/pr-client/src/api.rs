@@ -27,10 +27,10 @@ use crate::{
     PairingId, PairingOffer, PairingSession, PairingStatus, PasskeyAssertion, PasskeyCandidate,
     PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest, PassphraseOptions, PasswordOptions,
     PendingSave, PendingSaveId, PlatformKeyAssertion, ReanchorOutcome, ReanchorPreview, Resolution,
-    Revision, RevokeOutcome, RotationProgress, SecretBytes, SecretHandle, SecretString,
-    SecurityEvent, Settings, SigilKind, Site, Status, StayChoice, StayPreview, SyncReport,
-    SyncState, TagCount, Template, TotpCode, TotpSetup, UnlockMethods, UsernameOptions, VaultInfo,
-    WasUnlocked,
+    RestorePhase, Revision, RevokeOutcome, RotationProgress, SecretBytes, SecretHandle,
+    SecretString, SecurityEvent, Settings, SigilKind, Site, Status, StayChoice, StayPreview,
+    SyncReport, SyncState, TagCount, Template, TotpCode, TotpSetup, UnlockMethods, UsernameOptions,
+    VaultInfo, WasUnlocked,
     future::{ApiFuture, BoxFuture, MaybeSend, MaybeSync},
 };
 
@@ -359,6 +359,11 @@ pub trait Account: MaybeSend + MaybeSync {
     /// Whether a recovery code is set up.
     fn has_recovery_code(&self) -> ApiFuture<'_, bool>;
 
+    /// Whether a recovery code was set up that no new device can sign in
+    /// with any more, because the server was restored from a backup (SCR-20).
+    /// [`Account::has_recovery_code`] is `false` then; a new code helps.
+    fn recovery_code_lost(&self) -> ApiFuture<'_, bool>;
+
     /// Starts or resumes a key rotation (`08` §4.8). A rotation
     /// invalidates the recovery code (`spec/protocol.md` §4.4): afterwards
     /// [`Account::has_recovery_code`] is `false` until a new one is
@@ -660,13 +665,42 @@ pub trait SyncApi: MaybeSend + MaybeSync {
     /// The sync state.
     fn state(&self) -> ApiFuture<'_, SyncState>;
 
-    /// What "take over server state" would drop (`08` §4.7).
+    /// Whether this device was left behind after the server was restored,
+    /// and what "take over server state" would drop (`08` §4.7, SCR-20).
+    /// Asks the server; changes nothing.
     fn reanchor_preview(&self) -> ApiFuture<'_, ReanchorPreview>;
 
-    /// "Take over server state": never automatic, needs the master
-    /// password; local changes are exported first, encrypted with that
-    /// password, and returned for the user to keep.
+    /// "Take over server state" (`spec/protocol.md` §6.9, SCR-20): never
+    /// automatic, needs the master password the other devices use. This
+    /// device joins the state the others went on with and brings along what
+    /// only it has: its own changes are merged into the items as after any
+    /// other sync, so nothing is dropped. A client that has to drop changes
+    /// exports them first, encrypted with that password, and returns the
+    /// file for the user to keep. On an error nothing has changed here.
+    ///
+    /// Errors: `WrongPassword`; `InvalidState` if the preview names a
+    /// [`ReanchorBlock`]; `Server` with the code `Restoring` if this device
+    /// has to wait for another one; the errors of a sync.
     fn reanchor(&self, password: SecretString) -> ApiFuture<'_, ReanchorOutcome>;
+
+    /// Syncs and tells whether the account waits for its devices after the
+    /// server was restored from a backup (`spec/protocol.md` §6.9, SCR-20).
+    /// `None`: it does not. Until a person ends the wait, the items stay
+    /// readable, and changes are saved here and wait in the outbox.
+    ///
+    /// Errors: as [`SyncApi::now`]; `Server` with the code `Restoring` if
+    /// the server does not know this device yet
+    /// ([`SyncApi::reanchor_preview`] tells more).
+    fn restore_phase(&self) -> ApiFuture<'_, Option<RestorePhase>>;
+
+    /// Ends the wait in the user's name, then syncs. Only after the user has
+    /// seen [`RestorePhase`] and confirmed that no other device was added
+    /// after the backup: such a device would be left behind. `lost`: the
+    /// missing devices the user goes on without; `head_seq` as shown.
+    ///
+    /// Errors: `DevicesChanged` if the list is not the one shown any more or
+    /// a device is missing that `lost` does not name; the errors of a sync.
+    fn finish_restore(&self, head_seq: u64, lost: Vec<DeviceId>) -> ApiFuture<'_, SyncReport>;
 }
 
 /// Devices (`07` §4.6).

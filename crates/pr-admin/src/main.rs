@@ -127,12 +127,16 @@ fn help(cmd: &[&str]) -> &'static str {
         }
         ["accounts", "reopen", ..] => {
             "usage: passreach-admin --data DIR accounts reopen ID|all --yes\n\n\
-             After `passreachd restore` an account takes no new changes until every one\n\
-             of its devices has connected and uploaded what the backup lacks. This ends\n\
-             that phase for the account ID (or a prefix of at least 4 hex digits) or for\n\
-             all accounts: use it if a device is lost or no longer in use. A device\n\
-             that connects later with changes the server does not have will refuse the\n\
-             server. Without --yes it only shows what would be reopened.\n\
+             After `passreachd restore` an account takes no new changes until its devices\n\
+             have connected, uploaded what the backup lacks, and somebody has confirmed\n\
+             on one of them that none is missing. This ends that phase from here, for the\n\
+             account ID (or a prefix of at least 4 hex digits) or for all accounts: use\n\
+             it if no device can confirm, or for a trial copy of the server. Without --yes\n\
+             it changes nothing and shows when the backup was made and which devices the\n\
+             server knows. A device that was added after the backup is not among them:\n\
+             unlock it first. A device that connects later refuses the server until its\n\
+             user has brought its changes over (Check connection, or\n\
+             `passreach after-restore bring-over`).\n\
              Refuses while passreachd runs."
         }
         ["accounts", ..] => {
@@ -261,6 +265,23 @@ fn read_only(data: &Path) -> Result<rusqlite::Connection, String> {
     conn.busy_timeout(std::time::Duration::from_secs(10))
         .map_err(|e| format!("sqlite: {e}"))?;
     Ok(conn)
+}
+
+/// A restored database that was not started since: its accounts as the
+/// server will have them.
+fn begin_if_marked(data: &Path, d: &mut Domain) -> Result<(), String> {
+    let conn = read_only(data)?;
+    if store::is_marked_restored(&conn)? {
+        d.begin_restoring(unix_now(), store::backup_time(&conn)?);
+    }
+    Ok(())
+}
+
+/// A name a client chose, without control characters.
+fn printable(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 /// The stored snapshot, read-only (may run beside the server).
@@ -410,10 +431,7 @@ fn run(cli: &Cli) -> Result<String, String> {
         }
         ["accounts", "list"] => {
             let mut d = domain(read_snapshot(&data)?.as_deref())?;
-            if store::is_marked_restored(&read_only(&data)?)? {
-                // Restored, and not started since.
-                d.begin_restoring(unix_now());
-            }
+            begin_if_marked(&data, &mut d)?;
             line(format!(
                 "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  {:<20}  for",
                 "account", "created", "devices", "vaults", "quota", "state"
@@ -468,22 +486,48 @@ fn run(cli: &Cli) -> Result<String, String> {
                 }
                 Ok(gone)
             };
+            let mut infos = Vec::new();
             let (word, gone) = if cli.yes {
                 ("reopened", change(&data, reopen)?)
             } else {
                 let mut d = domain(read_snapshot(&data)?.as_deref())?;
-                if store::is_marked_restored(&read_only(&data)?)? {
-                    d.begin_restoring(unix_now());
-                }
+                begin_if_marked(&data, &mut d)?;
+                infos = d.account_infos();
                 ("restoring", reopen(&mut d)?)
             };
             for acc in &gone {
                 line(format!("{word:<10} {}", hex(acc)));
+                for a in infos.iter().filter(|a| a.id == *acc) {
+                    line(format!(
+                        "  backup   {}",
+                        a.backup_at
+                            .map_or_else(|| "made at an unknown time".to_owned(), utc)
+                    ));
+                    for (name, seen, missing) in &a.active {
+                        line(format!(
+                            "  device   {} (last seen {}): {}",
+                            printable(name),
+                            seen.map_or_else(|| "never".to_owned(), utc),
+                            if *missing {
+                                "STILL MISSING"
+                            } else {
+                                "has connected"
+                            }
+                        ));
+                    }
+                }
             }
             if gone.is_empty() {
                 line("No such account waits for its devices.".to_owned());
             } else if !cli.yes {
-                line("Nothing changed. Repeat with --yes to let them write again.".to_owned());
+                line(
+                    "These are the devices the server knows from the backup. Was a device added\n\
+                     after the backup was made? It is not in this list. Unlock it first, and every\n\
+                     device that is still missing, or their changes since the backup have to be\n\
+                     brought over by hand.\n\
+                     Nothing changed. Repeat with --yes to let the account write again."
+                        .to_owned(),
+                );
             }
         }
         ["accounts", "delete", id] => {

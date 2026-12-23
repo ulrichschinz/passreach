@@ -662,6 +662,23 @@ impl Storage {
         Err(internal("the local store is busy"))
     }
 
+    /// The head position of the stored chain.
+    pub async fn stored_seq(&self) -> ClientResult<Option<u64>> {
+        let account = self.meta(META_ACCOUNT).await?;
+        Ok(account.and_then(|b| Saved::decode(&b)).map(|s| s.head_seq))
+    }
+
+    /// The writes that put another branch of the chain in the place of the
+    /// stored one, however long that is (`spec/protocol.md` §6.9 "Deliberate
+    /// re-anchoring").
+    pub async fn replace_chain_ops(
+        &self,
+        saved: &Saved,
+        pages: &[Vec<u8>],
+    ) -> ClientResult<Vec<StoreOp>> {
+        self.chain_ops(None, saved, pages).await
+    }
+
     /// The writes of [`Self::save_chain`]; `account` is the stored metadata.
     async fn chain_ops(
         &self,

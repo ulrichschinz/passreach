@@ -1,6 +1,6 @@
 # 0765 — After a restore, an account waits for its devices
 
-- Status: accepted
+- Status: accepted; decision 4 changed by [ADR 0775](0775-a-person-ends-the-restore-phase.md)
 - Date: 2026-12-23
 - Work package: server, `spec/protocol.md` §6.9 (SCR-18)
 

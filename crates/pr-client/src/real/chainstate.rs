@@ -69,7 +69,7 @@ pub(super) fn trust_after(e: &ClientError) -> Option<TrustState> {
 }
 
 /// Whether both envelopes are the ones the chain names.
-fn anchored(chain: &ChainState, pw: &PwEnvelope, key: &KeyEnvelope) -> bool {
+pub(super) fn anchored(chain: &ChainState, pw: &PwEnvelope, key: &KeyEnvelope) -> bool {
     pr_account::check_pw_envelope(chain, pw).is_ok()
         && key
             .encode()
@@ -271,7 +271,7 @@ impl RealClient {
 
     /// The upload of [`Self::login`] by a device the server does not know,
     /// with the token `api` holds, if any.
-    async fn upload_missing(&self, api: &Api) -> ClientResult<()> {
+    pub(super) async fn upload_missing(&self, api: &Api) -> ClientResult<()> {
         let local = self.with_account(|a| Ok(a.chain.clone()))?;
         let (server, ..) =
             Self::bootstrap_chain(api, local.account_id(), local.genesis_hash()).await?;
@@ -290,7 +290,15 @@ impl RealClient {
     /// gets one with the kit login; `k_auth` fits if the password is still
     /// the one of the backup. Best effort: without it any device the server
     /// knows brings the entries back.
-    pub(super) async fn restore_with_kit_login(&self, k_auth: &pr_crypto::SymmetricKey) {
+    ///
+    /// The password of a device that joined with the recovery code is newer
+    /// than the backup, but may be the same text: `password` is tried on the
+    /// envelope the server has.
+    pub(super) async fn restore_with_kit_login(
+        &self,
+        password: &SecretString,
+        k_auth: &pr_crypto::SymmetricKey,
+    ) {
         let _pass = self.sync_gate.enter().await;
         let waiting = self.lock_inner().trust == TrustState::Restoring;
         let Ok((api, base, server_id, account_id)) = self.with_account(|a| {
@@ -304,6 +312,20 @@ impl RealClient {
         }
         // Of its own, so that nothing else uses the enrolment token.
         let enroll = Api::new(&base, self.http.clone(), server_id);
+        let Ok(server) = self.server_chain(&enroll).await else {
+            return;
+        };
+        let Ok(same) = self.with_account(|a| Ok(a.pw_envelope == server.1)) else {
+            return;
+        };
+        let k_auth = if same {
+            pr_crypto::SymmetricKey::from_bytes(k_auth.as_bytes())
+        } else {
+            match self.open_server_envelope(&server, password).await {
+                Ok(u) => u.k_auth,
+                Err(_) => return,
+            }
+        };
         let login = enroll.login_emergency_kit(&account_id, k_auth.as_bytes());
         if login.await.is_ok() && self.upload_missing(&enroll).await.is_ok() {
             let _ = self.sync_in_gate().await;
@@ -319,43 +341,81 @@ impl RealClient {
     /// A server that has something else at one of these positions is not
     /// judged here: the pull that follows proves the fork.
     pub(super) async fn state_heads(&self) -> ClientResult<bool> {
-        let (api, req) = self.with_vaults(|v, a| {
-            let mut vault_heads = BTreeMap::new();
-            for personal in [false, true] {
-                let (r, _, d) = v.side(personal);
-                let Some(head) = d.known_head(r) else {
-                    // A head stated too low would end the phase too early.
-                    return Ok((a.api.clone(), None));
-                };
-                if let Some(h) = head {
-                    vault_heads.insert(*r.state().vault_id(), h);
-                }
-            }
-            let chain_head = a.chain.head();
-            Ok((
-                a.api.clone(),
-                Some(ReconcileRequest {
-                    chain_head,
-                    vault_heads: pr_format::VaultHeads(vault_heads),
-                }),
-            ))
-        })?;
-        if !api.heads_due() {
+        if !self.with_account(|a| Ok(a.api.heads_due()))? {
             return Ok(false);
         }
-        let Some(req) = req else {
+        self.take_stored_chain().await?;
+        let Some((api, req)) = self.heads()? else {
             // The server says itself whether it takes a change.
             return Ok(false);
         };
         match api.reconcile(&req).await {
             Err(SyncError::Api { status: 409, .. }) => Ok(true),
-            r => r.map_err(sync_err),
+            r => {
+                let r = r.map_err(sync_err)?;
+                self.note_phase(r.as_ref()).await;
+                Ok(r.is_some_and(|r| r.restoring))
+            }
         }
+    }
+
+    /// The heads this device can vouch for. `None` if it does not know them
+    /// all: a head stated too low would end the phase too early.
+    pub(super) fn heads(&self) -> ClientResult<Option<(Arc<Api>, ReconcileRequest)>> {
+        self.with_vaults(|v, a| {
+            let mut vault_heads = BTreeMap::new();
+            for personal in [false, true] {
+                let (r, _, d) = v.side(personal);
+                let Some(head) = d.known_head(r) else {
+                    return Ok(None);
+                };
+                if let Some(h) = head {
+                    vault_heads.insert(*r.state().vault_id(), h);
+                }
+            }
+            let req = ReconcileRequest {
+                chain_head: a.chain.head(),
+                vault_heads: pr_format::VaultHeads(vault_heads),
+                finish_without: None,
+            };
+            Ok(Some((a.api.clone(), req)))
+        })
+    }
+
+    /// Another process that shares the store may have learned of chain
+    /// entries this one has not seen, for example of a device added
+    /// meanwhile. Its chain is taken over if it continues this one: stating
+    /// the older head would let the server go on without them.
+    async fn take_stored_chain(&self) -> ClientResult<()> {
+        let Some(storage) = &self.storage else {
+            return Ok(());
+        };
+        let chain = self.with_account(|a| Ok(a.chain.clone()))?;
+        if storage.stored_seq().await? <= Some(chain.head_seq()) {
+            return Ok(());
+        }
+        let pages = storage.load_boot().await?;
+        let Ok((next, pw, key)) = Self::chain_from_pages(&pages, chain.genesis_hash()) else {
+            return Ok(());
+        };
+        if next.require_at_least(&chain.head()).is_err() || !anchored(&next, &pw, &key) {
+            return Ok(());
+        }
+        let head = next.head();
+        self.with_account(|a| {
+            a.chain = next;
+            a.pw_envelope = pw;
+            a.key_envelope = key;
+            Ok(())
+        })?;
+        self.set_stored_head(Some(head));
+        Ok(())
     }
 
     /// Brings the verified chain to the server's head, or the server to
     /// this device's, and the copy on disk to both.
     pub(super) async fn refresh_account_chain(&self) -> ClientResult<()> {
+        self.take_stored_chain().await?;
         for _ in 0..4 {
             let (api, chain) = self.with_account(|a| Ok((a.api.clone(), a.chain.clone())))?;
             match pr_sync::refresh_chain(&api, &chain).await {

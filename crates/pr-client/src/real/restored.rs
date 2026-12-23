@@ -1,0 +1,637 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! After the server was restored from a backup (`spec/protocol.md` §6.9,
+//! SCR-20, ADR 0775 and 0776).
+//!
+//! The restore phase: which devices the server still waits for, and the
+//! person who ends it. The server cannot know a device that was added after
+//! the backup; only a person can.
+//!
+//! A device the others went on without: [`RealClient::reanchor_impl`] joins
+//! their state and brings along what only this device has. What changed here
+//! since the last commit both sides know is laid on the server's items like
+//! any unsent change, with the content both know as the base, so the merge
+//! is the one of every other sync. Nothing here changes before the server's
+//! side is verified completely, and then in one write.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use pr_account::{ChainState, Composite, Unlocked};
+use pr_format::{CommitsResponse, Id16, ReconcileResponse, Wire};
+use pr_store::{StoreOp, Table};
+use pr_sync::Api;
+use pr_vault::{Keyring, OutboxEntry, Replica};
+
+use super::chainstate::{self, Boot, anchored, restoring, untrusted};
+use super::{
+    RealClient, Vaults, derive_password, edits, internal, keyring, now_secs, outbox, persist,
+    reupload, sync_err, vk_account,
+};
+use crate::*;
+
+/// Rounds of losing against a change made meanwhile before giving up.
+const MAX_ROUNDS: usize = 5;
+
+/// The server's side of one vault, verified from its first commit.
+struct Side {
+    replica: Replica,
+    pages: Vec<CommitsResponse>,
+}
+
+/// The newest counter at which both have the same commit.
+fn fork_of(a: &Replica, b: &Replica) -> Option<u64> {
+    let top = a.state().head()?.counter.min(b.state().head()?.counter);
+    (0..=top)
+        .rev()
+        .find(|c| a.commit_hash_at(*c).is_some() && a.commit_hash_at(*c) == b.commit_hash_at(*c))
+}
+
+/// What this device has and the server's branch does not: every item changed
+/// by a commit after `fork` or by an unsent change, with the revision both
+/// sides know as its base. `pages` are the local commits.
+///
+/// The keys of the vaults stay the server's. An item nobody can open here has
+/// nothing to bring along.
+fn own_changes(r: &Replica, pages: &[CommitsResponse], fork: Option<u64>) -> Vec<OutboxEntry> {
+    let mut base: BTreeMap<Id16, u64> = BTreeMap::new();
+    let mut changed: BTreeSet<Id16> = r.pending().map(|(id, _)| *id).collect();
+    for c in pages.iter().flat_map(|p| &p.commits) {
+        let c = c.content.value();
+        let common = fork.is_some_and(|f| c.counter <= f);
+        for op in &c.ops {
+            if common {
+                let at = base.entry(op.item_id).or_insert(op.revision);
+                *at = op.revision.max(*at);
+            } else {
+                changed.insert(op.item_id);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for item_id in changed {
+        let Some(content) = r.current(&item_id).cloned() else {
+            continue;
+        };
+        if content.body().is_some_and(|b| b.item_type == "vault-keys") {
+            continue;
+        }
+        let base_revision = base.get(&item_id).copied();
+        if base_revision.is_none() && content.body().is_none() {
+            // Created and deleted here: the others never saw it.
+            continue;
+        }
+        let known = base_revision.and_then(|rev| {
+            let mut kept = r.item(&item_id)?.history();
+            let (_, body) = kept.find(|(n, _)| *n == rev)?;
+            Some(pr_vault::RecordContent::Item(Box::new(body.clone())))
+        });
+        out.push(OutboxEntry {
+            item_id,
+            base_revision,
+            base: known,
+            content,
+            reseal_to: None,
+            seen: None,
+            lineage: Vec::new(),
+        });
+    }
+    out
+}
+
+impl RealClient {
+    /// Keeps what the server said about the restore phase and its verifiers.
+    pub(super) async fn note_phase(&self, r: Option<&ReconcileResponse>) {
+        let kit_dead = r.is_some_and(|r| !r.k_auth_set);
+        {
+            let mut g = self.lock_inner();
+            g.phase = r.and_then(|r| r.phase.clone());
+            g.recovery_auth_set = r.map(|r| r.recovery_auth_set);
+        }
+        if kit_dead && let Some(storage) = &self.storage {
+            // Whichever device made the server drop it: every one can set it
+            // again at its next unlock with the password.
+            let _ = storage.set_k_auth_due(true).await;
+        }
+    }
+
+    /// Whether this device knows of commits that neither its damaged pages
+    /// nor the server have: writing now would fork the vault.
+    pub(super) fn owes_commits(&self) -> ClientResult<bool> {
+        self.with_vaults(|v, _| Ok([&v.account_disk, &v.personal_disk].iter().any(|d| d.owes())))
+    }
+
+    pub(super) async fn restore_phase_impl(&self) -> ClientResult<Option<RestorePhase>> {
+        let _pass = self.sync_gate.enter().await;
+        self.phase_in_gate().await
+    }
+
+    async fn phase_in_gate(&self) -> ClientResult<Option<RestorePhase>> {
+        self.lock_inner().phase = None;
+        let r = self.sync_in_gate().await;
+        let Some(phase) = self.lock_inner().phase.clone() else {
+            return r.map(|_| None);
+        };
+        match r {
+            Ok(_) => return Ok(None),
+            Err(ClientError::Server { code }) if code == chainstate::RESTORING => {}
+            Err(e) => return Err(e),
+        }
+        self.with_account(|a| {
+            let devices = a.chain.devices().filter(|d| d.is_active());
+            Ok(Some(RestorePhase {
+                head_seq: a.chain.head_seq(),
+                backup_at: phase.backup_at,
+                devices: devices
+                    .map(|d| RestoreDevice {
+                        device: super::extras::device_of(d, &a.device_id),
+                        missing: phase.waiting.contains(&d.cert.device_id),
+                    })
+                    .collect(),
+            }))
+        })
+    }
+
+    pub(super) async fn finish_restore_impl(
+        &self,
+        head_seq: u64,
+        lost: Vec<DeviceId>,
+    ) -> ClientResult<SyncReport> {
+        let _pass = self.sync_gate.enter().await;
+        let Some(now) = self.phase_in_gate().await? else {
+            // Somebody else has ended it.
+            return self.sync_in_gate().await;
+        };
+        let agreed = |d: &RestoreDevice| !d.missing || lost.contains(&d.device.id);
+        if now.head_seq != head_seq || !now.devices.iter().all(agreed) {
+            return Err(ClientError::DevicesChanged);
+        }
+        if now
+            .devices
+            .iter()
+            .any(|d| d.missing && d.device.this_device)
+        {
+            return Err(restoring());
+        }
+        let Some((api, mut req)) = self.heads()? else {
+            return Err(restoring());
+        };
+        let without: BTreeSet<Id16> = lost.iter().map(DeviceId::to_bytes).collect();
+        req.finish_without = Some(without.into_iter().collect());
+        let answer = api.reconcile(&req).await.map_err(sync_err)?;
+        self.note_phase(answer.as_ref()).await;
+        if answer.is_some_and(|a| a.restoring) {
+            return Err(ClientError::DevicesChanged);
+        }
+        self.sync_in_gate().await
+    }
+
+    /// The server's chain with the envelopes it names, verified from the
+    /// pinned Genesis hash. Needs no session.
+    pub(super) async fn server_chain(&self, api: &Api) -> ClientResult<Boot> {
+        let (account, genesis) =
+            self.with_account(|a| Ok((*a.chain.account_id(), *a.chain.genesis_hash())))?;
+        let b = Self::bootstrap_chain(api, &account, &genesis).await?;
+        if anchored(&b.0, &b.1, &b.2) {
+            Ok(b)
+        } else {
+            Err(untrusted(UntrustedReason::EnvelopeNotAnchored))
+        }
+    }
+
+    /// Opens the password envelope of the server's chain, which may be an
+    /// older or a newer one than this device's.
+    pub(super) async fn open_server_envelope(
+        &self,
+        server: &Boot,
+        password: &SecretString,
+    ) -> ClientResult<Unlocked> {
+        pr_account::check_pw_envelope(&server.0, &server.1).map_err(internal)?;
+        let kdf = pr_account::envelope_kdf(&server.1).map_err(internal)?;
+        let pw = derive_password(self.platform(), password, server.1.salt, &kdf).await?;
+        self.with_account(|a| {
+            pr_account::open_pw_envelope(&server.0, &server.1, &pw, &a.ask).map_err(|e| match e {
+                pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
+                other => internal(other),
+            })
+        })
+    }
+
+    /// Why this device must not or cannot join the server's branch.
+    async fn blocked(&self, server: &ChainState) -> ClientResult<Option<ReanchorBlock>> {
+        let rotating = match &self.storage {
+            Some(s) => s.load_rekey_pending().await?.is_some(),
+            None => false,
+        };
+        self.with_account(|a| {
+            let own = &a.chain;
+            if server.device(&a.device_id).is_some_and(|d| !d.is_active()) {
+                return Ok(Some(ReanchorBlock::DeviceRemoved));
+            }
+            if rotating
+                || server.rotation().is_some()
+                || own.rotation().is_some()
+                || server.key_envelope_hash() != own.key_envelope_hash()
+            {
+                return Ok(Some(ReanchorBlock::KeysDiffer));
+            }
+            if own.require_at_least(&server.head()).is_ok() {
+                // It gets this device's entries back, removals included.
+                return Ok(None);
+            }
+            let names: Vec<String> = own
+                .devices()
+                .filter(|d| !d.is_active() && server.is_active(&d.cert.device_id))
+                .map(|d| d.name.clone())
+                .collect();
+            Ok((!names.is_empty()).then_some(ReanchorBlock::RemovedDevices { names }))
+        })
+    }
+
+    pub(super) async fn reanchor_preview_impl(&self) -> ClientResult<ReanchorPreview> {
+        self.with_vaults(|_, _| Ok(()))?;
+        let api = self.with_account(|a| Ok(a.api.clone()))?;
+        let server = self.server_chain(&api).await?.0;
+        let trust = self.lock_inner().trust;
+        let left = self.with_account(|a| {
+            let forked = a.chain.require_at_least(&server.head()).is_err()
+                && server.require_at_least(&a.chain.head()).is_err();
+            Ok(forked || server.device(&a.device_id).is_none_or(|d| !d.is_active()))
+        })?;
+        let forked = matches!(
+            trust,
+            TrustState::ServerUntrusted {
+                reason: UntrustedReason::CommitFork
+                    | UntrustedReason::ChainFork
+                    | UntrustedReason::HeadHash
+                    | UntrustedReason::Rollback
+            }
+        );
+        let needed = left || forked;
+        Ok(ReanchorPreview {
+            local_changes_lost: 0,
+            needed,
+            block: if needed {
+                self.blocked(&server).await?
+            } else {
+                None
+            },
+        })
+    }
+
+    pub(super) async fn reanchor_impl(
+        &self,
+        password: SecretString,
+    ) -> ClientResult<ReanchorOutcome> {
+        let generation = self.cut.generation();
+        let _pass = self.sync_gate.enter().await;
+        // Everything this device has is on its disk first.
+        self.flush(false).await?;
+        self.flush(true).await?;
+        let api = self.with_account(|a| Ok(a.api.clone()))?;
+        let mut server = self.server_chain(&api).await?;
+        self.refuse_blocked(&server.0).await?;
+        // Also the proof that the user wants this (never automatic).
+        let unlocked = self.open_server_envelope(&server, &password).await?;
+        server = self.be_known(&api, server, &unlocked).await?;
+        let own_chain = self.with_account(|a| Ok(a.chain.clone()))?;
+        let carried_over = if server.0.require_at_least(&own_chain.head()).is_ok() {
+            // The chain did not fork. Perhaps the vaults did not either.
+            match self.sync_in_gate().await {
+                Err(ClientError::ServerUntrusted { .. }) => {
+                    self.join(&api, server, unlocked, &own_chain, generation)
+                        .await?
+                }
+                Err(e) if !is_restoring(&e) => return Err(e),
+                _ => 0,
+            }
+        } else {
+            self.join(&api, server, unlocked, &own_chain, generation)
+                .await?
+        };
+        self.log_local(SecurityEventKind::Reanchored, None);
+        let _ = self.flush_security_log().await;
+        // Sends what was brought along. If that fails, it waits like every
+        // other change, and the status says so.
+        let _ = self.sync_in_gate().await;
+        Ok(ReanchorOutcome {
+            status: self.status_now(),
+            safety_export: None,
+            carried_over,
+        })
+    }
+
+    async fn refuse_blocked(&self, server: &ChainState) -> ClientResult<()> {
+        match self.blocked(server).await? {
+            None => Ok(()),
+            Some(b) => Err(ClientError::InvalidState {
+                reason: format!("this device cannot take over the server state: {b:?}"),
+            }),
+        }
+    }
+
+    /// Makes this device one of the server's chain and logs it in: it
+    /// uploads the entries the server lacks, or, if the chain went on without
+    /// them, is enrolled again with its own id and keys. Returns the chain as
+    /// it is then.
+    async fn be_known(
+        &self,
+        api: &Arc<Api>,
+        server: Boot,
+        unlocked: &Unlocked,
+    ) -> ClientResult<Boot> {
+        let (own, id, server_id, base, device) = self.with_account(|a| {
+            Ok((
+                a.chain.clone(),
+                a.device_id,
+                a.server_id,
+                a.urls.first().cloned().unwrap_or_default(),
+                a.device.clone().ok_or(ClientError::Locked)?,
+            ))
+        })?;
+        let mut server = server;
+        if !server.0.is_active(&id) {
+            // Of its own, so that nothing else uses the enrolment token.
+            let enroll = Api::new(&base, self.http.clone(), server_id);
+            let login = enroll.login_emergency_kit(own.account_id(), unlocked.k_auth.as_bytes());
+            login.await.map_err(|e| match sync_err(e) {
+                // The password has just opened the envelope: the server
+                // dropped the verifier in the restore, and a device it knows
+                // sets it again (ADR 0122).
+                ClientError::BadCredentials => restoring(),
+                e => e,
+            })?;
+            if own.require_at_least(&server.0.head()).is_ok() {
+                self.upload_missing(&enroll).await?;
+            } else {
+                let cert = own
+                    .device(&id)
+                    .ok_or_else(|| internal("own device not in the chain"))?
+                    .cert
+                    .clone();
+                let urk = pr_account::Urk::from_bytes(unlocked.urk.as_bytes());
+                let keys =
+                    pr_account::unlock_identity(&server.0, &server.2, urk).map_err(internal)?;
+                let (entry, _) = pr_account::device_add_recovery(
+                    &server.0,
+                    &keys.identity_sig,
+                    cert,
+                    now_secs(),
+                    &Composite,
+                )
+                .map_err(internal)?;
+                enroll.chain_append(entry).await.map_err(sync_err)?;
+            }
+        }
+        api.clear_token();
+        api.login_device(&server_id, &device)
+            .await
+            .map_err(sync_err)?;
+        for _ in 0..3 {
+            server = self.server_chain(api).await?;
+            let behind = own.require_at_least(&server.0.head()).is_ok()
+                && own.head_seq() > server.0.head_seq();
+            if !behind {
+                break;
+            }
+            self.upload_missing(api).await?;
+        }
+        self.refuse_blocked(&server.0).await?;
+        if server.0.is_active(&id) {
+            Ok(server)
+        } else {
+            Err(restoring())
+        }
+    }
+
+    /// The server's side of a vault, all of it, verified with its chain. A
+    /// commit after `known` by a device that `own` knows as removed is
+    /// refused (`spec/protocol.md` §6.9).
+    async fn server_side(
+        &self,
+        api: &Api,
+        empty: Replica,
+        keys: &Keyring,
+        server: &ChainState,
+        own: &ChainState,
+        personal: bool,
+    ) -> ClientResult<Side> {
+        let mut side = Side {
+            replica: empty,
+            pages: Vec::new(),
+        };
+        let vault_id = *side.replica.state().vault_id();
+        let authors = pr_sync::authors(server, &[vault_id]);
+        let mut cuts = reupload::Cuts::new();
+        loop {
+            let after = pr_sync::pull_after(&side.replica);
+            let page = reupload::fetch_page(api, &vault_id, after, &mut cuts)
+                .await
+                .map_err(sync_err)?;
+            let (at_head, _, n) = pr_sync::apply_commits(&mut side.replica, &page, &authors, keys)
+                .map_err(sync_err)?;
+            if n > 0 {
+                side.pages.push(page);
+            }
+            if at_head {
+                break;
+            }
+            if n == 0 {
+                return Err(untrusted(UntrustedReason::CommitGap));
+            }
+        }
+        let removed: BTreeSet<Id16> = own
+            .devices()
+            .filter(|d| !d.is_active())
+            .map(|d| d.cert.device_id)
+            .collect();
+        self.with_vaults(|v, _| {
+            let (local, _, _) = v.side(personal);
+            let fork = fork_of(local, &side.replica);
+            let commits = side.pages.iter().flat_map(|p| &p.commits);
+            let foreign = commits
+                .map(|c| c.content.value())
+                .filter(|c| fork.is_none_or(|f| c.counter > f))
+                .any(|c| removed.contains(&c.author_device_id));
+            if foreign {
+                return Err(untrusted(UntrustedReason::CommitAfterRevoke));
+            }
+            Ok(())
+        })?;
+        Ok(side)
+    }
+
+    /// Takes the server's chain and vaults over and lays this device's own
+    /// changes on them. Returns how many items those are.
+    async fn join(
+        &self,
+        api: &Api,
+        server: Boot,
+        unlocked: Unlocked,
+        own: &ChainState,
+        generation: u64,
+    ) -> ClientResult<u32> {
+        let (chain, pw, key, pages) = server;
+        let (device_id, account_id, personal_id) =
+            self.with_account(|a| Ok((a.device_id, *a.chain.account_id(), a.personal_vault_id)))?;
+        let account_keys = keyring(chain.epoch(), &vk_account(&unlocked.urk)?);
+        let empty = Replica::account_vault(device_id, *chain.account_vault_id());
+        let account = self
+            .server_side(api, empty, &account_keys, &chain, own, false)
+            .await?;
+        let mut fresh = Vaults {
+            urk: unlocked.urk,
+            account: account.replica.clone(),
+            account_keys,
+            personal: Replica::new(device_id, personal_id),
+            personal_keys: Keyring::new(),
+            account_disk: outbox::VaultDisk::new(),
+            personal_disk: outbox::VaultDisk::new(),
+            forms: edits::Forms::new()?,
+            imports: Vec::new(),
+        };
+        Self::load_personal_keys(&mut fresh, &personal_id)?;
+        let empty = Replica::new(device_id, personal_id);
+        let personal = self
+            .server_side(api, empty, &fresh.personal_keys, &chain, own, true)
+            .await?;
+        let sides = [account, personal];
+
+        let mut saved = self.saved_now()?;
+        let head = chain.head();
+        saved.head_seq = head.seq;
+        saved.head_hash = head.entry_hash;
+        let mut slot = Some((fresh, chain, pw, key));
+        for _ in 0..MAX_ROUNDS {
+            let _write = self.write_gate.enter().await;
+            if let Some(n) = self
+                .join_once(&sides, &saved, &pages, &account_id, &mut slot, generation)
+                .await?
+            {
+                self.set_stored_head(Some(head));
+                return Ok(n);
+            }
+        }
+        Err(internal("the local store is busy"))
+    }
+
+    /// One attempt of [`Self::join`], in the write gate. `None`: something
+    /// was changed meanwhile, here or by another process.
+    async fn join_once(
+        &self,
+        sides: &[Side; 2],
+        saved: &persist::Saved,
+        boot: &[Vec<u8>],
+        account_id: &Id16,
+        slot: &mut Option<(
+            Vaults,
+            ChainState,
+            pr_format::PwEnvelope,
+            pr_format::KeyEnvelope,
+        )>,
+        generation: u64,
+    ) -> ClientResult<Option<u32>> {
+        let mut ops = match &self.storage {
+            Some(s) => s.replace_chain_ops(saved, boot).await?,
+            None => Vec::new(),
+        };
+        let mut carried = 0;
+        let mut stamps = Vec::new();
+        let mut plans = Vec::new();
+        for (personal, side) in [(false, &sides[0]), (true, &sides[1])] {
+            let vault_id = *side.replica.state().vault_id();
+            let mut local = Vec::new();
+            if let Some(storage) = &self.storage {
+                // What another process has written since.
+                self.refresh_in_gate(personal).await?;
+                let rows = storage.store.scan(Table::Commits, &vault_id).await;
+                for (key, page) in rows.map_err(internal)? {
+                    local.extend(CommitsResponse::decode(&page).ok());
+                    let table = Table::Commits;
+                    ops.push(StoreOp::Delete { table, key });
+                }
+            }
+            let (plan, replica, disk, stamp, n) = self.with_vaults(|v, a| {
+                let device = a.device.as_ref().ok_or(ClientError::Locked)?;
+                let (r, _, d) = v.side(personal);
+                // Without storage the commits since the fork are not kept.
+                if d.incomplete() || self.storage.is_none() {
+                    return Err(untrusted(UntrustedReason::Rollback));
+                }
+                local.extend(d.unwritten_pages());
+                let entries = own_changes(r, &local, fork_of(r, &side.replica));
+                let n = u32::try_from(entries.len()).unwrap_or(u32::MAX);
+                let mut replica = side.replica.clone();
+                let _ = replica.absorb(entries, None);
+                let (plan, disk) = outbox::replace(&replica, d, &side.pages, device, account_id)?;
+                let stamp: Vec<(Id16, u64)> = r.pending().map(|(id, s)| (*id, s)).collect();
+                Ok((plan, replica, disk, stamp, n))
+            })?;
+            if personal {
+                carried = n;
+            }
+            stamps.push(stamp);
+            plans.push((plan, replica, disk));
+        }
+        if let Some(storage) = &self.storage {
+            for (plan, _, _) in &mut plans {
+                ops.append(&mut plan.take_ops());
+            }
+            let [(account, ..), (personal, ..)] = plans.as_slice() else {
+                return Err(internal("two vaults"));
+            };
+            // One write takes one guard: the vault of the items. The other
+            // one is looked at right before.
+            let guard = account.guard();
+            let now = storage.store.get(guard.table, &guard.key).await;
+            if now.map_err(internal)? != guard.value {
+                return Ok(None);
+            }
+            let written = storage.store.commit_if(personal.guard().clone(), ops).await;
+            if !written.map_err(internal)? {
+                return Ok(None);
+            }
+        }
+        // The disk is the new state from here on.
+        let mut g = self.lock_inner();
+        let a = g.account.as_mut().ok_or(ClientError::NoAccount)?;
+        let Some((mut fresh, chain, pw, key)) = slot.take() else {
+            return Err(internal("taken over twice"));
+        };
+        a.chain = chain;
+        a.pw_envelope = pw;
+        a.key_envelope = key;
+        let old = a.vaults.take();
+        let Some(old) = old.filter(|_| self.cut.generation() == generation) else {
+            // Locked meanwhile: the next unlock finds the new state.
+            return Ok(Some(carried));
+        };
+        let mut late = false;
+        for ((r, stamp), (plan, replica, disk)) in [&old.account, &old.personal]
+            .into_iter()
+            .zip(&stamps)
+            .zip(plans)
+        {
+            late |= !r
+                .pending()
+                .map(|(id, s)| (*id, s))
+                .eq(stamp.iter().copied());
+            let personal = replica.state().vault_id() == fresh.personal.state().vault_id();
+            let (r, _, d) = fresh.side(personal);
+            (*r, *d) = (replica, disk);
+            outbox::done(r, d, plan);
+        }
+        if late {
+            // A change made during the write is in neither. Its own save
+            // waits for this gate and fails now, so the user hears of it.
+            return Err(ClientError::Locked);
+        }
+        a.vaults = Some(fresh);
+        Ok(Some(carried))
+    }
+}
+
+fn is_restoring(e: &ClientError) -> bool {
+    matches!(e, ClientError::Server { code } if code == chainstate::RESTORING)
+}

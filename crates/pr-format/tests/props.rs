@@ -1117,9 +1117,10 @@ proptest! {
 
     #[test]
     fn api_values(c in commit_push_request(), a in audit_response(), v in verifier_update(),
-                  (seq, entry_hash, vault_heads) in (0u64..=9999, hash(), heads())) {
+                  (seq, entry_hash, vault_heads) in (0u64..=9999, hash(), heads()),
+                  finish_without in proptest::option::of(proptest::collection::vec(any::<[u8; 16]>(), 0..4))) {
         let chain_head = ChainHead { seq, entry_hash };
-        value_roundtrip(&ReconcileRequest { chain_head, vault_heads })?;
+        value_roundtrip(&ReconcileRequest { chain_head, vault_heads, finish_without })?;
         value_roundtrip(&c)?;
         value_roundtrip(&a)?;
         value_roundtrip(&v)?;

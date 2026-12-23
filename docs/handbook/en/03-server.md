@@ -183,7 +183,8 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
   invitation that created it. The database file is then rewritten without it. This cannot be undone except by restoring a backup made before; such backups still hold the account until they are deleted. Stop the
   server first.
 - `accounts reopen ID|all --yes` ends the restore phase of one or all accounts
-  after a `passreachd restore` (see [Backups](#backups)); `accounts list` shows
+  after a `passreachd restore`; without `--yes` it shows when the backup was made
+  and which devices are still missing (see [Backups](#backups)); `accounts list` shows
   it as `restoring`.
 - `accounts export ID --key KEYFILE --out FILE` moves one person to a server
   of their own: it writes an encrypted copy of this server that holds only
@@ -467,31 +468,45 @@ first, `passreachd restore` puts every account into a **restore phase**:
 - Devices sign in and read as always, and each one sends back what the server
   lost: items, entries of the device list, password changes.
 - New changes stay stored on the device and wait. Devices show them as pending.
-- The phase of an account ends by itself when every one of its active devices
-  has unlocked with a connection once and the server has everything they hold.
+- The phase does not end by itself. When all devices have connected, you confirm
+  once that none is missing.
 
-So after a restore, unlock **every** device soon. What no device holds any more
-is lost.
+What to do:
 
-If a device is lost, broken or no longer used, the phase cannot end by itself.
-First unlock and sync all devices you still have; then end it by hand:
+1. Soon unlock **every** device once, with a connection and with the master
+   password. Start with devices you added **after** the backup: the server does not
+   know them and cannot name them.
+2. On one device open **Check connection** in the extension (the notice at the top
+   of the vault leads there), or run `passreach after-restore`. You see when the
+   backup was made, which devices the server knows and which one is still missing.
+3. If none is missing, confirm it there or with `passreach after-restore confirm`.
+   After that all devices sync again.
+
+What no device holds any more is lost.
+
+**A device in the list is gone** (lost, broken, or an enrolment that broke off)?
+Tick it when you confirm, or name it with `--lost`. Then remove it from the device
+list: until you do, it keeps its access.
+
+Whoever runs the server can end the phase there as well. The command shows the same
+facts and changes nothing without `--yes`:
 
 ```sh
 sudo systemctl stop passreachd
-sudo passreach-admin --data /var/lib/passreach/data accounts list
+sudo passreach-admin --data /var/lib/passreach/data accounts reopen all
 sudo passreach-admin --data /var/lib/passreach/data accounts reopen all --yes
 sudo systemctl start passreachd
 ```
 
-**With the emergency kit alone** (no device left) you also have to end the phase
-this way first, because the server takes no new device during it.
+**With the emergency kit alone** (no device left) you need this command, because the
+server takes no new device during the phase.
 
 What else changes:
 
 - The emergency kit and the master password **from the time of the backup** are
   valid for signing in until a device that knows newer ones has unlocked with
   the master password. A recovery code made after the backup has to be made
-  again.
+  again; `passreach recovery-code status` says so.
 - A device that was revoked after the backup has access again until a device that
   knows about it has connected. Check `passreach devices` afterwards.
 - Attachments uploaded after the backup do not come back by themselves.
@@ -501,11 +516,21 @@ What else changes:
 **Always use `passreachd restore`.** Copying the data directory or going back to
 a snapshot of the machine starts no such phase. If a device that lacks the newest
 changes then saves something first, the account has two histories, and the devices
-with the lost changes refuse the server for good ("The server shows a state of
-your vault that does not fit ..."). The same can happen when you ended the phase
-by hand and a device with lost changes turns up later. Such a device stays
-readable and keeps what you save on it, but nothing of it reaches another device.
-The way out, for every device that refuses:
+with the lost changes refuse the server. The same happens to a device that turns up
+only after you have confirmed.
+
+**A device has fallen behind.** It stays readable and keeps what you save on it, but
+nothing of it reaches another device. Bring it back:
+
+- in the extension **Check connection → Bring changes over**, or
+- `passreach after-restore bring-over`.
+
+You enter the master password your other devices use. The device joins them again and
+takes along what only it has. If an item was changed on both sides, PassReach shows
+both values.
+
+If that is not possible, for example because the keys of the account were renewed
+meanwhile, PassReach says so. Then the way is a file:
 
 1. `passreach export --out FILE`, or in the extension **Settings → Data → Export
    encrypted**. This works while the server is refused.

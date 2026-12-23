@@ -619,6 +619,9 @@ fn server_limits() -> Ty {
 fn stored_grant() -> Ty {
     map(vec![(1, u32t()), (2, sealed_rekey_grant())])
 }
+fn restore_phase() -> Ty {
+    map_opt(vec![(1, list(id16(), 0, 64), true), (2, uint(), false)])
+}
 fn vault_info() -> Ty {
     map(vec![
         (1, id16()),
@@ -726,8 +729,18 @@ pub fn by_name(name: &str) -> Option<Ty> {
             (4, recovery_envelope(), false),
         ]),
         "VerifierUpdateRequest" => map_opt(vec![(1, key32(), false), (2, key32(), false)]),
-        "ReconcileRequest" => map(vec![(1, chain_head()), (2, vault_heads())]),
-        "ReconcileResponse" => map(vec![(1, Ty::Bool)]),
+        "ReconcileRequest" => map_opt(vec![
+            (1, chain_head(), true),
+            (2, vault_heads(), true),
+            (3, list(id16(), 0, 64), false),
+        ]),
+        "ReconcileResponse" => map_opt(vec![
+            (1, Ty::Bool, true),
+            (2, Ty::Bool, true),
+            (3, Ty::Bool, true),
+            (4, restore_phase(), false),
+        ]),
+        "RestorePhase" => restore_phase(),
         "ChainAppendResponse" => map(vec![(1, chain_seq_any())]),
         "EnvelopeUpdateRequest" => map(vec![
             (1, pw_envelope()),

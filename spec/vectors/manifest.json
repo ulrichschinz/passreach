@@ -587,6 +587,11 @@
    "format": "cbor"
   },
   {
+   "structure": "RestorePhase",
+   "file": "api/RestorePhase.json",
+   "format": "cbor"
+  },
+  {
    "structure": "RestoreUploadRequest",
    "file": "api/RestoreUploadRequest.json",
    "format": "cbor"

@@ -467,6 +467,11 @@ pub struct AccountInfo {
     pub quota: u64,
     /// Since when it waits for its devices after a restore, if it does.
     pub restoring: Option<u64>,
+    /// When the backup it came from was made, if it says so.
+    pub backup_at: Option<u64>,
+    /// The devices not removed: name, when the server last saw it, and
+    /// whether a restore phase still waits for it.
+    pub active: Vec<(String, Option<u64>, bool)>,
 }
 
 /// What [`Domain::delete_account`] removed.
@@ -731,6 +736,15 @@ impl Domain {
                     .and_then(|i| i.note.clone()),
                 quota: a.quota_limit,
                 restoring: a.restoring.as_ref().map(|r| r.since),
+                backup_at: a.restoring.as_ref().and_then(|r| r.backup_at),
+                active: {
+                    let waiting = a.restoring.as_ref().map(|r| self.waiting_for(a, r));
+                    let missing = |id| waiting.as_ref().is_some_and(|w| w.contains(id));
+                    let active = a.devices.iter().filter(|(_, d)| d.active);
+                    active
+                        .map(|(id, d)| (d.name.clone(), d.last_seen, missing(id)))
+                        .collect()
+                },
             })
             .collect();
         v.sort_by_key(|a| a.id);
@@ -1965,7 +1979,7 @@ impl Domain {
             None => None,
         };
         self.record_audit(account, device, "chain.append", ctx);
-        events.extend(self.settle(&account, ctx));
+        events.extend(self.nobody_missing(&account));
         Ok(Done {
             body: Value::map([(1, Value::Uint(head))]),
             events,
@@ -2498,7 +2512,7 @@ impl Domain {
             vault: c.vault,
             counter: 0,
         }];
-        events.extend(self.settle(&account, ctx));
+        events.extend(self.nobody_missing(&account));
         Ok(Done {
             body: empty(),
             events,
@@ -2712,7 +2726,7 @@ impl Domain {
             vault: *vault,
             counter: c.counter,
         }];
-        events.extend(self.settle(&account, ctx));
+        events.extend(self.nobody_missing(&account));
         Ok(Done { body, events })
     }
 

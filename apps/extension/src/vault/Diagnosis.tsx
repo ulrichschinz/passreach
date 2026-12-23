@@ -14,6 +14,7 @@ import { Icon } from "../ui";
 import { l10n } from "../app/boot";
 import { failureText } from "../app/state";
 import { useAppText } from "../app/texts";
+import { Restored } from "./Restored";
 
 function errorText(t: ReturnType<typeof useAppText>, error: ClientError | undefined): string {
   switch (error?.kind) {
@@ -62,6 +63,7 @@ export function Diagnosis({ status }: { status: Status }) {
   };
   return (
     <div class="pr-page">
+      <Restored status={status} />
       {status.trust.kind === "serverIdentityMismatch" || status.trust.kind === "serverUntrusted" ? (
         <div class="pr-card pr-diag__alert" role="alert">
           <p class="pr-diag__bad pr-diag__alert-title">

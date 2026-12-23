@@ -1164,6 +1164,13 @@ impl Account for FakeClient {
         })
     }
 
+    fn recovery_code_lost(&self) -> ApiFuture<'_, bool> {
+        self.op(|s| {
+            s.need_account()?;
+            Ok(false)
+        })
+    }
+
     fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
         self.op(|s| {
             s.need_unlocked()?;
@@ -1299,6 +1306,24 @@ impl Account for FakeClient {
     }
 }
 
+fn restore_phase(s: &mut State) -> Option<crate::RestorePhase> {
+    if s.trust != TrustState::Restoring {
+        return None;
+    }
+    sync_devices(s);
+    let known = s.devices.iter().filter(|d| !d.revoked);
+    Some(crate::RestorePhase {
+        head_seq: s.devices.len() as u64,
+        backup_at: Some(s.now.saturating_sub(86_400)),
+        devices: known
+            .map(|d| crate::RestoreDevice {
+                device: d.clone(),
+                missing: !d.this_device,
+            })
+            .collect(),
+    })
+}
+
 impl SyncApi for FakeClient {
     fn now(&self) -> ApiFuture<'_, SyncReport> {
         self.op(|s| {
@@ -1384,6 +1409,8 @@ impl SyncApi for FakeClient {
             s.need_unlocked()?;
             Ok(ReanchorPreview {
                 local_changes_lost: pending_count(s),
+                needed: s.trust != TrustState::Ok,
+                block: None,
             })
         })
     }
@@ -1417,7 +1444,37 @@ impl SyncApi for FakeClient {
             Ok(ReanchorOutcome {
                 status: s.status(),
                 safety_export,
+                carried_over: 0,
             })
+        })
+    }
+
+    /// The fake's server is in the phase while the trust state is
+    /// `Restoring`; no other device has connected then.
+    fn restore_phase(&self) -> ApiFuture<'_, Option<crate::RestorePhase>> {
+        self.op(|s| {
+            s.need_unlocked()?;
+            check_server(s)?;
+            Ok(restore_phase(s))
+        })
+    }
+
+    fn finish_restore(&self, head_seq: u64, lost: Vec<DeviceId>) -> ApiFuture<'_, SyncReport> {
+        let done = self.op(move |s| {
+            s.need_unlocked()?;
+            check_server(s)?;
+            if let Some(p) = restore_phase(s) {
+                let named = |d: &crate::RestoreDevice| !d.missing || lost.contains(&d.device.id);
+                if p.head_seq != head_seq || !p.devices.iter().all(named) {
+                    return Err(ClientError::DevicesChanged);
+                }
+                s.trust = TrustState::Ok;
+            }
+            Ok(())
+        });
+        Box::pin(async move {
+            done.await?;
+            SyncApi::now(self).await
         })
     }
 }

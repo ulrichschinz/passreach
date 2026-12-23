@@ -243,7 +243,8 @@ fn snapshot(data: &Path, to: &Path) -> Result<(), String> {
     .map_err(|e| format!("sqlite: {e}"))?;
     conn.busy_timeout(std::time::Duration::from_secs(10))
         .map_err(|e| format!("sqlite: {e}"))?;
-    vacuum_into(&conn, to)
+    vacuum_into(&conn, to)?;
+    crate::store::mark_backup(to)
 }
 
 /// Reads until `buf` is full or the input ends; returns the bytes read.

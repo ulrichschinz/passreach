@@ -1,0 +1,33 @@
+# SCR-20 — A person ends the restore phase, and a late device can come back
+
+- Status: **proposed** 2026-12-23, owner review pending.
+- Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776.
+- Affected: `spec/protocol.md` §6.9, `spec/api.md` §2.6, `spec/errors.md`,
+  `spec/cddl/70-api.cddl`, `spec/vectors/api/Reconcile{Request,Response}.json`,
+  `spec/vectors/api/RestorePhase.json` (new), `spec/tools/gen_vectors.py`,
+  `crates/pr-format`, `tools/vectors` (pinned counts), and the client API
+  (`crates/pr-client/src/{api,lib,model}.rs`).
+
+## Change
+1. The phase no longer ends by itself. `ReconcileRequest` gets the optional field
+   3 `finish_without`: a person has confirmed that no device is missing except the
+   ones named here.
+2. `ReconcileResponse` always says whether the server holds the verifiers of the
+   kit login (2) and the recovery login (3), and during the phase who is missing
+   and when the backup was made (4, `RestorePhase`).
+3. Deliberate re-anchoring merges the device's own state onto the server's branch
+   instead of exporting and dropping it. The rules for removed devices stay.
+4. Client API: `SyncApi::restore_phase`, `SyncApi::finish_restore`,
+   `Account::recovery_code_lost`, `RestorePhase`, `RestoreDevice`,
+   `ReanchorBlock`, new fields in `ReanchorPreview` and `ReanchorOutcome`.
+
+No error code changes.
+
+## Vectors
+`spec_manifest::PINNED`: 148 structures, 257 valid, 1183 invalid.
+
+## Compatibility
+Fields 2 and 3 of the answer are required, so a client of this version needs a
+server of this version for the endpoint, and an older client does not understand
+the new answer. No release carries SCR-18 yet; server and clients are updated
+together. A server without the endpoint still answers `NotFound`: no phase.

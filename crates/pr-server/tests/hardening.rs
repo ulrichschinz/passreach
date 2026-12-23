@@ -557,7 +557,7 @@ fn a_backup_larger_than_one_seal_restores() {
 
 /// After a restore the account takes only what a device has stated that it
 /// holds, also across a restart, until every device has reconciled
-/// (protocol.md §6.9, ADR 0765).
+/// and a person has ended the phase (protocol.md §6.9, ADR 0765, ADR 0775).
 #[test]
 fn a_restored_account_waits_for_its_devices() {
     let dir = tmp("phase");
@@ -594,28 +594,36 @@ fn a_restored_account_waits_for_its_devices() {
         Value::bytes(&head.commit_hash),
     ]);
     let vaults = Value::Map(vec![(Value::bytes(&x.personal_id), head)]);
-    let heads = encode(&Value::map([(1, chain), (2, vaults)]));
-    let reconcile = |port, t: &[u8]| {
+    let heads = encode(&Value::map([(1, chain.clone()), (2, vaults.clone())]));
+    let finish = Value::map([(1, chain), (2, vaults), (3, Value::Array(vec![]))]);
+    let finish = encode(&finish);
+    let reconcile = |port, t: &[u8], req: &[u8]| {
         let path = "/v1/account/reconcile";
-        let (status, body) = request(port, "POST", path, Some(&heads), Some(t));
+        let (status, body) = request(port, "POST", path, Some(req), Some(t));
         assert_eq!(status, 200, "{:?}", decode(&body));
-        decode(&body).unwrap().get(1) == Some(&Value::Bool(true))
+        let v = decode(&body).unwrap();
+        let on = v.get(1) == Some(&Value::Bool(true));
+        // The time of the backup, for the person who decides.
+        let made = v.get(4).and_then(|p| p.get(2)).and_then(Value::as_uint);
+        assert_eq!(on, made.is_some_and(|t| t > 1_700_000_000), "{v:?}");
+        on
     };
-    assert!(reconcile(port, &t));
+    assert!(reconcile(port, &t, &finish), "a commit is missing");
     drop(d); // SIGKILL
     let port = free_port();
     let d = start(&back, port);
     let (status, body) = push(port, &t, &next_commit(&x));
     assert_eq!((status, code(&body).as_str()), (503, "Restoring"));
     assert_eq!(push(port, &t, &lost).0, 200, "what the device had stated");
-    assert!(!reconcile(port, &t));
+    assert!(reconcile(port, &t, &heads), "nobody has ended it");
+    assert!(!reconcile(port, &t, &finish));
     let (_, next) = edit(&x, &state, 2);
     assert_eq!(push(port, &t, &next).0, 200);
     drop(d);
     // The phase does not come back with a restart.
     let port = free_port();
     let _d = start(&back, port);
-    assert!(!reconcile(port, &login(port, &x)));
+    assert!(!reconcile(port, &login(port, &x), &heads));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

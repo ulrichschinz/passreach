@@ -628,17 +628,21 @@ function SecurityLog() {
 function RecoveryCode({ say }: { say: Say }) {
   const t = useAppText();
   const [has, setHas] = useState<boolean | undefined>(undefined);
+  const [lost, setLost] = useState(false);
   const [asking, setAsking] = useState<"create" | "remove" | undefined>(undefined);
   const [code, setCode] = useState<string | undefined>(undefined);
   useEffect(() => {
     request("recovery.status", {}).then(setHas, () => {
       setHas(undefined);
     });
+    request("recovery.lost", {}).then(setLost, () => {
+      setLost(false);
+    });
   }, []);
   return (
     <div class="pr-recovery">
       <p class="pr-note">{t("recovery-intro")}</p>
-      {has === undefined ? null : <p class="pr-note">{has ? t("recovery-on") : t("recovery-off")}</p>}
+      {has === undefined ? null : <p class="pr-note">{has ? t("recovery-on") : lost && code === undefined ? t("recovery-lost") : t("recovery-off")}</p>}
       {code === undefined ? null : (
         <>
           <Field label={t("device-revoked.recovery-code")} value={code} secret mono />

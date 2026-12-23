@@ -148,6 +148,16 @@ test.describe("allow-table", () => {
     }
   });
 
+  test("the end of the restore phase carries what the user saw (SCR-20)", () => {
+    for (const k of ["restored.look", "restored.finish", "restored.bringOver"] as Kind[]) expect(API[k].from, k).toEqual(["vault"]);
+    const finish = (params: unknown) => parseRequest({ v: PROTOCOL_VERSION, kind: "restored.finish", params });
+    expect(finish({ headSeq: 3, lost: [] })?.params).toEqual({ headSeq: 3, lost: [] });
+    expect(finish({ headSeq: 3, lost: ["b"] })?.params).toEqual({ headSeq: 3, lost: ["b"] });
+    for (const params of [{}, { headSeq: 3 }, { lost: [] }, { headSeq: -1, lost: [] }, { headSeq: 3, lost: [""] }, { headSeq: 3, lost: "b" }, { headSeq: 3, lost: [], yes: true }]) {
+      expect(finish(params), JSON.stringify(params)).toBeUndefined();
+    }
+  });
+
   test("every request names at least one sender kind", () => {
     for (const k of kinds) expect(API[k].from.length, k).toBeGreaterThan(0);
   });

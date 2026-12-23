@@ -37,6 +37,8 @@ import type {
   RevokeOutcome,
   RotationProgress,
   StayChoice,
+  ReanchorPreview,
+  RestorePhase,
   StayPreview,
   SecretHandle,
   SecurityEvent,
@@ -469,6 +471,8 @@ export interface Api {
   "recovery.create": [{ password: string }, string];
   "recovery.remove": [{ password: string }, null];
   "recovery.status": [Empty, boolean];
+  /** Whether a restored server no longer accepts the recovery code (SCR-20). */
+  "recovery.lost": [Empty, boolean];
   /** The security log, newest first (E-04). */
   "account.securityLog": [Empty, SecurityEvent[]];
   /** Forgotten master password (R-01): `kit` null on a locked device, else the kit link of a new device. */
@@ -482,6 +486,12 @@ export interface Api {
   "diag.check": [Empty, DiagResult[]];
   "sync.state": [Empty, SyncState];
   "sync.now": [Empty, SyncReport];
+  /** After the server was restored from a backup (SCR-20): the devices it waits for, or whether this device was left behind. */
+  "restored.look": [Empty, { phase: RestorePhase | null; late: ReanchorPreview | null }];
+  /** The user has confirmed that no device is missing except the `lost` ones; `headSeq` as shown. */
+  "restored.finish": [{ headSeq: number; lost: string[] }, null];
+  /** This device joins the others again and brings its changes along; the number of items. */
+  "restored.bringOver": [{ password: string }, number];
   /** A page copied a secret; the background clears the clipboard after the set time. The clear time (epoch ms), or null when clearing is off. */
   "clipboard.copied": [Empty, { until: number | null }];
   "setup.invite": [{ link: string }, InviteInfo & { sigilSvg: string }];
@@ -887,6 +897,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },
   "recovery.status": { parse: none, from: ["vault"] },
+  "recovery.lost": { parse: none, from: ["vault"] },
   "account.securityLog": { parse: none, from: ["vault"] },
   "recovery.login": {
     parse: fields(["code", "newPassword", "kit"], (r) => {
@@ -920,6 +931,15 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "diag.check": { parse: none, from: ["popup", "vault"] },
   "sync.state": { parse: none, from: ["vault"] },
   "sync.now": { parse: none, from: ["popup", "vault"] },
+  "restored.look": { parse: none, from: ["vault"] },
+  "restored.finish": {
+    parse: fields(["headSeq", "lost"], (r) => {
+      const c = stayChoice({ headSeq: r["headSeq"], remaining: r["lost"] });
+      return c === undefined ? undefined : { headSeq: c.headSeq, lost: c.remaining };
+    }),
+    from: ["vault"],
+  },
+  "restored.bringOver": { parse: password, from: ["vault"] },
   "clipboard.copied": { parse: none, from: ["popup", "vault"] },
   "setup.invite": { parse: fields(["link"], (r) => { const l = text(r["link"], 2048); return l === undefined ? undefined : { link: l }; }), from: ["setup"] },
   "setup.create": {

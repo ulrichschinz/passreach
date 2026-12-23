@@ -278,7 +278,8 @@ Das klappt in CLI und Erweiterung (ADR 0680):
 - **Eine Antwort, die nicht echt ist, ändert auf dem Gerät nichts.** Es öffnet
   seine eigene Kopie, zeigt, was nicht stimmt, und übernimmt nichts.
 - Nach dem Zurückspielen einer Server-Sicherung warten neue Änderungen auf dem
-  Gerät, bis sich alle Geräte des Kontos verbunden haben
+  Gerät, bis sich alle Geräte des Kontos verbunden haben und du bestätigst, dass keines
+  fehlt
   ([Kapitel 3](03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet)).
 
 ## Mehrere Server

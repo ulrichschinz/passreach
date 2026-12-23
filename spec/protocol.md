@@ -885,13 +885,19 @@ Clients keep their verified commits (without old records) and chain entries for 
   check: the vault is **Restoring** — it waits until a device that holds commit `c` and
   the commits after it re-uploads them — never ServerUntrusted on that ground alone. A
   head at or below `k`, or at `H`, is checked as above.
-- **Deliberate re-anchoring** (“take over server state”) requires the master password,
-  shows how many local changes would be lost (they are first saved as an encrypted export)
-  and writes an audit event. Never automatic. It **MUST refuse** a server branch that
+- **Deliberate re-anchoring** (“bring the changes of this device over”, SCR-20, ADR 0776)
+  requires the master password of the server's branch and is never automatic. The client
+  verifies the server's branch from genesis like a new device, with its own pinned
+  `server_id` and the account keys it holds, and merges its own vault state onto it by the
+  rules of §7, so that no local change is lost: what differs on both sides becomes a
+  conflict. A device whose `device_add` the server lost joins again under its own id and
+  keys with the kit login (§9.2). The old branch is replaced in one storage transaction.
+  It refuses if the account keys of the two branches differ, or if the local chain has
+  revoked the device itself. It **MUST refuse** a server branch that
   contains a chain entry or a commit signed by a device that the local verified chain has
   revoked or excluded (`device_revoke`, `rotation_begin`), and names that device in the UI
   (ADR 0122): re-anchoring must never re-admit a removed device.
-- **Restore phase (SCR-18, ADR 0765).** After `passreachd restore` every account of the
+- **Restore phase (SCR-18, SCR-20, ADR 0765, ADR 0775).** After `passreachd restore` every account of the
   server is in the restore phase: it takes only what brings back lost data. Otherwise a
   device that never saw the lost commits could write first, and the devices that hold them
   would find a fork. When the phase begins the server ends every session and enrolment
@@ -907,11 +913,22 @@ Clients keep their verified commits (without old records) and chain entries for 
     up to the head this device has stated for that vault, with exactly the stated hash at
     that counter. Every other commit, new vault, new chain entry and new pairing gets
     `503 Restoring`. Reading, logins, verifiers and blobs work as always.
-  - **The end.** The phase ends when **every active device** of the server's chain has
-    stated its heads and the server holds all of them. One device is not enough: it cannot
-    know what another one holds. A device the chain has revoked does not count. If a device
-    is lost, or holds a head nobody can bring back, the administrator ends the phase with
-    `passreach-admin accounts reopen`; what was still missing may then cause a fork.
+  - **The end: a person confirms (SCR-20).** The phase never ends by itself. A device added
+    after the backup, whose `device_add` was lost, is unknown to the server and to every
+    device that has not seen it, so nobody but the user can say that no device is missing.
+    `ReconcileResponse.phase` names the active devices of the server's chain that are still
+    missing (they have not stated their heads, or the server does not hold all of what they
+    stated; a revoked device does not count) and the time of the backup. A client **MUST**
+    show both to the user, together with all devices the server knows and the question
+    whether a device was added after the backup, with the advice to unlock such a device
+    first. Only after the user has confirmed it sends `finish_without` with the ids of the
+    devices the user has given up. The server ends the phase only if the chain head in the
+    same request is its own, it holds everything the calling device has stated, and
+    `finish_without` names every other device that is still missing; otherwise the phase
+    goes on and the answer names who is missing. The administrator can end it with
+    `passreach-admin accounts reopen`. A device given up this way should be removed next.
+  - **A device that comes too late** finds a fork. It stays readable, takes nothing over and
+    offers the re-anchoring below.
 
 ---
 

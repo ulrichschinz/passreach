@@ -11,8 +11,9 @@ PassReach is an alpha. Know this before you decide:
 - Nobody outside the project has audited it, and most of its code has not had a
   security review.
 - The 24-hour endurance test is still missing.
-- After a restored server backup, every device has to connect once before the
-  account takes new changes ([if the server is lost](#if-the-server-is-lost)).
+- After a restored server backup, every device has to connect once and you
+  confirm that none is missing, before the account takes new changes
+  ([if the server is lost](#if-the-server-is-lost)).
 - There is no app for the phone.
 
 The other gaps are in
@@ -183,8 +184,19 @@ status` shows it). If the list is empty, you picked a backup from before you
 created the account: the installer makes one right away. Delete the trial
 directory and take a newer file.
 
-**The full test** also opens your vault from the backup. Start the trial server
-on the server machine:
+**The full test** also opens your vault from the backup. After a restore an account
+waits for its devices and takes no new one. The trial copy should not wait, so
+release it. Mind `--data /trial`: the command is for the copy only.
+
+```sh
+sudo docker run --rm --network none --user 10001:10001 \
+  -v /srv/passreach/trial:/trial \
+  -v /etc/passreach/seed-key:/seed-key:ro \
+  --entrypoint /usr/local/bin/passreach-admin \
+  passreach/passreachd:local --data /trial --seed-key /seed-key accounts reopen all --yes
+```
+
+Then start the trial server on the server machine:
 
 ```sh
 sudo docker run --rm --network host --user 10001:10001 \
@@ -387,22 +399,34 @@ Keep `/srv/passreach/data.old` and `/srv/passreach/old-backup` until everything
 works again.
 
 **Then unlock every device once.** Connect Tailscale again and unlock each device
-with the master password. Each one sends back what it has and the server lacks:
-items, changes of the device list, password changes. Until every device of the
-account has done this, new changes wait on the devices, and the status says that
-the server waits for your other devices.
+with the master password, first those you added after the backup. Each one sends back
+what it has and the server lacks: items, changes of the device list, password
+changes. Until then new changes wait on the devices.
 
-**A device is lost or no longer used?** Then the account keeps waiting. First
-unlock and sync all devices you still have; then release it by hand:
+**Then confirm once that no device is missing**: in the extension under **Check
+connection**, or
 
 ```sh
-sudo passreach-docker admin accounts list
+passreach after-restore                 # time of the backup, devices, who is missing
+passreach after-restore confirm
+```
+
+**A device is lost or no longer used?** Confirm that you go on without it (in the
+extension with the tick beside its name, in the CLI with `confirm --lost <device>`),
+and then remove it from the device list.
+
+**A forgotten device turns up later?** It says that it has fallen behind. Choose
+**Bring changes over** there, or run `passreach after-restore bring-over`.
+
+**You have no device left, only the emergency kit?** Then release the account on
+the server: until then it takes no new device.
+
+```sh
+sudo passreach-docker admin accounts reopen all          # shows which devices are missing
 sudo passreach-docker admin accounts reopen all --yes
 ```
 
-**You have no device left, only the emergency kit?** Run the same two commands
-first: until then the server takes no new device. Then sign in with the kit and
-the password **from the time of the backup**. The sign that they are too new is
+After that sign in with the kit and the password **from the time of the backup**. The sign that they are too new is
 that `login` refuses a password that you know is right: "That does not match.
 `[WrongPassword]`". If you no longer have the old ones, go to
 [without a usable backup](#without-a-usable-backup).

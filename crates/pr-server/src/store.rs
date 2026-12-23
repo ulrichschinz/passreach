@@ -128,6 +128,37 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
 /// since (ADR 0765).
 const RESTORED: &str = "restored";
 
+/// `meta` key in the copy a backup is made of: when that was (Unix seconds,
+/// 8 bytes, big-endian; ADR 0775).
+const BACKUP_AT: &str = "backup-at";
+
+/// Notes in the database copy `file` that a backup of it is made now.
+pub fn mark_backup(file: &Path) -> Result<(), String> {
+    let conn = Connection::open(file).map_err(e)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+        params![
+            BACKUP_AT,
+            &pr_mock_server::util::unix_now().to_be_bytes()[..]
+        ],
+    )
+    .map_err(e)?;
+    conn.close().map_err(|(_, err)| e(err))
+}
+
+/// When the backup this database came from was made, if it says so.
+pub fn backup_time(conn: &Connection) -> Result<Option<u64>, String> {
+    let v: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            params![BACKUP_AT],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(e)?;
+    Ok(v.and_then(|v| v.try_into().ok()).map(u64::from_be_bytes))
+}
+
 /// Marks a database file as restored from a backup: the next
 /// [`Store::open`] puts its accounts into the restore phase. Not done here,
 /// because the file may still be of an older release.
@@ -158,6 +189,7 @@ fn begin_restoring(conn: &mut Connection) -> Result<(), String> {
     if !is_marked_restored(conn)? {
         return Ok(());
     }
+    let backup_at = backup_time(conn)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(e)?;
@@ -166,7 +198,7 @@ fn begin_restoring(conn: &mut Connection) -> Result<(), String> {
         .optional()
         .map_err(e)?;
     if let Some(old) = old {
-        let Some(new) = restored(&old, pr_mock_server::util::unix_now()) else {
+        let Some(new) = restored(&old, pr_mock_server::util::unix_now(), backup_at) else {
             return Ok(());
         };
         tx.execute("UPDATE state SET snapshot = ?1 WHERE id = 1", params![new])

@@ -59,19 +59,19 @@ fn loaded(bytes: &[u8]) -> Option<Domain> {
 /// §6.9), which began at `now`; `None` if `bytes` is malformed.
 pub fn begin_restoring_in(bytes: &[u8], now: u64) -> Option<Vec<u8>> {
     let mut d = loaded(bytes)?;
-    d.begin_restoring(now);
+    d.begin_restoring(now, None);
     Some(d.to_snapshot())
 }
 
 /// [`begin_restoring_in`] for a snapshot that comes back from a backup: the
 /// sessions and enrolment tokens in it end as well. A device states its heads
 /// after a login, and one with a token from before the backup would have no
-/// reason to log in.
-pub fn restored(bytes: &[u8], now: u64) -> Option<Vec<u8>> {
+/// reason to log in. `backup_at`: when the backup was made, if known.
+pub fn restored(bytes: &[u8], now: u64, backup_at: Option<u64>) -> Option<Vec<u8>> {
     let mut d = loaded(bytes)?;
     d.sessions.clear();
     d.enrolls.clear();
-    d.begin_restoring(now);
+    d.begin_restoring(now, backup_at);
     Some(d.to_snapshot())
 }
 
@@ -166,7 +166,7 @@ fn head_from(v: &Value, version: u64) -> Option<(u64, Hash)> {
     Some((ux(at(v, 0)?)?, fx(at(v, 1)?)?))
 }
 
-/// `[since, [[device, chain head, [[vault, head], ...]], ...]]`.
+/// `[since, [[device, chain head, [[vault, head], ...]], ...], backup time]`.
 fn restoring_value(r: &Restoring) -> Value {
     let claim = |(device, c): (&Id, &Claim)| {
         let vaults = c.vaults.iter();
@@ -178,11 +178,15 @@ fn restoring_value(r: &Restoring) -> Value {
                 .collect()),
         ])
     };
-    arr(vec![u(r.since), arr(r.claims.iter().map(claim).collect())])
+    arr(vec![
+        u(r.since),
+        arr(r.claims.iter().map(claim).collect()),
+        opt(r.backup_at, u),
+    ])
 }
 
 fn restoring_from(v: &Value, version: u64) -> Option<Restoring> {
-    len(v, version, 2)?;
+    len(v, version, 3)?;
     let mut claims = BTreeMap::new();
     for c in get_arr(at(v, 1)?)? {
         len(c, version, 3)?;
@@ -196,7 +200,9 @@ fn restoring_from(v: &Value, version: u64) -> Option<Restoring> {
     }
     Some(Restoring {
         since: ux(at(v, 0)?)?,
+        backup_at: ox(at(v, 2)?, ux)?,
         claims,
+        told: false,
     })
 }
 
@@ -727,6 +733,8 @@ mod tests {
             pairing_creates: HashMap::new(),
             restoring: Some(Restoring {
                 since: 7,
+                backup_at: Some(5),
+                told: false,
                 claims: BTreeMap::from([(
                     [2; 16],
                     Claim {
@@ -744,9 +752,10 @@ mod tests {
         assert_eq!(old.restoring, new.restoring);
         assert!(d.snapshot_round_trips());
 
-        let fresh = loaded(&restored(&snap, 9).unwrap()).unwrap();
+        let fresh = loaded(&restored(&snap, 9, Some(8)).unwrap()).unwrap();
         assert!(fresh.sessions.is_empty() && fresh.enrolls.is_empty());
-        assert!(fresh.accounts[&[1; 16]].restoring.is_some());
+        let phase = fresh.accounts[&[1; 16]].restoring.clone().unwrap();
+        assert_eq!((phase.since, phase.backup_at), (9, Some(8)));
         let again = begin_restoring_in(&snap, 9).unwrap();
         back.load_snapshot(&again).unwrap();
         let r = back.accounts[&[1; 16]].restoring.clone().unwrap();

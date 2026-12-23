@@ -88,6 +88,13 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
+  after-restore [status]          after the server was restored from a backup:
+                                  which devices are missing
+  after-restore confirm [--lost DEVICE]… [--yes]
+                                  no device is missing: let them sync again
+                                  (--lost: go on without this one)
+  after-restore bring-over        on a device the others went on without:
+                                  bring its changes over (master password)
   log [--limit N]                 security log: devices added/revoked, password,
                                   recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
@@ -372,6 +379,25 @@ the server refuses the device from then on, but anyone who already has the
 keys from it can still read what they copied. See
 [chapter 7](07-sync-and-devices.md#your-device-list).
 
+### after-restore
+
+```sh
+passreach after-restore [status]
+passreach after-restore confirm [--lost DEVICE]… [--yes]
+passreach after-restore bring-over
+```
+
+Only after a server backup was restored
+([chapter 3](03-server.md#what-a-restore-means-for-clients)). Without a
+subcommand it shows when the backup was made, which devices the server knows and
+which are still missing. `confirm` asks for every missing device whether you no
+longer have it, then whether a device was added after the backup, and after that
+lets them all sync again. `--lost` answers the first question for one device (name
+or ID), `--yes` the second; if a device is still missing that you did not name, the
+command changes nothing. `bring-over` brings back a device the others went on
+without: it asks for the master password of the other devices and takes along
+everything that only this device has.
+
 ### recovery-code
 
 ```
@@ -538,7 +564,7 @@ the program ends.
 | Field | Values |
 |---|---|
 | Vault | `no account`, `locked`, `unlocked` |
-| Server trust | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. After a restored server backup: `server behind (re-uploading)` or `restoring (waits for your other devices)`. `key grant rejected` is planned. `status` does not check the vault, so it can say `ok` while `ls` and `sync` fail with `[ServerUntrusted]`; the error counts. |
+| Server trust | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. After a restored server backup: `server behind (re-uploading)` or `restoring (waits for your devices: passreach after-restore)`. `key grant rejected` is planned. `status` does not check the vault, so it can say `ok` while `ls` and `sync` fail with `[ServerUntrusted]`; the error counts. |
 | Connection | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 What the trust states mean: [chapter 9](09-troubleshooting.md#server-trust-states).

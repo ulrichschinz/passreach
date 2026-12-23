@@ -414,6 +414,13 @@ fn ops(cmd: &str, args: &[String]) -> Result<(), String> {
             let id = backup::restore(&need("--from")?, &key, &data, seed_key.as_ref())?;
             println!("restored   {}", data.display());
             println!("server_id  {}", hex(&id));
+            println!("The accounts take no new changes until their devices have connected and");
+            println!("somebody has confirmed on one of them that no device is missing. In a trial");
+            println!("copy of the server, end this with:");
+            println!(
+                "  passreach-admin --data {} accounts reopen all --yes",
+                data.display()
+            );
         }
     }
     Ok(())
@@ -438,9 +445,10 @@ fn ops_help(cmd: &str) -> &'static str {
              Opens a backup made by `passreachd backup` and installs it as the\n\
              database of DIR, which must be missing or empty. If the server key is\n\
              stored wrapped, --seed-key is the seed key of that server.\n\n\
-             Afterwards every account takes no new changes until each of its devices\n\
-             has connected and uploaded what the backup lacks; `passreach-admin\n\
-             accounts reopen` ends that early (ADR 0765)."
+             Afterwards every account takes no new changes until its devices have\n\
+             connected and uploaded what the backup lacks, and somebody has confirmed\n\
+             on one of them that no device is missing; `passreach-admin accounts\n\
+             reopen` ends that from here (ADR 0775)."
         }
     }
 }
