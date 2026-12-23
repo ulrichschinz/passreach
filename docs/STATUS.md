@@ -27,6 +27,14 @@ review, the 24-hour soak (`just soak`) and long fuzzing (`just fuzz-long`).
 - **T-02** (ADR 0761): the ten scenarios pass, T02-1 to T02-7 are fixed, and the random run has no known exceptions any more.
 - **SEC-01** (ADR 0760): the five product bugs found by fuzzing are fixed, no exemption is left.
 
+**Checked on the joined tree (2026-12-23):** all Rust tests, clippy, WASM, the
+extension suite in Chromium and Firefox and its specs on the real client, the
+short soak (three rounds, 600 s) and a short fuzz run. `crypto-diff`,
+`crypto-timing`, `crypto-fuzz` and `crypto-secret-flow` were not run: in
+`pr-crypto` only the list of AAD names changed (one entry).
+`tools/ci/crypto-changed.py` asks for them because `ci.yml` changed, so CI will
+run them.
+
 **For the owner to accept:** SCR-13, SCR-14, SCR-15, SCR-16 and SCR-18; the status
 of SCR-08 and SCR-09 still reads "proposed". `unicode-normalization` and `tinyvec`
 are cargo-vet exemptions, not audited. G0 is not declared.
