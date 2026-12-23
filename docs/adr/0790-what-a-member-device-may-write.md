@@ -30,7 +30,7 @@ each fix handled one more status of a record. So here are the rules that hold fo
 
 ## Waiting or damaged
 A record without a key here is judged after each pull to the server's head, in
-one function (`mend::awaited`). It waits if its epoch is in this range, else it
+one place (`account_waits` and `personal_waits` in `real/mend.rs`). It waits if its epoch is in this range, else it
 is damaged. `C` is the chain's epoch.
 
 | Vault | Epochs that wait | Why |
@@ -68,7 +68,7 @@ read everything written afterwards.
 ## Consequences
 - Tests: `tools/evil-server/tests/attacks/vault_keys.rs` runs every kind of
   content before, during and after a rotation, up to a new device with the new
-  kit; one more table is in `real/mend.rs`.
+  kit. The tests of the single checks are in `real/mend.rs`.
 - Limit: only the current revision of a record is delivered. If another honest
   device has edited an exchanged item before this one syncs, the log names that
   device.

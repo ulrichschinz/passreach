@@ -142,7 +142,9 @@ fn change_err(e: pr_vault::ReplicaError) -> ClientError {
         }
         // Deleted, or its key has not arrived yet.
         pr_vault::ReplicaError::NotEditable => ClientError::InvalidState {
-            reason: "this item cannot be changed now".to_owned(),
+            reason: "this item cannot be changed now: it is deleted, or another of your \
+                     devices still has to bring its key; sync that device or remove it"
+                .to_owned(),
         },
         other => internal(other),
     }

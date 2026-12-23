@@ -281,7 +281,7 @@ Erledige das sofort, von einem anderen Gerät deines Kontos aus:
    Schlüssel des Kontos.
 3. Wurden die Schlüssel ersetzt, **bewahre das neue Notfallkit** an allen Orten
    auf und leg einen neuen Wiederherstellungs-Code an; der alte ist ungültig.
-   **Vernichte das alte Kit noch nicht**, auch wenn PassReach das sagt: Deine
+   **Vernichte das alte Kit noch nicht**: Deine
    bisherigen Sicherungen öffnen sich nur damit. Schreib „alt, nur für
    Sicherungen vor dem“ und das heutige Datum darauf.
 4. **Ändere die Passwörter** auf der Liste, die PassReach zeigt, und zwar auf den

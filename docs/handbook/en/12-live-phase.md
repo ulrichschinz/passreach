@@ -270,8 +270,7 @@ Do this at once, from another device of your account:
    account keys.
 3. If the keys were replaced, **store the new emergency kit** at all places and
    create a new recovery code; the old code is invalid. **Do not destroy the old
-   kit yet**, even though PassReach says so: the backups you have so far open
-   only with it. Write "old, only for backups before" and today's date on it.
+   kit yet**: the backups you have so far open only with it. Write "old, only for backups before" and today's date on it.
 4. **Change the passwords** on the list that PassReach shows, on the websites
    themselves. Begin with your e-mail account and your bank.
 5. In the Tailscale admin console, remove the lost computer from your network.

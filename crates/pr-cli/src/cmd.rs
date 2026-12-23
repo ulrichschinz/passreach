@@ -2256,7 +2256,9 @@ fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: 
     say!(
         ctx,
         "Your keys have changed, so you need a new emergency kit. Print or save it now. \
-         Then destroy the old kit: it no longer opens your account."
+         The old kit no longer opens your account, but server backups made before this \
+         open only with it. Mark it as old and keep it until a new backup is stored away \
+         from the server; then destroy it."
     );
     match out {
         Some(path) => {
