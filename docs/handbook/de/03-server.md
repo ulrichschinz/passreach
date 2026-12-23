@@ -526,6 +526,17 @@ es seinen Zugang. Könnte es noch einmal auftauchen, lass es in der Liste. Ein
 entferntes Gerät bleibt lesbar, wenn es etwas hat, was den anderen fehlt. Es kann
 seine Änderungen aber nicht mehr übernehmen, nur noch exportieren.
 
+**Dein einziges Gerät kam erst nach der Sicherung dazu** (etwa ein neues Telefon
+anstelle des alten)? Der wiederhergestellte Server kennt es nicht. Wurde das neue Gerät
+gekoppelt, bringt es beim Entsperren von selbst alles zurück; bestätige danach, dass das
+alte fehlt. Hast du es mit dem Notfallkit angemeldet und seit der Sicherung das
+Master-Passwort geändert, fragt es nach dem Passwort **aus der Zeit der Sicherung**:
+**Verbindung prüfen → Alles von diesem Gerät zurückbringen**, oder
+`passreach after-restore bring-over`. Dein heutiges Passwort bleibt gültig. Wurden auch
+die Schlüssel geändert, geht das nicht: Exportiere auf diesem Gerät und nimm den Weg
+über eine Datei, wie unten beschrieben. Dafür brauchst du Notfallkit und Passwort aus
+der Zeit der Sicherung, oder ein neues Konto.
+
 Wer den Server betreibt, kann die Phase auch dort beenden. Der Befehl zeigt
 dieselben Angaben und ändert erst mit `--yes` etwas:
 

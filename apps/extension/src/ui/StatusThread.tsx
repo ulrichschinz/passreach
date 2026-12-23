@@ -17,6 +17,8 @@ export type SyncState =
   /** The restored server gets back from this device what it is missing. */
   | { kind: "behind" }
   | { kind: "untrusted" }
+  /** This device was removed from the account; what it has stays readable. */
+  | { kind: "removed" }
   | { kind: "locked" }
   | { kind: "noAccount" };
 
@@ -159,6 +161,8 @@ export function StatusThread({ state, onOpen, onSync, onHelp, hints, notice = nu
               : t("status-restoring")
           : state.kind === "behind"
             ? t("status-behind")
+          : state.kind === "removed"
+            ? t("status-removed")
           : state.kind === "locked"
             ? t("status-locked")
             : state.kind === "noAccount"

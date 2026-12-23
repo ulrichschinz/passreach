@@ -12,7 +12,7 @@ import type { ClientError, Status } from "../shared/core";
 import { groupSteps, reconcile, type Shown } from "../app/diag";
 import { Icon } from "../ui";
 import { l10n } from "../app/boot";
-import { failureText } from "../app/state";
+import { failureText, wasRemoved } from "../app/state";
 import { useAppText } from "../app/texts";
 import { Restored } from "./Restored";
 
@@ -23,7 +23,7 @@ function errorText(t: ReturnType<typeof useAppText>, error: ClientError | undefi
     case "serverIdentityMismatch":
       return `${t("conn-identity-body")} ${t("conn-identity-help")}`;
     case "serverUntrusted":
-      return t("conn-rollback-body");
+      return t(error.reason === "deviceRemoved" ? "removed-body" : "conn-rollback-body");
     case "grantRejected":
       return t("diag-login-revoked");
     case "sessionExpired":
@@ -64,7 +64,7 @@ export function Diagnosis({ status }: { status: Status }) {
   return (
     <div class="pr-page">
       <Restored status={status} />
-      {status.trust.kind === "serverIdentityMismatch" || status.trust.kind === "serverUntrusted" ? (
+      {status.trust.kind === "serverIdentityMismatch" || (status.trust.kind === "serverUntrusted" && !wasRemoved(status)) ? (
         <div class="pr-card pr-diag__alert" role="alert">
           <p class="pr-diag__bad pr-diag__alert-title">
             <strong>{t("conn-identity-title")}</strong>

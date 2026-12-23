@@ -45,11 +45,18 @@ export function useAppState(): { state: AppState | undefined; failed: boolean; r
   };
 }
 
+/** This device was removed from the account and stays readable, because it may have something the others lack. */
+export function wasRemoved(status: Status): boolean {
+  return status.trust.kind === "serverUntrusted" && status.trust.reason === "deviceRemoved";
+}
+
 /** The status thread's state for a client status (09 §6.6). */
 export function threadState(status: Status): ThreadState {
   if (status.lock === "noAccount") return { kind: "noAccount" };
   if (status.lock !== "unlocked") return { kind: "locked" };
   const trust = status.trust.kind;
+  // No fault of the server: this device was removed (SCR-20).
+  if (wasRemoved(status)) return { kind: "removed" };
   if (trust === "serverUntrusted" || trust === "serverIdentityMismatch" || trust === "grantRejected") return { kind: "untrusted" };
   if (status.connection === "offline") return status.pendingWrites > 0 ? { kind: "offline", count: status.pendingWrites } : { kind: "offline" };
   // After a restore changes wait until the user has confirmed that no device is missing (ADR 0775).

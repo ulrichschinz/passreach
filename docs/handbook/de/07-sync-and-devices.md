@@ -168,6 +168,13 @@ Passwörter es lesen konnte, um sie auf ihren Seiten zu ändern. Eine Schlüssel
 vorhandenen Wiederherstellungs-Code wertlos: Leg einen neuen an (siehe
 [Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
 
+**Was das widerrufene Gerät noch zeigt.** Es öffnet den Tresor erst dann nicht mehr, wenn
+es sich wieder verbunden hat, und nur, wenn die anderen alles haben, was darauf ist. War
+es beim Widerrufen im Rückstand, oder hat es Änderungen, die es nie gesendet hat, bleibt es
+mit dem Master-Passwort auf diesem Gerät lesbar, zeigt „Dieses Gerät wurde entfernt“ und
+gleicht nichts mehr ab. Verlass dich bei einem gestohlenen Gerät deshalb nicht darauf,
+dass es schließt: Ändere die Schlüssel und die Passwörter, die es lesen konnte.
+
 Vor dem Bestätigen siehst du jedes Gerät, das bleibt, mit dem Tag, an dem es
 hinzukam, und dem Gerät, das es hinzugefügt hat, und kannst weitere entfernen.
 Geräte, die das widerrufene hinzugefügt hat, direkt oder über andere, haben von

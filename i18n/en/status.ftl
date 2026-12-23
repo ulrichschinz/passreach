@@ -31,6 +31,7 @@ status-behind = Sending the restored server what it is missing
 status-untrusted = Server responses are being rejected
 status-untrusted-short = Server not trusted
 status-untrusted-action = What can I do?
+status-removed = This device was removed
 status-locked = locked
 status-no-account = no account on this device yet
 status-open-diagnosis = Check connection
@@ -89,10 +90,23 @@ late-done = { $count ->
    *[other] This device syncs again. The changes to { $count } items were brought over.
 }
 late-block-keys = This is not possible here, because the keys of the account differ. Export your items on this device, sign in again with the current emergency kit and import the file there.
-late-block-removed = This is not possible here, because this device was removed from the account. What only this device has is still readable here. Export your items on this device, add it again as a new device and import the file there.
 # $names (text) – names of the devices, separated by commas.
 late-block-devices = This device knows that these devices were removed, but the server lets them in again: { $names }. Remove them on another device first, then try again here.
 # $names (text) – names of the devices, separated by commas.
 late-block-written = This device knows that these devices were removed, but they have changed your account on the server since: { $names }. This device does not take that over, and removing them again does not undo it. On another device, check the items, remove those devices and change the keys of the account. Then export your items on this device, sign in again with the new emergency kit and import the file there.
 # $names (text) – names of the devices, separated by commas.
 late-block-let-in = They also let these devices in: { $names }. Remove every one you do not know.
+
+## A device added after the backup, which the restored server does not know.
+
+late-alone-title = The restored server does not know this device
+late-alone-body = It was added after the backup was made. Do you have another device that was in use before the backup? Unlock that one first and wait a moment. If there is none, this device can bring everything back itself.
+late-alone-password = Enter the master password that was valid when the backup was made, even if you have changed it since. Afterwards the present password stays valid.
+late-alone-keys = It was added after the backup was made, and the keys of the account were changed since then, so it cannot bring anything back. Everything on it stays readable. Export your items on this device, and ask the person who runs the server to end the waiting for other devices. Then sign in as a new device, with the emergency kit and the master password that were valid when the backup was made, and import the file there. If you no longer have that kit, import the file into a new account.
+late-alone-confirm = Bring everything back from this device
+late-alone-done = The server has everything from this device again.
+
+## A device that was removed and may have something the others lack.
+
+removed-title = This device was removed from your account
+removed-body = What it has can still be read here, but it no longer sends or receives anything. If it may have something your other devices lack: export your items on this device, add it again as a new device and import the file there.

@@ -834,38 +834,61 @@ impl Api {
         server_id: &Hash32,
         device: &DeviceKeys,
     ) -> Result<(), SyncError> {
+        let req = AuthChallengeRequest {
+            device_id: device.device_id,
+        };
         let ch: AuthChallengeResponse = self
-            .call_with(
-                "POST",
-                "/v1/auth/challenge",
-                Some(encode(&AuthChallengeRequest {
-                    device_id: device.device_id,
-                })?),
-                None,
-            )
+            .call_with("POST", "/v1/auth/challenge", Some(encode(&req)?), None)
             .await?;
+        self.prove_device(server_id, device, ch.nonce).await?;
+        self.heads_due.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// For a device a restored server does not know, right after it refused
+    /// the chain entries of this device with `Restoring` or `Forbidden`: the
+    /// device proves the key it has in them and gets an enrolment token, which
+    /// is kept as the token (`spec/protocol.md` §6.9, SCR-20, ADR 0798).
+    pub async fn login_kept(
+        &self,
+        server_id: &Hash32,
+        account_id: &Id16,
+        device: &DeviceKeys,
+    ) -> Result<(), SyncError> {
+        let req = AuthIdentityChallengeRequest {
+            account_id: *account_id,
+        };
+        let path = "/v1/auth/identity-challenge";
+        let ch: AuthChallengeResponse = self
+            .call_with("POST", path, Some(encode(&req)?), None)
+            .await?;
+        self.prove_device(server_id, device, ch.nonce).await
+    }
+
+    /// `POST /v1/auth/device`; keeps the token.
+    async fn prove_device(
+        &self,
+        server_id: &Hash32,
+        device: &DeviceKeys,
+        nonce: [u8; 32],
+    ) -> Result<(), SyncError> {
         let input = AuthSigInput {
             server_id: *server_id,
             device_id: device.device_id,
-            nonce: ch.nonce,
+            nonce,
         };
         let msg = encode(&input)?;
         let sig = pr_crypto::sign(&device.sig, pr_crypto::labels::AUTH, &msg)
             .map_err(|_| SyncError::Encode("sign".into()))?;
+        let req = AuthDeviceRequest {
+            device_id: device.device_id,
+            nonce,
+            signature: Signature(sig),
+        };
         let resp: AuthDeviceResponse = self
-            .call_with(
-                "POST",
-                "/v1/auth/device",
-                Some(encode(&AuthDeviceRequest {
-                    device_id: device.device_id,
-                    nonce: ch.nonce,
-                    signature: Signature(sig),
-                })?),
-                None,
-            )
+            .call_with("POST", "/v1/auth/device", Some(encode(&req)?), None)
             .await?;
         self.set_token(*resp.token.expose());
-        self.heads_due.store(true, Ordering::SeqCst);
         Ok(())
     }
 

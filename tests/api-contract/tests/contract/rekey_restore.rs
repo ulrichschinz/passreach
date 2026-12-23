@@ -363,7 +363,7 @@ async fn restore_rule_vectors() {
     for c in [&c, &s.client] {
         c.post_v("/v1/account/restore", &body)
             .await
-            .err("HeadsStale");
+            .err("Restoring");
     }
     s.reach_heads(&env).await;
     c.post_v("/v1/account/restore", &body)

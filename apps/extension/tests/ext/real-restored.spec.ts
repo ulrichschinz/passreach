@@ -73,8 +73,8 @@ class World {
   }
 
   /** The CLI as another device; `input` after the master password. */
-  cli(device: string, args: string[], input = ""): string {
-    return execFileSync(join(BIN, "passreach"), ["--data-dir", join(this.dir, device), "--lang", "en", ...args], { input: `${PASSWORD}\n${input}`, encoding: "utf8", stdio: "pipe" });
+  cli(device: string, args: string[], input = "", password = PASSWORD): string {
+    return execFileSync(join(BIN, "passreach"), ["--data-dir", join(this.dir, device), "--lang", "en", ...args], { input: `${password}\n${input}`, encoding: "utf8", stdio: "pipe" });
   }
 
   async close(): Promise<void> {
@@ -179,6 +179,90 @@ test("a device the others went on without brings its changes over", async ({ dri
     await send(d, "sync.now", {});
     w.cli("first", ["sync"]);
     expect(w.cli("first", ["ls"])).toContain("Only here");
+  } finally {
+    await w.close();
+  }
+});
+
+/** The account of a CLI device "first" with the item "One"; the kit link. */
+async function firstDevice(w: World): Promise<string> {
+  await w.up();
+  const out = w.cli("first", ["init", w.invite, "--yes", "--device-name", "first"], "saved\n");
+  w.cli("first", ["add", "One", "--username", "u"], "pw\n");
+  w.cli("first", ["sync"]);
+  return /passreach:kit\?\S+/.exec(out)?.[0] ?? "";
+}
+
+async function signIn(d: ExtDriver, kit: string, password: string): Promise<void> {
+  await d.open("setup.html");
+  const s = await send(d, "account.login", { serverUrl: new URL(decodeURIComponent(/u=([^&]+)/.exec(kit)?.[1] ?? "")).origin, secret: kit, password });
+  expect(s.ok, JSON.stringify(s.failure)).toBe(true);
+}
+
+test("the only device left, which the restored server does not know, brings everything back", async ({ driver: d }) => {
+  test.setTimeout(180_000);
+  const w = new World();
+  const newer = `${PASSWORD} two`;
+  try {
+    const kit = await firstDevice(w);
+    w.backup();
+    w.cli("first", ["passwd"], `${PASSWORD}\n${newer}\n${newer}\n`);
+    await signIn(d, kit, newer);
+    await d.open("vault.html");
+    expect((await send(d, "vault.create", { draft: draft("Only here") })).ok).toBe(true);
+    expect((await send(d, "sync.now", {})).ok).toBe(true);
+    expect((await send(d, "lock.lock", {})).ok).toBe(true);
+    await w.restore();
+
+    await d.open("vault.html");
+    expect((await send(d, "lock.password", { password: newer })).ok).toBe(true);
+    await send(d, "sync.now", {});
+    await d.open("vault.html#diagnosis");
+    await panel(d, "late");
+    expect(await text(d, "late")).toContain("The restored server does not know this device");
+    await click(d, '[data-restored="late"] button');
+    await waitFor(d, () => document.querySelector('dialog[open] input[type="password"]') !== null, null);
+    expect(await d.evaluate(() => document.querySelector<HTMLElement>("dialog[open]")?.innerText ?? "", null)).toContain("valid when the backup was made");
+    await fill(d, 'dialog[open] input[type="password"]', PASSWORD);
+    await click(d, "dialog[open] button", "Bring everything back from this device");
+    await panel(d, "note");
+    expect(await text(d, "note")).toContain("The server has everything from this device again.");
+    // The phase is still to be confirmed, without the old device.
+    await panel(d, "phase");
+    expect(await text(d, "phase")).toContain("first: still missing");
+    expect(await names(d)).toEqual(expect.arrayContaining(["One", "Only here"]));
+  } finally {
+    await w.close();
+  }
+});
+
+test("a removed device that was behind says so and blames nobody", async ({ driver: d }) => {
+  test.setTimeout(180_000);
+  const w = new World();
+  try {
+    const kit = await firstDevice(w);
+    await signIn(d, kit, PASSWORD);
+    await d.open("vault.html");
+    expect((await send(d, "sync.now", {})).ok).toBe(true);
+    expect((await send(d, "lock.lock", {})).ok).toBe(true);
+    w.cli("first", ["sync"]);
+    w.cli("first", ["add", "Two", "--username", "u"], "pw\n");
+    w.cli("first", ["sync"]);
+    const list = w.cli("first", ["devices"]).split("\n");
+    const id = /\b[0-9a-f]{8,32}\b/.exec(list.find((l) => /[0-9a-f]{8}/.test(l) && !l.includes("first")) ?? "")?.[0] ?? "";
+    w.cli("first", ["devices", "revoke", id, "--yes", "--revoke-only"], `${PASSWORD}\n`);
+
+    await d.open("vault.html");
+    expect((await send(d, "lock.password", { password: PASSWORD })).ok).toBe(true);
+    await send(d, "sync.now", {});
+    expect(await names(d)).toEqual(["One"]);
+    await waitFor(d, () => document.querySelector(".pr-thread--removed") !== null, null, 30_000);
+    await d.open("vault.html#diagnosis");
+    await panel(d, "removed");
+    expect(await text(d, "removed")).toContain("What it has can still be read here");
+    const page = await d.evaluate(() => document.body.innerText, null);
+    expect(page).toContain("This device was removed");
+    expect(page).not.toContain("tampered");
   } finally {
     await w.close();
   }

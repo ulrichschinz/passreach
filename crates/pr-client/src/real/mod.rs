@@ -694,18 +694,16 @@ impl RealClient {
             seq: saved.head_seq,
             entry_hash: saved.head_hash,
         };
-        let server = match (&local, server) {
-            (Some(l), Ok(s))
-                if s.0.require_at_least(&l.0.head()).is_ok()
-                    && l.0.require_at_least(&pin).is_ok()
-                    && self
-                        .cuts_off(&l.0, &s.0, &saved.device_id, &saved.personal_vault_id)
-                        .await? =>
-            {
-                Err(chainstate::untrusted(UntrustedReason::CommitAfterRevoke))
+        let mut server = server;
+        if let (Some(l), Ok(s)) = (&local, &server)
+            && s.0.require_at_least(&l.0.head()).is_ok()
+            && l.0.require_at_least(&pin).is_ok()
+        {
+            let (own, personal) = (&saved.device_id, &saved.personal_vault_id);
+            if let Some(why) = self.cuts_off(&l.0, &s.0, own, personal).await? {
+                server = Err(chainstate::untrusted(why));
             }
-            (_, s) => s,
-        };
+        }
         let start = chainstate::choose(local, server, &pin)?;
         let (chain, pw_env, key_env, pages) = start.boot;
         let mut stored_head = Some(chain.head());
@@ -1371,7 +1369,7 @@ impl RealClient {
         {
             // Nobody else has it: it can still be read and exported here.
             self.set_trust(TrustState::ServerUntrusted {
-                reason: UntrustedReason::CommitAfterRevoke,
+                reason: UntrustedReason::DeviceRemoved,
             });
             return Ok(());
         }

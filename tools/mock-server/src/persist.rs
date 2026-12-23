@@ -359,6 +359,7 @@ impl Domain {
         let enrolls = self
             .enrolls
             .iter()
+            .filter(|(_, e)| !e.kept)
             .map(|(hh, e)| arr(vec![b(hh), b(&e.account), u(e.expires)]))
             .collect();
         encode(&arr(vec![
@@ -604,6 +605,7 @@ impl Domain {
                     Enroll {
                         account: fx(at(e, 1)?)?,
                         expires: ux(at(e, 2)?)?,
+                        kept: false,
                     },
                 );
             }
@@ -691,11 +693,22 @@ mod tests {
             Enroll {
                 account: [1; 16],
                 expires: 900,
+                kept: false,
+            },
+        );
+        // One for a kept chain does not: the chain is gone then.
+        d.enrolls.insert(
+            [8; 32],
+            Enroll {
+                account: [1; 16],
+                expires: 900,
+                kept: true,
             },
         );
         let snap = d.to_snapshot();
         let mut back = domain();
         assert!(back.load_snapshot(&snap).is_some());
+        assert_eq!(back.enrolls.len(), 1);
         let e = back.enrolls.get(&[9; 32]).expect("enroll kept");
         assert_eq!(e.account, [1; 16]);
         assert_eq!(e.expires, 900);

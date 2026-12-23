@@ -506,6 +506,11 @@ new key envelope when authenticating a rotation grant (`protocol.md` §8.2). Err
 **`POST /v1/auth/device`** — auth: —
 `AuthDeviceRequest {1: device_id, 2: nonce, 3: sig (over AuthSigInput, label
 passreach/v1/auth)}` → `AuthDeviceResponse {1: token (32 B), 2: expires_in (900)}`.
+**A device the restored server does not know (SCR-20, ADR 0798):** with a nonce from
+`auth/identity-challenge` the device proves its key against the chain entries the server
+keeps aside for that account (§2.6), and must be active at their end. The token is then an
+`enroll_token` and `expires_in` is 300. Every failure (no kept entries, not active there,
+wrong signature) → `BadSignature`.
 Errors: `BadSignature`, `DeviceRevoked`, `ChallengeExpired`, `RateLimited`.
 
 **`POST /v1/auth/emergency-kit`** — auth: —
@@ -520,7 +525,8 @@ verifier, constant-time comparison); no account oracle.
 **`POST /v1/auth/identity-challenge`** — auth: — (rate-limited like `auth/*`, keyed by
 (account, source)). (R-01, ADR 0116.)
 `AuthIdentityChallengeRequest {1: account_id}` → `AuthChallengeResponse {1: nonce}` (60 s,
-single use). An unknown account also receives a random nonce.
+single use). An unknown account also receives a random nonce. Used for `auth/identity`, and
+for `auth/device` after a refused restore upload (SCR-20, ADR 0798).
 
 **`POST /v1/auth/identity`** — auth: —. (R-01, ADR 0116.)
 `AuthIdentityRequest {1: account_id, 2: nonce, 3: sig, 4: recovery_auth (32 B)}` with
@@ -590,11 +596,17 @@ entry, which never links to the head of an account the server holds (SCR-08, ADR
 a signing rule → `422 BadSignature`; more
 than key 8 entries → `413 TooLarge`. `vault_heads` are historic here and need not be the
 current heads, but the vaults must not have gone on without the entry (ADR 0777): a
-`device_revoke` or `rotation_begin` one of whose heads is not in the vault's history, or
-after whose heads a device it ends has a commit → `409 HeadsStale`, for every caller. Before
+`device_revoke` or `rotation_begin` one of whose heads has another hash in the vault, or
+after whose heads a device it ends has a commit → `409 HeadsStale`, for every caller; a head
+the vault has not reached → `503 Restoring`. Before
 such an entry the server adds the commits it keeps aside (§2.7) up to the named heads, as
 far as they pass all checks; entries and commits take effect together or not at all
-(ADR 0797). If those commits exceed the quota → `QuotaExceeded`. **Verifiers after a restore (ADR 0122):** when the server accepts an
+(ADR 0797). If those commits exceed the quota → `QuotaExceeded`. **Entries kept aside
+(SCR-20, ADR 0798):** if an upload without a token fails with this `Restoring`, or with
+`Forbidden` because of a `device_add_recovery`, the server keeps its valid entries up to the
+first `device_add_recovery` for one hour, for the proof in `auth/device` (§2.5). A later
+upload replaces them. When the chain of the account changes they go, together with every
+`enroll_token` issued for them. **Verifiers after a restore (ADR 0122):** when the server accepts an
 upload that contains a `pw_envelope_hash` or `identity_rotate` entry it deletes the
 `k_auth` verifier, and when it contains a `recovery_set`, `recovery_revoke` or
 `identity_rotate` entry it deletes the `recovery_auth` verifier, and the stored recovery
@@ -602,8 +614,8 @@ envelope becomes the one field 4 carries — none if field 4 is absent, because 
 latest of those entries is a `recovery_revoke` or `identity_rotate` (`protocol.md` §4.4).
 An upload without these entry types leaves envelope and verifier unchanged. Until `PUT /v1/account/verifiers` sets a new one,
 the matching login answers `BadCredentials`. Rotation grants are not restored (SCR-01 B1).
-Errors: `ChainConflict`, `BadSignature`, `HeadsStale`, `NotFound`, `BadRequest`, `TooLarge`,
-`QuotaExceeded`, `RateLimited`.
+Errors: `ChainConflict`, `BadSignature`, `HeadsStale`, `Restoring`, `Forbidden`, `NotFound`,
+`BadRequest`, `TooLarge`, `QuotaExceeded`, `RateLimited`.
 
 **`PUT /v1/account/verifiers`** — auth: Token (a device active after the restore). ADR 0122.
 `VerifierUpdateRequest {1?: k_auth (fresh, after a password prompt), 2?: recovery_auth
@@ -850,7 +862,7 @@ request before Phase 4.
 | `PUT /v1/account/envelope` | Token | `EnvelopeUpdateRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/rekey` | Token | `RekeyRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/recovery` | Token | `RecoveryUpdateRequest` → `{}` | `ChainConflict`, `BadSignature` |
-| `POST /v1/account/restore` | — (rate-limited; Token or Enroll for `device_add_recovery`) | `RestoreUploadRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `HeadsStale`, `Forbidden`, `NotFound`, `TooLarge`, `QuotaExceeded`, `RateLimited` |
+| `POST /v1/account/restore` | — (rate-limited; Token or Enroll for `device_add_recovery`) | `RestoreUploadRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `HeadsStale`, `Restoring`, `Forbidden`, `NotFound`, `TooLarge`, `QuotaExceeded`, `RateLimited` |
 | `PUT /v1/account/verifiers` | Token | `VerifierUpdateRequest` → `{}` | `BadRequest`, `Forbidden` |
 | `POST /v1/account/reconcile` | Token | `ReconcileRequest` → `ReconcileResponse` | `ChainConflict`, `HeadMoved`, `Forbidden` |
 | `GET /v1/account/grants` | Token | → `GrantsResponse` | — |

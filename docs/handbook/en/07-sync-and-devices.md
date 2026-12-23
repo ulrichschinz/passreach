@@ -164,6 +164,12 @@ could have read, to change them on their sites. A key rotation also makes an
 existing recovery code useless: create a new one (see
 [chapter 8](08-security-guide.md#if-a-device-is-lost)).
 
+**What the revoked device still shows.** It refuses to open the vault only once it
+has connected again, and only if the others have everything it holds. If it was behind when you revoked
+it, or has changes it never sent, it stays readable with the master password on that
+device, says "This device was removed" and syncs nothing. So the way to protect a stolen
+device is not that it closes: change the keys and the passwords it could have read.
+
 Before you confirm, you see every device that stays, with the date it was
 added and the device that added it, and you can remove more of them. Devices
 that the revoked one added, directly or through others, have no tick to begin

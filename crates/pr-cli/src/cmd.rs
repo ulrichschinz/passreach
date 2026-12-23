@@ -157,10 +157,18 @@ pub(crate) fn password(prompt: &str) -> R<SecretString> {
     })
 }
 
+/// This device was removed; what it has stays readable (SCR-20).
+fn was_removed(t: &TrustState) -> bool {
+    let reason = pr_client::UntrustedReason::DeviceRemoved;
+    *t == TrustState::ServerUntrusted { reason }
+}
+
 /// The local vault opens whatever the server answers (ADR 0726); say so when
 /// its answers were rejected.
 fn warn_untrusted(s: &pr_client::Status) {
-    if matches!(
+    if was_removed(&s.trust) {
+        eprintln!("{} (`passreach after-restore`).", tr("status-removed"));
+    } else if matches!(
         s.trust,
         TrustState::ServerUntrusted { .. } | TrustState::ServerIdentityMismatch
     ) {
@@ -405,6 +413,7 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         TrustState::Restoring => {
             "restoring (waits for your devices: `passreach after-restore`)".to_owned()
         }
+        t if was_removed(t) => "this device was removed (`passreach after-restore`)".to_owned(),
         TrustState::ServerUntrusted { reason } => format!("SERVER UNTRUSTED ({reason:?})"),
         TrustState::ServerIdentityMismatch => "SERVER IDENTITY MISMATCH".to_owned(),
         TrustState::GrantRejected => "key grant rejected".to_owned(),

@@ -126,6 +126,7 @@ export const I01_IDS = [
   "status-offline-pending",
   "status-open-diagnosis",
   "status-pending",
+  "status-removed",
   "status-restoring",
   "status-restoring-pending",
   "status-behind",

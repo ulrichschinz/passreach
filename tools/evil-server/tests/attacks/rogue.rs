@@ -64,7 +64,7 @@ impl World {
         self.bootstrap(&kit).await.0
     }
 
-    async fn bootstrap(&self, kit: &EmergencyKit) -> (ChainState, BootstrapResponse) {
+    pub async fn bootstrap(&self, kit: &EmergencyKit) -> (ChainState, BootstrapResponse) {
         let api = self.genuine_api().await;
         let boot = api.bootstrap(&kit.account_id, None).await.unwrap();
         let (chain, _) =
@@ -80,7 +80,7 @@ impl World {
     }
 }
 
-fn parse_kit(link: &str) -> EmergencyKit {
+pub fn parse_kit(link: &str) -> EmergencyKit {
     let (_, query) = link.split_once('?').unwrap();
     let get = |key: &str| {
         query

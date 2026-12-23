@@ -1003,6 +1003,7 @@
 .pr-thread--pending,
 .pr-thread--restoring,
 .pr-thread--behind,
+.pr-thread--removed,
 .pr-thread--conflicts {
   --pr-thread-color: var(--pr-brass-ink);
 }

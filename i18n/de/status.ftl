@@ -31,6 +31,7 @@ status-behind = Sendet dem wiederhergestellten Server, was ihm fehlt
 status-untrusted = Server-Antworten werden abgelehnt
 status-untrusted-short = Server nicht vertrauenswürdig
 status-untrusted-action = Was tun?
+status-removed = Dieses Gerät wurde entfernt
 status-locked = gesperrt
 status-no-account = noch kein Konto auf diesem Gerät
 status-open-diagnosis = Verbindung prüfen
@@ -89,10 +90,23 @@ late-done = { $count ->
    *[other] Dieses Gerät gleicht sich wieder ab. Die Änderungen an { $count } Einträgen wurden übernommen.
 }
 late-block-keys = Das geht hier nicht, weil sich die Schlüssel des Kontos unterscheiden. Exportiere deine Einträge auf diesem Gerät, melde es mit dem aktuellen Notfallkit neu an und importiere die Datei dort.
-late-block-removed = Das geht hier nicht, weil dieses Gerät aus dem Konto entfernt wurde. Was nur dieses Gerät hat, ist hier weiterhin lesbar. Exportiere deine Einträge auf diesem Gerät, füge es als neues Gerät wieder hinzu und importiere die Datei dort.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
 late-block-devices = Dieses Gerät weiß, dass diese Geräte entfernt wurden, der Server lässt sie aber wieder zu: { $names }. Entferne sie zuerst auf einem anderen Gerät und versuche es dann hier noch einmal.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
 late-block-written = Dieses Gerät weiß, dass diese Geräte entfernt wurden, sie haben dein Konto auf dem Server aber seitdem geändert: { $names }. Das übernimmt dieses Gerät nicht, und sie noch einmal zu entfernen macht es nicht rückgängig. Prüfe auf einem anderen Gerät die Einträge, entferne diese Geräte und ändere die Schlüssel des Kontos. Exportiere dann deine Einträge auf diesem Gerät, melde es mit dem neuen Notfallkit neu an und importiere die Datei dort.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
 late-block-let-in = Auch diese Geräte wurden von ihnen zugelassen: { $names }. Entferne jedes, das du nicht kennst.
+
+## Ein Gerät, das nach der Sicherung dazukam und das der wiederhergestellte Server nicht kennt.
+
+late-alone-title = Der wiederhergestellte Server kennt dieses Gerät nicht
+late-alone-body = Es kam erst nach der Sicherung dazu. Hast du noch ein anderes Gerät, das schon vor der Sicherung in Gebrauch war? Entsperre zuerst das und warte einen Moment. Gibt es keins, kann dieses Gerät selbst alles zurückbringen.
+late-alone-password = Gib das Master-Passwort ein, das galt, als die Sicherung gemacht wurde, auch wenn du es seitdem geändert hast. Danach gilt weiter das heutige Passwort.
+late-alone-keys = Es kam erst nach der Sicherung dazu, und seitdem wurden die Schlüssel des Kontos geändert. Deshalb kann es nichts zurückbringen. Alles darauf bleibt lesbar. Exportiere deine Einträge auf diesem Gerät und bitte die Person, die den Server betreibt, das Warten auf andere Geräte zu beenden. Melde dann ein neues Gerät an, mit dem Notfallkit und dem Master-Passwort, die galten, als die Sicherung gemacht wurde, und importiere die Datei dort. Hast du dieses Notfallkit nicht mehr, importiere die Datei in ein neues Konto.
+late-alone-confirm = Alles von diesem Gerät zurückbringen
+late-alone-done = Der Server hat wieder alles von diesem Gerät.
+
+## Ein Gerät, das entfernt wurde und vielleicht etwas hat, was den anderen fehlt.
+
+removed-title = Dieses Gerät wurde aus deinem Konto entfernt
+removed-body = Was es hat, ist hier weiterhin lesbar, aber es sendet und empfängt nichts mehr. Hat es vielleicht etwas, was deinen anderen Geräten fehlt: Exportiere deine Einträge auf diesem Gerät, füge es als neues Gerät wieder hinzu und importiere die Datei dort.
