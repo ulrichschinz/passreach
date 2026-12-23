@@ -3,7 +3,7 @@
 
 //! Rotation building blocks (`spec/protocol.md` §5.6, §8): the rekey
 //! request, grant acceptance with its three conditions and the bounded
-//! open, `rotation_end`, the default `remaining` list.
+//! open, `rotation_end`.
 
 #![allow(
     clippy::unwrap_used,
@@ -18,7 +18,7 @@ use common::*;
 use pr_account::{
     AccountError, ChainRule, ChainState, GrantError, NewAccount, PreparedRekey, RekeyInput,
     RotationError, accept_rekey_grant, apply_rekey, device_add, device_add_recovery, device_revoke,
-    open_pw_envelope, prepare_rekey, rotation_end, suggested_remaining,
+    open_pw_envelope, prepare_rekey, rotation_end,
 };
 use pr_crypto::{KemPublicKey, SealInfo, SealLabel, SigningKey, limits};
 use pr_format::{RekeyGrant, SealedRekeyGrant, Secret, StoredGrant, VaultHeads, Wire};
@@ -67,15 +67,6 @@ fn stored(p: &PreparedRekey, i: usize) -> StoredGrant {
 #[test]
 fn rekey_excludes_unlisted_devices_and_grants_open() {
     let (a, st) = setup();
-    // Device 3 was added after the revoke-only: left out by default.
-    assert_eq!(
-        suggested_remaining(&st, &[], None),
-        vec![device_id(0), device_id(1)]
-    );
-    assert_eq!(
-        suggested_remaining(&st, &[device_id(1)], Some(1)),
-        vec![device_id(0)]
-    );
     let p = rekey(&a, &st, vec![device_id(1), device_id(0), device_id(1)]).unwrap();
     assert_eq!(p.epoch, 1);
     assert!(!p.ask.ct_eq(&a.ask));

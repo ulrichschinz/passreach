@@ -382,6 +382,11 @@
    "format": "cbor"
   },
   {
+   "structure": "MasterPasswordNfkc",
+   "file": "text/MasterPasswordNfkc.json",
+   "format": "password-nfkc"
+  },
+  {
    "structure": "MatchConfirmation",
    "file": "item/MatchConfirmation.json",
    "format": "cbor"
@@ -570,6 +575,11 @@
    "structure": "RotationEndPayload",
    "file": "account/RotationEndPayload.json",
    "format": "cbor"
+  },
+  {
+   "structure": "SafetyNumber",
+   "file": "text/SafetyNumber.json",
+   "format": "safety-number"
   },
   {
    "structure": "SasInput",

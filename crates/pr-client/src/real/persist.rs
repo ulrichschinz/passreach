@@ -339,10 +339,9 @@ fn local_envelope_op((epoch, env): (u32, PwEnvelope)) -> ClientResult<StoreOp> {
 }
 
 impl Storage {
-    /// Writes everything of a newly set-up device, or of one that took the
-    /// keys of a new epoch over, with the bootstrap pages of its chain and
-    /// the password envelope that opens the device keys (empty pages: the
-    /// stored ones stay).
+    /// Writes everything of a newly set-up device, with the bootstrap pages
+    /// of its chain and the password envelope that opens the device keys.
+    /// `AccountExists` if the store has a device already.
     pub async fn save_new(
         &self,
         saved: &Saved,
@@ -350,13 +349,6 @@ impl Storage {
         ask: &[u8; 32],
         boot: &[Vec<u8>],
     ) -> ClientResult<()> {
-        self.platform
-            .secure_slot_put(
-                &ask_slot(&saved.account_id),
-                crate::SecretBytes::from(ask.to_vec()),
-            )
-            .await
-            .map_err(internal)?;
         let mut ops = vec![
             StoreOp::Put {
                 table: Table::Meta,
@@ -375,8 +367,42 @@ impl Storage {
         if let Some(env) = envelope_at(boot) {
             ops.push(local_envelope_op(env)?);
         }
-        ops.extend(self.drop_key_sets().await?);
-        self.store.commit(ops).await.map_err(internal)
+        self.save_first(&saved.account_id, ask, ops).await
+    }
+
+    /// Stores a device where there is none: the ASK, then `ops` in one
+    /// transaction, which is refused if another process has set a device up
+    /// meanwhile. An existing one is never replaced: its keys are the only
+    /// ones that open its unsent changes (ADR 0727).
+    pub async fn save_first(
+        &self,
+        account_id: &Id16,
+        ask: &[u8; 32],
+        ops: Vec<StoreOp>,
+    ) -> ClientResult<()> {
+        if self.has_device().await? {
+            return Err(ClientError::AccountExists);
+        }
+        self.platform
+            .secure_slot_put(
+                &ask_slot(account_id),
+                crate::SecretBytes::from(ask.to_vec()),
+            )
+            .await
+            .map_err(internal)?;
+        if self.commit_meta(META_ACCOUNT, None, ops).await? {
+            Ok(())
+        } else {
+            Err(ClientError::AccountExists)
+        }
+    }
+
+    /// Whether a device was set up in this store, readable or not.
+    pub async fn has_device(&self) -> ClientResult<bool> {
+        Ok(
+            self.meta(META_ACCOUNT).await?.is_some()
+                || self.meta(META_DEVICE_KEYS).await?.is_some(),
+        )
     }
 
     /// Replaces the keys of a set-up device after a rotation (ADR 0722).

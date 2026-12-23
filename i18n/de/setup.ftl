@@ -65,7 +65,7 @@ setup-done-action = Tresor öffnen
 ## Weiteres Gerät hinzufügen (docs/07 §4.1, Punkt 3)
 
 pair-title = Gerät hinzufügen
-pair-safety-number-intro = Vergleiche die Sicherheitsnummer auf beiden Geräten. Die Ziffern müssen genau gleich sein.
+pair-safety-number-intro = Vergleiche die Sicherheitsnummer auf beiden Geräten. Die Wörter müssen genau gleich sein, in derselben Reihenfolge.
 pair-mismatch-help = Dann brich hier ab. Jemand könnte versuchen, sich als dein Gerät auszugeben.
 # Vorhandenes Gerät: Das neue Gerät hat nach der Freigabe Nein gesagt (ADR 0124).
 pair-rejected = Die Sicherheitsnummer wurde auf dem anderen Gerät nicht bestätigt, deshalb wurde nichts übergeben. Wenn die Nummern gleich waren, beginne neu.
@@ -83,7 +83,7 @@ device-pair-compare = Zeigt „{ $name }“ dieselbe Sicherheitsnummer?
 device-pair-match = Stimmt überein, hinzufügen
 device-pair-mismatch = Stimmt nicht überein
 device-revoke-title = Gerät widerrufen
-device-revoke-body = Das Gerät verliert sofort den Zugang zu deinem Tresor. Tipp seinen Namen ein, um zu bestätigen.
+device-revoke-body = Der Server weist das Gerät ab sofort ab. Tipp seinen Namen ein, um zu bestätigen.
 # $name – Name des Geräts, wie er in der Geräteliste steht.
 device-revoke-name = Name des Geräts: { $name }
 device-revoke-confirm = Widerrufen
@@ -97,11 +97,12 @@ log-kit-shown = Das Notfallkit wurde angezeigt, gedruckt oder gespeichert.
 
 device-revoke-question = War das Gerät entsperrt, als du es verloren hast?
     .missing = Wähle eine Antwort.
-device-revoke-was-no = Nein, es war gesperrt
+device-revoke-was-no = Nein, es war sicher gesperrt
 device-revoke-was-yes = Ja
 device-revoke-was-unsure = Ich weiß es nicht
 device-revoke-name-label = Name des Geräts
-device-revoked = { $name } hat keinen Zugriff mehr auf deinen Tresor.
+device-revoked = { $name } ist widerrufen. Der Server weist es ab jetzt ab.
+    .keys-kept = Die Schlüssel deines Tresors sind noch dieselben. Falls jemand das Gerät öffnen konnte, rotiere sie jetzt unter Einstellungen, Sicherheit.
     .change = Diese Passwörter als Nächstes ändern
     .recovery-title = Wiederherstellungs-Code
     .recovery-body = Das Gerät konnte deinen Wiederherstellungs-Code kennen. Erstelle einen neuen oder entferne ihn.
@@ -113,7 +114,6 @@ device-revoked = { $name } hat keinen Zugriff mehr auf deinen Tresor.
     .rotation-start = Neue Schlüssel werden vorbereitet …
     .rotation = Neue Schlüssel: { $done } von { $total } Einträgen
     .rotation-done = Alle Einträge haben neue Schlüssel.
-device-revoked-rotate = { $name } hat keinen Zugriff mehr. Ändere als Nächstes die Passwörter deiner wichtigsten Einträge.
 setup-demo-note = Demo: Diese Vorabversion hat einen eingebauten Beispiel-Server.
 setup-demo-use = Beispiel-Einladung einsetzen
 setup-kit-account = Konto
@@ -198,3 +198,21 @@ rotate-kit-new = Deine Schlüssel haben sich geändert, darum brauchst du ein ne
 rotate-kit-confirm = Neues Kit gedruckt oder gespeichert
 rotate-kit-reminder = Der Schlüsselwechsel ist nicht abgeschlossen: Bestätige, dass du das neue Notfallkit gedruckt oder gespeichert hast.
 rotate-done = Schlüsselrotation abgeschlossen.
+
+## Geräte, die nach Widerruf oder Schlüsselrotation bleiben (SCR-15)
+
+# Unter „Nein, es war sicher gesperrt“: was ein Widerruf ohne neue Schlüssel nicht leistet.
+device-revoke-only = Deine Schlüssel bleiben dieselben. Wer die Schlüssel schon von dem Gerät hat, wird dadurch nicht aufgehalten und kann weiter lesen, was er kopiert hat. Wenn du nicht sicher bist, wähle „Ich weiß es nicht“.
+device-revoke-rotates = Auch deine Schlüssel werden ersetzt, und du bekommst ein neues Notfallkit.
+stay-title = Diese Geräte bleiben
+stay-body = Nimm den Haken bei jedem Gerät weg, das du nicht kennst. Ein Gerät ohne Haken wird auch widerrufen.
+# $date – Tag, an dem das Gerät hinzukam. $name – Gerät, das es hinzugefügt hat.
+stay-by-first = Erstes Gerät, seit { $date }.
+stay-by-device = Hinzugefügt am { $date } von { $name }.
+stay-by-kit = Angemeldet am { $date } mit dem Notfallkit oder dem Wiederherstellungs-Code.
+stay-doubt-added = Ohne Haken, weil es über ein widerrufenes Gerät hinzukam.
+stay-doubt-kit = Ohne Haken, weil das auch ein widerrufenes Gerät gewesen sein kann. Setz den Haken, wenn du es warst.
+# ClientError::DevicesChanged
+stay-changed = Deine Geräte haben sich inzwischen geändert. Prüfe die Liste noch einmal und bestätige dann.
+# Eine Rotation eines anderen Geräts ist offen und behält ein Gerät, das der Nutzer entfernt hat.
+stay-rotation-open = Eine andere Schlüsselrotation ist noch offen. Dabei bleiben die Geräte, die zu Beginn gewählt wurden, deshalb wurde jetzt keines entfernt. Schließe sie unter Einstellungen, Sicherheit ab und widerrufe dann das Gerät.

@@ -77,10 +77,20 @@ try:
     print("A devices:\n" + devs)
     assert "phone" in devs and "(this device)" in devs, devs
     assert "last seen just now" in devs, devs
-    # "may have been unlocked" needs a rotation, which the real client
-    # cannot do yet: it must refuse and change nothing (fail closed).
+    # "No" to the list of devices that stay changes nothing (SCR-15).
+    # A key rotation left open: its list of devices is fixed, so `--drop` is
+    # refused, and `rotate` finishes it (SCR-15).
+    out = cli("a", "rotate", inp=f"{PW}\ny\ny\n{PW}\nn\n")
+    assert "stays open" in out, out
+    r = subprocess.run([CLI, "--data-dir", f"{tmp}/a", "rotate", "--yes", "--drop", "phone"],
+                       input=f"{PW}\n{PW}\n", capture_output=True, text=True, timeout=120)
+    assert r.returncode != 0 and "already open" in r.stderr, (r.stdout, r.stderr)
+    out = cli("a", "rotate", inp=f"{PW}\n{PW}\ny\n")
+    assert "already open" in out and "Key rotation finished." in out, out
+    assert "No key rotation is open" in cli("a", "rotate", "status", inp=f"{PW}\n")
+    print("OK: an open rotation keeps its devices and is finished")
     r = subprocess.run([CLI, "--data-dir", f"{tmp}/a", "devices", "revoke", "phone"],
-                       input=f"{PW}\nn\n", capture_output=True, text=True, timeout=120)
+                       input=f"{PW}\nn\nn\n", capture_output=True, text=True, timeout=120)
     assert r.returncode != 0 and "nothing was changed" in r.stderr, (r.stdout, r.stderr)
     assert "(revoked)" not in cli("a", "devices", inp=f"{PW}\n")
     # A wrong master password is refused before anything changes.
@@ -88,7 +98,7 @@ try:
                        input=f"{PW}\nwrong password\n", capture_output=True, text=True, timeout=120)
     assert r.returncode != 0, (r.stdout, r.stderr)
     assert "(revoked)" not in cli("a", "devices", inp=f"{PW}\n")
-    out = cli("a", "devices", "revoke", "phone", inp=f"{PW}\ny\n{PW}\n")
+    out = cli("a", "devices", "revoke", "phone", inp=f"{PW}\ny\ny\n{PW}\n")
     print("A revoke:", out.strip())
     devs = cli("a", "devices", inp=f"{PW}\n")
     assert re.search(r"phone.*\(revoked\)", devs), devs

@@ -40,8 +40,19 @@ const VALUED: &[&str] = &[
     "key-file",
     "lifetime",
     "delay",
-    "number",
+    "drop",
 ];
+
+/// Whether `--key` takes a value. Two names mean different things per
+/// command: `conflicts resolve --number 2 --keep`, but `generate --words 4
+/// --number` and `rotate --keep <device>`.
+fn takes_value(key: &str, command: Option<&str>) -> bool {
+    match key {
+        "number" => command == Some("conflicts"),
+        "keep" => command != Some("conflicts"),
+        _ => VALUED.contains(&key),
+    }
+}
 
 /// Parsed arguments of one command.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -74,7 +85,7 @@ impl Args {
                 Some((k, v)) => (k.to_owned(), Some(v.to_owned())),
                 None => (body.to_owned(), None),
             };
-            if VALUED.contains(&key.as_str()) {
+            if takes_value(&key, args.positional.first().map(String::as_str)) {
                 let value = match inline {
                     Some(v) => v,
                     None => it

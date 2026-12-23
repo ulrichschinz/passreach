@@ -236,7 +236,6 @@ fixed before PassReach can hold real data:
   SQLite file, protected only by file permissions (0600).
 - Pairing data and attachments (blobs) are not persisted on the server.
 - Only HTTP on localhost, no TLS.
-- The master password is not NFKC-normalised yet; avoid non-ASCII passwords.
 - Fill on the real client counts as a match only for an `https` page on the
   default port whose host equals the item's host; everything else asks for
   confirmation.

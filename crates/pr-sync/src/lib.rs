@@ -840,13 +840,15 @@ impl Api {
         Ok(r.seq)
     }
 
-    /// `POST /v1/account/restore` (`spec/protocol.md` §6.9, no session):
-    /// chain entries a server restored from a backup lacks, in original
-    /// form.
+    /// `POST /v1/account/restore` (`spec/protocol.md` §6.9): chain entries a
+    /// server restored from a backup lacks, in original form. With the
+    /// session or enrolment token if one is held: the server demands one if
+    /// a `device_add_recovery` is among them (SCR-14, ADR 0740).
     pub async fn restore_upload(&self, req: &RestoreUploadRequest) -> Result<u64, SyncError> {
+        let token = self.token.lock().ok().and_then(|t| *t);
         let r: ChainAppendResponse = decode(
             &self
-                .call_with("POST", "/v1/account/restore", Some(encode(req)?), None)
+                .call_with("POST", "/v1/account/restore", Some(encode(req)?), token)
                 .await?,
         )?;
         Ok(r.seq)

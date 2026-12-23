@@ -525,12 +525,103 @@ wire! {
 }
 
 wire! {
+    /// Who added a device to the account.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(feature = "wasm", serde(tag = "kind"))]
+    pub enum AddedBy {
+        /// Nobody: it created the account.
+        FirstDevice,
+        /// Another device of the account paired it.
+        Device {
+            /// That device (it may be revoked by now).
+            id: DeviceId,
+            /// Its name.
+            name: String,
+        },
+        /// It signed in with the emergency kit or the recovery code.
+        KitOrRecoveryCode,
+    }
+}
+
+wire! {
+    /// Why a device is left out by default (`spec/protocol.md` §5.6).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum StayDoubt {
+        /// The device being removed, or one revoked since the last key
+        /// rotation, added it, directly or through other devices.
+        AddedBySuspect,
+        /// It signed in with the kit or recovery code after such a device
+        /// had joined, and that device could have done this itself.
+        Unattributed,
+    }
+}
+
+wire! {
+    /// One device that can stay, as the user sees it before confirming.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct StayDevice {
+        /// The device (`last_seen` is not filled in).
+        pub device: Device,
+        /// When it was added, seconds since 1970.
+        pub added_at: u64,
+        /// Who added it.
+        pub added_by: AddedBy,
+        /// Whether it stays by default.
+        pub stays: bool,
+        /// Why not; `None` if it stays by default.
+        pub doubt: Option<StayDoubt>,
+    }
+}
+
+wire! {
+    /// The devices that can stay after a revocation or key rotation
+    /// ([`crate::Devices::stay_preview`], SCR-15), oldest first.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct StayPreview {
+        /// The state of the account this list is from; goes back in
+        /// [`StayChoice::head_seq`].
+        pub head_seq: u64,
+        /// Every active device except the one being removed.
+        pub devices: Vec<StayDevice>,
+    }
+}
+
+impl StayPreview {
+    /// The default choice: every device without a doubt.
+    pub fn suggested(&self) -> StayChoice {
+        StayChoice {
+            head_seq: self.head_seq,
+            remaining: self
+                .devices
+                .iter()
+                .filter(|d| d.stays)
+                .map(|d| d.device.id.clone())
+                .collect(),
+        }
+    }
+}
+
+wire! {
+    /// The devices the user confirmed to stay. Every other device is
+    /// removed.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct StayChoice {
+        /// [`StayPreview::head_seq`] of the list the user saw.
+        pub head_seq: u64,
+        /// The devices that stay, this one included.
+        pub remaining: Vec<DeviceId>,
+    }
+}
+
+wire! {
     /// The answer to "was the device unlocked, or is that unclear?"
     /// (`07` §4.6).
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum WasUnlocked {
-        /// It was locked: revoking suffices. A recovery code stays valid;
-        /// see [`RevokeOutcome::offer_new_recovery_code`].
+        /// It was surely locked: revoke only. The keys stay the same, so
+        /// this does not stop a device that knows them (`spec/protocol.md`
+        /// §5.6). A recovery code stays valid; see
+        /// [`RevokeOutcome::offer_new_recovery_code`].
         No,
         /// It was unlocked: rotate keys.
         Yes,

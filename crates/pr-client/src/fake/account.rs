@@ -10,13 +10,14 @@ use crate::fake::{
     FakeClient, Pairing, PairingRole, REPROMPT_WINDOW, ServerCondition, State, count, prx, relay,
 };
 use crate::{
-    AccessProof, Account, AccountId, ApiFuture, ClientError, ClientEvent, ClientResult, Contact,
-    Device, DeviceId, DeviceInfo, DevicePlatform, Devices, EmergencyKit, ExportFile, InvalidReason,
-    InviteInfo, ItemSummary, LockState, NewDevice, NotFoundKind, Onboarding, Origin, PairingId,
-    PairingOffer, PairingPeer, PairingSession, PairingStatus, PlatformKeyAssertion,
+    AccessProof, Account, AccountId, AddedBy, ApiFuture, ClientError, ClientEvent, ClientResult,
+    Contact, Device, DeviceId, DeviceInfo, DevicePlatform, Devices, EmergencyKit, ExportFile,
+    InvalidReason, InviteInfo, ItemSummary, LockState, NewDevice, NotFoundKind, Onboarding, Origin,
+    PairingId, PairingOffer, PairingPeer, PairingSession, PairingStatus, PlatformKeyAssertion,
     ReanchorOutcome, ReanchorPreview, RevokeOutcome, RotationProgress, SecretBytes, SecretString,
-    SecurityEvent, SecurityEventKind, Sharing, Status, SyncApi, SyncPhase, SyncReport, SyncState,
-    TrustState, UnlockMethods, UntrustedReason, VaultId, VaultInfo, VaultKind, WasUnlocked,
+    SecurityEvent, SecurityEventKind, Sharing, Status, StayChoice, StayDevice, StayDoubt,
+    StayPreview, SyncApi, SyncPhase, SyncReport, SyncState, TrustState, UnlockMethods,
+    UntrustedReason, VaultId, VaultInfo, VaultKind, WasUnlocked,
 };
 
 /// Pairing sessions expire after 10 minutes (`spec/protocol.md` §9.1).
@@ -465,6 +466,64 @@ fn sync_devices(s: &mut State) {
             d.revoked = true;
         }
     }
+}
+
+/// The state of the fake's chain a [`StayPreview`] is from: grows with
+/// every device added or revoked.
+fn devices_seq(s: &State) -> u64 {
+    let revoked = s.devices.iter().filter(|d| d.revoked).count();
+    u64::from(count(s.devices.len() + revoked))
+}
+
+/// The index of a device that may be revoked: another, active one.
+fn revocable(s: &State, id: &DeviceId) -> Result<usize, ClientError> {
+    let i = s
+        .devices
+        .iter()
+        .position(|d| d.id == *id)
+        .ok_or(ClientError::not_found(NotFoundKind::Device))?;
+    let d = &s.devices[i];
+    if d.this_device {
+        return Err(ClientError::invalid("id", InvalidReason::NotAllowed));
+    }
+    if d.revoked {
+        return Err(ClientError::InvalidState {
+            reason: "already revoked".into(),
+        });
+    }
+    Ok(i)
+}
+
+/// Revokes `removing` and every device that is not in `stay` (SCR-15),
+/// after the checks of [`crate::Devices::revoke`].
+fn keep_only(
+    s: &mut State,
+    removing: Option<&DeviceId>,
+    stay: &StayChoice,
+) -> Result<(), ClientError> {
+    if stay.head_seq != devices_seq(s) {
+        return Err(ClientError::DevicesChanged);
+    }
+    let active = |id: &DeviceId| s.devices.iter().any(|d| d.id == *id && !d.revoked);
+    let own = s.devices.iter().find(|d| d.this_device).map(|d| &d.id);
+    if own.is_none_or(|d| !stay.remaining.contains(d))
+        || removing.is_some_and(|r| stay.remaining.contains(r))
+        || !stay.remaining.iter().all(active)
+    {
+        return Err(ClientError::invalid("stay", InvalidReason::NotAllowed));
+    }
+    let leaving: Vec<DeviceId> = s
+        .devices
+        .iter()
+        .filter(|d| !d.revoked && !stay.remaining.contains(&d.id))
+        .map(|d| d.id.clone())
+        .collect();
+    for id in leaving {
+        s.server.revoke(&id);
+        s.log(SecurityEventKind::DeviceRevoked);
+    }
+    sync_devices(s);
+    Ok(())
 }
 
 /// `PUT /v1/account/rekey` (`spec/protocol.md` §8.1): new URK and a new
@@ -1112,21 +1171,36 @@ impl Account for FakeClient {
         })
     }
 
-    fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
+    fn rotate_keys(&self, stay: StayChoice, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
         self.op(move |s| {
             s.need_unlocked()?;
             s.verify_password(&proof)?;
             check_server(s)?;
             let total = count(s.items.len());
             if s.server.rotation_open(&account_of(s)) {
-                // Resumes the open rotation: its new kit still waits for
-                // the user's confirmation; no new keys.
+                // Resumes the open rotation if it keeps exactly the
+                // confirmed devices: its new kit still waits for the
+                // user's confirmation; no new keys.
+                sync_devices(s);
+                if stay.head_seq != devices_seq(s) {
+                    return Err(ClientError::DevicesChanged);
+                }
+                if s.devices
+                    .iter()
+                    .any(|d| d.revoked == stay.remaining.contains(&d.id))
+                {
+                    return Err(ClientError::InvalidState {
+                        reason: "the open key rotation keeps other devices".into(),
+                    });
+                }
                 return Ok(RotationProgress {
                     done: total,
                     total,
                     kit_confirmed: false,
                 });
             }
+            sync_devices(s);
+            keep_only(s, None, &stay)?;
             for done in [0, total / 2, total] {
                 s.events.push(ClientEvent::RotationProgress {
                     progress: RotationProgress {
@@ -1463,10 +1537,56 @@ impl Devices for FakeClient {
         }
     }
 
+    fn stay_preview(&self, removing: Option<DeviceId>) -> ApiFuture<'_, StayPreview> {
+        self.op(move |s| {
+            s.need_unlocked()?;
+            check_server(s)?;
+            sync_devices(s);
+            let removed_at = removing.as_ref().map(|r| revocable(s, r)).transpose()?;
+            let enrolled = s.server.enrolled(&account_of(s));
+            let first = s.devices.first().cloned();
+            let devices = s
+                .devices
+                .iter()
+                .enumerate()
+                .filter(|(i, d)| !d.revoked && Some(*i) != removed_at)
+                .map(|(i, d)| {
+                    let by_kit = enrolled.iter().any(|e| e.id == d.id);
+                    // The kit login of a device that joined after the one
+                    // being removed shows nobody (`spec/protocol.md` §5.6).
+                    let doubt = (by_kit && !d.this_device && removed_at.is_some_and(|r| r < i))
+                        .then_some(StayDoubt::Unattributed);
+                    StayDevice {
+                        device: Device {
+                            last_seen: None,
+                            ..d.clone()
+                        },
+                        added_at: s.kit_created_at + 86_400 * i as u64,
+                        added_by: match &first {
+                            _ if by_kit => AddedBy::KitOrRecoveryCode,
+                            Some(f) if i > 0 => AddedBy::Device {
+                                id: f.id.clone(),
+                                name: f.name.clone(),
+                            },
+                            _ => AddedBy::FirstDevice,
+                        },
+                        stays: doubt.is_none(),
+                        doubt,
+                    }
+                })
+                .collect();
+            Ok(StayPreview {
+                head_seq: devices_seq(s),
+                devices,
+            })
+        })
+    }
+
     fn revoke(
         &self,
         id: DeviceId,
         was_unlocked: WasUnlocked,
+        stay: StayChoice,
         proof: AccessProof,
     ) -> ApiFuture<'_, RevokeOutcome> {
         self.op(move |s| {
@@ -1474,22 +1594,8 @@ impl Devices for FakeClient {
             s.verify_password(&proof)?;
             check_server(s)?;
             sync_devices(s);
-            let device = s
-                .devices
-                .iter_mut()
-                .find(|d| d.id == id)
-                .ok_or(ClientError::not_found(NotFoundKind::Device))?;
-            if device.this_device {
-                return Err(ClientError::invalid("id", InvalidReason::NotAllowed));
-            }
-            if device.revoked {
-                return Err(ClientError::InvalidState {
-                    reason: "already revoked".into(),
-                });
-            }
-            device.revoked = true;
-            s.server.revoke(&id);
-            s.log(SecurityEventKind::DeviceRevoked);
+            revocable(s, &id)?;
+            keep_only(s, Some(&id), &stay)?;
             let rotation_started = was_unlocked != WasUnlocked::No;
             let mut change_passwords: Vec<ItemSummary> = Vec::new();
             if rotation_started {

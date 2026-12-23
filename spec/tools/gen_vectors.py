@@ -1679,6 +1679,50 @@ add_text("KitLink", "text", "kit-link", [("basic", "QR payload of the emergency 
 ])
 
 
+def safety_number(sas_input):
+    """Six words, 11 bits each, from the first 66 bits of the labelled hash (protocol.md 9.1, SCR-16)."""
+    with open(os.path.join(os.path.dirname(HERE), "sas-words.txt")) as f:
+        words = f.read().split()
+    bits = int.from_bytes(H(b"passreach/v1/sas\x00" + sas_input)[:9], "big") >> 6
+    return [words[bits >> (55 - 11 * i) & 2047] for i in range(6)]
+
+
+# "<hex of enc(SasInput)>:<six words>"
+SAS_HEX, SAS_WORDS = enc(SAS_INPUT).hex(), safety_number(enc(SAS_INPUT))
+SAS_OTHER = enc(SAS_INPUT[:-1] + [P("account", "other", 16)])
+add_text("SafetyNumber", "text", "safety-number", [
+    ("basic", "the words of SasInput/basic", SAS_HEX + ":" + " ".join(SAS_WORDS)),
+    ("other-account", "another account id gives other words",
+     SAS_OTHER.hex() + ":" + " ".join(safety_number(SAS_OTHER))),
+], [
+    ("other-input", "the words belong to another input", SAS_OTHER.hex() + ":" + " ".join(SAS_WORDS)),
+    ("other-order", "first two words swapped", SAS_HEX + ":" + " ".join(SAS_WORDS[1::-1] + SAS_WORDS[2:])),
+    ("five-words", "the last word is missing", SAS_HEX + ":" + " ".join(SAS_WORDS[:5])),
+    ("upper-case", "first word in upper case", SAS_HEX + ":" + " ".join([SAS_WORDS[0].upper()] + SAS_WORDS[1:])),
+])
+
+
+def nfkc_case(typed, normalised):
+    """"<hex of the typed UTF-8>:<hex of UTF-8(NFKC(typed))>" (protocol.md 4.1); both sides written out."""
+    return typed.encode().hex() + ":" + normalised.encode().hex()
+
+
+add_text("MasterPasswordNfkc", "text", "password-nfkc", [
+    ("ascii", "ASCII stays as it is", nfkc_case("correct horse", "correct horse")),
+    ("composed", "composed u-umlaut stays", nfkc_case("gr\u00fcn", "gr\u00fcn")),
+    ("decomposed", "u and combining diaeresis become one character", nfkc_case("gru\u0308n", "gr\u00fcn")),
+    ("compatibility", "ligature fi, full-width A and superscript 2", nfkc_case("\ufb01\uff21\u00b2", "fiA2")),
+    ("mark-order", "two marks are put into canonical order", nfkc_case("a\u0308\u0323", "\u1ea1\u0308")),
+    ("jamo", "conjoining jamo become a syllable", nfkc_case("\u1112\u1161\u11ab", "\ud55c")),
+    ("no-trimming", "outer spaces stay, a no-break space becomes a space", nfkc_case(" a\u00a0", " a ")),
+], [
+    ("not-normalised", "the typed form is passed on", nfkc_case("gru\u0308n", "gru\u0308n")),
+    ("nfc-only", "NFC keeps the ligature", nfkc_case("\ufb01", "\ufb01")),
+    ("trimmed", "outer spaces were removed", nfkc_case(" a ", "a")),
+    ("lower-case", "the case was changed", nfkc_case("Abc", "abc")),
+])
+
+
 def pad(pt):
     n = len(pt) + 4
     if n <= 512:

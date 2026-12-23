@@ -115,10 +115,37 @@ test.describe("allow-table", () => {
       expect(API[k].from, k).toEqual(["vault"]);
     }
     const req = (kind: string, params: unknown) => ({ v: PROTOCOL_VERSION, kind, params });
-    expect(parseRequest(req("account.rotate", { password: "pw" }))).toMatchObject({ kind: "account.rotate", params: { password: "pw" } });
+    expect(parseRequest(req("account.rotate", { stay: { headSeq: 4, remaining: ["a", "b"] }, password: "pw" }))).toMatchObject({ kind: "account.rotate", params: { stay: { headSeq: 4, remaining: ["a", "b"] }, password: "pw" } });
     expect(parseRequest(req("account.rotate", {}))).toBeUndefined();
-    expect(parseRequest(req("account.rotate", { password: "pw", extra: 1 }))).toBeUndefined();
+    expect(parseRequest(req("account.rotate", { password: "pw" }))).toBeUndefined();
+    expect(parseRequest(req("account.rotate", { stay: { headSeq: 4, remaining: [] }, password: "pw", extra: 1 }))).toBeUndefined();
     expect(parseRequest(req("account.confirmRotationKit", {}))).toMatchObject({ kind: "account.confirmRotationKit" });
+  });
+
+  test("a revocation names every device that stays (SCR-15)", () => {
+    for (const k of ["devices.stayPreview", "devices.revoke"] as Kind[]) expect(API[k].from, k).toEqual(["vault"]);
+    const req = (kind: string, params: unknown) => ({ v: PROTOCOL_VERSION, kind, params });
+    expect(parseRequest(req("devices.stayPreview", { removing: null }))?.params).toEqual({ removing: null });
+    expect(parseRequest(req("devices.stayPreview", { removing: "a" }))?.params).toEqual({ removing: "a" });
+    for (const params of [{}, { removing: "" }, { removing: 1 }]) expect(parseRequest(req("devices.stayPreview", params))).toBeUndefined();
+    const revoke = (stay: unknown) => parseRequest(req("devices.revoke", { id: "a", wasUnlocked: "unsure", stay, password: "p" }));
+    expect(revoke({ headSeq: 0, remaining: ["b"] })?.params).toEqual({ id: "a", wasUnlocked: "unsure", stay: { headSeq: 0, remaining: ["b"] }, password: "p" });
+    for (const stay of [
+      undefined,
+      null,
+      ["b"],
+      { remaining: ["b"] },
+      { headSeq: -1, remaining: ["b"] },
+      { headSeq: 1.5, remaining: ["b"] },
+      { headSeq: "1", remaining: ["b"] },
+      { headSeq: 1, remaining: "b" },
+      { headSeq: 1, remaining: ["b", ""] },
+      { headSeq: 1, remaining: ["b", 2] },
+      { headSeq: 1, remaining: Array.from({ length: 65 }, () => "b") },
+      { headSeq: 1, remaining: ["b"], all: true },
+    ]) {
+      expect(revoke(stay), JSON.stringify(stay)).toBeUndefined();
+    }
   });
 
   test("every request names at least one sender kind", () => {
@@ -157,7 +184,7 @@ test.describe("parseRequest", () => {
       ["vault.get", { id: "" }],
       ["vault.get", { id: ["a"] }],
       ["vault.favorite", { id: "a", favorite: "yes" }],
-      ["devices.revoke", { id: "a", wasUnlocked: "maybe", password: "p" }],
+      ["devices.revoke", { id: "a", wasUnlocked: "maybe", stay: { headSeq: 1, remaining: ["b"] }, password: "p" }],
       ["demo.reset", { scenario: "unlocked", extraItems: -1 }],
       ["demo.reset", { scenario: "unlocked", extraItems: 1.5 }],
       ["demo.reset", { scenario: "admin", extraItems: 0 }],

@@ -36,6 +36,8 @@ import type {
   Revision,
   RevokeOutcome,
   RotationProgress,
+  StayChoice,
+  StayPreview,
   SecretHandle,
   SecurityEvent,
   Settings,
@@ -364,7 +366,9 @@ export interface Api {
   /** E-03: stores a checked `otpauth://` URI as the item's TOTP field. */
   "totp.add": [{ id: string; uri: string }, ItemDetail];
   "devices.list": [Empty, Device[]];
-  "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
+  /** The devices that can stay when `removing` is revoked, or when the keys are rotated (`null`), for the user to confirm (SCR-15). */
+  "devices.stayPreview": [{ removing: string | null }, StayPreview];
+  "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; stay: StayChoice; password: string }, ShownRevokeOutcome];
   "devices.rotation": [Empty, RotationProgress | null];
   /** Existing-device side of pairing: opens a session and returns the link for the new device. */
   "devices.startPairing": [Empty, PairingOffer];
@@ -377,7 +381,7 @@ export interface Api {
   /** The emergency kit again, for printing (master password). */
   "account.kit": [{ password: string }, EmergencyKit];
   /** Key rotation on demand (R-02, `08` §4.8; master password): re-encrypts the vault. */
-  "account.rotate": [{ password: string }, RotationProgress];
+  "account.rotate": [{ stay: StayChoice; password: string }, RotationProgress];
   /** The new kit of the open rotation is printed or saved: finishes it (`rotation_end`). */
   "account.confirmRotationKit": [Empty, RotationProgress];
   "recovery.create": [{ password: string }, string];
@@ -556,6 +560,20 @@ const password = fields(["password"], (r) => {
   return p === undefined ? undefined : { password: p };
 });
 
+/** The devices the user confirmed (at most 64, `spec/protocol.md` §5.6); the core checks them against the chain. */
+function stayChoice(v: unknown): StayChoice | undefined {
+  const raw = plainObject(v);
+  if (raw === undefined) return undefined;
+  return fields(["headSeq", "remaining"], (r) => {
+    const headSeq = r["headSeq"];
+    const list = r["remaining"];
+    if (typeof headSeq !== "number" || !Number.isSafeInteger(headSeq) || headSeq < 0) return undefined;
+    if (!Array.isArray(list) || list.length > 64) return undefined;
+    const remaining = list.map((d) => text(d, 64));
+    return remaining.every((d): d is string => d !== undefined && d !== "") ? { headSeq, remaining } : undefined;
+  })(raw);
+}
+
 interface Entry<K extends Kind> {
   parse: Parser<Params<K>>;
   /** The sender kinds allowed to send this request (the allow-table). */
@@ -672,12 +690,20 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["popup"],
   },
   "devices.list": { parse: none, from: ["vault"] },
+  "devices.stayPreview": {
+    parse: fields(["removing"], (r) => {
+      const removing = r["removing"] === null ? null : text(r["removing"], 64);
+      return removing === undefined || removing === "" ? undefined : { removing };
+    }),
+    from: ["vault"],
+  },
   "devices.revoke": {
-    parse: fields(["id", "wasUnlocked", "password"], (r) => {
+    parse: fields(["id", "wasUnlocked", "stay", "password"], (r) => {
       const item = id(r);
       const was = oneOf(r["wasUnlocked"], ["no", "yes", "unsure"] as const);
       const password = text(r["password"]);
-      return item === undefined || was === undefined || password === undefined ? undefined : { id: item.id, wasUnlocked: was, password };
+      const stay = stayChoice(r["stay"]);
+      return item === undefined || was === undefined || stay === undefined || password === undefined ? undefined : { id: item.id, wasUnlocked: was, stay, password };
     }),
     from: ["vault"],
   },
@@ -702,7 +728,14 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "account.kit": { parse: password, from: ["vault"] },
-  "account.rotate": { parse: password, from: ["vault"] },
+  "account.rotate": {
+    parse: fields(["stay", "password"], (r) => {
+      const stay = stayChoice(r["stay"]);
+      const pw = text(r["password"]);
+      return stay === undefined || pw === undefined ? undefined : { stay, password: pw };
+    }),
+    from: ["vault"],
+  },
   "account.confirmRotationKit": { parse: none, from: ["vault"] },
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },

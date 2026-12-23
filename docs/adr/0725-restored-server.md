@@ -18,7 +18,9 @@ sync nor unlock online.
 2. **Account chain** (`real/chainstate.rs`): entries and envelopes come from
    the stored bootstrap pages and go to `POST /v1/account/restore`. A device
    whose own `device_add` was lost gets `UnknownDevice` at the login; it
-   compares the server's bootstrap chain and uploads before it logs in.
+   compares the server's bootstrap chain and uploads before it logs in. If
+   it had signed in with the kit or a recovery code, the server wants a
+   token for that entry (ADR 0740).
 3. **Vaults** (`real/reupload.rs`): commits come from the stored pages, this
    device's own ones with exactly the records they were sent with (ADR 0720). A
    `409` means that another device was faster; the client pulls again.

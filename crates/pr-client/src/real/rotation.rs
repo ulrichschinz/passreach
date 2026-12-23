@@ -107,11 +107,13 @@ impl RealClient {
     }
 
     /// Starts a key rotation, or resumes the open one (re-encrypting what is
-    /// left). `removing`: devices that do not stay (a revoked device).
+    /// left) if it keeps exactly the confirmed devices. `stay`: the devices the user confirmed (SCR-15); `removing`:
+    /// the device being revoked, if any.
     pub(super) async fn rotate_impl(
         &self,
         proof: AccessProof,
-        removing: Vec<pr_format::Id16>,
+        removing: Option<pr_format::Id16>,
+        stay: StayChoice,
     ) -> ClientResult<RotationProgress> {
         let AccessProof::Password(password) = proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
@@ -139,7 +141,17 @@ impl RealClient {
         self.sync_in_gate().await?;
 
         if self.with_account(|a| Ok(a.chain.rotation().is_some()))? {
-            // Resume: the keys are new already; re-encrypt what is left.
+            // Its list is fixed. Resume only if that list is the confirmed
+            // one; otherwise a device the user removed would keep access.
+            self.with_account(|a| {
+                let ids: Vec<_> = stay.remaining.iter().map(DeviceId::to_bytes).collect();
+                if pr_account::open_rotation_matches(&a.chain, stay.head_seq, &ids) {
+                    return Ok(());
+                }
+                super::devices::confirmed(&a.chain, &a.device_id, removing, &stay)?;
+                Err(super::devices::rotation_open())
+            })?;
+            // The keys are new already; re-encrypt what is left.
             return self.reseal_all().await;
         }
 
@@ -170,7 +182,7 @@ impl RealClient {
                     );
                 }
             }
-            let remaining = pr_account::suggested_remaining(&a.chain, &removing, None);
+            let remaining = super::devices::confirmed(&a.chain, &a.device_id, removing, &stay)?;
             pr_account::prepare_rekey(
                 RekeyInput {
                     state: &a.chain,

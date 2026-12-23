@@ -65,7 +65,7 @@ setup-done-action = Open vault
 ## Add another device (docs/07 §4.1, item 3)
 
 pair-title = Add device
-pair-safety-number-intro = Compare the safety number on both devices. The digits must be exactly the same.
+pair-safety-number-intro = Compare the safety number on both devices. The words must be exactly the same, in the same order.
 pair-mismatch-help = Then stop here. Someone may be trying to pose as your device.
 # Existing device: the new device said no after this one approved (ADR 0124).
 pair-rejected = The safety number was not confirmed on the other device, so nothing was handed over. If the numbers matched, start again.
@@ -83,7 +83,7 @@ device-pair-compare = Does "{ $name }" show the same safety number?
 device-pair-match = They match, add it
 device-pair-mismatch = They differ
 device-revoke-title = Revoke device
-device-revoke-body = The device loses access to your vault at once. Type its name to confirm.
+device-revoke-body = The server refuses the device from now on. Type its name to confirm.
 # $name – name of the device as shown in the device list.
 device-revoke-name = Device name: { $name }
 device-revoke-confirm = Revoke
@@ -97,11 +97,12 @@ log-kit-shown = The emergency kit was shown, printed or saved.
 
 device-revoke-question = Was the device unlocked when you lost it?
     .missing = Choose an answer.
-device-revoke-was-no = No, it was locked
+device-revoke-was-no = No, it was surely locked
 device-revoke-was-yes = Yes
 device-revoke-was-unsure = I am not sure
 device-revoke-name-label = Name of the device
-device-revoked = { $name } no longer has access to your vault.
+device-revoked = { $name } is revoked. The server refuses it from now on.
+    .keys-kept = The keys of your vault are still the same. If somebody could open the device, rotate the keys now under Settings, Security.
     .change = Change these passwords next
     .recovery-title = Recovery code
     .recovery-body = The device may have known your recovery code. Create a new one or remove it.
@@ -113,7 +114,6 @@ device-revoked = { $name } no longer has access to your vault.
     .rotation-start = Preparing new keys…
     .rotation = New keys: { $done } of { $total } items
     .rotation-done = All items have new keys.
-device-revoked-rotate = { $name } no longer has access. Change the passwords of your most important items next.
 setup-demo-note = Demo: this pre-release build has a built-in sample server.
 setup-demo-use = Use the sample invitation
 setup-kit-account = Account
@@ -198,3 +198,21 @@ rotate-kit-new = Your keys have changed, so you need a new emergency kit. Print 
 rotate-kit-confirm = New kit printed or saved
 rotate-kit-reminder = The key change is not finished: confirm that you printed or saved the new emergency kit.
 rotate-done = Key rotation finished.
+
+## Devices that stay after a revocation or key rotation (SCR-15)
+
+# Below "No, it was surely locked": what a revocation without new keys does not do.
+device-revoke-only = Your keys stay the same. This does not stop anyone who already took the keys from the device: they can still read what they copied. If you are not sure, choose "I am not sure".
+device-revoke-rotates = Your keys are replaced too, and you get a new emergency kit.
+stay-title = These devices stay
+stay-body = Remove the tick from every device you do not know. A device without a tick is revoked too.
+# $date – day the device was added. $name – device that added it.
+stay-by-first = First device, since { $date }.
+stay-by-device = Added on { $date } by { $name }.
+stay-by-kit = Signed in on { $date } with the emergency kit or the recovery code.
+stay-doubt-added = No tick, because it was added through a revoked device.
+stay-doubt-kit = No tick, because a revoked device could have done this. Tick it if it was you.
+# ClientError::DevicesChanged
+stay-changed = Your devices have changed in the meantime. Check the list again, then confirm.
+# A rotation of another device is open and keeps a device the user removed.
+stay-rotation-open = Another key rotation is still open. It keeps the devices that were chosen when it began, so none was removed now. Finish it under Settings, Security, then revoke the device.

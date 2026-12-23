@@ -622,6 +622,87 @@ async fn restore_deletes_exactly_the_matching_verifiers() {
         .err("Forbidden");
 }
 
+/// SCR-14: `device_add_recovery` is signed by `IK_sig` alone, which a revoked
+/// device keeps. So an upload that contains one needs a session of a device
+/// active at the server's head, or an enroll token, which it spends.
+#[tokio::test]
+async fn a_recovery_entry_in_a_restore_needs_a_token() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let (_, stranger) = Account::create(&env).await;
+    let d2 = acc.add_device(&client).await;
+    let revoked = env.client().with_token(&login(&env, &d2).await);
+    let gone = acc.entry(
+        "device_revoke",
+        Value::map([(1, b(&d2)), (2, acc.vault_heads())]),
+        Some(&acc.device.clone()),
+    );
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, gone.clone())]))
+        .await
+        .ok("ChainAppendResponse");
+    acc.chain.push(gone);
+
+    let helper = |acc: &Account| {
+        acc.entry(
+            "device_add_recovery",
+            crate::fixtures::cert(&Ids::new().id(), "Helper"),
+            None,
+        )
+    };
+    let upload = |e: &Value| Value::map([(1, Value::Array(vec![e.clone()]))]);
+    let path = "/v1/account/restore";
+    let e = helper(&acc);
+    env.client()
+        .post_v(path, &upload(&e))
+        .await
+        .err("Forbidden");
+    stranger.post_v(path, &upload(&e)).await.err("Forbidden");
+    revoked.post_v(path, &upload(&e)).await.err("DeviceRevoked");
+    env.client()
+        .with_token(&[7; 32])
+        .post_v(path, &upload(&e))
+        .await
+        .err("Unauthorized");
+    // An active device puts its account's history back.
+    client
+        .post_v(path, &upload(&e))
+        .await
+        .ok("ChainAppendResponse");
+    acc.chain.push(e);
+
+    // The kit login: a refused upload keeps the token, an accepted one
+    // spends it.
+    let v = env
+        .client()
+        .post_v(
+            "/v1/auth/emergency-kit",
+            &Value::map([(1, b(&acc.id)), (2, b(&acc.k_auth))]),
+        )
+        .await
+        .ok("AuthEmergencyKitResponse");
+    let enroll = env
+        .client()
+        .with_token(v.get(1).and_then(Value::as_bytes).unwrap());
+    let e = helper(&acc);
+    let mut ahead = acc.clone();
+    ahead.chain.push(e.clone());
+    enroll
+        .post_v(path, &upload(&helper(&ahead)))
+        .await
+        .err("ChainConflict");
+    enroll
+        .post_v(path, &upload(&e))
+        .await
+        .ok("ChainAppendResponse");
+    acc.chain.push(e);
+    enroll
+        .post_v(path, &upload(&helper(&acc)))
+        .await
+        .err("Unauthorized");
+}
+
 /// Order of the restore checks (api.md §1.7, §2.6): more entries than the
 /// page size is `TooLarge`; request rules (`BadRequest`) come before the
 /// unknown account (`NotFound`), which comes before the link.

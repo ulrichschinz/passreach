@@ -140,7 +140,6 @@ to be fixed before PassReach is fit for real data:
 - Pairing and attachments (blobs) are not persisted by the server.
 - No TLS: the alpha server speaks plain HTTP and refuses to listen on
   anything but a loopback address.
-- The master password is not NFKC-normalised.
 - The extension with the real client was not re-tested in Firefox.
 - Not done for the alpha: the full `just ci` on `main`, fuzzing and
   coverage of the sprint code, the attack-server tests (T-01) and the soak

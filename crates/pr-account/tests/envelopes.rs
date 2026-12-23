@@ -62,7 +62,7 @@ fn new_account_opens_with_password_and_ask() {
 #[test]
 fn wrong_password_or_ask_is_one_error() {
     let a = account();
-    let wrong = Password::from_nfkc("correct horse battery stapl".into());
+    let wrong = Password::new("correct horse battery stapl");
     assert_eq!(
         open_pw_envelope(&a.state, &a.pw_envelope, &wrong, &a.ask).unwrap_err(),
         AccountError::Decrypt
@@ -290,7 +290,7 @@ fn recovery_path_on_an_enrolled_device() {
     );
     // The kept id changes the password with its own DK_sig.
     let d1 = device_keys(1);
-    let newpw = Password::from_nfkc("a new password".into());
+    let newpw = Password::new("a new password");
     let (req, st2) = change_password(
         &st,
         d1.signer(),

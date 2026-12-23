@@ -109,7 +109,7 @@ pub use item::{
     SigilOverride, SigilRef, SortOrder, TagCount, UriView,
 };
 pub use model::{
-    AccessProof, CapturedLogin, ClientEvent, Contact, Device, DeviceInfo, DevicePlatform,
+    AccessProof, AddedBy, CapturedLogin, ClientEvent, Contact, Device, DeviceInfo, DevicePlatform,
     DiagOutcome, DiagResult, DiagStep, EmergencyKit, ExportFile, ExportFormat, ExportRequest,
     FormatGuess, GeneratedValue, HealthReport, ImportChoice, ImportEntryStatus, ImportFormat,
     ImportPlan, ImportPlanEntry, ImportReport, ImportRequest, ImportSkip, InviteInfo,
@@ -117,9 +117,9 @@ pub use model::{
     PasskeyAssertion, PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest,
     PassphraseOptions, PasswordOptions, PendingSave, PendingSaveKind, PlatformKeyAssertion,
     ReanchorOutcome, ReanchorPreview, Resolution, RevokeOutcome, RotationProgress, SecurityEvent,
-    SecurityEventKind, Settings, SyncPhase, SyncReport, SyncState, Template, TemplateField,
-    TimeoutAction, TotpCode, TotpSetup, UnlockMethods, UserVerification, UsernameOptions,
-    VaultInfo, VaultKind, WasUnlocked,
+    SecurityEventKind, Settings, StayChoice, StayDevice, StayDoubt, StayPreview, SyncPhase,
+    SyncReport, SyncState, Template, TemplateField, TimeoutAction, TotpCode, TotpSetup,
+    UnlockMethods, UserVerification, UsernameOptions, VaultInfo, VaultKind, WasUnlocked,
 };
 pub use secret::{SecretBytes, SecretString};
 pub use status::{AccountInfo, Connection, LockState, Status, TrustState};

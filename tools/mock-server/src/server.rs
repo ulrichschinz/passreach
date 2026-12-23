@@ -1749,7 +1749,10 @@ async fn restore_upload(State(app): State<App>, axum::Extension(ri): Ri) -> Resp
     if let Err(r) = app.pair_limit(&ri, &account) {
         return r;
     }
-    app.run(&ri, |d, c| d.restore(&v, c))
+    // An `Authorization` header is optional here and checked with the entries
+    // (SCR-14): the pair limit above bounds guesses.
+    let auth = ri.auth.clone();
+    app.run(&ri, |d, c| d.restore(auth.as_deref(), &v, c))
 }
 
 async fn verifiers(State(app): State<App>, axum::Extension(ri): Ri) -> Response {

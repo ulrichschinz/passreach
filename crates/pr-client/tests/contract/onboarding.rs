@@ -12,7 +12,7 @@ use pr_client::{
 
 use core::pin::pin;
 
-use crate::{block_on, device, fixture, join, pw, still_waiting, unlocked};
+use crate::{block_on, device, fixture, join, pw, stay, still_waiting, unlocked};
 
 #[test]
 fn invitations_are_read_before_anything_is_sent() {
@@ -738,7 +738,7 @@ fn a_recovery_code_stays_valid_after_use_until_a_rotation() {
     assert!(block_on(c.account().has_recovery_code()).unwrap());
     // A rotation invalidates it: the URK changes.
     let proof = AccessProof::Password(SecretString::from("a second new master password"));
-    block_on(c.account().rotate_keys(proof)).unwrap();
+    block_on(c.account().rotate_keys(stay(&*c, None), proof)).unwrap();
     assert!(!block_on(c.account().has_recovery_code()).unwrap());
     block_on(c.lock()).unwrap();
     assert_eq!(
@@ -792,7 +792,7 @@ fn an_old_recovery_code_does_not_open_the_account_on_a_new_device() {
     // from before the rotation does not open it.
     let f = fixture();
     let a = device_a(&*f);
-    block_on(a.account().rotate_keys(proof(&*f))).unwrap();
+    block_on(a.account().rotate_keys(stay(&*a, None), proof(&*f))).unwrap();
     let kit = block_on(a.account().emergency_kit(proof(&*f))).unwrap();
     assert_eq!(
         with_kit(&*f, kit.secret_key.expose(), f.recovery_code()).unwrap_err(),
@@ -919,7 +919,7 @@ fn a_key_rotation_replaces_the_emergency_kit() {
         Err(ClientError::InvalidState { .. })
     ));
 
-    let progress = block_on(a.account().rotate_keys(proof())).unwrap();
+    let progress = block_on(a.account().rotate_keys(stay(&*a, None), proof())).unwrap();
     assert!(!progress.kit_confirmed);
     let open = block_on(a.account().rotation_state()).unwrap().unwrap();
     assert!(!open.kit_confirmed);
@@ -943,9 +943,18 @@ fn a_key_rotation_replaces_the_emergency_kit() {
         key_of(new.link.expose()).contains(&key_of(new.secret_key.expose())),
         "the QR link carries the new key"
     );
+    // The list of the open rotation is fixed: another one is not ignored.
+    let mut fewer = stay(&*a, None);
+    fewer
+        .remaining
+        .retain(|d| *d == a.status().account.unwrap().device_id);
+    assert!(matches!(
+        block_on(a.account().rotate_keys(fewer, proof())),
+        Err(ClientError::InvalidState { .. })
+    ));
     // Resuming the open rotation makes no second new kit.
     assert!(
-        !block_on(a.account().rotate_keys(proof()))
+        !block_on(a.account().rotate_keys(stay(&*a, None), proof()))
             .unwrap()
             .kit_confirmed
     );
@@ -1185,7 +1194,13 @@ fn a_recovery_login_on_an_enrolled_device_keeps_its_device_id() {
     let x_old = x.status().account.unwrap().device_id;
     block_on(x.lock()).unwrap();
     let proof = || AccessProof::Password(SecretString::from(new_pw));
-    block_on(c.devices().revoke(x_old.clone(), WasUnlocked::No, proof())).unwrap();
+    block_on(c.devices().revoke(
+        x_old.clone(),
+        WasUnlocked::No,
+        stay(&*c, Some(&x_old)),
+        proof(),
+    ))
+    .unwrap();
     let st = recover(&*x, f.recovery_code()).unwrap();
     let x_new = st.account.unwrap().device_id;
     assert_ne!(x_new, x_old, "a revoked id is never re-added");
@@ -1210,7 +1225,7 @@ fn a_recovery_login_on_an_enrolled_device_keeps_its_device_id() {
     .unwrap();
     let y_old = y.status().account.unwrap().device_id;
     block_on(y.lock()).unwrap();
-    block_on(c.account().rotate_keys(proof())).unwrap();
+    block_on(c.account().rotate_keys(stay(&*c, None), proof())).unwrap();
     let code = block_on(c.account().create_recovery_code(proof())).unwrap();
     let st = recover(&*y, code.expose()).unwrap();
     let y_new = st.account.unwrap().device_id;
@@ -1309,7 +1324,11 @@ fn a_device_enrolled_elsewhere_is_in_every_device_list() {
     // Revoked on L; another device enrolled later sees it revoked.
     let proof = AccessProof::Password(SecretString::from(f.password()));
     // "Revoke only", so the recovery code stays valid for Y.
-    block_on(l.devices().revoke(x_id.clone(), WasUnlocked::No, proof)).unwrap();
+    block_on(
+        l.devices()
+            .revoke(x_id.clone(), WasUnlocked::No, stay(&*l, Some(&x_id)), proof),
+    )
+    .unwrap();
     let y = recover("Phone Y");
     let seen = in_list(&*y);
     assert_eq!(seen.len(), 1);

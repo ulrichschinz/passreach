@@ -24,9 +24,8 @@ has both your server's database and your device's files).
   cannot.
 - Minimum length in the alpha: 8 characters. That is a technical lower
   bound, not a recommendation.
-- **Alpha:** use ASCII characters only. The alpha does not normalise the
-  password (NFKC), so the same password typed on a different keyboard layout
-  or system might not match.
+- Umlauts and accents work on every system: PassReach brings the password
+  into one form (NFKC) first. Spaces at the start or end count.
 
 The key derivation is Argon2id with 256 MiB of memory on every guess, which
 makes guessing slow, but no key derivation saves a password that is easy to
@@ -91,11 +90,17 @@ another device of the account that is still unlocked.
 ## If a device is lost
 
 Revoke it from another device (extension: **Devices → Revoke device**; CLI:
-`passreach devices revoke <device>`). If it may have been unlocked when
-lost, answer so: the keys are rotated, so the device cannot read data
+`passreach devices revoke <device>`). Unless you are sure that it was
+locked, answer so: the keys are rotated, so the device cannot read data
 written from then on, and you get a new emergency kit (see
 [key rotation](07-sync-and-devices.md#key-rotation)). Change the passwords
 listed afterwards: the device could have read them.
+
+Before you confirm, look at the list of the devices that stay: each with the
+date it was added and by whom. Remove every device you do not know. A thief
+could have used your device to add one of his own; such devices have no tick
+to begin with. Revoking **without** new keys only makes your server refuse the
+device. It does not stop anyone who already took the keys from it.
 
 What a lost alpha device exposes:
 
@@ -158,10 +163,8 @@ the alpha is for test data only ([`docs/STATUS.md`](../../STATUS.md),
 | Vault replicas are **not persisted**; the extension keeps the account in memory only. | No offline use; unsynced changes are lost; every browser restart means a new sign-in and a new device entry. |
 | The CLI session agent holds the unlocked keys in memory for up to 15 min after the last command. | Malware running as your user can ask the agent for secrets while it runs; end it with `passreach lock`. |
 | In the extension, Argon2id runs in a separate WebAssembly instance that is wiped and discarded after each derivation (ADR 0544, 0696). The password itself passes through JavaScript strings, which cannot be wiped. | Copies of the master password can stay in browser memory until garbage collection. |
-| The master password is not NFKC-normalised. | Non-ASCII passwords may not match across systems. |
 | The extension does not clear the clipboard. | Copied secrets stay in the clipboard. |
 | No security review, no critique rounds, no fuzzing or coverage run on the sprint code; no external audit. | Unknown bugs are likely. |
-| Revocation and key rotation are missing. | A lost device cannot be locked out. |
 
 ## Reporting a security problem
 

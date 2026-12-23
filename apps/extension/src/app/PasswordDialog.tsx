@@ -21,10 +21,12 @@ interface Props {
   note?: string;
   onClose: () => void;
   onPassword: (password: string) => Promise<void>;
+  /** More to decide before the password. */
+  children?: ComponentChildren;
 }
 
 /** Asks for the master password once, for one action (home seal shown, 09 §5). */
-export function PasswordDialog({ title, seal, action = title, note, onClose, onPassword }: Props) {
+export function PasswordDialog({ title, seal, action = title, note, onClose, onPassword, children }: Props) {
   const t = useAppText();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
@@ -59,6 +61,7 @@ export function PasswordDialog({ title, seal, action = title, note, onClose, onP
       }
     >
       {note === undefined ? null : <p class="pr-note">{note}</p>}
+      {children}
       <InputField label={t("lock-password-label")} type="password" value={password} onInput={setPassword} error={error} autoFocus onEnter={() => void go()} />
     </Dialog>
   );

@@ -12,12 +12,14 @@
 //! | Account Secret Key and kit | [`AccountSecretKey`], [`EmergencyKit`] | §4.5, §9.3 |
 //! | Writing the chain | [`new_account`], [`device_add`], [`device_add_recovery`], [`device_revoke`], [`change_password`], [`set_recovery`], … | §5.2, §9 |
 //! | Create and unlock (client path) | [`new_account`], [`NewAccount::create_request`], [`password_unlock`], [`kit_login`], [`unlock_identity`], [`recovery_unlock`] | §4, §5.1, §9.2 |
-//! | Rotation | [`prepare_rekey`], [`accept_rekey_grant`], [`rotation_end`], [`suggested_remaining`] | §5.6, §8 |
+//! | Rotation | [`prepare_rekey`], [`accept_rekey_grant`], [`rotation_end`] | §8 |
+//! | Devices that stay | [`stay_candidates`], [`devices_unchanged_since`], [`open_rotation_matches`] | §5.6 |
+//! | Safety number of a pairing | [`safety_number`] | §9.1 |
 //! | Recovery on an enrolled device | [`recovery_path`] | ADR 0125 |
 //!
 //! # Client path
 //!
-//! 1. **Create.** [`new_account`] with fresh [`DeviceKeys`], the NFKC
+//! 1. **Create.** [`new_account`] with fresh [`DeviceKeys`], the
 //!    [`Password`] and [`pr_crypto::KdfParams::DEFAULT`] yields every secret
 //!    of the first device (ASK, URK, identity keys, `K_auth`), both
 //!    envelopes and the verified genesis [`ChainState`].
@@ -77,7 +79,9 @@ mod error;
 mod kit;
 mod recovery;
 mod rotation;
+mod sas;
 mod sig;
+mod stay;
 
 pub use account::{
     AccountKeys, DeviceKeys, NewAccount, NewAccountInput, Signer, append, apply_envelope_update,
@@ -103,8 +107,12 @@ pub use kit::{EmergencyKit, MAX_SERVER_URLS, check_server_urls};
 pub use recovery::{RecoveryPath, recovery_path};
 pub use rotation::{
     AcceptedGrant, MAX_REMAINING, PreparedRekey, RekeyInput, accept_rekey_grant, apply_rekey,
-    prepare_rekey, rotation_end, suggested_remaining,
+    prepare_rekey, rotation_end,
 };
+pub use sas::{SAFETY_WORDS, safety_number};
 pub use sig::{Composite, EntrySigner, SignatureCheck};
 #[cfg(feature = "placeholder-signatures")]
 pub use sig::{PlaceholderKey, PlaceholderSignatures};
+pub use stay::{
+    StayCandidate, StayDoubt, devices_unchanged_since, open_rotation_matches, stay_candidates,
+};

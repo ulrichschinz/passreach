@@ -101,8 +101,6 @@ rule.
   anything but a loopback address.
 - In the extension, Argon2id runs in a fresh WebAssembly instance per
   derivation (ADR 0544); JavaScript copies of the password cannot be wiped.
-- The master password is **not normalised** (NFKC). Avoid non-ASCII
-  characters in test master passwords.
 - The browser extension does not clear the clipboard after copying.
 
 **Missing persistence**

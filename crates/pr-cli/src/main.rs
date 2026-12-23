@@ -47,9 +47,13 @@ Account
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
-                                  needs the master password; a device that
-                                  may have been unlocked gets a key rotation
-                                  (--yes: it was surely locked, no rotation)
+                                  needs the master password. Rotates the keys
+                                  unless the device was surely locked; --yes
+                                  asks nothing and rotates (--out: the new kit
+                                  as a file). Shows every device that stays;
+                                  --keep / --drop <device> change that list.
+                                  --revoke-only keeps the keys: this does not
+                                  stop anyone who already has them
   rotate [--yes] [--out PATH]     rotate the account keys (lost device, or
                                   on demand): re-encrypts the vault, shows
                                   the new emergency kit (--out: as a file)

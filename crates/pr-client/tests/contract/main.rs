@@ -38,8 +38,8 @@ use std::thread::{self, Thread};
 use pr_client::fake::{FakeClient, FakeServer};
 use pr_client::platform::FixedPlatform;
 use pr_client::{
-    AccessProof, Client, DeviceInfo, DevicePlatform, FieldDraft, FieldInput, FieldValue, ItemDraft,
-    ItemSummary, ItemView, ListFilter, ListView, SecretString,
+    AccessProof, Client, DeviceId, DeviceInfo, DevicePlatform, FieldDraft, FieldInput, FieldValue,
+    ItemDraft, ItemSummary, ItemView, ListFilter, ListView, SecretString, StayChoice,
 };
 
 /// States a test needs that the sample vault data cannot express (sync
@@ -227,6 +227,18 @@ impl Fixture for FakeFixture {
 /// clock make all their clients from one fixture.
 pub fn fixture() -> Box<dyn Fixture> {
     Box::new(FakeFixture::new())
+}
+
+/// The default choice of the devices that stay (SCR-15); an empty one if
+/// there is no preview (the call under test then fails before it counts).
+pub fn stay(c: &dyn Client, removing: Option<&DeviceId>) -> StayChoice {
+    block_on(c.devices().stay_preview(removing.cloned())).map_or(
+        StayChoice {
+            head_seq: 0,
+            remaining: Vec::new(),
+        },
+        |p| p.suggested(),
+    )
 }
 
 /// This device as a test introduces it.

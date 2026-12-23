@@ -77,7 +77,7 @@ passreach --data-dir ~/passreach-test/cli-2 pair join --device-name phone
 
 Paste the link at the prompt (input is hidden), or pass it with
 `--link-file PATH`. Both devices now show the same **safety number** (six
-words). Compare them. Answer `y` on the new device, then `y` and the master
+English words, the same in every language). Compare them. Answer `y` on the new device, then `y` and the master
 password on the existing one. Only after **both** confirmations does the
 existing device hand over the account keys, sealed to the new device; a
 "no" on either side cancels and nothing is handed over.
@@ -140,20 +140,33 @@ it cannot be reached).
 **Revoking a device** (extension: **Revoke device** on the device's card; CLI:
 `passreach devices revoke <device>`) needs the master password, not a PIN
 or passkey (ADR 0126). It signs a `device_revoke` into the account's chain;
-the server then refuses that device, and it loses access at its next sync
+the server then refuses that device
 ("This device no longer has access to your vault"). If the device was
-**surely locked**, that is all. If it **may have been unlocked**, the
-account keys are rotated as well (see below), so the device cannot read
+**surely locked**, that is all: the keys stay the same, and anyone who already
+has them from the device can still read what they copied. If it **may have been
+unlocked**, the account keys are rotated as well (see below), so the device cannot read
 anything written from now on; you then see the logins whose passwords it
 could have read, to change them on their sites. If a recovery code is set up and was ever typed on the
 revoked device, replace it (see [chapter 8](08-security-guide.md#if-a-device-is-lost)).
+
+Before you confirm, you see every device that stays, with the date it was
+added and the device that added it, and you can remove more of them. Devices
+that the revoked one added, directly or through others, have no tick to begin
+with, and neither has a sign-in with the emergency kit or recovery code that
+came after it: the revoked device could have made it. Tick it if it was you.
+Devices that you paired from the device in your hand keep their tick.
+If a device joins while you are looking, nothing is changed and you see the
+new list. If the connection fails on the way, open the dialog again: it shows
+who is left. While a key rotation is open, its devices are fixed; finish it
+before you remove another one.
 
 ### Key rotation
 
 A key rotation replaces the account keys: after a lost or stolen device
 that may have been unlocked (it starts with the revocation), or whenever
 you want (extension: **Settings → Security → Key rotation → Rotate keys**;
-CLI: `passreach rotate`). It needs the master password and then:
+CLI: `passreach rotate`). It shows the devices that stay, as above, needs the
+master password and then:
 
 1. writes new account keys, a new Account Secret Key and the list of
    devices that stay into the account's chain, in one step on the server;

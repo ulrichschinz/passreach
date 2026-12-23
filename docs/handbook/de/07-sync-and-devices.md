@@ -84,7 +84,7 @@ passreach --data-dir ~/passreach-test/cli-2 pair join --device-name telefon
 
 Füge den Link bei der Abfrage ein (die Eingabe bleibt verborgen) oder gib
 ihn mit `--link-file PFAD` an. Beide Geräte zeigen jetzt dieselbe
-**Sicherheitsnummer** (sechs Wörter). Vergleiche sie. Antworte auf dem neuen
+**Sicherheitsnummer** (sechs englische Wörter, in jeder Sprache dieselben). Vergleiche sie. Antworte auf dem neuen
 Gerät mit `y`, dann auf dem vorhandenen mit `y` und dem Master-Passwort. Erst
 nach **beiden** Bestätigungen übergibt das vorhandene Gerät die
 Kontoschlüssel, versiegelt für das neue Gerät; ein „Nein“ auf einer Seite
@@ -143,14 +143,27 @@ nicht erreichbar ist).
 **Ein Gerät widerrufen** (Erweiterung: **Gerät widerrufen** auf der Karte des
 Geräts; CLI: `passreach devices revoke <gerät>`) braucht das
 Master-Passwort, keine PIN und keinen Passkey (ADR 0126). Es signiert ein
-`device_revoke` in die Kontokette; der Server weist das Gerät danach ab, und
-es verliert den Zugang bei seinem nächsten Sync. War das Gerät **sicher
-gesperrt**, ist das alles. War es **vielleicht entsperrt**, werden zusätzlich
+`device_revoke` in die Kontokette; der Server weist das Gerät danach ab.
+War das Gerät **sicher gesperrt**, ist das alles: Die Schlüssel bleiben
+dieselben, und wer sie schon von dem Gerät hat, kann weiter lesen, was er
+kopiert hat. War es **vielleicht entsperrt**, werden zusätzlich
 die Kontoschlüssel rotiert (siehe unten), damit das Gerät nichts mehr lesen
 kann, was ab jetzt geschrieben wird; danach siehst du die Logins, deren
 Passwörter es lesen konnte, um sie auf ihren Seiten zu ändern. Ist ein Wiederherstellungscode eingerichtet und
 wurde er je auf dem widerrufenen Gerät eingegeben, ersetze ihn (siehe
 [Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
+
+Vor dem Bestätigen siehst du jedes Gerät, das bleibt, mit dem Tag, an dem es
+hinzukam, und dem Gerät, das es hinzugefügt hat, und kannst weitere entfernen.
+Geräte, die das widerrufene hinzugefügt hat, direkt oder über andere, haben von
+Anfang an keinen Haken. Das gilt auch für eine Anmeldung mit dem Notfallkit
+oder Wiederherstellungscode, die nach ihm kam: Das widerrufene Gerät könnte sie
+selbst gemacht haben. Setz den Haken, wenn du es warst. Kommt ein Gerät hinzu,
+während du die Liste ansiehst, wird nichts geändert und du siehst die neue
+Liste. Geräte, die du von dem Gerät in deiner Hand aus gekoppelt hast, behalten
+ihren Haken. Bricht die Verbindung unterwegs ab, öffne den Dialog noch einmal:
+Er zeigt, wer noch übrig ist. Solange eine Schlüsselrotation offen ist, stehen
+ihre Geräte fest; schließe sie ab, bevor du ein weiteres entfernst.
 
 ### Schlüsselrotation
 
@@ -158,7 +171,8 @@ Eine Schlüsselrotation ersetzt die Kontoschlüssel: nach einem verlorenen
 oder gestohlenen Gerät, das vielleicht entsperrt war (sie beginnt mit dem
 Widerruf), oder wann immer du willst (Erweiterung: **Einstellungen →
 Sicherheit → Schlüsselrotation → Schlüssel rotieren**; CLI:
-`passreach rotate`). Sie braucht das Master-Passwort und dann:
+`passreach rotate`). Sie zeigt wie oben die Geräte, die bleiben, braucht das
+Master-Passwort und dann:
 
 1. schreibt neue Kontoschlüssel, einen neuen Account Secret Key und die
    Liste der verbleibenden Geräte in die Kontokette, in einem Schritt auf

@@ -568,9 +568,9 @@ api! {
     /// `account().has_recovery_code()`.
     "hasRecoveryCode" fn has_recovery_code() -> "Promise<boolean>"
         |c| c.account().has_recovery_code();
-    /// `account().rotate_keys(proof)`.
-    "rotateKeys" fn rotate_keys(proof: AccessProof = "AccessProof") -> "Promise<RotationProgress>"
-        |c| c.account().rotate_keys(proof);
+    /// `account().rotate_keys(stay, proof)`.
+    "rotateKeys" fn rotate_keys(stay: pr_client::StayChoice = "StayChoice", proof: AccessProof = "AccessProof") -> "Promise<RotationProgress>"
+        |c| c.account().rotate_keys(stay, proof);
     /// `account().rotation_state()`.
     "rotationState" fn rotation_state() -> "Promise<RotationProgress | undefined>"
         |c| c.account().rotation_state();
@@ -713,9 +713,12 @@ api! {
     /// `devices().confirm_pairing(id, matches, proof)`.
     "devicesConfirmPairing" fn devices_confirm_pairing(id: pr_client::PairingId = "string", matches: bool = "boolean", proof: AccessProof = "AccessProof") -> "Promise<Device>"
         |c| c.devices().confirm_pairing(id, matches, proof);
-    /// `devices().revoke(id, wasUnlocked, proof)`.
-    "devicesRevoke" fn devices_revoke(id: pr_client::DeviceId = "string", was_unlocked: pr_client::WasUnlocked = "WasUnlocked", proof: AccessProof = "AccessProof") -> "Promise<RevokeOutcome>"
-        |c| c.devices().revoke(id, was_unlocked, proof);
+    /// `devices().stay_preview(removing)`.
+    "devicesStayPreview" fn devices_stay_preview(removing: Option<pr_client::DeviceId> = "string | undefined") -> "Promise<StayPreview>"
+        |c| c.devices().stay_preview(removing);
+    /// `devices().revoke(id, wasUnlocked, stay, proof)`.
+    "devicesRevoke" fn devices_revoke(id: pr_client::DeviceId = "string", was_unlocked: pr_client::WasUnlocked = "WasUnlocked", stay: pr_client::StayChoice = "StayChoice", proof: AccessProof = "AccessProof") -> "Promise<RevokeOutcome>"
+        |c| c.devices().revoke(id, was_unlocked, stay, proof);
     /// `devices().rename_this_device(name)`.
     "devicesRenameThisDevice" fn devices_rename_this_device(name: String = "string") -> "Promise<void>"
         |c| c.devices().rename_this_device(&name);

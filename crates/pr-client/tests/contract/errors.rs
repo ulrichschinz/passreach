@@ -53,6 +53,7 @@ fn every_error() -> Vec<ClientError> {
         ClientError::DeviceRevoked,
         ClientError::InviteInvalid,
         ClientError::PairingAlreadyAnswered,
+        ClientError::DevicesChanged,
         ClientError::InviteUsed,
         ClientError::PairingMismatch,
         ClientError::PairingExpired,
@@ -153,7 +154,7 @@ fn codes_are_unique() {
     let mut codes: Vec<&str> = every_error().iter().map(ClientError::code).collect();
     codes.sort_unstable();
     codes.dedup();
-    assert_eq!(codes.len(), 37, "one code per variant");
+    assert_eq!(codes.len(), 38, "one code per variant");
 }
 
 #[test]

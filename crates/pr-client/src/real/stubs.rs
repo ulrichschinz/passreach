@@ -45,8 +45,8 @@ impl Account for RealClient {
     fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
         super::extras::ready(self.has_recovery_code_now())
     }
-    fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
-        Box::pin(self.rotate_impl(proof, Vec::new()))
+    fn rotate_keys(&self, stay: StayChoice, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
+        Box::pin(self.rotate_impl(proof, None, stay))
     }
     fn rotation_state(&self) -> ApiFuture<'_, Option<RotationProgress>> {
         super::extras::ready(self.rotation_state_now())
@@ -140,13 +140,17 @@ impl Devices for RealClient {
     ) -> ApiFuture<'_, Device> {
         Box::pin(self.confirm_pairing_existing(id, matches, proof))
     }
+    fn stay_preview(&self, removing: Option<DeviceId>) -> ApiFuture<'_, StayPreview> {
+        Box::pin(self.stay_preview_impl(removing))
+    }
     fn revoke(
         &self,
         id: DeviceId,
         was_unlocked: WasUnlocked,
+        stay: StayChoice,
         proof: AccessProof,
     ) -> ApiFuture<'_, RevokeOutcome> {
-        Box::pin(self.revoke_impl(id, was_unlocked, proof))
+        Box::pin(self.revoke_impl(id, was_unlocked, stay, proof))
     }
     fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()> {
         unsup("Devices::rename_this_device")

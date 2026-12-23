@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use pr_client::real::{RealClient, invite_link};
 use pr_client::{
-    AccessProof, Client, DeviceInfo, DevicePlatform, FieldDraft, FieldKind, ItemDraft, ListFilter,
-    SecretString, WasUnlocked,
+    AccessProof, Client, DeviceId, DeviceInfo, DevicePlatform, FieldDraft, FieldKind, ItemDraft,
+    ListFilter, SecretString, StayChoice, WasUnlocked,
 };
 use pr_mock_server::server::{Config, MockServer, ResponseSigner};
 use pr_sync::native::HyperHttp;
@@ -84,6 +84,15 @@ async fn pair(a: &Arc<RealClient>, http: Arc<HyperHttp>, name: &str) -> Arc<Real
     b
 }
 
+/// The default choice of the devices that stay (SCR-15).
+async fn stay(c: &RealClient, removing: Option<&DeviceId>) -> StayChoice {
+    c.devices()
+        .stay_preview(removing.cloned())
+        .await
+        .unwrap()
+        .suggested()
+}
+
 async fn names(c: &RealClient) -> Vec<String> {
     let mut n: Vec<String> = c
         .vault()
@@ -140,6 +149,7 @@ async fn revoke_with_rotation_two_devices_stay_one_is_out() {
             .revoke(
                 stolen.id.clone(),
                 WasUnlocked::Yes,
+                stay(&a, Some(&stolen.id)).await,
                 AccessProof::Password("nope nope".into())
             )
             .await
@@ -150,7 +160,12 @@ async fn revoke_with_rotation_two_devices_stay_one_is_out() {
     // Revoke with rotation.
     let out = a
         .devices()
-        .revoke(stolen.id.clone(), WasUnlocked::Yes, pw())
+        .revoke(
+            stolen.id.clone(),
+            WasUnlocked::Yes,
+            stay(&a, Some(&stolen.id)).await,
+            pw(),
+        )
         .await
         .unwrap();
     assert!(out.rotation_started);
@@ -185,7 +200,12 @@ async fn revoke_with_rotation_two_devices_stay_one_is_out() {
         .unwrap();
     assert!(
         a.devices()
-            .revoke(phone.id, WasUnlocked::Unsure, pw())
+            .revoke(
+                phone.id.clone(),
+                WasUnlocked::Unsure,
+                stay(&a, Some(&phone.id)).await,
+                pw()
+            )
             .await
             .is_err()
     );
@@ -208,7 +228,11 @@ async fn revoke_with_rotation_two_devices_stay_one_is_out() {
     }
 
     // An on-demand rotation (no device removed) works the same way.
-    let p = a.account().rotate_keys(pw()).await.unwrap();
+    let p = a
+        .account()
+        .rotate_keys(stay(&a, None).await, pw())
+        .await
+        .unwrap();
     assert_eq!(p.done, p.total);
     b.sync().now().await.unwrap();
     assert_eq!(names(&b).await, ["Bank", "Mail", "Phone"]);
@@ -322,7 +346,10 @@ async fn locked_persistent_device_takes_the_rotation_over_at_unlock() {
     }
 
     // A rotates on demand while D is away.
-    a.account().rotate_keys(pw()).await.unwrap();
+    a.account()
+        .rotate_keys(stay(&a, None).await, pw())
+        .await
+        .unwrap();
     a.vault().create(login("Bank", "pw-2")).await.unwrap();
     a.sync().now().await.unwrap();
     a.account().confirm_rotation_kit().await.unwrap();
@@ -356,7 +383,11 @@ async fn locked_persistent_device_takes_the_rotation_over_at_unlock() {
 
     // The persistent device rotates itself (write-ahead record, ADR 0121);
     // A, unlocked, takes the keys over at its next sync.
-    let p = d.account().rotate_keys(pw()).await.unwrap();
+    let p = d
+        .account()
+        .rotate_keys(stay(&d, None).await, pw())
+        .await
+        .unwrap();
     assert_eq!(p.done, p.total);
     d.account().confirm_rotation_kit().await.unwrap();
     a.sync().now().await.unwrap();
@@ -432,7 +463,12 @@ async fn lost_rekey_answer_is_recovered_from_the_write_ahead_record() {
     lossy
         .drop_rekey
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    assert!(a.account().rotate_keys(pw()).await.is_err());
+    assert!(
+        a.account()
+            .rotate_keys(stay(&a, None).await, pw())
+            .await
+            .is_err()
+    );
     lossy
         .drop_rekey
         .store(false, std::sync::atomic::Ordering::SeqCst);

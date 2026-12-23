@@ -16,6 +16,7 @@ use pr_format::{
     Hash32, Id16, IdentityKeys, KeyEnvelope, KeyEnvelopeHeader, PwEnvelope, PwEnvelopeHeader,
     RecoveryEnvelope, RecoveryEnvelopeHeader, Sealed, Secret, Wire,
 };
+use unicode_normalization::UnicodeNormalization as _;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::ask::AccountSecretKey;
@@ -25,16 +26,20 @@ use crate::error::AccountError;
 /// A master password as `UTF-8(NFKC(password))`, untrimmed
 /// (`spec/protocol.md` §4.1). Wiped on drop; `Debug` hides it.
 ///
-/// This crate does not normalise: the caller passes NFKC text (ADR 0664;
-/// `String::normalize("NFKC")` in the browser, a normaliser in native
-/// clients).
+/// [`Password::new`] is the one place that normalises, for every client
+/// (ADR 0743): a password typed composed on one system and decomposed on
+/// another derives the same keys, whatever Unicode version the platform has.
 pub struct Password(Zeroizing<String>);
 
 impl Password {
-    /// A password that the caller has normalised to NFKC.
+    /// The password as typed, normalised to NFKC and not trimmed.
     #[must_use]
-    pub fn from_nfkc(text: String) -> Self {
-        Self(Zeroizing::new(text))
+    pub fn new(typed: &str) -> Self {
+        let form = || typed.nfkc();
+        // Sized first: a growing string would leave copies that nobody wipes.
+        let mut text = Zeroizing::new(String::with_capacity(form().map(char::len_utf8).sum()));
+        text.extend(form());
+        Self(text)
     }
 
     /// The bytes Argon2id consumes.

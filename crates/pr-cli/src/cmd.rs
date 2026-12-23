@@ -6,10 +6,11 @@
 use std::fmt::Write as _;
 
 use pr_client::{
-    AccessProof, ApiFuture, Client, ClientError, ClientResult, Device, DeviceInfo, DevicePlatform,
-    FieldDraft, FieldInput, FieldKind, FieldValue, ItemDraft, ItemId, ItemSummary, ItemView,
-    ListFilter, ListView, LockState, MatchMode, PassphraseOptions, PasswordOptions, SecretHandle,
-    SecretString, TrustState, UriView, UsernameOptions, WasUnlocked,
+    AccessProof, AddedBy, ApiFuture, Client, ClientError, ClientResult, Device, DeviceId,
+    DeviceInfo, DevicePlatform, FieldDraft, FieldInput, FieldKind, FieldValue, ItemDraft, ItemId,
+    ItemSummary, ItemView, ListFilter, ListView, LockState, MatchMode, PassphraseOptions,
+    PasswordOptions, SecretHandle, SecretString, StayChoice, StayDevice, StayDoubt, StayPreview,
+    TrustState, UriView, UsernameOptions, WasUnlocked,
 };
 
 use crate::args::Args;
@@ -584,15 +585,15 @@ pub fn login(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-/// `devices [list] | devices revoke <device> [--yes]` (`08` §7.3).
+const DEVICES_USAGE: &str = "usage: passreach devices [list] | passreach devices revoke <device> \
+     [--yes] [--revoke-only] [--keep <device>]... [--drop <device>]... [--out PATH]";
+
+/// `devices [list] | devices revoke <device> …` (`08` §7.3).
 pub fn devices(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     match args.arg(0) {
         None | Some("list" | "ls") => devices_list(ctx, args),
         Some("revoke" | "rm") => devices_revoke(ctx, args),
-        _ => Err(
-            "usage: passreach devices [list] | passreach devices revoke <device> [--yes]"
-                .to_owned(),
-        ),
+        _ => Err(DEVICES_USAGE.to_owned()),
     }
 }
 
@@ -656,11 +657,110 @@ fn find_device<'a>(list: &'a [Device], query: &str) -> R<&'a Device> {
     }
 }
 
+/// The UTC day of a Unix time, `2026-01-31` (days to civil date after
+/// Howard Hinnant).
+pub(crate) fn day(t: u64) -> String {
+    let z = t / 86_400 + 719_468;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = z / 146_097 * 400 + yoe + u64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Shows the devices that stay and those that are removed, each with the
+/// date it was added and by whom, and returns the choice after `--keep` and
+/// `--drop` (SCR-15). Asks for confirmation unless `yes`.
+pub(crate) fn choose_stay(
+    ctx: &mut Ctx<'_>,
+    args: &Args,
+    preview: &StayPreview,
+    yes: bool,
+) -> R<StayChoice> {
+    let all: Vec<Device> = preview.devices.iter().map(|d| d.device.clone()).collect();
+    let picked = |name: &str| -> R<Vec<DeviceId>> {
+        args.all(name)
+            .iter()
+            .map(|q| find_device(&all, q).map(|d| d.id.clone()))
+            .collect()
+    };
+    let (keep, drop) = (picked("keep")?, picked("drop")?);
+    if keep.iter().any(|d| drop.contains(d)) {
+        return Err("a device cannot be in both --keep and --drop".to_owned());
+    }
+    if all.iter().any(|d| d.this_device && drop.contains(&d.id)) {
+        return Err("this device always stays; revoke it from another device".to_owned());
+    }
+    let stays =
+        |d: &StayDevice| (d.stays || keep.contains(&d.device.id)) && !drop.contains(&d.device.id);
+    for (title, staying) in [
+        ("These devices stay:", true),
+        ("These are removed too:", false),
+    ] {
+        let group: Vec<_> = preview
+            .devices
+            .iter()
+            .filter(|d| stays(d) == staying)
+            .collect();
+        if group.is_empty() {
+            continue;
+        }
+        say!(ctx, "{title}");
+        for d in group {
+            let id = d.device.id.to_string();
+            let by = match &d.added_by {
+                AddedBy::FirstDevice => "the first device".to_owned(),
+                AddedBy::Device { name, id } => {
+                    let id = id.to_string();
+                    format!("added by \"{name}\" ({})", id.get(..8).unwrap_or(&id))
+                }
+                AddedBy::KitOrRecoveryCode => {
+                    "signed in with the emergency kit or recovery code".to_owned()
+                }
+            };
+            let why = match d.doubt {
+                Some(StayDoubt::AddedBySuspect) => "  (added through a removed device)",
+                Some(StayDoubt::Unattributed) => "  (a removed device could have added it)",
+                None if d.device.this_device => "  (this device)",
+                None => "",
+            };
+            say!(
+                ctx,
+                "  {}  {:<24} {}, {by}{why}",
+                id.get(..8).unwrap_or(&id),
+                d.device.name,
+                day(d.added_at),
+            );
+        }
+    }
+    if !yes
+        && !term::confirm(
+            "Do you know every device that stays, and is the list right?",
+            false,
+        )
+        .map_err(io_err)?
+    {
+        return Err(
+            "nothing was changed; choose with --keep <device> and --drop <device>".to_owned(),
+        );
+    }
+    Ok(StayChoice {
+        head_seq: preview.head_seq,
+        remaining: preview
+            .devices
+            .iter()
+            .filter(|d| stays(d))
+            .map(|d| d.device.id.clone())
+            .collect(),
+    })
+}
+
 fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    args.allow(&["yes"], &[])?;
-    let query = args
-        .arg(1)
-        .ok_or("usage: passreach devices revoke <device> [--yes]")?;
+    args.allow(&["yes", "revoke-only"], &["keep", "drop", "out"])?;
+    let query = args.arg(1).ok_or(DEVICES_USAGE)?;
     ensure_unlocked(ctx)?;
     let list = api(ctx.client.devices().list())?;
     let d = find_device(&list, query)?.clone();
@@ -670,8 +770,12 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if d.revoked {
         return Err(format!("\"{}\" is already revoked", d.name));
     }
-    let was_unlocked = if args.flag("yes") {
+    let yes = args.flag("yes");
+    // Without an answer the safe variant: new keys.
+    let was_unlocked = if args.flag("revoke-only") {
         WasUnlocked::No
+    } else if yes {
+        WasUnlocked::Unsure
     } else {
         let locked = term::confirm(
             &format!(
@@ -684,29 +788,40 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         if locked {
             WasUnlocked::No
         } else {
-            say!(
-                ctx,
-                "\"{}\" may have been unlocked: the account keys are rotated, every item \
-                 is re-encrypted, and you get a new emergency kit.",
-                d.name
-            );
             WasUnlocked::Yes
         }
     };
+    if was_unlocked == WasUnlocked::No {
+        say!(
+            ctx,
+            "Revoke only: \"{}\" can no longer reach the server, but the keys stay the same. \
+             This does not stop anyone who already has the keys from that device: they can \
+             still read what they copied. If in doubt, run this again without that answer \
+             (or without --revoke-only) to rotate the keys.",
+            d.name
+        );
+    } else {
+        say!(
+            ctx,
+            "\"{}\" may have been unlocked: the account keys are rotated, every item \
+             is re-encrypted, and you get a new emergency kit.",
+            d.name
+        );
+    }
+    let preview = api(ctx.client.devices().stay_preview(Some(d.id.clone())))?;
+    let stay = choose_stay(ctx, args, &preview, yes)?;
     eprintln!("Revoking needs the master password (not a PIN or passkey).");
     let pw = password("Master password: ")?;
     let out = api(ctx.client.devices().revoke(
         d.id.clone(),
         was_unlocked,
+        stay,
         AccessProof::Password(pw.clone()),
     ))?;
-    say!(
-        ctx,
-        "Device \"{}\" revoked: it loses access at its next sync.",
-        d.name
-    );
     if out.rotation_started {
-        finish_rotation(ctx, pw, None, false)?;
+        say!(ctx, "Device \"{}\" revoked and the keys rotated.", d.name);
+        let file = args.value("out");
+        finish_rotation(ctx, pw, file, yes && file.is_some())?;
         if !out.change_passwords.is_empty() {
             say!(
                 ctx,
@@ -716,6 +831,12 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 say!(ctx, "  {}", i.name);
             }
         }
+    } else {
+        say!(
+            ctx,
+            "Device \"{}\" revoked: the server refuses it from now on. The keys were not changed.",
+            d.name
+        );
     }
     if out.offer_new_recovery_code {
         say!(
@@ -2594,9 +2715,9 @@ fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: 
 /// `rotate [--yes] [--out PATH] | rotate status | rotate confirm-kit`: key
 /// rotation on demand (R-02, `08` §4.8).
 pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    const USAGE: &str =
-        "usage: passreach rotate [--yes] [--out PATH] | rotate status | rotate confirm-kit";
-    args.allow(&["yes"], &["out"])?;
+    const USAGE: &str = "usage: passreach rotate [--yes] [--keep <device>]... \
+         [--drop <device>]... [--out PATH] | rotate status | rotate confirm-kit";
+    args.allow(&["yes"], &["out", "keep", "drop"])?;
     ensure_unlocked(ctx)?;
     match args.arg(0) {
         Some("status") => {
@@ -2625,6 +2746,30 @@ pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         }
         Some(_) => Err(USAGE.to_owned()),
         None => {
+            // After a sync, so that a rotation of another device counts.
+            api(ctx.client.sync().now())?;
+            if let Some(p) = api(ctx.client.account().rotation_state())? {
+                // Its list of devices is fixed; confirming its kit also
+                // re-encrypts what is left.
+                if !args.all("keep").is_empty() || !args.all("drop").is_empty() {
+                    return Err(
+                        "a key rotation is already open and its list of devices is fixed, so \
+                         --keep and --drop have no effect and nothing was changed; finish it \
+                         with `passreach rotate`, then use `passreach devices revoke <device>`"
+                            .to_owned(),
+                    );
+                }
+                say!(
+                    ctx,
+                    "A key rotation is already open ({} of {} items re-encrypted); no new one is \
+                     started. The devices that stay were chosen when it began: check them with \
+                     `passreach devices`.",
+                    p.done,
+                    p.total
+                );
+                let pw = password("Master password: ")?;
+                return finish_rotation(ctx, pw, args.value("out"), args.flag("yes"));
+            }
             if !args.flag("yes")
                 && !term::confirm(
                     "Rotate the account keys? Every item is re-encrypted, every remaining \
@@ -2635,12 +2780,14 @@ pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             {
                 return Err("nothing was changed".to_owned());
             }
+            let preview = api(ctx.client.devices().stay_preview(None))?;
+            let stay = choose_stay(ctx, args, &preview, args.flag("yes"))?;
             eprintln!("Rotating needs the master password (not a PIN or passkey).");
             let pw = password("Master password: ")?;
             let p = api(ctx
                 .client
                 .account()
-                .rotate_keys(AccessProof::Password(pw.clone())))?;
+                .rotate_keys(stay, AccessProof::Password(pw.clone())))?;
             say!(
                 ctx,
                 "Keys rotated: {} of {} items re-encrypted.",

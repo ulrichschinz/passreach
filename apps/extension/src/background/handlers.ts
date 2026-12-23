@@ -483,8 +483,9 @@ export function createHandlers(ctx: Context): Handlers {
       if (own !== undefined) own.platform = ctx.browser;
       return list;
     },
-    "devices.revoke": async ({ id, wasUnlocked, password }) => {
-      const outcome = await c().devicesRevoke(id, wasUnlocked, { kind: "password", value: password });
+    "devices.stayPreview": async ({ removing }) => c().devicesStayPreview(removing ?? undefined),
+    "devices.revoke": async ({ id, wasUnlocked, stay, password }) => {
+      const outcome = await c().devicesRevoke(id, wasUnlocked, stay, { kind: "password", value: password });
       return { ...outcome, changePasswords: outcome.changePasswords.map(shown) };
     },
     "devices.rotation": async () => (await c().rotationState()) ?? null,
@@ -507,7 +508,7 @@ export function createHandlers(ctx: Context): Handlers {
       return null;
     },
     "account.kit": async ({ password }) => c().emergencyKit({ kind: "password", value: password }),
-    "account.rotate": async ({ password }) => c().rotateKeys({ kind: "password", value: password }),
+    "account.rotate": async ({ stay, password }) => c().rotateKeys(stay, { kind: "password", value: password }),
     "account.confirmRotationKit": async () => c().confirmRotationKit(),
     "recovery.create": async ({ password }) => c().createRecoveryCode({ kind: "password", value: password }),
     "recovery.remove": async ({ password }) => {

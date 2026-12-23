@@ -392,6 +392,22 @@ async fn add(c: &RealClient, name: &str) -> ItemId {
     v.summary.id
 }
 
+/// The devices of the account now, all of them confirmed, except `without`.
+async fn everyone(c: &RealClient, without: Option<&DeviceId>) -> ClientResult<StayChoice> {
+    let p = c.devices().stay_preview(None).await?;
+    let ids = p.devices.iter().map(|d| d.device.id.clone());
+    Ok(StayChoice {
+        head_seq: p.head_seq,
+        remaining: ids.filter(|id| Some(id) != without).collect(),
+    })
+}
+
+/// A key rotation that keeps every device.
+async fn rotate_keys(c: &RealClient, proof: AccessProof) -> ClientResult<RotationProgress> {
+    let stay = everyone(c, None).await?;
+    c.account().rotate_keys(stay, proof).await
+}
+
 fn pw_proof(pw: &str) -> AccessProof {
     AccessProof::Password(SecretString::from(pw))
 }
@@ -404,8 +420,9 @@ async fn change_password(c: &RealClient, from: &str, to: &str) {
 async fn revoke(c: &RealClient, name: &str) {
     let list = c.devices().list().await.unwrap();
     let id = list.into_iter().find(|d| d.name == name).unwrap().id;
-    let r = c.devices().revoke(id, WasUnlocked::No, pw_proof(PW)).await;
-    r.unwrap();
+    let stay = everyone(c, Some(&id)).await.unwrap();
+    let r = c.devices().revoke(id, WasUnlocked::No, stay, pw_proof(PW));
+    r.await.unwrap();
 }
 
 async fn set_password(c: &RealClient, id: &ItemId, pw: &str) {
@@ -451,8 +468,11 @@ const FORK: ClientError = ClientError::ServerUntrusted {
 // --------------------------------------------------- restored servers --
 
 /// The backup is older than a device, a password change and items of two
-/// devices. The device the server has forgotten brings it all back, the
-/// others converge, and a new device can sign in with kit and password.
+/// devices. The device the server has forgotten signed in with the kit, so
+/// it cannot bring its own entry back (SCR-14), and its password is not the
+/// one of the backup: it waits, open and complete. The devices the server
+/// knows bring everything back, all converge, and a new device can sign in
+/// with kit and password.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restored_server_gets_everything_back() {
     let mut s = Server::start("all");
@@ -485,18 +505,58 @@ async fn a_restored_server_gets_everything_back() {
     c.unlock_with_password(SecretString::from(PW2))
         .await
         .unwrap();
-    assert_eq!(c.status().trust, TrustState::Ok);
-    c.sync().now().await.unwrap();
-    sync_all(&[&b, &a, &c]).await;
+    assert_eq!(c.status().trust, TrustState::Restoring);
     let want = items(&["old", "from-c", "from-a", "unsent"]);
+    assert_eq!(content(&c).await, want);
+    sync_all(&[&a, &b, &c]).await;
+    assert_eq!(c.status().trust, TrustState::Ok);
     for (d, x) in [(&da, &a), (&db, &b), (&dc, &c)] {
         assert_eq!(content(x).await, want);
         assert_eq!(content(&d.reopen_with(PW2).await.unwrap()).await, want);
     }
     // The upload named a password envelope, so the server dropped the kit
-    // login's verifier; C's unlock with the password has set it again.
+    // login's verifier; A's unlock with the password has set it again.
     let d = try_join(&dd, &kit, "d", PW2).await.unwrap();
     assert_eq!(content(&d).await, want);
+}
+
+/// Only the device that signed in with the kit after the backup is left. Its
+/// next unlock with the master password gets the token its own entry needs
+/// (SCR-14, ADR 0740) and brings everything back; until then it waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lone_kit_device_brings_its_own_entry_back() {
+    for restart in [false, true] {
+        let mut s = Server::start(if restart { "lone1" } else { "lone0" });
+        let (da, dc) = (Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        add(&a, "old").await;
+        a.sync().now().await.unwrap();
+        s.copy_backup();
+        let c = join(&dc, &kit, "c").await;
+        add(&c, "from-c").await;
+        c.sync().now().await.unwrap();
+        drop((a, da));
+        s.copy_restore();
+        assert!(c.sync().now().await.is_err());
+        assert_eq!(c.status().trust, TrustState::Restoring);
+        add(&c, "unsent").await;
+        let c = if restart {
+            drop(c);
+            dc.reopen().await
+        } else {
+            c.lock().await.unwrap();
+            c.unlock_with_password(SecretString::from(PW))
+                .await
+                .unwrap();
+            c
+        };
+        assert_eq!(c.status().trust, TrustState::Ok);
+        c.sync().now().await.unwrap();
+        let want = items(&["old", "from-c", "unsent"]);
+        assert_eq!(content(&c).await, want);
+        let d = join(&Dev::new(), &kit, "d").await;
+        assert_eq!(content(&d).await, want);
+    }
 }
 
 /// The same with passreachd's own backup and restore, a key rotation after
@@ -512,7 +572,7 @@ async fn passreachds_own_restore_after_a_key_rotation() {
     let c = join(&dc, &kit, "c").await;
     s.own_backup();
     let proof = AccessProof::Password(SecretString::from(PW));
-    a.account().rotate_keys(proof).await.unwrap();
+    rotate_keys(&a, proof).await.unwrap();
     a.account().confirm_rotation_kit().await.unwrap();
     b.sync().now().await.unwrap();
     c.sync().now().await.unwrap();
@@ -846,7 +906,7 @@ async fn a_rotation_elsewhere_does_not_lock_out_an_offline_device() {
     a.sync().now().await.unwrap();
     drop(join(&db, &kit, "b").await);
     let proof = AccessProof::Password(SecretString::from(PW));
-    a.account().rotate_keys(proof).await.unwrap();
+    rotate_keys(&a, proof).await.unwrap();
     let b = db.client();
     // The start sees the new chain, then the connection is gone.
     b.load().await.unwrap();
@@ -962,7 +1022,7 @@ async fn a_rotation_right_after_joining_does_not_lock_the_device_out() {
         db.net.set(Fault::Offline);
         add(&b, "unsent").await;
         drop(b);
-        a.account().rotate_keys(pw_proof(PW)).await.unwrap();
+        rotate_keys(&a, pw_proof(PW)).await.unwrap();
         db.net.set(Fault::None);
         let b = db.client();
         b.load().await.unwrap();
@@ -1000,7 +1060,7 @@ async fn a_synced_password_change_and_then_a_rotation() {
     db.net.set(Fault::Offline);
     add(&b, "unsent").await;
     drop(b);
-    a.account().rotate_keys(pw_proof(PW2)).await.unwrap();
+    rotate_keys(&a, pw_proof(PW2)).await.unwrap();
     db.net.set(Fault::None);
     let old = db.reopen_with(PW).await.err();
     assert!(matches!(old, Some(ClientError::WrongPassword { .. })));
@@ -1019,7 +1079,7 @@ async fn a_synced_password_change_and_then_a_rotation() {
     change_password(&c, PW, PW2).await;
     drop(c);
     d.sync().now().await.unwrap();
-    d.account().rotate_keys(pw_proof(PW2)).await.unwrap();
+    rotate_keys(&d, pw_proof(PW2)).await.unwrap();
     dc.reopen_with(PW2).await.unwrap();
 }
 
@@ -1032,11 +1092,11 @@ async fn a_second_rotation_after_one_taken_over_while_running() {
     add(&a, "mail").await;
     let b = join(&db, &kit, "b").await;
     a.sync().now().await.unwrap();
-    a.account().rotate_keys(pw_proof(PW)).await.unwrap();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
     a.account().confirm_rotation_kit().await.unwrap();
     b.sync().now().await.unwrap();
     drop(b);
-    a.account().rotate_keys(pw_proof(PW)).await.unwrap();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
     a.account().confirm_rotation_kit().await.unwrap();
     let b = db.reopen().await;
     assert_eq!(content(&b).await, items(&["mail"]));
@@ -1056,7 +1116,7 @@ async fn a_password_change_and_a_rotation_while_closed() {
     drop(b);
     a.sync().now().await.unwrap();
     change_password(&a, PW, PW2).await;
-    a.account().rotate_keys(pw_proof(PW2)).await.unwrap();
+    rotate_keys(&a, pw_proof(PW2)).await.unwrap();
     db.net.set(Fault::None);
     let b = db.reopen_with(PW).await.unwrap();
     sync_all(&[&b, &a]).await;
@@ -1081,7 +1141,7 @@ async fn a_lost_rotation_grant_does_not_close_the_local_vault() {
     let b = join(&db, &kit, "b").await;
     a.sync().now().await.unwrap();
     s.copy_backup();
-    a.account().rotate_keys(pw_proof(PW)).await.unwrap();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
     a.account().confirm_rotation_kit().await.unwrap();
     s.copy_restore();
     a.sync().now().await.unwrap();
@@ -1153,7 +1213,7 @@ async fn a_rotation_cut_off_and_lost_by_the_server_comes_back() {
     a.sync().now().await.unwrap();
     s.copy_backup();
     da.slots.1.store(true, SeqCst);
-    assert!(a.account().rotate_keys(pw_proof(PW)).await.is_err());
+    assert!(rotate_keys(&a, pw_proof(PW)).await.is_err());
     da.slots.1.store(false, SeqCst);
     drop(a);
     s.copy_restore();
@@ -1189,7 +1249,7 @@ async fn the_rotating_device_opens_offline_right_after_the_request() {
     add(&a, "mail").await;
     a.sync().now().await.unwrap();
     *da.net.cut_after.lock().unwrap() = Some("/account/rekey");
-    assert!(a.account().rotate_keys(pw_proof(PW)).await.is_err());
+    assert!(rotate_keys(&a, pw_proof(PW)).await.is_err());
     drop(a);
     let a = da.reopen().await;
     assert_eq!(a.status().connection, Connection::Offline);
@@ -1391,7 +1451,7 @@ async fn a_password_change_during_a_rotation_takeover_keeps_the_account_open() {
     let a2 = a.clone();
     let sync = tokio::spawn(async move { a2.sync().now().await });
     reached.notified().await;
-    b.account().rotate_keys(pw_proof(PW)).await.unwrap();
+    rotate_keys(&b, pw_proof(PW)).await.unwrap();
     let a2 = a.clone();
     let (from, to) = (SecretString::from(PW), SecretString::from(PW2));
     let change = tokio::spawn(async move { a2.account().change_password(from, to).await });

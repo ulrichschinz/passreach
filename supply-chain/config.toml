@@ -917,6 +917,10 @@ criteria = "safe-to-deploy"
 version = "0.8.5"
 criteria = "safe-to-deploy"
 
+[[exemptions.tinyvec]]
+version = "1.13.3"
+criteria = "safe-to-deploy"
+
 [[exemptions.tokio]]
 version = "1.54.2"
 criteria = "safe-to-deploy"
@@ -1004,6 +1008,10 @@ notes = "Type-level numbers used by hybrid-array. No imported audit available ye
 
 [[exemptions.unicode-ident]]
 version = "1.0.27"
+criteria = "safe-to-deploy"
+
+[[exemptions.unicode-normalization]]
+version = "0.1.26"
 criteria = "safe-to-deploy"
 
 [[exemptions.unicode-properties]]

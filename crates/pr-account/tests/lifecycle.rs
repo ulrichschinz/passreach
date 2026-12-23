@@ -46,7 +46,7 @@ fn genesis(vault_id: [u8; 16], author: &Author<'_>) -> VaultGenesis {
 
 #[test]
 fn create_unlock_devices_kit() {
-    let password = Password::from_nfkc("correct horse battery staple".into());
+    let password = Password::new("correct horse battery staple");
     let acc = new_account(NewAccountInput {
         device: DeviceKeys::generate().unwrap(),
         device_name: "Laptop".into(),
@@ -102,7 +102,7 @@ fn create_unlock_devices_kit() {
         acc.state.ik_sig_pub()
     );
     assert!(keys.ask.ct_eq(&acc.ask));
-    let wrong = Password::from_nfkc("wrong".into());
+    let wrong = Password::new("wrong");
     assert!(matches!(
         password_unlock(
             &acc.state,

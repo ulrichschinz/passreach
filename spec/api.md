@@ -236,14 +236,17 @@ answer.
 3. Path, method, query, `Host` and `Content-Type` (§1.1) → `404 NotFound` /
    `400 BadRequest`; body above the configured limit → `413 TooLarge`.
 4. Authentication on Token and Enroll endpoints: a missing, unknown or expired token, or a
-   token of the wrong kind (an `enroll_token` anywhere but `POST /v1/account/chain`) →
+   token of the wrong kind (an `enroll_token` anywhere but `POST /v1/account/chain` and
+   `POST /v1/account/restore`) →
    `401 Unauthorized` — or `429 RateLimited` while the source is over its failure bucket
    (§1.6), or no answer (connection closed) above the global signing budget (step 1); every
    such failure counts toward that bucket. A revoked or excluded device →
    `403 DeviceRevoked`. Then the per-device limits (600/min; `POST /v1/pairing` 10/hour) →
    `429`. A request whose token authenticates is never refused by a per-source limit.
-   Clients send `Authorization` only to Token and Enroll endpoints; elsewhere the server
-   ignores it.
+   Clients send `Authorization` only to Token and Enroll endpoints and, where §2.6 asks for
+   it, to `POST /v1/account/restore`: there a header is optional, but one that is sent must
+   authenticate (`401`, `403 DeviceRevoked`), checked after the pair limit (§1.6) and not
+   counted toward the failure bucket. Everywhere else the server ignores it.
 5. Body: deterministic CBOR and closed schema → `400 BadRequest`; a count or size above a
    bound tied to `ServerLimits` → `413 TooLarge` (list below).
 6. **Request rules:** everything that can be checked on the request alone — the entry types
@@ -560,9 +563,12 @@ Server checks after the request rules, in this order (`protocol.md` §5.4): link
 `ChainConflict`, `BadSignature`, `HeadsStale`, `TooLarge` (chain limit), `Forbidden`,
 `BadRequest`.
 
-**`POST /v1/account/restore`** — auth: **none** (the signed entries authenticate
-themselves; rate-limited per (account, source) like `auth/*`). Restore re-upload
-(`protocol.md` §6.9, ADR 0120, 0122).
+**`POST /v1/account/restore`** — auth: **optional** (rate-limited per (account, source) like
+`auth/*`). Restore re-upload (`protocol.md` §6.9, ADR 0120, 0122). The signed entries
+authenticate themselves, except `device_add_recovery`: an upload that contains one needs a
+session token or an `enroll_token` of the account (SCR-14, ADR 0740), otherwise
+`403 Forbidden`. A token of another account → `403 Forbidden` for every upload. An accepted
+upload spends the `enroll_token`; a refused one does not.
 `RestoreUploadRequest {1: entries ([SignedChainEntry] 1–500, consecutive, original
 form; a rotation pair never split), 2?: pw_envelope, 3?: key_envelope, 4?: recovery_envelope
 (each exactly the one the latest uploaded entry names, and present if one is named)}` →
@@ -795,7 +801,7 @@ request before Phase 4.
 | `PUT /v1/account/envelope` | Token | `EnvelopeUpdateRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/rekey` | Token | `RekeyRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/recovery` | Token | `RecoveryUpdateRequest` → `{}` | `ChainConflict`, `BadSignature` |
-| `POST /v1/account/restore` | — (rate-limited) | `RestoreUploadRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `NotFound`, `TooLarge`, `RateLimited` |
+| `POST /v1/account/restore` | — (rate-limited; Token or Enroll for `device_add_recovery`) | `RestoreUploadRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `Forbidden`, `NotFound`, `TooLarge`, `RateLimited` |
 | `PUT /v1/account/verifiers` | Token | `VerifierUpdateRequest` → `{}` | `BadRequest`, `Forbidden` |
 | `GET /v1/account/grants` | Token | → `GrantsResponse` | — |
 | `GET /v1/devices` | Token | → `DevicesResponse` | — |

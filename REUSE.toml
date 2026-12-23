@@ -185,3 +185,12 @@ path = "crates/pr-gen/data/eff_large_wordlist.txt"
 precedence = "override"
 SPDX-FileCopyrightText = "Electronic Frontier Foundation"
 SPDX-License-Identifier = "CC-BY-3.0-US"
+
+# The words of the safety number (SCR-16): 2048 words selected from the EFF
+# large word list above and sorted, by spec/tools/gen_sas_words.py. Adapted
+# material: words were left out, none was changed.
+[[annotations]]
+path = "spec/sas-words.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Electronic Frontier Foundation"
+SPDX-License-Identifier = "CC-BY-3.0-US"

@@ -100,7 +100,7 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
   `rotation_state()` (the open rotation, for the reminder at every
   unlock) and `confirm_rotation_kit()` (which needs the new kit shown on
   this device first). `rotate_keys` resumes an open rotation instead of
-  starting another. `Onboarding::confirm_kit_stored` stays the setup step.
+  starting another (since SCR-15 only if it keeps the confirmed devices). `Onboarding::confirm_kit_stored` stays the setup step.
 - "Revoke only" and the recovery code (amendment 2026-12-13, critique
   round 4): a revoked device that knows `recovery_auth` can enrol a
   helper through the identity login even with an honest server, so

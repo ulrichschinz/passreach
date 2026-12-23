@@ -54,9 +54,13 @@ Account
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
-                                  needs the master password; a device that
-                                  may have been unlocked gets a key rotation
-                                  (--yes: it was surely locked, no rotation)
+                                  needs the master password. Rotates the keys
+                                  unless the device was surely locked; --yes
+                                  asks nothing and rotates (--out: the new kit
+                                  as a file). Shows every device that stays;
+                                  --keep / --drop <device> change that list.
+                                  --revoke-only keeps the keys: this does not
+                                  stop anyone who already has them
   rotate [--yes] [--out PATH]     rotate the account keys (lost device, or
                                   on demand): re-encrypts the vault, shows
                                   the new emergency kit (--out: as a file)
@@ -324,17 +328,24 @@ keys leave the existing device only after both said yes. See
 
 ```
 passreach devices
-passreach devices revoke <device> [--yes]
+passreach devices revoke <device> [--yes] [--revoke-only]
+                  [--keep <device>]... [--drop <device>]... [--out PATH]
 ```
 
 `devices` lists the account's devices: id prefix, name, platform, when the
 server last saw it, and which one is this device or revoked. `devices revoke` removes another device
-(name, id or id prefix of at least 4 digits): it asks whether the device was
-surely locked (`--yes` answers yes) and then for the master password. The
-revoked device loses access at its next sync. If you answer that it may
-have been unlocked, the account keys are rotated as well (as with
-`passreach rotate`, below): the new emergency kit is shown and you are asked
-to confirm it; then the logins the device could have read are listed. See
+(name, id or id prefix of at least 4 digits). It asks whether the device was
+surely locked, shows every device that stays (date added, and by whom), and
+asks for the master password. Devices that the removed one added are left out
+unless you name them with `--keep`; `--drop` removes a further one.
+
+Unless you say it was surely locked, the account keys are rotated as well (as
+with `passreach rotate`, below): the new emergency kit is shown and you are
+asked to confirm it; then the logins the device could have read are listed.
+`--yes` asks no questions and takes this safe way; with `--out` the new kit
+goes into a file and the rotation is finished. `--revoke-only` keeps the keys:
+the server refuses the device from then on, but anyone who already has the
+keys from it can still read what they copied. See
 [chapter 7](07-sync-and-devices.md#your-device-list).
 
 ### recovery-code
@@ -383,19 +394,21 @@ file: it holds your Account Secret Key.
 ### rotate (alias: rotate-keys)
 
 ```
-passreach rotate [--yes] [--out PATH]
+passreach rotate [--yes] [--keep <device>]... [--drop <device>]... [--out PATH]
 passreach rotate status
 passreach rotate confirm-kit [--yes]
 ```
 
 Rotates the account keys (after a lost device, or on demand): asks first
-(`--yes` skips the questions), then for the master password; re-encrypts
+(`--yes` skips the questions), shows every device that stays (as `devices
+revoke` does), then asks for the master password; re-encrypts
 every item, shows the new emergency kit (with `--out` written as a file,
 mode 600) and asks whether it is printed or saved. Yes finishes the
 rotation; no leaves it open until `passreach rotate confirm-kit`. Destroy
 the old kit: it no longer opens the account, and a recovery code stops
 working. `status` says whether a rotation is open and how many items are
-re-encrypted. Other devices take the new keys over at their next unlocked
+re-encrypted. While a rotation is open, `rotate` finishes that one: its list of
+devices is fixed, so `--keep` and `--drop` are refused. Other devices take the new keys over at their next unlocked
 sync; see [chapter 7](07-sync-and-devices.md#key-rotation).
 
 ### recover

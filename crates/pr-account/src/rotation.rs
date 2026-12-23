@@ -3,7 +3,6 @@
 
 //! Building blocks of the key rotation (`spec/protocol.md` §5.6, §8).
 //!
-//! - [`suggested_remaining`]: which devices the assistant lists by default.
 //! - [`prepare_rekey`]: the whole `PUT /v1/account/rekey` request
 //!   (`rotation_begin` + `identity_rotate`, new envelopes with a new URK and
 //!   a new ASK, new `k_auth`, one grant per remaining device), verified like
@@ -41,29 +40,13 @@ use crate::sig::{EntrySigner, SignatureCheck};
 /// At most 64 devices per rotation (`spec/protocol.md` §2.4).
 pub const MAX_REMAINING: usize = 64;
 
-/// The devices the rotation assistant lists in `remaining` by default
-/// (`spec/protocol.md` §5.6): every active device except `removing`, except
-/// devices added after `trusted_until` (the `seq` up to which the device
-/// being removed was last trusted, if known), and except devices added after
-/// a "revoke only" since the last rotation. The user may add any of them
-/// back after confirming it.
-#[must_use]
-pub fn suggested_remaining(
-    state: &ChainState,
-    removing: &[Id16],
-    trusted_until: Option<u64>,
-) -> Vec<Id16> {
-    let cutoff = match (trusted_until, state.first_revoke_since_rotation()) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    };
-    state
-        .devices()
-        .filter(|d| d.is_active())
-        .filter(|d| !removing.contains(&d.cert.device_id))
-        .filter(|d| cutoff.is_none_or(|c| d.added_seq <= c))
-        .map(|d| d.cert.device_id)
-        .collect()
+/// `ASK_new ≠ ASK_old` (`spec/protocol.md` §8.1, ADR 0113): with the old
+/// ASK, envelopes from before the rotation would still open.
+fn require_new_ask(new: &AccountSecretKey, old: &AccountSecretKey) -> Result<(), RotationError> {
+    if new.ct_eq(old) {
+        return Err(RotationError::SameAsk);
+    }
+    Ok(())
 }
 
 /// What [`prepare_rekey`] needs.
@@ -182,9 +165,7 @@ pub fn prepare_rekey(
 
     let urk = SymmetricKey::generate()?;
     let ask = AccountSecretKey::generate()?;
-    if ask.ct_eq(old_ask) {
-        return Err(RotationError::SameAsk.into());
-    }
+    require_new_ask(&ask, old_ask)?;
     let identity_sig = SigningKey::generate()?;
     let identity_kem = KemPrivateKey::generate()?;
     let (pw_envelope, k_auth) = seal_pw_envelope(
@@ -419,4 +400,19 @@ pub fn rotation_end(
         time,
         check,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rotation_refuses_the_old_ask() {
+        let old = AccountSecretKey::from_bytes(&[7; 32]);
+        assert_eq!(
+            require_new_ask(&AccountSecretKey::from_bytes(&[7; 32]), &old),
+            Err(RotationError::SameAsk)
+        );
+        assert!(require_new_ask(&AccountSecretKey::from_bytes(&[8; 32]), &old).is_ok());
+    }
 }

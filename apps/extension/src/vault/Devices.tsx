@@ -3,18 +3,18 @@
 
 // Devices (docs/09 §6.3, 07 §4.6): a card per device with platform, last
 // seen and "dieses Gerät"; "Widerrufen" in vermilion asks whether the
-// device was unlocked and is confirmed by typing the device's name and the
-// master password. The dialog shows the home seal like every confirmation.
+// device was unlocked, shows every device that stays (SCR-15) and is
+// confirmed by typing the device's name and the master password. The dialog shows the home seal like every confirmation.
 
 import { useEffect, useId, useState } from "preact/hooks";
 import { request } from "../shared/channel";
-import type { Device, PairingOffer, PairingStatus, RotationProgress, WasUnlocked } from "../shared/core";
+import type { Device, PairingOffer, PairingStatus, RotationProgress, StayChoice, StayDevice, StayPreview, WasUnlocked } from "../shared/core";
 import type { ShownRevokeOutcome } from "../shared/protocol";
 import { Button, Dialog, Field, HomeSeal, InputField, Sigil } from "../ui";
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
 import { PasswordDialog } from "../app/PasswordDialog";
-import { failureText, formatDate } from "../app/state";
+import { failureKind, failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import type { Say } from "./Shell";
 import { timer } from "../../../../design/dist/tokens";
@@ -222,25 +222,96 @@ function PairDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/**
+ * The devices that stay after a revocation or key rotation, each with the
+ * date it was added and by whom (SCR-15). Devices with a doubt start without
+ * a tick; this device always stays. `onChange` gets the choice, or
+ * `undefined` while there is no list.
+ */
+export function StayList({ removing, onChange }: { removing: string | null; onChange: (choice: StayChoice | undefined) => void }) {
+  const t = useAppText();
+  const [preview, setPreview] = useState<StayPreview | undefined>(undefined);
+  const [ticked, setTicked] = useState<readonly string[]>([]);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const choose = (list: StayPreview, ids: readonly string[]) => {
+    setTicked(ids);
+    onChange({ headSeq: list.headSeq, remaining: [...ids] });
+  };
+  useEffect(() => {
+    onChange(undefined);
+    request("devices.stayPreview", { removing }).then(
+      (p) => {
+        setPreview(p);
+        choose(
+          p,
+          p.devices.filter((d) => d.stays).map((d) => d.device.id),
+        );
+      },
+      (e: unknown) => {
+        setError(failureText(l10n, e));
+      },
+    );
+  }, []);
+  const origin = (d: StayDevice): string => {
+    const date = formatDate(l10n.locale, d.addedAt);
+    if (d.addedBy.kind === "device") return t("stay-by-device", { date, name: d.addedBy.name });
+    return t(d.addedBy.kind === "firstDevice" ? "stay-by-first" : "stay-by-kit", { date });
+  };
+  if (preview === undefined) return <p class="pr-note">{error ?? t("common-loading")}</p>;
+  return (
+    <fieldset class="pr-fieldset" data-stay="">
+      <legend>{t("stay-title")}</legend>
+      <p class="pr-note">{t("stay-body")}</p>
+      {preview.devices.map((d) => (
+        <label key={d.device.id} class="pr-choice">
+          <input
+            type="checkbox"
+            checked={ticked.includes(d.device.id)}
+            disabled={d.device.thisDevice}
+            onChange={() => {
+              choose(preview, ticked.includes(d.device.id) ? ticked.filter((x) => x !== d.device.id) : [...ticked, d.device.id]);
+            }}
+          />
+          <span>
+            {d.device.name} ({d.device.thisDevice ? t("devices-this") : t(PLATFORM[d.device.platform])})
+            <br />
+            <span class="pr-secondary">
+              {origin(d)}
+              {d.doubt === undefined ? null : ` ${t(d.doubt === "addedBySuspect" ? "stay-doubt-added" : "stay-doubt-kit")}`}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal: string | undefined; onClose: () => void; onDone: (outcome: ShownRevokeOutcome) => void }) {
   const t = useAppText();
   const whyId = useId();
   const [name, setName] = useState("");
   const [was, setWas] = useState<WasUnlocked | undefined>(undefined);
+  const [stay, setStay] = useState<StayChoice | undefined>(undefined);
+  /** Counts up when the list of devices has to be loaded again. */
+  const [round, setRound] = useState(0);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const shape = seal === undefined ? undefined : homeSealShape(seal);
-  const ready = sameName(name, device.name, l10n.locale) && was !== undefined && password !== "";
+  const ready = sameName(name, device.name, l10n.locale) && was !== undefined && stay !== undefined && password !== "";
 
   const revoke = async () => {
     if (!ready || busy) return;
     setBusy(true);
     try {
-      onDone(await request("devices.revoke", { id: device.id, wasUnlocked: was, password }));
+      onDone(await request("devices.revoke", { id: device.id, wasUnlocked: was, stay, password }));
     } catch (e) {
-      setError(failureText(l10n, e));
+      const open = failureKind(e) === "invalidState" ? await request("devices.rotation", {}).catch(() => null) : null;
+      setError(open === null ? failureText(l10n, e) : t("stay-rotation-open"));
       setPassword("");
+      // The list is out of date: show the current one. After a wrong password
+      // the ticks stay as the user set them.
+      if (failureKind(e) === "devicesChanged") setRound((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -282,6 +353,12 @@ function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal:
           </label>
         ))}
       </fieldset>
+      {was === undefined ? null : (
+        <p class="pr-note" data-variant={was === "no" ? "revoke-only" : "rotate"}>
+          {t(was === "no" ? "device-revoke-only" : "device-revoke-rotates")}
+        </p>
+      )}
+      <StayList key={round} removing={device.id} onChange={setStay} />
       <InputField label={t("lock-password-label")} type="password" value={password} onInput={setPassword} error={error} onEnter={() => void revoke()} />
       {/* Why "Widerrufen" does nothing yet (critique 1, m9). */}
       {ready ? null : (
@@ -335,7 +412,9 @@ function AfterRevoke({ name, outcome, seal, say, onDismiss }: { name: string; ou
         <p class="pr-note">
           {rotation === null ? t("device-revoked.rotation-start") : rotation.done < rotation.total ? t("device-revoked.rotation", { done: rotation.done, total: rotation.total }) : t("device-revoked.rotation-done", { total: rotation.total })}
         </p>
-      ) : null}
+      ) : (
+        <p class="pr-note">{t("device-revoked.keys-kept")}</p>
+      )}
       {outcome.rotationStarted && rotation !== null && rotation.done >= rotation.total && !rotation.kitConfirmed ? (
         <p class="pr-note">
           <a class="pr-link" href="#settings">

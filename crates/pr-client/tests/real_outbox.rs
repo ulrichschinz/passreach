@@ -203,6 +203,22 @@ fn info(name: &str) -> DeviceInfo {
         platform: DevicePlatform::Cli,
     }
 }
+/// The devices of the account now, all of them confirmed, except `without`.
+async fn everyone(c: &RealClient, without: Option<&DeviceId>) -> ClientResult<StayChoice> {
+    let p = c.devices().stay_preview(None).await?;
+    let ids = p.devices.iter().map(|d| d.device.id.clone());
+    Ok(StayChoice {
+        head_seq: p.head_seq,
+        remaining: ids.filter(|id| Some(id) != without).collect(),
+    })
+}
+
+/// A key rotation that keeps every device.
+async fn rotate_keys(c: &RealClient, proof: AccessProof) -> ClientResult<RotationProgress> {
+    let stay = everyone(c, None).await?;
+    c.account().rotate_keys(stay, proof).await
+}
+
 fn proof() -> AccessProof {
     AccessProof::Password(SecretString::from(PW))
 }
@@ -481,7 +497,7 @@ async fn offline_edit_survives_a_key_rotation_elsewhere() {
         .await
         .unwrap();
     drop(b);
-    a.account().rotate_keys(proof()).await.unwrap();
+    rotate_keys(&a, proof()).await.unwrap();
     a.account().confirm_rotation_kit().await.unwrap();
     db.net.offline.store(false, SeqCst);
     let b = db.reopen().await;
@@ -499,7 +515,7 @@ async fn rotation_cut_off_before_the_first_upload() {
     a.vault().create(login("Mail", "u", "pw")).await.unwrap();
     a.sync().now().await.unwrap();
     da.net.no_push.store(true, SeqCst);
-    let rotate = a.account().rotate_keys(proof()).await;
+    let rotate = rotate_keys(&a, proof()).await;
     assert!(rotate.is_err());
     drop(a);
     da.net.no_push.store(false, SeqCst);
@@ -538,13 +554,13 @@ async fn rotation_cut_off_then_finished_reaches_other_devices() {
     a.vault().create(login("Mail", "u", "pw")).await.unwrap();
     a.sync().now().await.unwrap();
     da.net.no_push.store(true, SeqCst);
-    assert!(a.account().rotate_keys(proof()).await.is_err());
+    assert!(rotate_keys(&a, proof()).await.is_err());
     drop(a);
     da.net.no_push.store(false, SeqCst);
     let a = da.reopen().await.unwrap();
     let s1 = a.sync().now().await;
     let p1 = a.status().pending_writes;
-    let rotate = a.account().rotate_keys(proof()).await;
+    let rotate = rotate_keys(&a, proof()).await;
     let confirm = a.account().confirm_rotation_kit().await;
     let s2 = a.sync().now().await;
     let p2 = a.status().pending_writes;
@@ -574,7 +590,7 @@ async fn resuming_a_cut_off_rotation_keeps_the_vault() {
     a.vault().create(login("Mail", "u", "pw")).await.unwrap();
     a.sync().now().await.unwrap();
     da.net.no_push.store(true, SeqCst);
-    assert!(a.account().rotate_keys(proof()).await.is_err());
+    assert!(rotate_keys(&a, proof()).await.is_err());
     drop(a);
     da.net.no_push.store(false, SeqCst);
     for round in 1..=3 {
@@ -586,7 +602,7 @@ async fn resuming_a_cut_off_rotation_keeps_the_vault() {
     }
     // The user resumes the rotation; that alone loses the key.
     let a = da.reopen().await.unwrap();
-    let r = a.account().rotate_keys(proof()).await;
+    let r = rotate_keys(&a, proof()).await;
     drop(a);
     let again = da.reopen().await.map(|_| ());
     assert!(again.is_ok(), "resume {r:?}, then unlock {again:?}");
@@ -664,8 +680,9 @@ async fn offline_changes_survive_a_revocation_elsewhere() {
         .find(|d| d.name == "old phone")
         .unwrap()
         .id;
+    let stay = everyone(&a, Some(&old)).await.unwrap();
     a.devices()
-        .revoke(old, WasUnlocked::No, proof())
+        .revoke(old, WasUnlocked::No, stay, proof())
         .await
         .unwrap();
     db.net.offline.store(false, SeqCst);
@@ -1717,11 +1734,12 @@ async fn rotation_killed_at_every_write(lands: bool) {
         a.sync().now().await.unwrap();
         drop(a);
         let p = da.run().await.unwrap();
+        let stay = everyone(&p.client, None).await.unwrap();
         // Not uploaded when the rotation starts.
         let d = login("Unsent", "u", "pw2");
         p.client.vault().create(d).await.unwrap();
         p.fuse.set(n, lands);
-        let done = p.client.account().rotate_keys(proof()).await;
+        let done = p.client.account().rotate_keys(stay, proof()).await;
         let finished = done.is_ok() && !p.fuse.dead();
         drop(p);
         for round in 0..2 {
@@ -1734,7 +1752,7 @@ async fn rotation_killed_at_every_write(lands: bool) {
         }
         let c = da.run().await.unwrap().client;
         c.vault().create(login("Later", "u", "pw3")).await.unwrap();
-        c.account().rotate_keys(proof()).await.unwrap();
+        rotate_keys(&c, proof()).await.unwrap();
         let end = c.account().confirm_rotation_kit().await.unwrap();
         assert!(end.kit_confirmed, "write {n}");
         c.sync().now().await.unwrap();
@@ -1766,7 +1784,7 @@ async fn a_rotation_killed_after_any_write_can_be_finished() {
 
 /// Rotates on `c` and confirms the new kit.
 async fn rotate(c: &RealClient) {
-    c.account().rotate_keys(proof()).await.unwrap();
+    rotate_keys(c, proof()).await.unwrap();
     let end = c.account().confirm_rotation_kit().await.unwrap();
     assert!(end.kit_confirmed);
 }
@@ -1968,7 +1986,7 @@ async fn a_device_opens_after_a_rotation_elsewhere() {
             .await
             .unwrap();
         let proof = AccessProof::Password(SecretString::from(pw));
-        a.account().rotate_keys(proof).await.unwrap();
+        rotate_keys(&a, proof).await.unwrap();
         a.account().confirm_rotation_kit().await.unwrap();
         if left != Left::Locked {
             b.load().await.unwrap();
@@ -2153,7 +2171,7 @@ async fn random_faults(seed: u64, steps: u64) {
             // Whoever does it, it may be cut off anywhere.
             procs[i].net.offline.store(false, SeqCst);
             procs[i].fuse.set(rng.below(14) as u32, rng.below(2) == 0);
-            let r = c.account().rotate_keys(proof()).await.is_ok();
+            let r = rotate_keys(&c, proof()).await.is_ok();
             note += &format!(", rotate {r}");
         }
         if step == steps * 2 / 3 {
@@ -2161,8 +2179,14 @@ async fn random_faults(seed: u64, steps: u64) {
             if let Ok(l) = c.devices().list().await
                 && let Some(d) = l.into_iter().find(|d| d.name == "old phone")
             {
-                let r = c.devices().revoke(d.id, WasUnlocked::No, proof()).await;
-                note += &format!(", revoke {}", r.is_ok());
+                let r = match everyone(&c, Some(&d.id)).await {
+                    Ok(stay) => {
+                        let r = c.devices().revoke(d.id, WasUnlocked::No, stay, proof());
+                        r.await.is_ok()
+                    }
+                    Err(_) => false,
+                };
+                note += &format!(", revoke {r}");
             }
         }
         if procs[i].fuse.dead() || rng.below(12) == 0 {
@@ -2204,7 +2228,7 @@ async fn random_faults(seed: u64, steps: u64) {
     for c in &last {
         if c.account().rotation_state().await.unwrap().is_some() {
             // Only the device that began it can finish it.
-            if c.account().rotate_keys(proof()).await.is_ok() {
+            if rotate_keys(c, proof()).await.is_ok() {
                 let _ = c.account().confirm_rotation_kit().await;
             }
         }

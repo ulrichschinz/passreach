@@ -116,6 +116,9 @@ Every change to a frozen contract (`spec/`, the public API of
 | [SCR-06](scr/SCR-06-extension-key-holding.md) | Key holding in the browser extension |
 | [SCR-07](scr/SCR-07-crypto-spec-alignment.md) | Align the specification with pr-crypto |
 | [SCR-08](scr/SCR-08-spec-job-2.md) | Second spec job before G0 |
+| [SCR-14](scr/SCR-14-restore-needs-a-token-for-recovery-entries.md) | A recovery entry in a restore upload needs a token |
+| [SCR-15](scr/SCR-15-the-user-confirms-the-devices-that-stay.md) | The user confirms the devices that stay after a revocation or rotation |
+| [SCR-16](scr/SCR-16-safety-number.md) | Safety number: 66 bits from a fixed word list |
 
 Each SCR states its own status (proposed or applied) in its header.
 
@@ -280,10 +283,18 @@ supersessions.
 - [0661](adr/0661-verified-chain-state.md) The verified chain state, incremental checks and fork detection
 - [0662](adr/0662-envelopes-anchor-before-work.md) Envelopes are used only when anchored, checked before any work
 - [0663](adr/0663-placeholder-signature-feature.md) Placeholder signatures behind a feature, real ones by default
-- [0664](adr/0664-password-normalisation-by-the-caller.md) Password normalisation (NFKC) is the caller's
+- [0664](adr/0664-password-normalisation-by-the-caller.md) Password normalisation (NFKC) is the caller's (superseded by 0743)
 - [0665](adr/0665-ask-text-and-kit-link-readings.md) Readings for the ASK text and the kit link
 - [0666](adr/0666-builders-verify-what-they-write.md) Builders verify what they write; rotation and grant readings
 - [0667](adr/0667-account-fuzzing-and-vectors.md) Fuzzing and manipulation vectors of pr-account
+
+### Protocol rules after the account review (0740–0744)
+
+- [0740](adr/0740-restore-token-for-recovery-entries.md) A restore upload with a recovery entry needs a token
+- [0741](adr/0741-devices-that-stay.md) The user confirms the devices that stay
+- [0742](adr/0742-pairing-stores-after-the-head-check.md) A new device stores nothing before the heads are checked
+- [0743](adr/0743-master-password-normalised-in-pr-account.md) `pr-account` normalises the master password
+- [0744](adr/0744-safety-number-words.md) Safety number: six words of 11 bits, one list for all languages
 
 ## Documentation next to the code
 

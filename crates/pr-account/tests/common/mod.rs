@@ -79,7 +79,7 @@ pub fn fast_kdf() -> KdfParams {
 }
 
 pub fn password() -> Password {
-    Password::from_nfkc("correct horse battery staple".into())
+    Password::new("correct horse battery staple")
 }
 
 /// Device `n`'s id.

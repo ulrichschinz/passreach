@@ -1436,6 +1436,8 @@ const OPTIONS: &[&str] = &[
     "--lang",
     "--help",
     "--yes",
+    "--revoke-only",
+    "--drop",
     "--url",
     "--username",
     "--generate",

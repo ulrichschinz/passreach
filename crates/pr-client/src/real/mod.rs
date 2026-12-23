@@ -31,8 +31,6 @@
 //! - The server's response signatures are not verified yet; the server is
 //!   identified by `server_id` from the invitation or kit, checked
 //!   against `GET /v1/server`.
-//! - The password is used as given; NFKC normalisation (`spec/protocol.md`
-//!   §4.1) is left to the caller for now.
 
 mod attach;
 mod chainstate;
@@ -53,6 +51,7 @@ mod reupload;
 mod rotation;
 mod seclog;
 mod settings;
+mod staging;
 mod stubs;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -93,7 +92,7 @@ async fn derive_password(
     salt: [u8; 32],
     kdf: &pr_crypto::KdfParams,
 ) -> ClientResult<pr_account::DerivedPassword> {
-    let pw = Password::from_nfkc(password.expose().to_owned());
+    let pw = Password::new(password.expose());
     if let Some(fut) = platform.and_then(|p| {
         p.password_kdf(
             SecretBytes::from(pw.as_bytes().to_vec()),
@@ -1221,9 +1220,7 @@ impl RealClient {
         password: SecretString,
         device: DeviceInfo,
     ) -> ClientResult<EmergencyKit> {
-        if self.lock_inner().account.is_some() {
-            return Err(ClientError::AccountExists);
-        }
+        self.require_unused().await?;
         if password.len() < 8 {
             return Err(ClientError::PasswordTooShort { min: 8 });
         }
@@ -1425,9 +1422,7 @@ impl RealClient {
         password: SecretString,
         device: DeviceInfo,
     ) -> ClientResult<Status> {
-        if self.lock_inner().account.is_some() {
-            return Err(ClientError::AccountExists);
-        }
+        self.require_unused().await?;
         let kit = parse_kit(kit.expose())?;
         let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
         Self::check_server(&api, &kit.server_id).await?;
@@ -1601,6 +1596,7 @@ impl RealClient {
         }
         self.open_vaults_at(urk, epoch, generation).await?;
         if let Some((k_auth, envelope)) = k_auth {
+            self.restore_with_kit_login(&k_auth).await;
             self.renew_k_auth(&k_auth, &envelope).await;
         }
         Ok(())
@@ -2280,6 +2276,11 @@ mod key_order_tests {
         AccessProof::Password(SecretString::from(PW))
     }
 
+    async fn rotate(c: &RealClient) -> ClientResult<RotationProgress> {
+        let stay = c.devices().stay_preview(None).await?.suggested();
+        c.account().rotate_keys(stay, pw()).await
+    }
+
     /// A client with one uploaded item.
     async fn client() -> (MockServer, Arc<Net>, RealClient) {
         let key = pr_crypto::SigningKey::generate().expect("key");
@@ -2323,7 +2324,7 @@ mod key_order_tests {
     async fn nothing_leaves_under_a_personal_key_only_this_device_has() {
         let (_mock, net, c) = client().await;
         net.allowed.store(0, SeqCst);
-        let rotated = c.account().rotate_keys(pw()).await;
+        let rotated = rotate(&c).await;
         assert!(rotated.is_err());
         net.uploads.lock().expect("lock").clear();
         let pending = || c.with_vaults(|v, _| Ok(v.personal.pending_count()));
@@ -2344,7 +2345,7 @@ mod key_order_tests {
         let (_mock, net, c) = client().await;
         // The account vault gets through, the personal vault does not.
         net.allowed.store(1, SeqCst);
-        assert!(c.account().rotate_keys(pw()).await.is_err());
+        assert!(rotate(&c).await.is_err());
         net.allowed.store(usize::MAX, SeqCst);
         // The personal vault again, without the key of the old epoch.
         c.with_vaults(|v, a| {

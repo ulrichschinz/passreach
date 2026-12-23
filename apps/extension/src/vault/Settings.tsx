@@ -17,8 +17,9 @@ import { l10n, languageChoice, setLanguageChoice, setThemeChoice, themeChoice, t
 import { failureKind, failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import { confirmed, PasswordDialog } from "../app/PasswordDialog";
+import { StayList } from "./Devices";
 import { printKit, saveKit } from "./kit";
-import type { EmergencyKit, RotationProgress } from "../shared/core";
+import type { EmergencyKit, RotationProgress, StayChoice } from "../shared/core";
 import type { Say } from "./Shell";
 
 const LOCK_MINUTES = [1, 5, 15, 30, 60] as const;
@@ -797,6 +798,9 @@ function RotateSetting({ say }: { say: Say }) {
   const t = useAppText();
   const [open, setOpen] = useState<RotationProgress | null>(null);
   const [asking, setAsking] = useState<"rotate" | "kit" | null>(null);
+  const [stay, setStay] = useState<StayChoice | undefined>(undefined);
+  /** Counts up when the list of devices has to be loaded again. */
+  const [round, setRound] = useState(0);
   const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -880,11 +884,34 @@ function RotateSetting({ say }: { say: Say }) {
             setAsking(null);
           }}
           onPassword={async (password) => {
-            if (asking === "rotate") setOpen(await request("account.rotate", { password }));
+            if (asking === "rotate") {
+              if (stay === undefined) return;
+              try {
+                setOpen(await request("account.rotate", { stay, password }));
+              } catch (e) {
+                // The list is out of date: show the current one. After a wrong password
+                // the ticks stay as the user set them.
+                if (failureKind(e) === "devicesChanged") setRound((n) => n + 1);
+                // Another device's rotation is open and keeps other devices: say so and
+                // show it, because its new kit has to be confirmed first.
+                if (failureKind(e) === "invalidState") {
+                  const other = await request("devices.rotation", {});
+                  if (other !== null) {
+                    setOpen(other);
+                    setAsking(null);
+                    say(t("stay-rotation-open"));
+                    return;
+                  }
+                }
+                throw e;
+              }
+            }
             setKit(await request("account.kit", { password }));
             setAsking(null);
           }}
-        />
+        >
+          {asking === "rotate" ? <StayList key={round} removing={null} onChange={setStay} /> : null}
+        </PasswordDialog>
       ) : null}
     </div>
   );

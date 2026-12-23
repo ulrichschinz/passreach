@@ -384,6 +384,7 @@ impl RealClient {
         code: RecoveryCode,
         new_password: SecretString,
     ) -> ClientResult<Status> {
+        self.require_unused().await?;
         let kit = parse_kit(nd.kit.expose())?;
         let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
         Self::check_server(&api, &kit.server_id).await?;

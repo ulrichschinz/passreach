@@ -12,13 +12,106 @@
 
 use std::collections::BTreeMap;
 
-use pr_account::Composite;
-use pr_format::{VaultHead, VaultHeads};
+use pr_account::{ChainState, Composite, DeviceOrigin};
+use pr_format::{Id16, VaultHead, VaultHeads};
 
 use super::{RealClient, internal, now_secs, sync_err};
 use crate::*;
 
+/// A revocation has to wait for the open rotation: `rotate_impl` would only
+/// resume it and leave the device in its fixed `remaining`.
+pub(super) fn rotation_open() -> ClientError {
+    ClientError::InvalidState {
+        reason: "finish the open key rotation (confirm its new emergency kit) first".to_owned(),
+    }
+}
+
+/// Checks that `target` is another, active device.
+fn check_target(chain: &ChainState, own: &Id16, target: &Id16) -> ClientResult<()> {
+    if target == own {
+        return Err(ClientError::invalid("id", InvalidReason::NotAllowed));
+    }
+    if chain.device(target).is_none() {
+        return Err(ClientError::NotFound {
+            what: NotFoundKind::Device,
+        });
+    }
+    if !chain.is_active(target) {
+        return Err(ClientError::InvalidState {
+            reason: "the device is already revoked".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// The devices that stay, from the list the user confirmed (SCR-15): it
+/// must be from a chain with the same devices, and name only active ones,
+/// this one included and the removed one not.
+pub(super) fn confirmed(
+    chain: &ChainState,
+    own: &Id16,
+    removing: Option<Id16>,
+    stay: &StayChoice,
+) -> ClientResult<Vec<Id16>> {
+    if !pr_account::devices_unchanged_since(chain, stay.head_seq) {
+        return Err(ClientError::DevicesChanged);
+    }
+    let ids: Vec<Id16> = stay.remaining.iter().map(DeviceId::to_bytes).collect();
+    if !ids.contains(own)
+        || removing.is_some_and(|r| ids.contains(&r))
+        || !ids.iter().all(|d| chain.is_active(d))
+    {
+        return Err(ClientError::invalid("stay", InvalidReason::NotAllowed));
+    }
+    Ok(ids)
+}
+
 impl RealClient {
+    /// The devices that can stay (`spec/protocol.md` §5.6), from the chain
+    /// after a sync.
+    pub(super) async fn stay_preview_impl(
+        &self,
+        removing: Option<DeviceId>,
+    ) -> ClientResult<StayPreview> {
+        self.sync_impl().await?;
+        let removing = removing.map(|d| d.to_bytes());
+        self.with_account(|a| {
+            if let Some(target) = &removing {
+                check_target(&a.chain, &a.device_id, target)?;
+            }
+            let mut out = Vec::new();
+            for c in pr_account::stay_candidates(&a.chain, &a.device_id, removing.as_slice()) {
+                let Some(d) = a.chain.device(&c.device_id) else {
+                    continue;
+                };
+                let adder = c.added_by.and_then(|id| a.chain.device(&id));
+                let added_by = match (c.origin, adder) {
+                    (DeviceOrigin::Genesis, _) => AddedBy::FirstDevice,
+                    (DeviceOrigin::Paired, Some(by)) => AddedBy::Device {
+                        id: DeviceId::from_bytes(by.cert.device_id),
+                        name: by.cert.name.clone(),
+                    },
+                    _ => AddedBy::KitOrRecoveryCode,
+                };
+                let doubt = c.doubt.map(|d| match d {
+                    pr_account::StayDoubt::AddedBySuspect => StayDoubt::AddedBySuspect,
+                    pr_account::StayDoubt::Unattributed => StayDoubt::Unattributed,
+                });
+                out.push(StayDevice {
+                    device: super::extras::device_of(d, &a.device_id),
+                    added_at: c.added_at,
+                    added_by,
+                    stays: doubt.is_none(),
+                    doubt,
+                });
+            }
+            Ok(StayPreview {
+                head_seq: a.chain.head_seq(),
+                devices: out,
+            })
+        })
+    }
+
     /// The devices of the verified chain; `last_seen` from the server's
     /// `GET /v1/devices` when it answers (display only, never trusted for
     /// names or status).
@@ -45,6 +138,7 @@ impl RealClient {
         &self,
         id: DeviceId,
         was_unlocked: WasUnlocked,
+        stay: StayChoice,
         proof: AccessProof,
     ) -> ClientResult<RevokeOutcome> {
         // ADR 0126: the master password, checked before anything else.
@@ -67,25 +161,18 @@ impl RealClient {
                 })
         })?;
         let target = id.to_bytes();
-        // No sync in between: the entry continues the chain read here.
-        let own = match was_unlocked {
-            WasUnlocked::No => Some(self.begin_own().await?),
-            _ => None,
+        // "Revoke only" works on the current chain and vault heads, like a
+        // rotation (which syncs in `rotate_impl`): a list from before
+        // another device joined is refused here, not by the server.
+        let _pass = if was_unlocked == WasUnlocked::No {
+            let pass = self.sync_gate.enter().await;
+            self.sync_in_gate().await?;
+            Some(pass)
+        } else {
+            None
         };
         let (chain, device, heads, recovery) = self.with_vaults(|v, a| {
-            if target == a.device_id {
-                return Err(ClientError::invalid("id", InvalidReason::NotAllowed));
-            }
-            if !a.chain.devices().any(|d| d.cert.device_id == target) {
-                return Err(ClientError::NotFound {
-                    what: NotFoundKind::Device,
-                });
-            }
-            if !a.chain.is_active(&target) {
-                return Err(ClientError::InvalidState {
-                    reason: "the device is already revoked".to_owned(),
-                });
-            }
+            check_target(&a.chain, &a.device_id, &target)?;
             let mut heads = BTreeMap::new();
             for (vid, r) in [
                 (*a.chain.account_vault_id(), &v.account),
@@ -108,17 +195,12 @@ impl RealClient {
                 a.chain.recovery_envelope_hash().is_some(),
             ))
         })?;
-        let Some((_pass, api)) = own else {
+        if was_unlocked != WasUnlocked::No {
             if chain.rotation().is_some() {
-                // `rotate_impl` would only resume the open rotation and
-                // leave this device in `remaining`.
-                return Err(ClientError::InvalidState {
-                    reason: "finish the open key rotation (confirm its new emergency kit) first"
-                        .to_owned(),
-                });
+                return Err(rotation_open());
             }
             drop((chain, device, heads));
-            self.rotate_impl(AccessProof::Password(password), vec![target])
+            self.rotate_impl(AccessProof::Password(password), Some(target), stay)
                 .await?;
             // Every password the revoked device could have read.
             let change_passwords = self.with_vaults(|v, _| {
@@ -133,19 +215,44 @@ impl RealClient {
                 change_passwords,
                 offer_new_recovery_code: recovery,
             });
-        };
-        let (entry, chain) = pr_account::device_revoke(
-            &chain,
-            device.signer(),
-            target,
-            VaultHeads(heads),
-            now_secs(),
-            &Composite,
-        )
-        .map_err(internal)?;
-        let pages = self.own_pages(&chain, vec![entry.clone()], |_| {}).await?;
-        api.chain_append(entry).await.map_err(sync_err)?;
-        self.take_own(chain, None, &pages).await?;
+        }
+        let own = device.signer().device_id;
+        let remaining = confirmed(&chain, &own, Some(target), &stay)?;
+        // The device itself last: if the connection fails in between, it is
+        // still in the list, and repeating the call shows who is left.
+        let leaving = chain
+            .active_devices()
+            .into_iter()
+            .filter(|d| *d != target && !remaining.contains(d))
+            .chain(std::iter::once(target));
+        let api = self.own_ready().await?;
+        let mut chain = chain;
+        for id in leaving {
+            let (entry, next) = pr_account::device_revoke(
+                &chain,
+                device.signer(),
+                id,
+                VaultHeads(heads.clone()),
+                now_secs(),
+                &Composite,
+            )
+            .map_err(internal)?;
+            // On disk with each step (ADR 0725): a server restored right
+            // afterwards gets the revocation back from here.
+            let pages = self.own_pages(&next, vec![entry.clone()], |_| {}).await?;
+            if let Err(e) = api.chain_append(entry).await {
+                let e = sync_err(e);
+                if matches!(&e, ClientError::Server { code } if code == "ChainConflict") {
+                    // Another device was faster: the user confirms again,
+                    // from the current chain.
+                    self.sync_in_gate().await?;
+                    return Err(ClientError::DevicesChanged);
+                }
+                return Err(e);
+            }
+            self.take_own(next.clone(), None, &pages).await?;
+            chain = next;
+        }
         Ok(RevokeOutcome {
             rotation_started: false,
             change_passwords: Vec::new(),

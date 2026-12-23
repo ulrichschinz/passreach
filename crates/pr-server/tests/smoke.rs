@@ -257,7 +257,7 @@ fn real_account_create_login_and_restart() {
         .try_into()
         .unwrap();
 
-    let password = Password::from_nfkc("correct horse battery staple".to_owned());
+    let password = Password::new("correct horse battery staple");
     let acct = new_account(NewAccountInput {
         device: DeviceKeys::generate().unwrap(),
         device_name: "smoke".to_owned(),

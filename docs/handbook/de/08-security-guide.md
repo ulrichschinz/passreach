@@ -24,9 +24,9 @@ Dateien deines Geräts hat), schützt dich nur noch das Master-Passwort.
   Heimsiegel; Webseiten können das nicht.
 - Mindestlänge in der Alpha: 8 Zeichen. Das ist eine technische Untergrenze,
   keine Empfehlung.
-- **Alpha:** Verwende nur ASCII-Zeichen. Die Alpha normalisiert das Passwort
-  nicht (NFKC); dasselbe Passwort, auf einer anderen Tastaturbelegung oder
-  einem anderen System getippt, passt deshalb vielleicht nicht.
+- Umlaute und Akzente funktionieren auf jedem System: PassReach bringt das
+  Passwort zuerst in eine einheitliche Form (NFKC). Leerzeichen am Anfang oder
+  Ende zählen mit.
 
 Die Schlüsselableitung ist Argon2id mit 256 MiB Speicher für jeden
 Rateversuch. Das macht Raten langsam, aber keine Schlüsselableitung rettet ein
@@ -95,11 +95,18 @@ nur ein anderes, noch entsperrtes Gerät des Kontos.
 ## Wenn ein Gerät verloren geht
 
 Widerrufe es von einem anderen Gerät (Erweiterung: **Geräte → Gerät
-widerrufen**; CLI: `passreach devices revoke <gerät>`). War es beim Verlust
-vielleicht entsperrt, gib das an: Die Schlüssel werden rotiert, damit das
+widerrufen**; CLI: `passreach devices revoke <gerät>`). Bist du nicht
+sicher, dass es gesperrt war, gib das an: Die Schlüssel werden rotiert, damit das
 Gerät ab dann geschriebene Daten nicht lesen kann, und du erhältst ein neues
 Notfallkit (siehe [Schlüsselrotation](07-sync-and-devices.md#schlüsselrotation)).
 Ändere danach die aufgelisteten Passwörter: Das Gerät konnte sie lesen.
+
+Sieh dir vor dem Bestätigen die Liste der Geräte an, die bleiben: jedes mit
+dem Tag, an dem es hinzukam, und dem Gerät, das es hinzugefügt hat. Entferne
+jedes, das du nicht kennst. Ein Dieb könnte mit deinem Gerät ein eigenes
+hinzugefügt haben; solche Geräte haben von Anfang an keinen Haken. Ein Widerruf
+**ohne** neue Schlüssel sorgt nur dafür, dass dein Server das Gerät abweist. Wer
+die Schlüssel schon von dem Gerät hat, wird dadurch nicht aufgehalten.
 
 Was ein verlorenes Alpha-Gerät preisgibt:
 
@@ -163,10 +170,8 @@ Abschnitt „Alpha sprint“).
 | Repliken der Tresore werden **nicht gespeichert**; die Erweiterung hält das Konto nur im Arbeitsspeicher. | Kein Offline-Betrieb; nicht synchronisierte Änderungen gehen verloren; jeder Neustart des Browsers bedeutet eine neue Anmeldung und einen neuen Geräteeintrag. |
 | Der Agent der CLI-Sitzung hält die entsperrten Schlüssel bis 15 min nach dem letzten Befehl im Speicher. | Schadsoftware unter deinem Benutzer kann den Agenten fragen, solange er läuft; beende ihn mit `passreach lock`. |
 | In der Erweiterung läuft Argon2id in einer eigenen WebAssembly-Instanz, die nach jeder Ableitung gelöscht und verworfen wird (ADR 0544, 0696). Das Passwort selbst läuft durch JavaScript-Zeichenketten, die sich nicht löschen lassen. | Kopien des Master-Passworts können bis zur Speicherbereinigung im Browser-Speicher bleiben. |
-| Das Master-Passwort wird nicht nach NFKC normalisiert. | Passwörter mit Nicht-ASCII-Zeichen passen auf anderen Systemen vielleicht nicht. |
 | Die Erweiterung leert die Zwischenablage nicht. | Kopierte Geheimnisse bleiben in der Zwischenablage. |
 | Keine Sicherheitsprüfung, keine Kritikrunden, kein Fuzzing- oder Coverage-Lauf für den Sprint-Code; kein externes Audit. | Unbekannte Fehler sind wahrscheinlich. |
-| Widerrufen und Schlüsselrotation fehlen. | Ein verlorenes Gerät lässt sich nicht aussperren. |
 
 ## Ein Sicherheitsproblem melden
 

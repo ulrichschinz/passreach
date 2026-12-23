@@ -11,13 +11,11 @@
 //! approval with the master password **and** an accepting decision whose
 //! MAC verifies. Then it appends `device_add`; the new device waits until
 //! it finds itself in the chain from the pinned Genesis hash.
-//!
-//! The safety-number word list is PROVISIONAL (I-01), as in the spec.
 
 use std::sync::Arc;
 
 use pr_account::{AccountSecretKey, ChainState, Composite, DeviceKeys, base32_decode};
-use pr_crypto::labels::{PAIRING_ID, PAIRING_MAC, SAS, SEAL_PAIRING};
+use pr_crypto::labels::{PAIRING_ID, PAIRING_MAC, SEAL_PAIRING};
 use pr_crypto::{KemPublicKey, SymmetricKey};
 use pr_format::{
     ChainHead, DeviceCert, Id16, Key32, PairingConfirm, PairingConfirmMacInput, PairingHandover,
@@ -107,42 +105,21 @@ fn ct_eq(a: &[u8; 64], b: &[u8; 64]) -> bool {
         == 0
 }
 
-/// PROVISIONAL word list (I-01): 64 words, 6 bits each.
-const WORDS: [&str; 64] = [
-    "amber", "anchor", "aspen", "badger", "basil", "birch", "bison", "breeze", "brook", "cedar",
-    "cliff", "clover", "comet", "coral", "crane", "delta", "dune", "eagle", "ember", "falcon",
-    "fern", "fjord", "flint", "frost", "garnet", "ginger", "glade", "granite", "grove", "harbor",
-    "hazel", "heron", "iris", "ivory", "jade", "juniper", "kestrel", "lagoon", "lantern", "lemon",
-    "linden", "lotus", "maple", "meadow", "meteor", "moss", "nectar", "nettle", "oak", "olive",
-    "orchid", "otter", "pebble", "pepper", "prairie", "quartz", "raven", "reed", "river",
-    "saffron", "sage", "thistle", "tundra", "willow",
-];
-
-/// The safety number: 6 words from `H("passreach/v1/sas" ‖ 0x00 ‖ enc(SasInput))`.
+/// The safety number of this pairing (six words, SCR-16).
 fn safety_number(
     ps: &[u8; 20],
     h: &PairingHello,
     genesis_hash: &[u8; 32],
     account_id: &Id16,
 ) -> ClientResult<String> {
-    let input = Zeroizing::new(
-        SasInput {
-            ps: Secret::new(*ps),
-            dk_sig_pub: h.dk_sig_pub,
-            dk_kem_pub: h.dk_kem_pub,
-            genesis_hash: *genesis_hash,
-            account_id: *account_id,
-        }
-        .encode()
-        .map_err(internal)?,
-    );
-    let d = pr_crypto::labelled_hash(SAS, &input);
-    // 36 bits: six 6-bit groups from the first five bytes.
-    let bits = u64::from_be_bytes([0, 0, 0, d[0], d[1], d[2], d[3], d[4]]);
-    let words: Vec<&str> = (0..6)
-        .map(|i| WORDS[((bits >> (34 - 6 * i)) & 63) as usize])
-        .collect();
-    Ok(words.join(" "))
+    pr_account::safety_number(&SasInput {
+        ps: Secret::new(*ps),
+        dk_sig_pub: h.dk_sig_pub,
+        dk_kem_pub: h.dk_kem_pub,
+        genesis_hash: *genesis_hash,
+        account_id: *account_id,
+    })
+    .map_err(internal)
 }
 
 fn platform_of(name: &str) -> DevicePlatform {
@@ -491,34 +468,15 @@ impl RealClient {
                     heads,
                 ))
             })?;
-        let kem_pub = KemPublicKey::from_bytes(&hello.dk_kem_pub).map_err(internal)?;
-        let (ss, kem_ct) = pr_crypto::kem_encap(&kem_pub).map_err(internal)?;
-        let key = handover_key(ss.as_bytes(), &ps)?;
-        let aad = transcript(&account_id, &genesis_hash, &pid, &hello, &existing, &kem_ct)?;
-        let plain = Zeroizing::new(
-            PairingPayload {
-                account_id,
-                urk,
-                ask,
-                chain_head: chain.head(),
-                vault_heads: VaultHeads(heads),
-                existing_device_id: existing,
-            }
-            .encode()
-            .map_err(internal)?,
-        );
-        let s =
-            pr_crypto::aead_seal_bounded(&key, &aad, &plain, pr_crypto::limits::PAIRING_PAYLOAD)
-                .map_err(internal)?;
-        let handover = PairingHandover {
+        let payload = PairingPayload {
+            account_id,
+            urk,
+            ask,
+            chain_head: chain.head(),
+            vault_heads: VaultHeads(heads),
             existing_device_id: existing,
-            kem_ct,
-            sealed_payload: Sealed {
-                commit: s.commit,
-                nonce: s.nonce,
-                ct: s.ct,
-            },
         };
+        let handover = seal_handover(&ps, &pid, &hello, &genesis_hash, &payload)?;
         api.pairing_payload(&pid, &handover)
             .await
             .map_err(mailbox_err)?;
@@ -554,9 +512,7 @@ impl RealClient {
         link: SecretString,
         device: DeviceInfo,
     ) -> ClientResult<PairingSession> {
-        if self.lock_inner().account.is_some() {
-            return Err(ClientError::AccountExists);
-        }
+        self.require_unused().await?;
         let l = parse_pair_link(link.expose())?;
         let api = Arc::new(Api::new(&l.urls[0], self.http.clone(), l.server_id));
         Self::check_server(&api, &l.server_id).await?;
@@ -599,6 +555,7 @@ impl RealClient {
         id: PairingId,
         matches: bool,
     ) -> ClientResult<Status> {
+        let generation = self.cut.generation();
         let pid = id.to_bytes();
         let j = {
             let mut g = self.lock_inner();
@@ -680,7 +637,10 @@ impl RealClient {
             .login_device(&j.server_id, &j.device)
             .await
             .map_err(sync_err)?;
-        let sealed_device = self
+        // Nothing is stored before the heads are checked (ADR 0742): on a
+        // refusal this device knows nothing of the account.
+        let stage = self.staging();
+        let sealed_device = stage
             .persist_new(
                 &chain,
                 &j.device,
@@ -692,46 +652,77 @@ impl RealClient {
                 &boot,
             )
             .await?;
+        stage.lock_inner().account = Some(AccountState {
+            api: j.api.clone(),
+            urls: j.urls.clone(),
+            server_id: j.server_id,
+            device_id: j.device.device_id,
+            device: Some(j.device.clone()),
+            sealed_device,
+            chain,
+            ask,
+            pw_envelope: pw_env,
+            key_envelope: key_env,
+            personal_vault_id: [0; 16],
+            vaults: None,
+            last_sync: None,
+        });
+        stage.open_joined(&urk).await?;
+        stage.check_vault_heads(&payload.vault_heads)?;
+        self.take_stage(&stage, generation).await?;
+        Ok(self.status_now())
+    }
+
+    /// Opens the vaults of a device that has just joined.
+    async fn open_joined(&self, urk: &SymmetricKey) -> ClientResult<()> {
+        let mut tries = 0;
+        while let Err(e) = self
+            .open_vaults(SymmetricKey::from_bytes(urk.as_bytes()))
+            .await
         {
-            let mut g = self.lock_inner();
-            if g.account.is_some() {
-                return Err(ClientError::AccountExists);
+            // The chain lists this device already: a short network failure
+            // must not cost a new pairing.
+            tries += 1;
+            let refused = matches!(
+                e,
+                ClientError::ServerUntrusted { .. }
+                    | ClientError::ServerIdentityMismatch { .. }
+                    | ClientError::DeviceRevoked
+                    | ClientError::Locked
+            );
+            if refused || tries >= 5 {
+                return Err(e);
             }
-            g.account = Some(AccountState {
-                api: j.api.clone(),
-                urls: j.urls.clone(),
-                server_id: j.server_id,
-                device_id: j.device.device_id,
-                device: Some(j.device.clone()),
-                sealed_device,
-                chain,
-                ask,
-                pw_envelope: pw_env,
-                key_envelope: key_env,
-                personal_vault_id: [0; 16],
-                vaults: None,
-                last_sync: None,
-            });
+            pause().await;
         }
-        self.open_vaults(urk).await?;
-        // §9.1 step 5: vault heads at least as new as in the payload.
-        let behind = self.with_vaults(|v, a| {
+        Ok(())
+    }
+
+    /// The vaults are at least where the existing device had seen them
+    /// (`spec/protocol.md` §9.1 step 5).
+    fn check_vault_heads(&self, heads: &VaultHeads) -> ClientResult<()> {
+        self.with_vaults(|v, a| {
             let mine = [
                 (*a.chain.account_vault_id(), &v.account),
                 (a.personal_vault_id, &v.personal),
             ];
-            Ok(payload.vault_heads.0.iter().any(|(vid, head)| {
-                mine.iter()
-                    .find(|(id, _)| id == vid)
-                    .is_some_and(|(_, r)| r.state().head().is_none_or(|h| h.counter < head.counter))
-            }))
-        })?;
-        if behind {
-            return Err(ClientError::ServerUntrusted {
-                reason: UntrustedReason::Rollback,
-            });
-        }
-        Ok(self.status_now())
+            for (vid, head) in &heads.0 {
+                let refuse = |reason| Err(ClientError::ServerUntrusted { reason });
+                let Some((_, r)) = mine.iter().find(|(id, _)| id == vid) else {
+                    return refuse(UntrustedReason::Rollback);
+                };
+                if r.state().head().is_none_or(|h| h.counter < head.counter) {
+                    return refuse(UntrustedReason::Rollback);
+                }
+                // `None`: below a snapshot, whose head is a later commit.
+                if r.commit_hash_at(head.counter)
+                    .is_some_and(|h| h != head.commit_hash)
+                {
+                    return refuse(UntrustedReason::CommitFork);
+                }
+            }
+            Ok(())
+        })
     }
 
     fn require_heads(chain: &ChainState, head: &ChainHead, existing: &Id16) -> ClientResult<()> {
@@ -746,6 +737,44 @@ impl RealClient {
         Ok(())
     }
 }
+
+/// Seals the hand-over to the new device (`spec/protocol.md` §9.1 step 4).
+fn seal_handover(
+    ps: &[u8; 20],
+    pid: &Id16,
+    hello: &PairingHello,
+    genesis_hash: &[u8; 32],
+    payload: &PairingPayload,
+) -> ClientResult<PairingHandover> {
+    let existing = payload.existing_device_id;
+    let kem_pub = KemPublicKey::from_bytes(&hello.dk_kem_pub).map_err(internal)?;
+    let (ss, kem_ct) = pr_crypto::kem_encap(&kem_pub).map_err(internal)?;
+    let key = handover_key(ss.as_bytes(), ps)?;
+    let aad = transcript(
+        &payload.account_id,
+        genesis_hash,
+        pid,
+        hello,
+        &existing,
+        &kem_ct,
+    )?;
+    let plain = Zeroizing::new(payload.encode().map_err(internal)?);
+    let s = pr_crypto::aead_seal_bounded(&key, &aad, &plain, pr_crypto::limits::PAIRING_PAYLOAD)
+        .map_err(internal)?;
+    Ok(PairingHandover {
+        existing_device_id: existing,
+        kem_ct,
+        sealed_payload: Sealed {
+            commit: s.commit,
+            nonce: s.nonce,
+            ct: s.ct,
+        },
+    })
+}
+
+#[cfg(test)]
+#[path = "pairing_tests.rs"]
+mod handover_tests;
 
 #[cfg(test)]
 mod tests {
@@ -786,5 +815,45 @@ mod tests {
         let b = safety_number(&[8; 20], &h, &[1; 32], &[2; 16]).unwrap_or_default();
         assert_eq!(a.split(' ').count(), 6);
         assert_ne!(a, b);
+    }
+
+    /// §9.1 step 5: the chain must contain the handed-over head, and the
+    /// device that handed it over must still be active.
+    #[test]
+    fn the_handed_over_chain_head_is_required() -> Result<(), pr_account::AccountError> {
+        let a = pr_account::new_account(pr_account::NewAccountInput {
+            device: DeviceKeys::generate()?,
+            device_name: "laptop".to_owned(),
+            platform: "cli".to_owned(),
+            password: &pr_account::Password::new("password"),
+            kdf: pr_crypto::KdfParams::new(
+                pr_crypto::KdfParams::MIN_M_KIB,
+                pr_crypto::KdfParams::MIN_T,
+                pr_crypto::KdfParams::P,
+            )?,
+            time: 1,
+        })?;
+        let own = a.device.device_id;
+        let head = a.state.head();
+        let check = |head: &ChainHead, id: &Id16| RealClient::require_heads(&a.state, head, id);
+        assert!(check(&head, &own).is_ok());
+        let newer = ChainHead {
+            seq: head.seq + 1,
+            ..head
+        };
+        let other = ChainHead {
+            entry_hash: [1; 32],
+            ..head
+        };
+        for bad in [newer, other] {
+            assert_eq!(
+                check(&bad, &own),
+                Err(ClientError::ServerUntrusted {
+                    reason: UntrustedReason::Rollback
+                })
+            );
+        }
+        assert_eq!(check(&head, &[9; 16]), Err(ClientError::PairingMismatch));
+        Ok(())
     }
 }

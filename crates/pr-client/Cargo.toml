@@ -86,6 +86,11 @@ name = "real_lock"
 path = "tests/real_lock.rs"
 required-features = ["real", "fake"]
 
+[[test]]
+name = "real_account_rules"
+path = "tests/real_account_rules.rs"
+required-features = ["real"]
+
 # The contract suite (docs/05 §4, F-04): written against `&dyn Client`, run
 # against the fake here and against the real client later (ADR 0579).
 [[test]]

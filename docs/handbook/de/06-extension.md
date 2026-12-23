@@ -610,7 +610,7 @@ Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 |---|---|
 | **Einstellungen** | siehe unten |
 | **Generator** | der Generator (Passwort, Passphrase, Benutzername) mit der Liste der in dieser Sitzung erzeugten Werte; siehe „Das Popup“. |
-| **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät widerrufen** gibt es in der Alpha nicht. |
+| **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät widerrufen** zeigt vor jeder Änderung, welche Geräte bleiben ([Kapitel 7](07-sync-and-devices.md)). |
 | **Zustand** | der Bericht zur Passwort-Gesundheit, siehe unten. |
 | **Verbindung prüfen** (Diagnose) | prüft den Server des Kontos Schritt für Schritt: erreichbar, sichere Verbindung, Server-Identität gegen den festgehaltenen Fingerabdruck, Anmeldung und die lokale Tresorkopie, jeweils mit Haken oder dem, was zu tun ist. Die ausführliche Diagnose ist `passreach doctor` im Terminal. |
 

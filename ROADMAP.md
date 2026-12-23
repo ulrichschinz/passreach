@@ -397,7 +397,6 @@ From [`docs/STATUS.md`](docs/STATUS.md) "Alpha sprint" and
 - **Pairing and blobs are not persisted** on the server.
 - **Firefox was not re-tested** with the real client.
 - HTTP on loopback only, no TLS.
-- The master password is not NFKC-normalised; avoid non-ASCII passwords.
 - Not available: PIN and passkey unlock, device pairing, TOTP, attachments,
   sharing, export (import: Bitwarden JSON only), key rotation, saving new logins from a page, filling
   in iframes and Shadow DOM.

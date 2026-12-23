@@ -255,8 +255,6 @@ Diese Punkte müssen behoben sein, bevor PassReach echte Daten aufnehmen kann:
   seiner SQLite-Datei, nur durch Dateirechte (0600) geschützt.
 - Pairing-Daten und Anhänge (Blobs) werden auf dem Server nicht gespeichert.
 - Nur HTTP auf localhost, kein TLS.
-- Das Master-Passwort wird noch nicht NFKC-normalisiert; meide
-  Nicht-ASCII-Passwörter.
 - Ausfüllen mit dem echten Client: Als Treffer zählt nur eine `https`-Seite
   auf dem Standardport, deren Host genau dem Host des Eintrags entspricht;
   alles andere verlangt eine Bestätigung.

@@ -15,7 +15,8 @@ PairingMacInput = [
   platform: platform-name,
 ]
 
-; safety number = 6 words from H("passreach/v1/sas" || 0x00 || encoding of this)
+; safety number = 6 words of spec/sas-words.txt, 11 bits each, from the first 66 bits of
+; H("passreach/v1/sas" || 0x00 || encoding of this) (protocol.md 9.1 step 3, SCR-16)
 SasInput = [
   suite, "sas",
   ps: pairing-secret,

@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -621,6 +622,23 @@ def check_kit_link(text):
     check_link(text, "kit", [("u", check_urls), ("f", fixed(32)), ("a", fixed(16)), ("g", fixed(32)), ("k", ask_decode)])
 
 
+def check_safety_number(text):
+    data, words = text.split(":")
+    digest = H(b"passreach/v1/sas\x00" + bytes.fromhex(data))
+    bits = "".join("{:08b}".format(b) for b in digest)
+    with open(os.path.join(SPEC, "sas-words.txt")) as f:
+        listed = f.read().splitlines()
+    want = " ".join(listed[int(bits[i:i + 11], 2)] for i in range(0, 66, 11))
+    if words != want:
+        raise FormatError("not the words of this SasInput")
+
+
+def check_password_nfkc(text):
+    typed, normalised = (bytes.fromhex(p).decode() for p in text.split(":"))
+    if unicodedata.normalize("NFKC", typed) != normalised:
+        raise FormatError("not the NFKC form")
+
+
 def check_padded_plaintext(hex_text):
     data = bytes.fromhex(hex_text)
     if len(data) < 4:
@@ -647,6 +665,8 @@ FORMATS = {
     "invite-link": ("text", check_invite_link),
     "kit-link": ("text", check_kit_link),
     "padded-plaintext": ("hex", check_padded_plaintext),
+    "safety-number": ("text", check_safety_number),
+    "password-nfkc": ("text", check_password_nfkc),
 }
 
 

@@ -1630,9 +1630,20 @@ impl Domain {
     /// the order of api.md §1.7 and §2.6: more entries than the page size
     /// (`TooLarge`); request rules — one account, entries linked to each
     /// other, no split rotation pair, exactly the envelopes the latest
-    /// entries name (`BadRequest`); unknown account (`NotFound`); link to the
-    /// head (`ChainConflict`); signing rules (`BadSignature`).
-    pub fn restore(&mut self, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
+    /// entries name (`BadRequest`); unknown account (`NotFound`); authorization
+    /// (below, `Forbidden`); link to the head (`ChainConflict`); signing rules
+    /// (`BadSignature`).
+    ///
+    /// The upload needs no token, except that a `device_add_recovery` in it
+    /// needs the session of a device active at this server's head, or an
+    /// enroll token (SCR-14, ADR 0740): that entry is signed by `IK_sig`
+    /// alone, which a revoked device keeps, so without the gate of ADR 0118
+    /// it could enrol a helper here. Every other entry carries the signature
+    /// of a device that is active at its position.
+    pub fn restore(&mut self, header: Option<&str>, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
+        let caller = header
+            .map(|h| self.authenticate(Some(h), ctx))
+            .transpose()?;
         let list = array(field(req, 1)?)?;
         // Defensive: the handler refuses this before the pair limit (api.md
         // §1.7, ADR 0503); kept so the domain never accepts it on its own.
@@ -1734,6 +1745,23 @@ impl Domain {
             .get(&account)
             .cloned()
             .ok_or_else(|| ApiError::bare("NotFound"))?;
+        match caller {
+            Some(Caller::Device { account: a, .. } | Caller::Enroll { account: a, .. }) => {
+                if a != account {
+                    return Err(ApiError::new(
+                        "Forbidden",
+                        "entries belong to another account",
+                    ));
+                }
+            }
+            None if entries.iter().any(|e| e.typ == "device_add_recovery") => {
+                return Err(ApiError::new(
+                    "Forbidden",
+                    "device_add_recovery in a restore needs a session or an enroll token",
+                ));
+            }
+            None => {}
+        }
         for e in &entries {
             if matches!(e.typ.as_str(), "genesis") {
                 return Err(ApiError::new(
@@ -1772,7 +1800,16 @@ impl Domain {
             .collect();
         let (head, _) = acc.head();
         self.commit_account(acc);
-        self.record_audit(account, None, "chain.append", ctx);
+        // Spent with the append, in the same critical section, and only then.
+        let device = match caller {
+            Some(Caller::Enroll { token_hash, .. }) => {
+                self.enrolls.remove(&token_hash);
+                None
+            }
+            Some(Caller::Device { device, .. }) => Some(device),
+            None => None,
+        };
+        self.record_audit(account, device, "chain.append", ctx);
         Ok(Done {
             body: Value::map([(1, Value::Uint(head))]),
             events,

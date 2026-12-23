@@ -24,8 +24,9 @@ use std::time::Duration;
 use pr_client::platform::FixedPlatform;
 use pr_client::real::{RealClient, invite_link};
 use pr_client::{
-    AccessProof, Client, ClientError, DeviceInfo, DevicePlatform, FieldDraft, FieldKind,
-    FieldValue, ItemDraft, ListFilter, WasUnlocked,
+    AccessProof, Client, ClientError, ClientResult, DeviceId, DeviceInfo, DevicePlatform,
+    FieldDraft, FieldKind, FieldValue, ItemDraft, ListFilter, RotationProgress, StayChoice,
+    WasUnlocked,
 };
 use pr_mock_server::server::{Config, MockServer, ResponseSigner};
 use pr_store::{Entries, Guard, MemoryStore, Store, StoreError, StoreOp, Table};
@@ -162,6 +163,22 @@ enum Op {
     UnlockOwn,
 }
 
+/// The devices of the account now, all of them confirmed, except `without`.
+async fn everyone(c: &RealClient, without: Option<&DeviceId>) -> ClientResult<StayChoice> {
+    let p = c.devices().stay_preview(None).await?;
+    let ids = p.devices.iter().map(|d| d.device.id.clone());
+    Ok(StayChoice {
+        head_seq: p.head_seq,
+        remaining: ids.filter(|id| Some(id) != without).collect(),
+    })
+}
+
+/// A key rotation that keeps every device.
+async fn rotate_keys(c: &RealClient, proof: AccessProof) -> ClientResult<RotationProgress> {
+    let stay = everyone(c, None).await?;
+    c.account().rotate_keys(stay, proof).await
+}
+
 fn proof() -> AccessProof {
     AccessProof::Password(PW.into())
 }
@@ -284,16 +301,17 @@ async fn one(op: Op, at: u32, lost: bool, restart: bool) -> bool {
         goes = Some((stolen, id));
     }
     if op == Op::ConfirmKit {
-        c.account().rotate_keys(proof()).await.unwrap();
+        rotate_keys(&c, proof()).await.unwrap();
     }
     if matches!(op, Op::TakeOver | Op::UnlockTakeOver) {
         others = Some(pair(&c, "phone").await);
         c.sync().now().await.unwrap();
     }
+    let stay = everyone(&c, goes.as_ref().map(|(_, id)| id)).await.unwrap();
     // Not sent yet.
     c.vault().create(login("B")).await.unwrap();
     if let Some(other) = others.as_ref().filter(|_| op != Op::Revoke) {
-        other.account().rotate_keys(proof()).await.unwrap();
+        rotate_keys(other, proof()).await.unwrap();
     }
     if op == Op::UnlockTakeOver {
         c.lock().await.unwrap();
@@ -301,7 +319,7 @@ async fn one(op: Op, at: u32, lost: bool, restart: bool) -> bool {
     if op == Op::UnlockOwn {
         line.lose_rekey.store(true, Ordering::SeqCst);
         let bg = Arc::clone(&c);
-        let rotation = tokio::spawn(async move { bg.account().rotate_keys(proof()).await });
+        let rotation = tokio::spawn(async move { rotate_keys(&bg, proof()).await });
         soon(async {
             while line.lose_rekey.load(Ordering::SeqCst) {
                 tokio::time::sleep(Duration::from_millis(2)).await;
@@ -315,10 +333,10 @@ async fn one(op: Op, at: u32, lost: bool, restart: bool) -> bool {
     trap.arm(&c, at);
     let done = soon(async {
         match op {
-            Op::Rotate => c.account().rotate_keys(proof()).await.map(drop),
+            Op::Rotate => c.account().rotate_keys(stay, proof()).await.map(drop),
             Op::Revoke => {
                 let id = goes.as_ref().unwrap().1.clone();
-                let r = c.devices().revoke(id, WasUnlocked::Yes, proof());
+                let r = c.devices().revoke(id, WasUnlocked::Yes, stay, proof());
                 r.await.map(drop)
             }
             Op::ConfirmKit => c.account().confirm_rotation_kit().await.map(drop),

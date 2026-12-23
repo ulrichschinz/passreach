@@ -6,7 +6,7 @@
 // the components show.
 
 import { useEffect, useState } from "preact/hooks";
-import type { Status } from "../shared/core";
+import type { ClientError, Status } from "../shared/core";
 import { RequestFailed, request, subscribe } from "../shared/channel";
 import type { AppState } from "../shared/protocol";
 import type { SyncState as ThreadState } from "../ui";
@@ -80,7 +80,7 @@ export function failureText(l10n: Localizer, e: unknown): string {
 }
 
 /** The client error kind of a failed request, if the client failed it. */
-export function failureKind(e: unknown): string | undefined {
+export function failureKind(e: unknown): ClientError["kind"] | undefined {
   return e instanceof RequestFailed ? e.failure.error?.kind : undefined;
 }
 

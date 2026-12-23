@@ -262,19 +262,51 @@ impl RealClient {
             Err(SyncError::Api { code, .. }) if code == "UnknownDevice" => {}
             r => return r.map_err(sync_err),
         }
+        self.upload_missing(&api).await?;
+        api.login_device(&server_id, &device)
+            .await
+            .map_err(sync_err)
+    }
+
+    /// The upload of [`Self::login`] by a device the server does not know,
+    /// with the token `api` holds, if any.
+    async fn upload_missing(&self, api: &Api) -> ClientResult<()> {
         let local = self.with_account(|a| Ok(a.chain.clone()))?;
         let (server, ..) =
-            Self::bootstrap_chain(&api, local.account_id(), local.genesis_hash()).await?;
+            Self::bootstrap_chain(api, local.account_id(), local.genesis_hash()).await?;
         if server.require_at_least(&local.head()).is_ok() {
             return Err(ClientError::UnknownDevice);
         }
         if local.require_at_least(&server.head()).is_err() {
             return Err(untrusted(UntrustedReason::ChainFork));
         }
-        self.upload_chain(server.head_seq()).await?;
-        api.login_device(&server_id, &device)
-            .await
-            .map_err(sync_err)
+        self.upload_chain(api, server.head_seq()).await
+    }
+
+    /// After an unlock with the master password that ended `Restoring`: if
+    /// the server lost the entry of a kit or recovery login, it takes it
+    /// back only with a token (SCR-14, ADR 0740). A device it does not know
+    /// gets one with the kit login; `k_auth` fits if the password is still
+    /// the one of the backup. Best effort: without it any device the server
+    /// knows brings the entries back.
+    pub(super) async fn restore_with_kit_login(&self, k_auth: &pr_crypto::SymmetricKey) {
+        let _pass = self.sync_gate.enter().await;
+        let waiting = self.lock_inner().trust == TrustState::Restoring;
+        let Ok((api, base, server_id, account_id)) = self.with_account(|a| {
+            let base = a.urls.first().cloned().unwrap_or_default();
+            Ok((a.api.clone(), base, a.server_id, *a.chain.account_id()))
+        }) else {
+            return;
+        };
+        if !waiting || api.has_token() {
+            return;
+        }
+        // Of its own, so that nothing else uses the enrolment token.
+        let enroll = Api::new(&base, self.http.clone(), server_id);
+        let login = enroll.login_emergency_kit(&account_id, k_auth.as_bytes());
+        if login.await.is_ok() && self.upload_missing(&enroll).await.is_ok() {
+            let _ = self.sync_in_gate().await;
+        }
     }
 
     /// Brings the verified chain to the server's head, or the server to
@@ -285,7 +317,7 @@ impl RealClient {
             match pr_sync::refresh_chain(&api, &chain).await {
                 Ok(next) => return self.take_chain(next).await,
                 Err(SyncError::ServerChainBehind { seq }) => {
-                    self.upload_chain(seq).await?;
+                    self.upload_chain(&api, seq).await?;
                 }
                 Err(e) => return Err(sync_err(e)),
             }
@@ -412,10 +444,10 @@ impl RealClient {
     /// caller has checked to be an ancestor of the local head
     /// (`spec/protocol.md` §6.9). Another device may be doing the same: a
     /// `ChainConflict` is no error, the caller looks again.
-    async fn upload_chain(&self, server_seq: u64) -> ClientResult<()> {
+    async fn upload_chain(&self, api: &Api, server_seq: u64) -> ClientResult<()> {
         self.set_trust(TrustState::ServerBehind);
         let storage = self.storage.as_ref().ok_or_else(restoring)?;
-        let (api, chain) = self.with_account(|a| Ok((a.api.clone(), a.chain.clone())))?;
+        let chain = self.with_account(|a| Ok(a.chain.clone()))?;
         let mut entries = Vec::new();
         let mut last = None;
         for bytes in storage.load_boot().await? {
@@ -463,6 +495,10 @@ impl RealClient {
             match api.restore_upload(&req).await {
                 Ok(_) => {}
                 Err(SyncError::Api { status: 409, .. }) => return Ok(()),
+                // The entry of a kit or recovery login, without a session.
+                Err(SyncError::Api { code, .. }) if code == "Forbidden" => {
+                    return Err(restoring());
+                }
                 Err(e) => return Err(sync_err(e)),
             }
             entries.drain(..n);

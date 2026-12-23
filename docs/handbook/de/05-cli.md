@@ -57,9 +57,13 @@ Account
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
-                                  needs the master password; a device that
-                                  may have been unlocked gets a key rotation
-                                  (--yes: it was surely locked, no rotation)
+                                  needs the master password. Rotates the keys
+                                  unless the device was surely locked; --yes
+                                  asks nothing and rotates (--out: the new kit
+                                  as a file). Shows every device that stays;
+                                  --keep / --drop <device> change that list.
+                                  --revoke-only keeps the keys: this does not
+                                  stop anyone who already has them
   rotate [--yes] [--out PATH]     rotate the account keys (lost device, or
                                   on demand): re-encrypts the vault, shows
                                   the new emergency kit (--out: as a file)
@@ -348,18 +352,26 @@ vorhandene Gerät erst, wenn beide Ja gesagt haben. Siehe
 
 ```
 passreach devices
-passreach devices revoke <gerät> [--yes]
+passreach devices revoke <gerät> [--yes] [--revoke-only]
+                  [--keep <gerät>]... [--drop <gerät>]... [--out PFAD]
 ```
 
 `devices` listet die Geräte des Kontos: Id-Präfix, Name, Plattform, wann der
 Server es zuletzt gesehen hat und welches dieses Gerät oder widerrufen ist. `devices revoke` entfernt ein
-anderes Gerät (Name, Id oder Id-Präfix mit mindestens 4 Ziffern): Es fragt,
-ob das Gerät sicher gesperrt war (`--yes` beantwortet das mit Ja), dann
-nach dem Master-Passwort. Das widerrufene Gerät verliert den Zugang bei
-seinem nächsten Sync. Antwortest du, dass es vielleicht entsperrt war, werden
-zusätzlich die Kontoschlüssel rotiert (wie bei `passreach rotate`, unten):
-Das neue Notfallkit wird gezeigt und du bestätigst es; danach werden die
-Logins aufgelistet, die das Gerät lesen konnte. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
+anderes Gerät (Name, Id oder Id-Präfix mit mindestens 4 Ziffern). Es fragt,
+ob das Gerät sicher gesperrt war, zeigt jedes Gerät, das bleibt (wann und von
+wem hinzugefügt), und fragt nach dem Master-Passwort. Geräte, die das
+entfernte Gerät hinzugefügt hat, bleiben nur, wenn du sie mit `--keep`
+nennst; `--drop` entfernt ein weiteres.
+
+Außer wenn du sagst, dass es sicher gesperrt war, werden zusätzlich die
+Kontoschlüssel rotiert (wie bei `passreach rotate`, unten): Das neue Notfallkit
+wird gezeigt und du bestätigst es; danach werden die Logins aufgelistet, die
+das Gerät lesen konnte. `--yes` stellt keine Fragen und nimmt diesen sicheren
+Weg; mit `--out` kommt das neue Kit in eine Datei und die Rotation wird
+abgeschlossen. `--revoke-only` behält die Schlüssel: Der Server weist das Gerät
+ab dann ab, aber wer die Schlüssel schon von diesem Gerät hat, kann weiter
+lesen, was er kopiert hat. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
 
 ### recovery-code
 
@@ -409,19 +421,22 @@ Account Secret Key.
 ### rotate (Alias: rotate-keys)
 
 ```
-passreach rotate [--yes] [--out PATH]
+passreach rotate [--yes] [--keep <gerät>]... [--drop <gerät>]... [--out PFAD]
 passreach rotate status
 passreach rotate confirm-kit [--yes]
 ```
 
 Rotiert die Kontoschlüssel (nach einem verlorenen Gerät oder auf Wunsch):
-fragt zuerst (`--yes` überspringt die Fragen), dann nach dem Master-Passwort;
+fragt zuerst (`--yes` überspringt die Fragen), zeigt jedes Gerät, das bleibt
+(wie `devices revoke`), fragt dann nach dem Master-Passwort;
 verschlüsselt jeden Eintrag neu, zeigt das neue Notfallkit (mit `--out` als
 Datei mit Modus 600) und fragt, ob es gedruckt oder gespeichert ist. Ja
 schließt die Rotation ab; Nein lässt sie offen bis
 `passreach rotate confirm-kit`. Vernichte das alte Kit: Es öffnet das Konto
 nicht mehr, und ein Wiederherstellungscode wird ungültig. `status` meldet,
 ob eine Rotation offen ist und wie viele Einträge neu verschlüsselt sind.
+Solange eine Rotation offen ist, schließt `rotate` diese ab: Ihre Geräteliste
+steht fest, deshalb werden `--keep` und `--drop` abgelehnt.
 Andere Geräte übernehmen die neuen Schlüssel bei ihrem nächsten entsperrten
 Sync; siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation).
 

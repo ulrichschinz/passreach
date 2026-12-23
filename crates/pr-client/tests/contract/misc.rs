@@ -12,7 +12,7 @@ use pr_client::{
     UsernameOptions, WasUnlocked,
 };
 
-use crate::{Scenario, block_on, fixture, item, pw, unlocked};
+use crate::{Scenario, block_on, fixture, item, pw, stay, unlocked};
 
 #[test]
 fn totp_codes_and_setup() {
@@ -266,7 +266,13 @@ fn revoke_only_offers_a_new_recovery_code_while_one_is_set_up() {
         "the sample account has two other devices"
     );
     assert!(block_on(c.account().has_recovery_code()).unwrap());
-    let out = block_on(c.devices().revoke(others[0].clone(), WasUnlocked::No, pw())).unwrap();
+    let out = block_on(c.devices().revoke(
+        others[0].clone(),
+        WasUnlocked::No,
+        stay(&*c, Some(&others[0])),
+        pw(),
+    ))
+    .unwrap();
     assert!(!out.rotation_started);
     assert!(out.offer_new_recovery_code);
     // The offer taken: a new code replaces the old one everywhere.
@@ -284,8 +290,82 @@ fn revoke_only_offers_a_new_recovery_code_while_one_is_set_up() {
     block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
     // Without a code there is nothing to offer.
     block_on(c.account().remove_recovery_code(pw())).unwrap();
-    let out = block_on(c.devices().revoke(others[1].clone(), WasUnlocked::No, pw())).unwrap();
+    let out = block_on(c.devices().revoke(
+        others[1].clone(),
+        WasUnlocked::No,
+        stay(&*c, Some(&others[1])),
+        pw(),
+    ))
+    .unwrap();
     assert!(!out.offer_new_recovery_code);
+}
+
+/// SCR-15: the user sees every device that can stay, with its origin, and
+/// only the confirmed ones stay. A list that is wrong or out of date changes
+/// nothing.
+#[test]
+fn only_the_confirmed_devices_stay() {
+    let c = unlocked();
+    let active = |c: &dyn pr_client::Client| {
+        let mut ids: Vec<_> = block_on(c.devices().list())
+            .unwrap()
+            .into_iter()
+            .filter(|d| !d.revoked)
+            .map(|d| d.id)
+            .collect();
+        ids.sort();
+        ids
+    };
+    let all = active(&*c);
+    let preview = block_on(c.devices().stay_preview(None)).unwrap();
+    let mut listed: Vec<_> = preview
+        .devices
+        .iter()
+        .map(|d| d.device.id.clone())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, all);
+    assert!(preview.devices.iter().all(|d| d.stays == d.doubt.is_none()));
+    let this = preview
+        .devices
+        .iter()
+        .find(|d| d.device.this_device)
+        .unwrap()
+        .device
+        .id
+        .clone();
+    let gone = all.iter().find(|d| **d != this).unwrap().clone();
+    let without = block_on(c.devices().stay_preview(Some(gone.clone()))).unwrap();
+    assert!(without.devices.iter().all(|d| d.device.id != gone));
+    assert!(block_on(c.devices().stay_preview(Some(this.clone()))).is_err());
+
+    // Lists with the removed device, without this one, or of another state.
+    let mut old = without.suggested();
+    old.head_seq += 1;
+    let mut with_gone = without.suggested();
+    with_gone.remaining.push(gone.clone());
+    let mut without_this = without.suggested();
+    without_this.remaining.retain(|d| *d != this);
+    let revoke = |stay, was| block_on(c.devices().revoke(gone.clone(), was, stay, pw()));
+    for was in [WasUnlocked::No, WasUnlocked::Yes] {
+        assert_eq!(
+            revoke(old.clone(), was).unwrap_err(),
+            ClientError::DevicesChanged
+        );
+        for bad in [&with_gone, &without_this] {
+            assert!(matches!(
+                revoke(bad.clone(), was),
+                Err(ClientError::InvalidInput { .. })
+            ));
+        }
+    }
+    assert_eq!(active(&*c), all, "nothing changed");
+
+    // Only this device confirmed: the others go with the revoked one.
+    let mut only_this = without.suggested();
+    only_this.remaining = vec![this.clone()];
+    assert!(!revoke(only_this, WasUnlocked::No).unwrap().rotation_started);
+    assert_eq!(active(&*c), [this]);
 }
 
 #[test]
@@ -297,12 +377,22 @@ fn devices_and_revocation() {
         Some(&this.id),
         c.status().account.as_ref().map(|a| &a.device_id)
     );
-    assert!(block_on(c.devices().revoke(this.id.clone(), WasUnlocked::No, pw())).is_err());
+    assert!(
+        block_on(c.devices().revoke(
+            this.id.clone(),
+            WasUnlocked::No,
+            stay(&*c, Some(&this.id)),
+            pw()
+        ))
+        .is_err()
+    );
     let other = devices.iter().find(|d| !d.this_device).unwrap();
-    let out = block_on(
-        c.devices()
-            .revoke(other.id.clone(), WasUnlocked::Unsure, pw()),
-    )
+    let out = block_on(c.devices().revoke(
+        other.id.clone(),
+        WasUnlocked::Unsure,
+        stay(&*c, Some(&other.id)),
+        pw(),
+    ))
     .unwrap();
     assert!(out.rotation_started && !out.change_passwords.is_empty());
     assert!(
@@ -315,7 +405,15 @@ fn devices_and_revocation() {
             .iter()
             .any(|d| d.id == other.id && d.revoked)
     );
-    assert!(block_on(c.devices().revoke(other.id.clone(), WasUnlocked::No, pw())).is_err());
+    assert!(
+        block_on(c.devices().revoke(
+            other.id.clone(),
+            WasUnlocked::No,
+            stay(&*c, Some(&other.id)),
+            pw()
+        ))
+        .is_err()
+    );
     block_on(c.devices().rename_this_device("Work laptop")).unwrap();
     assert!(block_on(c.devices().rename_this_device("  ")).is_err());
     let log = block_on(c.account().security_log()).unwrap();
@@ -1026,13 +1124,17 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
             "remove code"
         );
         assert_eq!(
-            block_on(a.rotate_keys(proof())).unwrap_err(),
+            block_on(a.rotate_keys(stay(&*c, None), proof())).unwrap_err(),
             refused,
             "rotate"
         );
         for was in [WasUnlocked::No, WasUnlocked::Yes] {
             assert_eq!(
-                block_on(c.devices().revoke(other.clone(), was, proof())).unwrap_err(),
+                block_on(
+                    c.devices()
+                        .revoke(other.clone(), was, stay(&*c, Some(&other)), proof())
+                )
+                .unwrap_err(),
                 refused,
                 "revoke"
             );
@@ -1109,7 +1211,7 @@ fn account_security_operations() {
     let c = unlocked();
     let code = block_on(c.account().create_recovery_code(pw())).unwrap();
     assert!(code.len() >= 20);
-    let rot = block_on(c.account().rotate_keys(pw())).unwrap();
+    let rot = block_on(c.account().rotate_keys(stay(&*c, None), pw())).unwrap();
     assert_eq!(rot.done, rot.total);
     assert!(matches!(
         block_on(c.account().change_password(

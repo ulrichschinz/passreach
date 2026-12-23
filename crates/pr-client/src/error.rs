@@ -180,6 +180,10 @@ wire! {
         /// waits for nothing; the user must cancel the pairing on the
         /// existing device and start again.
         PairingAlreadyAnswered,
+        /// A device was added or removed after the user confirmed which
+        /// devices stay (SCR-15). Nothing was changed: show the new list
+        /// ([`crate::Devices::stay_preview`]) and ask again.
+        DevicesChanged,
         /// The function is not available in this build or phase.
         Unsupported {
             /// The function, for developers.
@@ -446,6 +450,7 @@ impl ClientError {
             Self::InviteInvalid => m("setup-server-link-unusable"),
             Self::PairingMismatch => m("pair-rejected"),
             Self::PairingAlreadyAnswered => m("pair-taken"),
+            Self::DevicesChanged => m("stay-changed"),
             Self::NoAccount
             | Self::AccountExists
             | Self::PlatformKeyUnavailable
@@ -506,6 +511,7 @@ impl ClientError {
             Self::PairingMismatch => "PairingMismatch",
             Self::PairingExpired => "PairingExpired",
             Self::PairingAlreadyAnswered => "PairingAlreadyAnswered",
+            Self::DevicesChanged => "DevicesChanged",
             Self::Unsupported { .. } => "Unsupported",
             Self::Internal { .. } => "Internal",
         }

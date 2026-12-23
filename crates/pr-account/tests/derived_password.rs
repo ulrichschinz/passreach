@@ -58,7 +58,7 @@ fn derived_output_refuses_other_salt_or_parameters() {
 #[test]
 fn derived_output_equals_the_in_process_kdf() {
     let salt = [5u8; 32];
-    let p = Password::from_nfkc("correct horse battery staple".to_owned());
+    let p = Password::new("correct horse battery staple");
     assert!(p.fixed_salt().is_none());
     let here = p.argon2id(&salt, &kdf()).expect("argon2id");
     let elsewhere = pr_crypto::argon2id(p.as_bytes(), &salt, &kdf()).expect("argon2id");

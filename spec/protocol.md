@@ -344,6 +344,8 @@ root_pw    = HKDF(ikm = argon_out, salt = ASK, info = "passreach/v1/pw-root" ‖
 K_unlock   = HKDF-Expand(root_pw, "passreach/v1/unlock", 32)
 K_auth     = HKDF-Expand(root_pw, "passreach/v1/server-auth", 32)
 ```
+The normalisation happens in one place for all clients (ADR 0743). Vectors:
+`text/MasterPasswordNfkc`.
 - **One fixed parameter set** for all accounts and devices, fixed by spike F-03d (ADR 0304,
   SCR-07 item 1): **m = 256 MiB (262 144 KiB), t = 3, p = 1**; PIN slots (§11.2) use
   m = 64 MiB, t = 3, p = 1. If the Android gate of ADR 0304 fails, new accounts use
@@ -560,14 +562,29 @@ locks out old envelopes (§8.1).
 **When a rotation follows a revocation, `rotation_begin` is the revocation** (ADR 0118):
 the assistant writes no separate `device_revoke` first, because the window between the two
 entries would let the revoked device (which holds the URK and the current `IK_sig`) enrol a
-helper that could then be listed in `remaining`. The assistant shows every active device,
-lists in `remaining` only devices the user confirms, and leaves out by default every device
-added after the device to be removed was last trusted. **If an earlier “revoke only”
-happened** since the last rotation, every device added after that `device_revoke` is also
-left out by default unless the user confirms it: the revoked device may have enrolled it.
+helper that could then be listed in `remaining`.
+
+**The user confirms the devices that stay** (SCR-15, ADR 0741). Before a revocation and
+before a rotation the client shows every active device with the time it was added and the
+device that added it (its `signer`; for `device_add_recovery`: a kit or recovery login). Only
+the confirmed devices stay. *Suspect* devices are the one being removed and every device
+revoked by `device_revoke` since the latest `identity_rotate`. The signing device is in the
+user's hand and is not suspect, however it joined. By default the list leaves out
+- every device whose `device_add` was signed by a suspect device or by a device that is
+  itself left out by this list (transitively), and
+- every device enrolled by `device_add_recovery` after the first suspect device was added:
+  only `IK_sig` signs that entry, and the suspect device holds it.
+
+The signing device always stays. The list of an open rotation is fixed: a client resumes it
+for a new choice only if it keeps exactly the confirmed devices, and refuses otherwise. It
+never reports success while a device the user removed holds the new keys. The choice is valid
+only while the set of active devices is the one the user saw; otherwise nothing is written and
+the client shows the new list.
 
 **“Revoke only”** (`device_revoke` without rotation) stays possible as `08` allows, for
-devices that were securely locked. It does **not** stop a revoked device that knows the
+devices that were securely locked; every device the user did not confirm gets its own
+`device_revoke`, before the named device, so that an interrupted revocation can be repeated.
+Without an answer from the user (scripts) a client rotates. It does **not** stop a revoked device that knows the
 URK: with a malicious server it can still read new data, and with the password it ever saw
 it can log in with the kit, and if it knows `recovery_auth` (because the user entered the
 recovery code on it) it can enrol a helper through the identity login even of an honest
@@ -795,10 +812,16 @@ Clients keep their verified commits (without old records) and chain entries for 
   hash matches; otherwise `ChainConflict` or `BadSignature`.
 - **Authentication of `/restore` (ADR 0122).** The device's own `device_add` may have been
   lost with the backup, so it may be unknown to the restored server and unable to log in.
-  `POST /v1/account/restore` therefore takes **no session token**: the signed entries
-  authenticate themselves. It is rate-limited per (account, source) like `auth/*`.
-  Whoever holds the entries can only replay the account's own genuine, correctly linked
-  history, which the server would accept from an honest client anyway. The upload carries
+  `POST /v1/account/restore` therefore needs **no session token** as long as every entry is
+  signed by the `DK_sig` of a device active at that position. It is rate-limited per
+  (account, source) like `auth/*`. **Exception (SCR-14, ADR 0740):** `device_add_recovery`
+  is signed by `IK_sig` alone, which a revoked device keeps (§5.6). An upload that contains
+  one needs a session of a device that is active at the server's head, or an `enroll_token`
+  from the kit or identity login (§9.2, §4.4), which the accepted upload spends; otherwise
+  `Forbidden`. So a client that can log in uploads with its session. A client the server
+  does not know (`UnknownDevice`) uploads without a token if no entry is a
+  `device_add_recovery`, and otherwise does the kit login **before** the upload (which may
+  delete the verifier, below) with the master password of the time of the backup. The upload carries
   **no secrets and no verifiers**. After it, the uploading device is active on the server
   (its `device_add`/`device_add_recovery` is either already there or part of the upload),
   logs in normally, and only then sets the verifiers the restored server lacks with
@@ -988,7 +1011,10 @@ Otherwise the grant is discarded and the event is shown. (Alternative rejected: 
      `accept = true` with a valid MAC leads to the hand-over; `accept = false`, a MAC that
      does not verify, or the mailbox's expiry abort the pairing, and nothing is handed
      over. So a "no" on the new device can never come after the keys have left.
-   Word list and word extraction: PROVISIONAL (I-01).
+   **Words (SCR-16, ADR 0744):** the first 66 bits of the hash, most significant bit first,
+   are six 11-bit numbers `n₁ … n₆`; word `i` is line `nᵢ + 1` of `spec/sas-words.txt`
+   (2048 words). They are shown in this order, separated by spaces, and are the same in
+   every language of the user interface. Vectors: `text/SafetyNumber`.
    **Limit, stated honestly:** whoever holds `ps` can also compute a confirmation, so the
    decision protects against a mistaken or tricked approval on the existing device only
    when the honest new device's hello is the one in the mailbox (the mailbox takes one
@@ -1011,7 +1037,9 @@ Otherwise the grant is discarded and the event is shown. (Alternative rejected: 
    new device accepts. The transcript is the AAD itself (ADR 0103).
 5. The existing device writes `device_add`. The new device verifies the chain from the
    Genesis hash in the link, finds itself in it, and requires chain and vault heads at
-   least as new as in the payload.
+   least as new as in the payload: for every vault in `vault_heads` it holds the vault, its
+   head counter is not lower, and its commit at that counter, if it knows it, has the same
+   hash. It stores the account only after these checks (ADR 0742).
 The link is a secret for 10 minutes; the UI says so and hides it after copying.
 
 ### 9.2 Emergency-kit login (no other device)
@@ -1454,7 +1482,6 @@ Vault/account states: **Ok**, **ServerUntrusted**, **ServerBehind**, **Restoring
 | Attachment format | C-12 | 0110 |
 | Passkey storage (`Passkey`) | C-11 | — |
 | Sharing structures | SH-01…03 | — |
-| SAS word list | I-01 | — |
 | **Owner defaults (SCR-08):** field-mark popup — 500 ms input lock, no pre-armed `Enter` in mark-opened popups, mark independent of vault state, no in-page save hint (§13, SCR-04 rules 1, 2, 4, 6) | owner | 0311 |
 | **Owner default:** save prompt option B "badge only" instead of option A (§13, SCR-03) | owner | — |
 | **Owner default:** PIN unlock in the extension not offered (Z8); if offered, ≥ 8 digits or a ≥ 4-word passphrase (§11.2, SCR-06) | owner | 0310 |
@@ -1470,5 +1497,5 @@ start at genesis. It cannot check, and these packages own instead:
 | Grant acceptance (§8.2), envelope anchoring (§4.2), recovery gate (§4.4) | C-03, S-01 (server), T-01 |
 | Real signature, AEAD and KEM verification (vectors carry placeholders, ADR 0117) | C-01 with the F-03b/c/e vectors |
 
-Open: the exact SAS word extraction; the export format PRX1 (label `export`, C-09);
+Open: the export format PRX1 (label `export`, C-09);
 release manifests (label `release`, SEC-05); sigils (`09` §5).

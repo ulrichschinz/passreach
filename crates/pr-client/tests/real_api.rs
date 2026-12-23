@@ -19,7 +19,7 @@ use pr_client::{
     AccessProof, Client, ClientError, DeviceInfo, DevicePlatform, FieldDraft, FieldKind,
     FieldValue, InvalidReason, ItemDraft, ItemId, ListFilter, ListView, MatchMode, NotFoundKind,
     Origin, PasskeyCreateRequest, PasskeyGetRequest, PasswordOptions, SecretHandle, SecretString,
-    SecretTarget, SecurityEventKind, SigilKind, UriView, UserVerification, WasUnlocked,
+    SecretTarget, SecurityEventKind, SigilKind, StayChoice, UriView, UserVerification, WasUnlocked,
 };
 use pr_mock_server::server::{Config, MockServer, ResponseSigner};
 use pr_sync::native::HyperHttp;
@@ -66,6 +66,14 @@ fn device(name: &str) -> DeviceInfo {
 
 fn pw(p: &str) -> AccessProof {
     AccessProof::Password(SecretString::from(p))
+}
+
+/// No device chosen: for calls that fail before the choice counts.
+fn no_stay() -> StayChoice {
+    StayChoice {
+        head_seq: 0,
+        remaining: Vec::new(),
+    }
 }
 
 fn pin() -> AccessProof {
@@ -746,7 +754,7 @@ async fn account_changes_refuse_wrong_proofs() {
     for r in [
         a.create_recovery_code(pin()).await.map(drop),
         a.emergency_kit(pin()).await.map(drop),
-        a.rotate_keys(pin()).await.map(drop),
+        a.rotate_keys(no_stay(), pin()).await.map(drop),
     ] {
         assert!(
             invalid(&r.unwrap_err(), "proof", InvalidReason::NotAllowed),
@@ -758,7 +766,9 @@ async fn account_changes_refuse_wrong_proofs() {
             .await
             .map(drop),
         a.emergency_kit(pw("wrong password!")).await.map(drop),
-        a.rotate_keys(pw("wrong password!")).await.map(drop),
+        a.rotate_keys(no_stay(), pw("wrong password!"))
+            .await
+            .map(drop),
     ] {
         assert!(matches!(r, Err(ClientError::WrongPassword { .. })), "{r:?}");
     }
@@ -1040,20 +1050,32 @@ async fn revoke_without_rotation_checks_proof_and_target() {
     let me = list.iter().find(|d| d.this_device).unwrap().id.clone();
     let phone = list.iter().find(|d| d.name == "phone").unwrap().id.clone();
     let d = a.devices();
+    let chosen = d
+        .stay_preview(Some(phone.clone()))
+        .await
+        .unwrap()
+        .suggested();
     assert!(invalid(
-        &d.revoke(phone.clone(), WasUnlocked::No, pin())
+        &d.revoke(phone.clone(), WasUnlocked::No, chosen.clone(), pin())
             .await
             .unwrap_err(),
         "proof",
         InvalidReason::NotAllowed
     ));
     assert!(matches!(
-        d.revoke(phone.clone(), WasUnlocked::No, pw("wrong password!"))
-            .await,
+        d.revoke(
+            phone.clone(),
+            WasUnlocked::No,
+            chosen.clone(),
+            pw("wrong password!")
+        )
+        .await,
         Err(ClientError::WrongPassword { .. })
     ));
     assert!(invalid(
-        &d.revoke(me, WasUnlocked::No, pw(PW)).await.unwrap_err(),
+        &d.revoke(me, WasUnlocked::No, chosen.clone(), pw(PW))
+            .await
+            .unwrap_err(),
         "id",
         InvalidReason::NotAllowed
     ));
@@ -1061,6 +1083,7 @@ async fn revoke_without_rotation_checks_proof_and_target() {
         d.revoke(
             pr_client::DeviceId::from_bytes([0x33; 16]),
             WasUnlocked::No,
+            chosen.clone(),
             pw(PW)
         )
         .await,
@@ -1071,7 +1094,7 @@ async fn revoke_without_rotation_checks_proof_and_target() {
     assert!(!d.list().await.unwrap().iter().any(|x| x.revoked));
 
     let out = d
-        .revoke(phone.clone(), WasUnlocked::No, pw(PW))
+        .revoke(phone.clone(), WasUnlocked::No, chosen.clone(), pw(PW))
         .await
         .unwrap();
     assert!(!out.rotation_started);
@@ -1080,7 +1103,8 @@ async fn revoke_without_rotation_checks_proof_and_target() {
     let list = d.list().await.unwrap();
     assert!(list.iter().find(|x| x.id == phone).unwrap().revoked);
     assert!(matches!(
-        d.revoke(phone.clone(), WasUnlocked::No, pw(PW)).await,
+        d.revoke(phone.clone(), WasUnlocked::No, chosen.clone(), pw(PW))
+            .await,
         Err(ClientError::InvalidState { .. })
     ));
     let log = a.account().security_log().await.unwrap();

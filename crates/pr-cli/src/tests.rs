@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use pr_client::fake::FakeClient;
-use pr_client::{Client, ListFilter};
+use pr_client::{AccessProof, Client, ListFilter, SecretString};
 
 use super::{Args, Ctx, banner, dispatch};
 
@@ -309,6 +309,9 @@ fn generate_password_and_passphrase() {
     let phrase = run(&fake, "generate --words 4 --separator .").unwrap();
     assert_eq!(phrase.trim_end().split('.').count(), 4, "{phrase}");
     assert!(run(&fake, "generate --words 4 --length 12").is_err());
+    // `--number` takes a value only after `conflicts resolve`.
+    let phrase = run(&fake, "generate --words 4 --number").unwrap();
+    assert!(phrase.contains(|c: char| c.is_ascii_digit()), "{phrase}");
     assert!(run(&fake, "generate --words two").is_err());
     let out = run(
         &fake,
@@ -457,6 +460,82 @@ fn rotate_status_and_usage() {
             .contains("emergency kit"),
         "no open rotation"
     );
+}
+
+/// An open rotation has a fixed list: `--keep` and `--drop` are refused
+/// instead of ignored.
+#[test]
+fn rotate_refuses_a_device_list_while_a_rotation_is_open() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let preview = crate::exec::block_on(fake.devices().stay_preview(None)).unwrap();
+    let pw = AccessProof::Password(SecretString::from(FakeClient::PASSWORD));
+    crate::exec::block_on(fake.account().rotate_keys(preview.suggested(), pw)).unwrap();
+    for line in ["rotate --yes --drop Phone", "rotate --yes --keep Phone"] {
+        let e = run(&fake, line).unwrap_err();
+        assert!(
+            e.contains("already open") && e.contains("devices revoke"),
+            "{e}"
+        );
+    }
+    let list = crate::exec::block_on(fake.devices().list()).unwrap();
+    assert!(list.iter().any(|d| d.name == "Phone" && !d.revoked));
+}
+
+/// SCR-15: the list of devices that stay names the date and who added each
+/// one, honours `--keep` and `--drop`, and never drops this device.
+#[test]
+fn choosing_the_devices_that_stay() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let preview = crate::exec::block_on(fake.devices().stay_preview(None)).unwrap();
+    let choose = |line: &str| {
+        let args = Args::parse(crate::term::split_words(line).unwrap()).unwrap();
+        let mut out = Vec::new();
+        let mut ctx = Ctx {
+            client: &fake,
+            shell: true,
+            out: &mut out,
+        };
+        let r = crate::cmd::choose_stay(&mut ctx, &args, &preview, true);
+        (r, String::from_utf8(out).unwrap())
+    };
+    let (all, text) = choose("rotate");
+    assert_eq!(all.unwrap(), preview.suggested());
+    assert!(
+        text.contains("added by") && text.contains("(this device)"),
+        "{text}"
+    );
+    let (some, text) = choose("rotate --drop Phone");
+    assert_eq!(some.unwrap().remaining.len(), preview.devices.len() - 1);
+    assert!(text.contains("These are removed too:"), "{text}");
+    let this = preview
+        .devices
+        .iter()
+        .find(|d| d.device.this_device)
+        .unwrap();
+    assert!(
+        choose(&format!("rotate --drop {}", this.device.id))
+            .0
+            .is_err()
+    );
+    assert!(choose("rotate --drop Phone --keep Phone").0.is_err());
+    assert!(
+        run(&fake, "devices revoke")
+            .unwrap_err()
+            .contains("--revoke-only")
+    );
+}
+
+/// The date shown for each device.
+#[test]
+fn days_are_civil_dates() {
+    for (t, want) in [
+        (0, "1970-01-01"),
+        (951_782_400, "2000-02-29"),
+        (1_798_761_599, "2026-12-31"),
+        (1_798_761_600, "2027-01-01"),
+    ] {
+        assert_eq!(crate::cmd::day(t), want);
+    }
 }
 
 #[test]

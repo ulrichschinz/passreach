@@ -1,6 +1,6 @@
 # 0664 — Password normalisation (NFKC) is the caller's
 
-- Status: accepted
+- Status: superseded by ADR 0743
 - Date: 2026-12-14
 - Work package: C-03
 

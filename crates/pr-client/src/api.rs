@@ -28,8 +28,9 @@ use crate::{
     PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest, PassphraseOptions, PasswordOptions,
     PendingSave, PendingSaveId, PlatformKeyAssertion, ReanchorOutcome, ReanchorPreview, Resolution,
     Revision, RevokeOutcome, RotationProgress, SecretBytes, SecretHandle, SecretString,
-    SecurityEvent, Settings, SigilKind, Site, Status, SyncReport, SyncState, TagCount, Template,
-    TotpCode, TotpSetup, UnlockMethods, UsernameOptions, VaultInfo, WasUnlocked,
+    SecurityEvent, Settings, SigilKind, Site, Status, StayChoice, StayPreview, SyncReport,
+    SyncState, TagCount, Template, TotpCode, TotpSetup, UnlockMethods, UsernameOptions, VaultInfo,
+    WasUnlocked,
     future::{ApiFuture, BoxFuture, MaybeSend, MaybeSync},
 };
 
@@ -370,14 +371,25 @@ pub trait Account: MaybeSend + MaybeSync {
     /// ([`Account::emergency_kit`]), tells the user to destroy the old kit
     /// and the old recovery code, and calls
     /// [`Account::confirm_rotation_kit`]. While a rotation is open, this
-    /// call resumes it instead of starting another, and the result has
-    /// `kit_confirmed: false`. A revocation that rotates
+    /// call resumes it instead of starting another (see `stay`), and the
+    /// result has `kit_confirmed: false`. A revocation that rotates
     /// ([`Devices::revoke`]) opens a rotation the same way.
     ///
     /// Needs the master password: a rotation writes a new password
     /// envelope (`spec/api.md` `PUT /v1/account/rekey`) and changes the
-    /// keys of every device. Errors as [`Account::create_recovery_code`].
-    fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress>;
+    /// keys of every device.
+    ///
+    /// `stay` is the list the user confirmed after seeing
+    /// [`Devices::stay_preview`] (without a device to remove): only these
+    /// devices get the new keys, every other one is removed (SCR-15).
+    /// The list of an open rotation is fixed: the call resumes it only if it
+    /// keeps exactly the devices in `stay`.
+    ///
+    /// Errors as [`Account::create_recovery_code`], for `stay` as
+    /// [`Devices::revoke`], and `InvalidState` if the open rotation keeps a
+    /// device that is not in `stay` (nothing happened; finish it with
+    /// [`Account::confirm_rotation_kit`], then remove the device).
+    fn rotate_keys(&self, stay: StayChoice, proof: AccessProof) -> ApiFuture<'_, RotationProgress>;
 
     /// The open key rotation, if any: one whose new kit the user has not
     /// confirmed yet (also one started on another device of the account).
@@ -703,7 +715,26 @@ pub trait Devices: MaybeSend + MaybeSync {
         proof: AccessProof,
     ) -> ApiFuture<'_, Device>;
 
+    /// The devices that can stay when `removing` is revoked, or (`None`)
+    /// when the keys are rotated: each with the date it was added and by
+    /// whom, and whether it stays by default (`spec/protocol.md` §5.6,
+    /// SCR-15). Devices that the removed one added, directly or through
+    /// others, are left out by default. Syncs first; the UI shows the list
+    /// and passes the user's choice to [`Devices::revoke`] or
+    /// [`Account::rotate_keys`].
+    ///
+    /// Errors: `InvalidInput` (`id`, `NotAllowed`) for this device,
+    /// `NotFound`, `InvalidState` (already revoked), `Offline`,
+    /// `ServerUntrusted`, connection errors.
+    fn stay_preview(&self, removing: Option<DeviceId>) -> ApiFuture<'_, StayPreview>;
+
     /// Revokes another device; rotates keys unless it was surely locked.
+    /// Only the devices in `stay` remain: "revoke only" revokes every other
+    /// device too, a rotation leaves them out.
+    /// "Revoke only" removes the device itself last: after an error (say
+    /// `Offline`) the caller shows [`Devices::stay_preview`] again and
+    /// repeats the call for those that are left.
+    ///
     /// A rotation needs a new emergency kit and stays open until it is
     /// confirmed, as after [`Account::rotate_keys`].
     ///
@@ -712,7 +743,12 @@ pub trait Devices: MaybeSend + MaybeSync {
     /// devices or change the account's keys. The proof is checked before
     /// anything else changes.
     ///
-    /// "Revoke only" ([`WasUnlocked::No`]) leaves a recovery code valid.
+    /// "Revoke only" ([`WasUnlocked::No`]) keeps the keys. It ends the
+    /// device's access to the server, and nothing else: a device that knows
+    /// the keys can still read what it has and whatever else it gets hold
+    /// of, and the UI must say so (`spec/protocol.md` §5.6).
+    ///
+    /// It also leaves a recovery code valid.
     /// If the code was ever typed on the revoked device, that device can
     /// still enrol a helper through the identity login, even with an
     /// honest server (`docs/02` residual risk 9). So when a code is set
@@ -723,11 +759,17 @@ pub trait Devices: MaybeSend + MaybeSync {
     /// Errors: `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey
     /// proof, `WrongPassword`, `TooManyAttempts`, `InvalidInput` (`id`,
     /// `NotAllowed`) for this device, `NotFound`, `InvalidState` (already
-    /// revoked), `Offline`, `ServerUntrusted`, connection errors.
+    /// revoked), `InvalidInput` (`stay`, `NotAllowed`) if the list names
+    /// the removed or an inactive device or lacks this one,
+    /// `DevicesChanged` if a device was added or removed since the preview
+    /// (show the new list), `InvalidState` for a rotation while another one
+    /// is open, `Offline`, `ServerUntrusted`,
+    /// connection errors.
     fn revoke(
         &self,
         id: DeviceId,
         was_unlocked: WasUnlocked,
+        stay: StayChoice,
         proof: AccessProof,
     ) -> ApiFuture<'_, RevokeOutcome>;
 

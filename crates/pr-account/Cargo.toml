@@ -26,6 +26,8 @@ pr-crypto = { path = "../pr-crypto" }
 pr-format = { path = "../pr-format" }
 shake = { workspace = true, optional = true }
 subtle.workspace = true
+# NFKC of the master password (ADR 0743).
+unicode-normalization.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
