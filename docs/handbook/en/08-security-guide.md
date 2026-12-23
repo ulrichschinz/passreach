@@ -62,8 +62,8 @@ another device of the account that is still unlocked.
 - **Extension:** locks after a period without activity, default 15 minutes
   (Settings → **Lock after inactivity**: 1, 5, 15, 30 or 60 minutes). It also
   locks when the browser closes, the extension reloads or the operating system
-  locks the screen. For now a changed lock time returns to 15 minutes when
-  the browser restarts. Choose a short time on shared or mobile computers.
+  locks the screen. A changed lock time stays after a restart of the browser.
+  Choose a short time on shared or mobile computers.
 - **CLI:** each one-shot command locks when it ends. A session started with
   `passreach unlock` locks after 15 minutes without a command
   (`passreach config set lock-minutes`). `passreach shell` stays

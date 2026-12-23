@@ -97,8 +97,8 @@ unlocks with the master password, like any device.
 - **New browser:** on the setup page choose **Join with a pairing code**, paste
   the link from the signed-in device and compare the safety number.
 
-The CLI side of pairing is covered by tests; the extension's dialogs have not
-been tested in a browser run yet. If pairing fails, use the kit link.
+Automated tests cover pairing in the CLI and, in Chromium, the extension's
+dialogs in both directions. If pairing fails, use the kit link.
 
 ### A second CLI device
 
@@ -108,7 +108,7 @@ On the second device (or in a second data directory on the same machine):
 passreach --data-dir ~/passreach-test/cli-2 login --device-name second-test
 ```
 
-Paste the kit link at `Emergency kit:` (input is hidden), then the master
+Paste the kit link at `Kit link:` (input is hidden), then the master
 password. Or read the kit link from a file:
 
 ```sh

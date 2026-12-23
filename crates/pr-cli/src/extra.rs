@@ -62,7 +62,11 @@ pub fn exit_code(err: &str) -> u8 {
         || e.contains("wrongpassword")
     {
         exit::LOCKED
-    } else if e.contains("cancelled") || e.contains("canceled") {
+    } else if e.contains("cancelled")
+        || e.contains("canceled")
+        || e.starts_with("aborted")
+        || e == "nothing was changed"
+    {
         exit::CANCELLED
     } else {
         exit::ERROR
@@ -1643,6 +1647,12 @@ mod tests {
         assert_eq!(exit_code("no item matches \"x\""), exit::NOT_FOUND);
         assert_eq!(exit_code("the vault is locked"), exit::LOCKED);
         assert_eq!(exit_code("cancelled"), exit::CANCELLED);
+        assert_eq!(exit_code("aborted"), exit::CANCELLED);
+        assert_eq!(
+            exit_code("aborted: fingerprint not confirmed"),
+            exit::CANCELLED
+        );
+        assert_eq!(exit_code("nothing was changed"), exit::CANCELLED);
         assert_eq!(exit_code("server unreachable"), exit::ERROR);
     }
 

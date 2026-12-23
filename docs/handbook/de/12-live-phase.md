@@ -73,9 +73,9 @@ Danach auf deinem eigenen Rechner:
    ([Kapitel 4](04-first-account.md)) oder in der Erweiterung
    ([Kapitel 6](06-extension.md#ein-konto-in-der-erweiterung-anlegen)).
 
-Nimm als Master-Passwort fünf bis sieben zufällige Wörter. **Verwende nur
-einfache Buchstaben, Ziffern und ASCII-Zeichen, keine Umlaute und keine
-Akzente**; sonst lehnt ein anderer Rechner es vielleicht ab.
+Nimm als Master-Passwort fünf bis sieben zufällige Wörter. Umlaute und Akzente
+funktionieren auf jedem Rechner. Lass Zeichen weg, die du nicht auf jeder deiner
+Tastaturen tippen kannst.
 
 ## 3. Schlüssel und Notfallkit sicher aufbewahren
 

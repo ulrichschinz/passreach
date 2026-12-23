@@ -98,8 +98,8 @@ Master-Passwort wie jedes Gerät.
 - **Neuer Browser:** Wähle auf der Einrichtungsseite **Mit Code koppeln**, füge den
   Link vom angemeldeten Gerät ein und vergleiche die Sicherheitsnummer.
 
-Das Pairing in der CLI ist durch Tests abgedeckt; die Dialoge der Erweiterung
-liefen noch in keinem Browsertest. Klappt das Pairing nicht, nimm den Kit-Link.
+Automatische Tests prüfen das Pairing in der CLI und, in Chromium, die Dialoge
+der Erweiterung in beiden Richtungen. Klappt das Pairing nicht, nimm den Kit-Link.
 
 ### Ein zweites CLI-Gerät
 
@@ -110,7 +110,7 @@ Rechner):
 passreach --data-dir ~/passreach-test/cli-2 login --device-name second-test
 ```
 
-Füge bei `Emergency kit:` den Kit-Link ein (die Eingabe ist verdeckt), dann
+Füge bei `Kit link:` den Kit-Link ein (die Eingabe ist verdeckt), dann
 das Master-Passwort. Oder lies den Kit-Link aus einer Datei:
 
 ```sh

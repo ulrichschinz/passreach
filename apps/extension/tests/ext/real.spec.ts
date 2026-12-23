@@ -225,6 +225,44 @@ test("real client: the extension starts locked and unlocks offline (F offline)",
   }
 });
 
+// The handbook (chapter 6) asks for no sync after signing in: the kit login
+// alone leaves a copy that opens without the server.
+test("real client: a browser that just signed in with the kit unlocks offline", async ({ extBrowser }, info) => {
+  test.skip(extBrowser !== "chromium", "profile reuse is wired for Chromium only");
+  test.skip(kitLink === "", "first test made no account");
+  const profile = mkdtempSync(join(tmpdir(), "pr-kit-chromium-"));
+  const port = extPort(info.parallelIndex);
+  const control = { method: "POST", headers: { "PassReach-Mock-Control": "1" } };
+  try {
+    let d = await launch("chromium", { locale: "de-DE", scheme: "dark", port, profile });
+    try {
+      await d.open("setup.html");
+      const s = await send(d, "account.login", { serverUrl: MOCK, secret: kitLink, password: PASSWORD });
+      expect(s.ok, JSON.stringify(s.failure)).toBe(true);
+    } finally {
+      await d.close();
+    }
+
+    expect((await fetch(`${MOCK}/mock/faults/drop?count=100000`, control)).ok).toBe(true);
+    try {
+      d = await launch("chromium", { locale: "de-DE", scheme: "dark", port, profile });
+      try {
+        await d.open("vault.html");
+        expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "locked", connection: "offline" } } });
+        expect(await send(d, "lock.password", { password: PASSWORD })).toMatchObject({ ok: true, value: { lock: "unlocked" } });
+        const list = (await send(d, "vault.list", { filter: { view: "all", sort: "name" } })) as { ok: boolean; value: { name: string }[] };
+        expect(list.value.map((x) => x.name)).toContain("Example");
+      } finally {
+        await d.close();
+      }
+    } finally {
+      await fetch(`${MOCK}/mock/faults/clear`, control);
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
 test("real client: fill a T-03 login page in a web tab (F-ext-core)", async ({ driver: d }) => {
   test.skip(kitLink === "", "first test made no account");
   // banking.bank.test/anmelden.html (relative form action) from the T-03

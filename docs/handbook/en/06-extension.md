@@ -55,9 +55,9 @@ If you already have an account, for example from the CLI
    browser asks whether PassReach may access the server; allow it.
 4. The page shows "Signed in. Your vault is unlocked." and "Done. Your vault
    is ready." with the button **Open vault**.
-5. In the vault, press **Sync now** once (the arrows in the status line at the
-   bottom). Before that, this device may not unlock without the server
-   ([chapter 7](07-sync-and-devices.md#offline)).
+
+From now on this browser also unlocks without the server
+([chapter 7](07-sync-and-devices.md#offline)).
 
 Sign-in errors and their fixes are in
 [chapter 9](09-troubleshooting.md#extension-sign-in-and-setup).

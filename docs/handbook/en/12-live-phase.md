@@ -69,9 +69,9 @@ Then, on your own computer:
    ([chapter 4](04-first-account.md)) or in the extension
    ([chapter 6](06-extension.md#creating-an-account-in-the-extension)).
 
-Choose a master password of five to seven random words. **Use only plain
-letters, digits and ASCII symbols, no umlauts or accents**; otherwise another
-computer may refuse it.
+Choose a master password of five to seven random words. Umlauts and accents
+work on every computer. Leave out characters that you cannot type on every
+keyboard you use.
 
 ## 3. Put the keys and the kit in a safe place
 

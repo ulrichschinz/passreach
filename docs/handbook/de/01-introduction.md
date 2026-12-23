@@ -51,8 +51,9 @@ Wogegen PassReach **nicht** schützen will (Nicht-Ziele):
 - Ein schwaches Master-Passwort, *wenn der Angreifer auch deinen Account
   Secret Key hat*. Dann steht ihm nur noch die Stärke der
   Schlüsselableitung (Argon2id) im Weg.
-- Einen Server, der einfach den Dienst verweigert. Deine Geräte sollen für
-  diesen Fall eine lokale Kopie behalten (geplant, siehe unten).
+- Einen Server, der einfach den Dienst verweigert. Deine Geräte behalten
+  für diesen Fall eine verschlüsselte lokale Kopie; lesen und ändern kannst du
+  also weiter ([offline](07-sync-and-devices.md#offline)).
 
 Zwei Geheimnisse schützen dein Konto: dein **Master-Passwort**, das du im Kopf
 hast, und dein **Account Secret Key**, ein langer Zufallsschlüssel, den deine

@@ -26,6 +26,7 @@ base URL   http://127.0.0.1:8787
 server_id  983b8f41…98a63ff
 fingerprint TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
 invite     a37edb42…da64573
+valid      7 days, for one account
 link       passreach:invite?u=http%3A%2F%2F127.0.0.1%3A8787&f=TA5Y6QON…MKMP7Q&t=UN7NWQTQ…DNGIVZQ
 Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 ```
@@ -37,6 +38,7 @@ Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 | `server_id` | die Identität des Servers: der Hash seines öffentlichen Signaturschlüssels, hexadezimal. Sie bleibt gleich, solange das Datenverzeichnis erhalten bleibt. |
 | `fingerprint` | dieselbe Identität so, wie Nutzer sie bei `passreach init` sehen (Base32, der `f=`-Wert des Links). Gib sie ihnen über einen zweiten Kanal. |
 | `invite` | das Einladungs-Token (nur mit `--new-invite`) |
+| `valid` | wie lange die Einladung gilt (nur mit `--new-invite`) |
 | `link` | der Einladungslink für die Person, die ein Konto anlegt (nur mit `--new-invite`) |
 
 Der Server läuft im Vordergrund. **Strg-C** oder `SIGTERM` (das senden systemd und launchd beim Stoppen) beendet ihn geordnet (Exit-Status 0): Er nimmt keine Verbindungen mehr an, lässt laufende Anfragen bis zu 3 Sekunden zu Ende laufen und schließt ruhende Verbindungen. Jede Änderung wird in die Datenbank geschrieben, bevor der Server sie bestätigt; eine abgeschlossene Anfrage geht also nie verloren. Lässt sie sich nicht schreiben (Festplatte voll), bekommt der Client einen Fehler, der Server vergisst die Änderung, und der Client sendet sie später erneut. Offene Live-Sync-Ströme werden getrennt; die Clients verbinden sich selbst neu. Jede Antwort trägt `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` und eine `Content-Security-Policy`, die nichts erlaubt; Browser und Proxys speichern oder zeigen Server-Antworten also nie an. Abgelaufene Sitzungen, Enroll-Tokens und Challenges werden bei der nächsten Anmeldung aus der Datenbank entfernt; eine laufende Wiederherstellungs-Anmeldung (Enroll-Token) übersteht einen Neustart.
