@@ -73,7 +73,7 @@ pub fn client_err(e: &ClientError) -> String {
         _ => {}
     }
     let l10n = L10N.get_or_init(|| pr_i18n::Localizer::new(pr_i18n::Locale::En));
-    let text = e.message().and_then(|msg| {
+    let text = pr_client::real::message_of(e).and_then(|msg| {
         let mut args = pr_i18n::FluentArgs::new();
         for a in &msg.args {
             match &a.value {
@@ -159,13 +159,49 @@ pub(crate) fn password(prompt: &str) -> R<SecretString> {
 
 /// The local vault opens whatever the server answers (ADR 0726); say so when
 /// its answers were rejected.
-fn warn_untrusted(s: &pr_client::Status) {
-    if matches!(
-        s.trust,
-        TrustState::ServerUntrusted { .. } | TrustState::ServerIdentityMismatch
-    ) {
-        eprintln!("{} (`passreach status`).", tr("status-untrusted"));
+/// So also if this device was removed or lacks the new keys, which is not
+/// the server's fault, or if another device changed the master password.
+fn warn_untrusted(ctx: &Ctx<'_>, s: &pr_client::Status) {
+    let what = match s.trust {
+        TrustState::ServerUntrusted { .. } if was_removed(ctx, s) => "late-removed-title",
+        TrustState::ServerUntrusted { .. } | TrustState::ServerIdentityMismatch => {
+            "status-untrusted"
+        }
+        TrustState::GrantRejected => "status-grant-rejected-title",
+        _ => "",
+    };
+    if !what.is_empty() {
+        eprintln!("{} (`passreach status`).", tr(what));
     }
+    if let Some(text) = password_changed(ctx) {
+        eprintln!("{text}");
+    }
+}
+
+/// Whether this device was removed from the account and only stays readable
+/// (ADR 0796). The status alone does not say so: a server that shows a
+/// commit of a removed device looks the same.
+fn was_removed(ctx: &Ctx<'_>, s: &pr_client::Status) -> bool {
+    use pr_client::{ReanchorBlock, UntrustedReason};
+    let reason = UntrustedReason::CommitAfterRevoke;
+    s.trust == TrustState::ServerUntrusted { reason }
+        && block_on(ctx.client.sync().reanchor_preview())
+            .is_ok_and(|p| p.block == Some(ReanchorBlock::DeviceRemoved))
+}
+
+/// Another device changed the master password, and nobody has entered the
+/// new one here yet (ADR 0805): who, and what to do if it was not the user.
+fn password_changed(ctx: &Ctx<'_>) -> Option<String> {
+    let live = crate::backend::live()?;
+    let e = block_on(live.password_changed_by()).ok()??;
+    let devices = block_on(ctx.client.devices().list()).ok()?;
+    let name = devices.into_iter().find(|d| d.id == e.device_id)?.name;
+    let mut args = pr_i18n::FluentArgs::new();
+    args.set("name", shown(&name));
+    let date = crate::extra::utc_minutes(e.time);
+    args.set("date", format!("{date} UTC"));
+    let (by, help) = ("passwd-changed-by", "passwd-changed-help-cli");
+    Some(format!("{} {}", tr_args(by, &args), tr_args(help, &args)))
 }
 
 /// Makes sure the vault is unlocked; asks for the master password if not.
@@ -180,7 +216,7 @@ pub(crate) fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
                 let pw = password("Master password: ")?;
                 match block_on(ctx.client.unlock_with_password(pw)) {
                     Ok(s) => {
-                        warn_untrusted(&s);
+                        warn_untrusted(ctx, &s);
                         return Ok(());
                     }
                     Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
@@ -205,7 +241,7 @@ pub(crate) fn unlock_for_proof(ctx: &mut Ctx<'_>) -> R<SecretString> {
         let pw = password("Master password: ")?;
         match block_on(ctx.client.unlock_with_password(pw.clone())) {
             Ok(s) => {
-                warn_untrusted(&s);
+                warn_untrusted(ctx, &s);
                 return Ok(pw);
             }
             Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
@@ -405,9 +441,10 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         TrustState::Restoring => {
             "restoring (waits for your devices: `passreach after-restore`)".to_owned()
         }
+        TrustState::ServerUntrusted { .. } if was_removed(ctx, &s) => tr("status-removed"),
         TrustState::ServerUntrusted { reason } => format!("SERVER UNTRUSTED ({reason:?})"),
         TrustState::ServerIdentityMismatch => "SERVER IDENTITY MISMATCH".to_owned(),
-        TrustState::GrantRejected => "key grant rejected".to_owned(),
+        TrustState::GrantRejected => tr("status-grant-rejected"),
     };
     say!(ctx, "Server trust: {trust}");
     let last_ok = if s.is_unlocked() {
@@ -422,6 +459,18 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         .map_or(0, |d| d.as_secs());
     for line in sync_lines(&s, last_ok, now) {
         say!(ctx, "{line}");
+    }
+    match s.trust {
+        TrustState::GrantRejected => say!(ctx, "{}", tr("diag-grant-rejected")),
+        TrustState::ServerUntrusted { .. } if was_removed(ctx, &s) => {
+            say!(ctx, "{}", tr("late-block-removed"));
+        }
+        _ => {}
+    }
+    if s.is_unlocked()
+        && let Some(text) = password_changed(ctx)
+    {
+        say!(ctx, "{text}");
     }
     // R-02: an open rotation is reminded until its new kit is confirmed.
     if s.is_unlocked()
@@ -1916,6 +1965,9 @@ pub fn sync(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         r.pushed,
         r.new_conflicts
     );
+    if let Some(text) = password_changed(ctx) {
+        say!(ctx, "{text}");
+    }
     Ok(())
 }
 

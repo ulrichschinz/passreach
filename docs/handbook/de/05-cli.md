@@ -457,8 +457,10 @@ passreach passwd
 Ändert das Master-Passwort. Es fragt nach dem aktuellen Master-Passwort und
 dem neuen (am Terminal zweimal); das neue braucht mindestens 8 Zeichen. Ein
 falsches aktuelles Passwort ändert nichts. Deine anderen Geräte entsperren
-nach ihrer nächsten Synchronisierung mit dem neuen Passwort. Notfallkit und
-Wiederherstellungs-Code bleiben gültig.
+nach ihrer nächsten Synchronisierung mit dem neuen Passwort und nennen bis dahin
+das Gerät, das es geändert hat
+([Kapitel 7](07-sync-and-devices.md#das-master-passwort-wurde-auf-einem-anderen-gerät-geändert)).
+Notfallkit und Wiederherstellungs-Code bleiben gültig.
 
 ### kit (Alias: emergency-kit)
 
@@ -608,7 +610,7 @@ bleibt gespeichert, wenn das Programm endet.
 | Feld | Werte |
 |---|---|
 | Vault (Tresor) | `no account`, `locked`, `unlocked` |
-| Server trust (Vertrauen in den Server) | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. Nach dem Zurückspielen einer Server-Sicherung: `server behind (re-uploading)` oder `restoring (waits for your devices: passreach after-restore)`. `key grant rejected` ist geplant. `status` prüft den Tresor nicht und kann deshalb `ok` zeigen, während `ls` und `sync` mit `[ServerUntrusted]` scheitern; dann zählt der Fehler. |
+| Server trust (Vertrauen in den Server) | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. Nach dem Zurückspielen einer Server-Sicherung: `server behind (re-uploading)` oder `restoring (waits for your devices: passreach after-restore)`. `aus dem Konto entfernt`: Ein anderes Gerät hat dieses entfernt; `neue Schlüssel fehlen`: Die Kontoschlüssel wurden gewechselt, und dieses Gerät hat die neuen nicht bekommen; dazu steht jeweils, was du tun kannst. `status` prüft den Tresor nicht und kann deshalb `ok` zeigen, während `ls` und `sync` mit `[ServerUntrusted]` scheitern; dann zählt der Fehler. |
 | Connection (Verbindung) | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 Was die Vertrauenszustände bedeuten:

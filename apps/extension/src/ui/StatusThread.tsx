@@ -17,6 +17,10 @@ export type SyncState =
   /** The restored server gets back from this device what it is missing. */
   | { kind: "behind" }
   | { kind: "untrusted" }
+  /** This device was removed from the account and only stays readable. */
+  | { kind: "removed" }
+  /** The account has new keys that this device did not get. */
+  | { kind: "noKeys" }
   | { kind: "locked" }
   | { kind: "noAccount" };
 
@@ -45,15 +49,16 @@ interface StatusThreadProps {
   banner?: boolean;
 }
 
-/** The banner of the untrusted state (docs/09 §6.6). */
-export function UntrustedBanner({ onHelp }: { onHelp?: (() => void) | undefined }) {
+/** The banner of a state in which this device does not sync until the user does something (docs/09 §6.6); nothing in the others. */
+export function UntrustedBanner({ state = "untrusted", onHelp }: { state?: SyncState["kind"]; onHelp?: (() => void) | undefined }) {
   const t = useText();
+  if (state !== "untrusted" && state !== "removed" && state !== "noKeys") return null;
   return (
     <div class="pr-thread__banner" role="alert">
       <Icon name="warning-octagon" />
       <span class="pr-thread__banner-text">
-        <strong>{t("status-untrusted")}</strong>
-        <span>{t("conn-identity-title")}</span>
+        <strong>{t(state === "removed" ? "late-removed-title" : state === "noKeys" ? "status-grant-rejected-title" : "status-untrusted")}</strong>
+        {state === "untrusted" ? <span>{t("conn-identity-title")}</span> : null}
       </span>
       <button type="button" class="pr-thread__help" onClick={onHelp}>
         {t("status-untrusted-action")}
@@ -163,11 +168,15 @@ export function StatusThread({ state, onOpen, onSync, onHelp, hints, notice = nu
             ? t("status-locked")
             : state.kind === "noAccount"
               ? t("status-no-account")
+              : state.kind === "removed"
+                ? t("status-removed")
+              : state.kind === "noKeys"
+                ? t("status-grant-rejected")
               : t("status-untrusted-short");
   return (
     <footer class={`pr-thread pr-thread--${state.kind}`}>
       <Slip notice={notice} />
-      {state.kind === "untrusted" && banner ? <UntrustedBanner onHelp={onHelp} /> : null}
+      {banner ? <UntrustedBanner state={state.kind} onHelp={onHelp} /> : null}
       <div class="pr-thread__bar">
         <button type="button" class="pr-thread__state" onClick={onOpen} title={t("status-open-diagnosis")}>
           <span class="pr-thread__dot" aria-hidden="true" />

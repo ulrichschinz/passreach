@@ -67,6 +67,12 @@ const META_LAST_SYNC: &[u8] = b"last-sync";
 /// Not secret (sealed under the password and the ASK), and never trusted
 /// beyond that.
 const META_LOCAL_PW_ENV: &[u8] = b"local-pw-envelope";
+/// The last password envelope that counts here, with its epoch, in the form
+/// of the row above: the one this device was set up with, made, took over
+/// with new keys, or opened with a password typed here. Another device of the
+/// account can put one in its place that the user's password does not open;
+/// until someone opens that one here, this one still does (ADR 0805).
+const META_KNOWN_PW_ENV: &[u8] = b"known-pw-envelope";
 /// `rekey-pending/‖H(request)`: the write-ahead record of a key rotation
 /// ([`PendingRekey`], ADR 0121). One per request, never overwritten (ADR
 /// 0803).
@@ -416,12 +422,24 @@ fn next_local_envelope(
     old.filter(|o| o.0 == own && o.1.envelope_version > kept_version)
 }
 
-fn local_envelope_op((epoch, env): (u32, PwEnvelope)) -> ClientResult<StoreOp> {
+fn local_envelope_op(env: (u32, PwEnvelope)) -> ClientResult<StoreOp> {
+    envelope_op(META_LOCAL_PW_ENV, &env)
+}
+
+/// Both rows: the envelope is the newest one and counts here.
+fn known_envelope_ops(env: (u32, PwEnvelope)) -> ClientResult<[StoreOp; 2]> {
+    Ok([
+        envelope_op(META_KNOWN_PW_ENV, &env)?,
+        local_envelope_op(env)?,
+    ])
+}
+
+fn envelope_op(key: &[u8], (epoch, env): &(u32, PwEnvelope)) -> ClientResult<StoreOp> {
     let mut value = epoch.to_be_bytes().to_vec();
     value.extend_from_slice(&env.encode().map_err(internal)?);
     Ok(StoreOp::Put {
         table: Table::Meta,
-        key: META_LOCAL_PW_ENV.to_vec(),
+        key: key.to_vec(),
         value,
     })
 }
@@ -453,7 +471,7 @@ impl Storage {
             ops.extend(self.boot_ops(boot).await?);
         }
         if let Some(env) = envelope_at(boot) {
-            ops.push(local_envelope_op(env)?);
+            ops.extend(known_envelope_ops(env)?);
         }
         self.save_first(&saved.account_id, ask, ops).await
     }
@@ -530,14 +548,12 @@ impl Storage {
                 )
                 .await
                 .map_err(internal)?;
-            let mut ops = vec![
-                StoreOp::Put {
-                    table: Table::Meta,
-                    key: META_DEVICE_KEYS.to_vec(),
-                    value: set.device.clone(),
-                },
-                local_envelope_op((set.epoch, set.envelope.clone()))?,
-            ];
+            let mut ops = vec![StoreOp::Put {
+                table: Table::Meta,
+                key: META_DEVICE_KEYS.to_vec(),
+                value: set.device.clone(),
+            }];
+            ops.extend(known_envelope_ops((set.epoch, set.envelope.clone()))?);
             ops.extend(self.drop_key_sets().await?);
             // Another process that switched meanwhile may have removed the
             // set the slot needs now: then once more from the start.
@@ -670,17 +686,22 @@ impl Storage {
         if slot.map_err(internal)?.is_none_or(|s| s.expose() != ask) {
             return Ok(());
         }
-        let op = local_envelope_op((epoch, env))?;
-        self.store.commit(vec![op]).await.map_err(internal)
+        let ops = known_envelope_ops((epoch, env))?;
+        self.store.commit(ops.into()).await.map_err(internal)
     }
 
     /// The stored local password envelope and its epoch, if any.
     pub async fn load_local_envelope(&self) -> ClientResult<Option<(u32, PwEnvelope)>> {
-        let v = self
-            .store
-            .get(Table::Meta, META_LOCAL_PW_ENV)
-            .await
-            .map_err(internal)?;
+        self.load_envelope(META_LOCAL_PW_ENV).await
+    }
+
+    /// The stored envelope that counts here ([`META_KNOWN_PW_ENV`]).
+    pub async fn load_known_envelope(&self) -> ClientResult<Option<(u32, PwEnvelope)>> {
+        self.load_envelope(META_KNOWN_PW_ENV).await
+    }
+
+    async fn load_envelope(&self, key: &[u8]) -> ClientResult<Option<(u32, PwEnvelope)>> {
+        let v = self.meta(key).await?;
         Ok(v.and_then(|b| {
             let (e, rest) = b.split_first_chunk::<4>()?;
             Some((u32::from_be_bytes(*e), PwEnvelope::decode(rest).ok()?))
@@ -805,6 +826,10 @@ impl Storage {
         branch: &[u8],
     ) -> ClientResult<Vec<StoreOp>> {
         let mut ops = self.chain_ops(None, saved, pages).await?;
+        // The password for this was checked with that branch's envelope.
+        if let Some(env) = envelope_at(pages) {
+            ops.push(envelope_op(META_KNOWN_PW_ENV, &env)?);
+        }
         ops.push(StoreOp::Put {
             table: Table::Meta,
             key: META_BRANCH.to_vec(),

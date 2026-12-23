@@ -243,6 +243,26 @@ neuesten Notfallkit neu an und importiere die Datei. Hat niemand ein solches Kit
 bestimmt jemand anderes über das Konto: Lege ein neues an, importiere die Datei
 dort und ändere die Passwörter, auf die es ankommt.
 
+### Ein entferntes Gerät
+
+Ein Gerät, das du entfernt hast, schließt den Tresor, sobald es das erfährt, wenn
+die anderen Geräte alles haben, was darauf ist. War es nicht auf demselben Stand,
+kann es das nicht ausschließen und bleibt lesbar. Es sagt **Dieses Gerät wurde aus
+dem Konto entfernt**, sendet und empfängt nichts mehr und kann seinen Tresor
+exportieren. Brauchst du davon nichts, lösche dort die Daten von PassReach.
+
+### Das Master-Passwort wurde auf einem anderen Gerät geändert
+
+Ein entsperrtes Gerät zeigt, **auf welchem Gerät und wann** das Master-Passwort
+geändert wurde, bis hier jemand das neue eingegeben hat. So lange öffnet auch das
+bisherige diesen Tresor.
+
+- **Das warst du:** Sperre das Gerät und entsperre es mit dem neuen Passwort.
+- **Das warst du nicht:** Setze das Master-Passwort hier neu (**Einstellungen →
+  Sicherheit → Master-Passwort ändern** oder `passreach change-password`) und gib
+  dein bisheriges als aktuelles ein. Entferne danach das genannte Gerät mit neuen
+  Schlüsseln, denn es war entsperrt.
+
 ## Konflikte
 
 Ein Konflikt entsteht, wenn zwei Geräte denselben Eintrag ändern, bevor eines

@@ -160,6 +160,8 @@ function Late({ late, onDone }: { late: ReanchorPreview; onDone: (text: string) 
   const t = useAppText();
   const [asking, setAsking] = useState(false);
   const block = late.block;
+  // With or without a restore of the server (ADR 0807).
+  const removed = block?.kind === "deviceRemoved";
   const why =
     block === undefined
       ? t("late-help")
@@ -175,8 +177,8 @@ function Late({ late, onDone }: { late: ReanchorPreview; onDone: (text: string) 
               ].join(" ");
   return (
     <section class="pr-card" data-restored="late">
-      <h2 class="pr-device__name">{t("late-title")}</h2>
-      <p>{t("late-body")}</p>
+      <h2 class="pr-device__name">{t(removed ? "late-removed-title" : "late-title")}</h2>
+      {removed ? null : <p>{t("late-body")}</p>}
       <p>{why}</p>
       {block === undefined ? (
         <div>

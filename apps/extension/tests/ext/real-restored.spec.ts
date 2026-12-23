@@ -73,8 +73,8 @@ class World {
   }
 
   /** The CLI as another device; `input` after the master password. */
-  cli(device: string, args: string[], input = ""): string {
-    return execFileSync(join(BIN, "passreach"), ["--data-dir", join(this.dir, device), "--lang", "en", ...args], { input: `${PASSWORD}\n${input}`, encoding: "utf8", stdio: "pipe" });
+  cli(device: string, args: string[], input = "", password = PASSWORD): string {
+    return execFileSync(join(BIN, "passreach"), ["--data-dir", join(this.dir, device), "--lang", "en", ...args], { input: `${password}\n${input}`, encoding: "utf8", stdio: "pipe" });
   }
 
   async close(): Promise<void> {
@@ -179,6 +179,105 @@ test("a device the others went on without brings its changes over", async ({ dri
     await send(d, "sync.now", {});
     w.cli("first", ["sync"]);
     expect(w.cli("first", ["ls"])).toContain("Only here");
+  } finally {
+    await w.close();
+  }
+});
+
+/** The account of `w.cli("first", ...)` with the item "One"; the extension joins it with the kit. */
+async function joinFirst(w: World, d: ExtDriver): Promise<void> {
+  await w.up();
+  const out = w.cli("first", ["init", w.invite, "--yes", "--device-name", "first"], "saved\n");
+  const kit = /passreach:kit\?\S+/.exec(out)?.[0] ?? "";
+  w.cli("first", ["add", "One", "--username", "u"], "pw\n");
+  w.cli("first", ["sync"]);
+  await d.open("setup.html");
+  const s = await send(d, "account.login", { serverUrl: new URL(decodeURIComponent(/u=([^&]+)/.exec(kit)?.[1] ?? "")).origin, secret: kit, password: PASSWORD });
+  expect(s.ok, JSON.stringify(s.failure)).toBe(true);
+  await d.open("vault.html");
+  expect((await send(d, "sync.now", {})).ok).toBe(true);
+}
+
+const page = (d: ExtDriver) => d.evaluate(() => document.body.innerText, null);
+
+test("a late device that was removed without any restore opens, says why and exports", async ({ driver: d }) => {
+  test.setTimeout(180_000);
+  const w = new World();
+  try {
+    await joinFirst(w, d);
+    const own = ((await send(d, "devices.list", {})).value as { id: string; thisDevice: boolean }[]).find((x) => x.thisDevice)?.id ?? "";
+    expect((await send(d, "lock.lock", {})).ok).toBe(true);
+    // The others go on, then remove it.
+    w.cli("first", ["add", "Two", "--username", "u"], "pw\n");
+    w.cli("first", ["sync"]);
+    w.cli("first", ["devices", "revoke", own.slice(0, 8), "--revoke-only", "--yes"], `${PASSWORD}\n`);
+
+    await d.open("vault.html");
+    const opened = await send(d, "lock.password", { password: PASSWORD });
+    expect(opened.ok, JSON.stringify(opened.failure)).toBe(true);
+    expect(await names(d)).toEqual(["One"]);
+    await waitFor(d, () => document.querySelector('.pr-thread--removed') !== null, null, 30_000);
+    const vault = await page(d);
+    expect(vault).toContain("This device was removed from the account");
+    expect(vault).toContain("removed from the account");
+    await d.open("vault.html#diagnosis");
+    await panel(d, "late");
+    expect(await text(d, "late")).toContain("Export your items here");
+    await waitFor(d, () => document.body.dataset["ready"] === "diagnosis", null, 30_000);
+    // Nobody restored the server, and it is not at fault.
+    const shown = await page(d);
+    expect(shown).not.toMatch(/backup|not trusted|not yours|rejected|warning sign/i);
+
+    await d.open("popup.html");
+    await waitFor(d, () => document.querySelector('.pr-thread--removed') !== null, null, 30_000);
+    expect(await page(d)).toContain("This device was removed from the account");
+
+    await d.open("vault.html#settings");
+    const PW = ".pr-transfer input[type=password]";
+    await waitFor(d, (s) => document.querySelectorAll(s).length >= 3, PW);
+    const file = await send(d, "transfer.export", { master: PASSWORD, password: "export password 1" });
+    expect(file.ok, JSON.stringify(file.failure)).toBe(true);
+    const out = file.value as { file: string; items: number };
+    expect(out.items).toBe(1);
+    writeFileSync(join(w.dir, "late.prx"), Buffer.from(out.file, "base64"));
+    // The others can read it.
+    w.cli("first", ["import", "--passreach", join(w.dir, "late.prx"), "--include-duplicates"], `${PASSWORD}\n`, "export password 1");
+    expect(w.cli("first", ["ls"]).match(/\bOne\b/g)).toHaveLength(2);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a password changed on another device is shown until the new one is entered here", async ({ driver: d }) => {
+  test.setTimeout(180_000);
+  const w = new World();
+  const next = "restored spec another password";
+  const notice = () => document.querySelector<HTMLElement>('[data-concern="password"]')?.innerText;
+  try {
+    await joinFirst(w, d);
+    w.cli("first", ["change-password"], `${PASSWORD}\n${next}\n${next}\n`);
+    expect((await send(d, "sync.now", {})).ok).toBe(true);
+    await d.open("vault.html");
+    await waitFor(d, () => document.querySelector('[data-concern="password"]') !== null, null, 30_000);
+    // Without the marks that isolate the direction of names.
+    const shown = ((await d.evaluate(notice, null)) ?? "").replace(/[\u2066-\u2069]/g, "");
+    expect(shown).toContain("on the device “first”");
+    expect(shown).toContain("Then revoke “first”.");
+    // Not the user's doing: the password used until now sets it again.
+    const wrong = await send(d, "account.changePassword", { old: "not the password", new: PASSWORD });
+    expect(wrong.failure?.code).toBe("WrongPassword");
+    const again = await send(d, "account.changePassword", { old: PASSWORD, new: PASSWORD });
+    expect(again.ok, JSON.stringify(again.failure)).toBe(true);
+    await d.open("vault.html");
+    expect((await send(d, "app.concerns", {})).value).toEqual({ removed: false, passwordBy: null });
+
+    // The user's doing: the new one ends it. The other side names this device.
+    expect(w.cli("first", ["sync"], "", next)).toContain("The master password was changed on");
+    w.cli("first", ["change-password"], `${PASSWORD}\n${next}\n${next}\n`);
+    expect((await send(d, "sync.now", {})).ok).toBe(true);
+    expect((await send(d, "lock.lock", {})).ok).toBe(true);
+    expect((await send(d, "lock.password", { password: next })).ok).toBe(true);
+    expect((await send(d, "app.concerns", {})).value).toEqual({ removed: false, passwordBy: null });
   } finally {
     await w.close();
   }

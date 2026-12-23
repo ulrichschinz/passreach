@@ -35,7 +35,7 @@ function errorText(t: ReturnType<typeof useAppText>, error: ClientError | undefi
   }
 }
 
-export function Diagnosis({ status }: { status: Status }) {
+export function Diagnosis({ status, removed }: { status: Status; removed: boolean }) {
   const t = useAppText();
   const [checked, setChecked] = useState<Shown[] | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -50,7 +50,7 @@ export function Diagnosis({ status }: { status: Status }) {
       },
     );
   }, [status.trust.kind, status.connection]);
-  const steps = checked === undefined ? undefined : reconcile(checked, status);
+  const steps = checked === undefined ? undefined : reconcile(checked, status, removed);
   const word = (s: Shown): string => {
     if (s.step === "diag-step-vault" && (s.outcome === "ok" || s.outcome === "pending")) {
       if (status.trust.kind === "restoring") return t("diag-vault-restoring");
@@ -64,7 +64,7 @@ export function Diagnosis({ status }: { status: Status }) {
   return (
     <div class="pr-page">
       <Restored status={status} />
-      {status.trust.kind === "serverIdentityMismatch" || status.trust.kind === "serverUntrusted" ? (
+      {status.trust.kind === "serverIdentityMismatch" || (status.trust.kind === "serverUntrusted" && !removed) ? (
         <div class="pr-card pr-diag__alert" role="alert">
           <p class="pr-diag__bad pr-diag__alert-title">
             <strong>{t("conn-identity-title")}</strong>

@@ -57,6 +57,10 @@ fn count_items(v: &super::Vaults) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+// What a reason below begins with; [`super::message_of`] knows them by it.
+pub(super) const OTHER_WINDOW: &str = "the account's keys were rotated by another window";
+pub(super) const STILL_BELOW: &str = "not all items are re-encrypted yet";
+
 /// The items of `r` that a re-encryption under the key of `epoch` takes along,
 /// with their revision. Not among them: records that wait for a root or
 /// cannot be read by anyone, and items whose revision cannot grow any more
@@ -153,7 +157,9 @@ impl RealClient {
         // ADR 0126: the master password, before anything changes. After the
         // sync, because the new envelope is sealed under it: if it was
         // changed on another device, the old one must not come back.
-        let old = self.open_with_password(proof).await?;
+        let old = self
+            .open_to_remove(proof, |d| stay.remaining.iter().all(|r| r.to_bytes() != *d))
+            .await?;
         self.rotate_in_gate(&password, &old, None, &stay).await
     }
 
@@ -526,7 +532,7 @@ impl RealClient {
         let progress = self.reseal_all().await?;
         if progress.done < progress.total {
             return Err(ClientError::InvalidState {
-                reason: "not all items are re-encrypted yet; sync and confirm again".to_owned(),
+                reason: format!("{STILL_BELOW}; sync and confirm again"),
             });
         }
         let api = self.own_ready().await?;
@@ -630,6 +636,8 @@ impl RealClient {
     /// like an unlocked device ([`Self::adopt_rotation`], ADR 0726), while
     /// the old ones still open what is not re-encrypted. If the password was
     /// changed as well, `password` is the last one this device knew.
+    /// The same if another device has put an envelope in place that this
+    /// password does not open (ADR 0805).
     /// `Ok(None)`: no kept envelope opens (the password is wrong).
     pub(super) async fn unlock_after_rotation(
         &self,
@@ -639,10 +647,10 @@ impl RealClient {
         let Some(storage) = &self.storage else {
             return Ok(None);
         };
-        let (account_id, epoch, held) = self.with_account(|a| {
+        let (account_id, current, held) = self.with_account(|a| {
             Ok((
                 *a.chain.account_id(),
-                a.chain.epoch(),
+                a.pw_envelope.encode().map_err(internal)?,
                 AccountSecretKey::from_bytes(a.ask.expose()),
             ))
         })?;
@@ -655,12 +663,23 @@ impl RealClient {
             _ => AccountSecretKey::from_bytes(held.expose()),
         };
         let switched = !ask.ct_eq(&held);
-        let sets = storage.key_sets().await?;
+        let mut sets = storage.key_sets().await?;
+        // The last one that counts here, if another device has put one in its
+        // place since (ADR 0805).
+        if let Some((epoch, envelope)) = storage.load_known_envelope().await?
+            && let Some(device) = sets.first().map(|s| s.device.clone())
+        {
+            sets.push(persist::KeySet {
+                epoch,
+                envelope,
+                device,
+            });
+        }
         let mut opened = None;
         for set in &sets {
-            // With the ASK this process holds, the envelope of the chain's
-            // epoch did not open already.
-            if set.epoch == epoch && !switched {
+            // With the ASK this process holds, the current envelope did not
+            // open already.
+            if !switched && set.envelope.encode().map_err(internal)? == current {
                 continue;
             }
             let local = &set.envelope;
@@ -814,9 +833,10 @@ impl RealClient {
                 .any(|s| s.epoch >= fresh.epoch())
         {
             return Err(ClientError::InvalidState {
-                reason: "the account's keys were rotated by another window or program on this \
+                reason: format!(
+                    "{OTHER_WINDOW} or program on this \
                          device; lock and unlock here to go on, your changes are saved"
-                    .to_owned(),
+                ),
             });
         }
         // The status says so until a sync succeeds, also after a restart.

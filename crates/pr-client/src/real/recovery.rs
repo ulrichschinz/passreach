@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use pr_account::{AccountSecretKey, ChainState, Composite, DeviceKeys, RecoveryCode, Unlocked};
-use pr_format::{EnvelopeUpdateRequest, PwEnvelope};
+use pr_format::{EnvelopeUpdateRequest, PwEnvelope, Wire as _};
 use pr_sync::{Api, Bootstrap, SyncError, fetch_bootstrap};
 
 use super::chainstate::{Boot, anchored, boot_of, untrusted, with_own_page};
@@ -77,6 +77,13 @@ fn recover_keys(b: &Bootstrap, code: &RecoveryCode) -> ClientResult<pr_account::
         pr_account::AccountError::Decrypt => ClientError::BadCredentials,
         other => account_err(other),
     })
+}
+
+/// The entry that put the current password envelope in place, if one of the
+/// account's devices has changed the password.
+fn password_change(chain: &ChainState) -> Option<pr_account::ChainEvent> {
+    let mut events = chain.events().iter().rev();
+    events.find(|e| e.kind == "pw_envelope_hash").cloned()
 }
 
 impl RealClient {
@@ -230,7 +237,92 @@ impl RealClient {
         self.take_own(next, None, &pages).await
     }
 
-    /// Changes the master password: opens the anchored envelope with `old`,
+    /// The last envelope that counts on this device, if it is one of the
+    /// chain's epoch and another device has put another in its place.
+    async fn replaced_envelope(&self) -> ClientResult<Option<PwEnvelope>> {
+        let Some(storage) = &self.storage else {
+            return Ok(None);
+        };
+        let known = storage.load_known_envelope().await?;
+        self.with_account(|a| {
+            let current = a.pw_envelope.encode().map_err(internal)?;
+            Ok(match known {
+                Some((epoch, env))
+                    if epoch == a.chain.epoch() && env.encode().map_err(internal)? != current =>
+                {
+                    Some(env)
+                }
+                _ => None,
+            })
+        })
+    }
+
+    /// The change of the master password by another device that nobody has
+    /// confirmed here yet by typing the new password: it may be a password
+    /// the user does not know (ADR 0805). Only the user can tell. Not part of
+    /// the client API (frozen); the interfaces show it as a question.
+    ///
+    /// # Errors
+    /// `NoAccount`, or the local store cannot be read.
+    pub async fn password_changed_by(&self) -> ClientResult<Option<SecurityEvent>> {
+        if self.replaced_envelope().await?.is_none() {
+            return Ok(None);
+        }
+        let (by, own) = self.with_account(|a| Ok((password_change(&a.chain), a.device_id)))?;
+        Ok(by
+            .filter(|e| e.signer != Some(own))
+            .and_then(|e| super::seclog::of_chain(&e)))
+    }
+
+    /// Opens the account's keys with the envelope another device has
+    /// replaced ([`Self::replaced_envelope`]). `None`: there is none, or
+    /// `password` does not open it.
+    async fn open_replaced(&self, password: &SecretString) -> ClientResult<Option<Unlocked>> {
+        let Some(env) = self.replaced_envelope().await? else {
+            return Ok(None);
+        };
+        let kdf = pr_account::envelope_kdf(&env).map_err(account_err)?;
+        let pw = derive_password(self.platform(), password, env.salt, &kdf).await?;
+        self.with_account(|a| {
+            match pr_account::open_local_pw_envelope(&env, &pw, &a.ask, a.chain.account_id()) {
+                Ok(u) => {
+                    // The very keys the chain names, or nobody gets in again.
+                    pr_account::open_key_envelope(&a.chain, &a.key_envelope, &u.urk)
+                        .map_err(internal)?;
+                    Ok(Some(u))
+                }
+                Err(pr_account::AccountError::Decrypt) => Ok(None),
+                Err(e) => Err(account_err(e)),
+            }
+        })
+    }
+
+    /// [`Self::open_with_password`] for a removal of devices. If one that is
+    /// `leaving` has put the current envelope in place, that one does not
+    /// count: a device could otherwise keep itself from being removed (ADR
+    /// 0805).
+    pub(super) async fn open_to_remove(
+        &self,
+        proof: AccessProof,
+        leaving: impl Fn(&pr_format::Id16) -> bool,
+    ) -> ClientResult<Unlocked> {
+        let r = self.open_with_password(proof.clone()).await;
+        let (Err(ClientError::WrongPassword { .. }), AccessProof::Password(password)) = (&r, proof)
+        else {
+            return r;
+        };
+        let own_work = self.with_account(|a| {
+            let by = password_change(&a.chain).and_then(|e| e.signer);
+            Ok(by.is_some_and(|d| a.chain.is_active(&d) && leaving(&d)))
+        })?;
+        if !own_work {
+            return r;
+        }
+        self.open_replaced(&password).await?.map_or(r, Ok)
+    }
+
+    /// Changes the master password: opens the anchored envelope with `old`
+    /// (or the one another device has replaced, ADR 0805),
     /// seals a new one under `new` and appends its `pw_envelope_hash`
     /// entry (`08` §5). The vault stays unlocked. `InvalidState`: the outcome
     /// is unknown (ADR 0710); at the next unlock the new password works if
@@ -246,7 +338,12 @@ impl RealClient {
         // No sync in between: an envelope with the keys of an older epoch
         // than the chain's would lock everyone out.
         let _pass = self.sync_gate.enter().await;
-        let unlocked = self.prove(AccessProof::Password(old), true).await?;
+        let unlocked = match self.prove(AccessProof::Password(old.clone()), true).await {
+            Err(e @ ClientError::WrongPassword { .. }) => {
+                self.open_replaced(&old).await?.ok_or(e)?
+            }
+            r => r?,
+        };
         let api = self.own_ready().await?;
         let (chain, device, ask, pw_env) = self.with_account(|a| {
             Ok((
@@ -266,17 +363,20 @@ impl RealClient {
             .await?;
         let generation = self.cut.generation();
         match put_envelope(&api, &chain, &req).await {
-            Ok(()) => self.take_own(next, Some(req.pw_envelope), &pages).await,
+            Ok(()) => {
+                self.take_own(next, Some(req.pw_envelope), &pages).await?;
+            }
             // Look whether it took effect, unless a lock cut it.
             Err(e) if e == outcome_unknown() && self.cut.generation() == generation => {
                 self.fetch_chain(&chain).await.map_err(|_| e.clone())?;
                 self.open_with_password(AccessProof::Password(new))
                     .await
-                    .map(drop)
-                    .map_err(|_| e)
+                    .map_err(|_| e)?;
             }
-            Err(e) => Err(e),
+            Err(e) => return Err(e),
         }
+        self.save_local_envelope().await;
+        Ok(())
     }
 
     /// The emergency kit again (`08` §11), for printing: needs the master
@@ -538,6 +638,7 @@ impl RealClient {
             Ok(())
         })?;
         self.take_own(next, Some(req.pw_envelope), &pages).await?;
+        self.save_local_envelope().await;
         self.open_vaults(keys.urk).await?;
         Ok(self.status_now())
     }

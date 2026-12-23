@@ -14,6 +14,8 @@ import { Button, Logo, Menu, Sigil, StatusThread, timedNotice, UntrustedBanner, 
 import { LockScreen } from "../app/LockScreen";
 import { l10n } from "../app/boot";
 import { failureText, threadState, useAppState } from "../app/state";
+import { useConcerns } from "../app/concerns";
+import { PasswordNotice } from "../app/PasswordNotice";
 import { useAppText, type AppTextId } from "../app/texts";
 import { Generator } from "../app/Generator";
 import { Devices } from "./Devices";
@@ -64,6 +66,7 @@ export type Say = (text: string, kind?: Notice["kind"]) => void;
 export function VaultApp() {
   const t = useAppText();
   const { state, failed, refresh } = useAppState(l10n);
+  const concerns = useConcerns(state?.status);
   const [section, setSection] = useState<Section>(() => sectionOf(window.location.hash));
   const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash));
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -119,7 +122,7 @@ export function VaultApp() {
   }
 
   const status: Status = state.status;
-  const thread = threadState(status);
+  const thread = threadState(status, concerns.removed);
   const lock = async () => {
     await request("lock.lock", {});
   };
@@ -166,7 +169,7 @@ export function VaultApp() {
   } else if (section === "health") main = <Health />;
   else if (section === "devices") main = <Devices say={say} />;
   else if (section === "settings") main = <SettingsPage status={status} demo={state.demo} say={say} />;
-  else if (section === "diagnosis") main = <Diagnosis status={status} />;
+  else if (section === "diagnosis") main = <Diagnosis status={status} removed={concerns.removed} />;
   // The generator with its session history (07 §4.4, E-04 "Verlauf des Generators").
   else if (section === "generator") main = <div class="pr-vault__generator"><Generator onCopied={() => { say(t("generator.copied"), "hint"); }} /></div>;
   else main = <Items key={JSON.stringify(route)} say={say} route={route} />;
@@ -196,7 +199,8 @@ export function VaultApp() {
         ) : null}
       </header>
       <main class="pr-shell__main">
-        {unlocked && thread.kind === "untrusted" ? <UntrustedBanner onHelp={() => { go("diagnosis"); }} /> : null}
+        {unlocked ? <UntrustedBanner state={thread.kind} onHelp={() => { go("diagnosis"); }} /> : null}
+        {concerns.passwordBy === null ? null : <PasswordNotice by={concerns.passwordBy} full onOpen={() => { go("settings"); }} />}
         {unlocked && rotationOpen && section !== "settings" ? (
           <p class="pr-note" role="status">
             <a class="pr-link" href="#settings">

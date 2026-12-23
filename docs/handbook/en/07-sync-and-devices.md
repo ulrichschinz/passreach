@@ -229,6 +229,26 @@ vault there, then sign in again with the newest emergency kit and import the fil
 If nobody has such a kit, someone else controls the account: create a new
 one, import the file there, and change the passwords that matter.
 
+### A removed device
+
+A device that you removed closes the vault as soon as it learns of it, if the other
+devices have everything that is on it. If it was not in step with them, it cannot
+rule out a loss and stays readable. It says **This device was removed from the
+account**, sends and receives nothing any more, and can export its vault. If you
+need nothing from it, delete PassReach's data there.
+
+### The master password was changed on another device
+
+An unlocked device shows **on which device and when** the master password was
+changed, until somebody has entered the new one here. Until then the one used so far
+opens this vault too.
+
+- **It was you:** lock the device and unlock it with the new password.
+- **It was not you:** set the master password again here (**Settings → Security →
+  Change master password** or `passreach change-password`) and enter the one you used
+  so far as the current one. Then remove the named device with new keys, because it
+  was unlocked.
+
 ## Conflicts
 
 A conflict happens when two devices change the same item before either has

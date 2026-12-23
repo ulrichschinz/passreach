@@ -119,6 +119,14 @@ export interface PageRelation {
   current: string;
 }
 
+/** What the user must know and the client's status does not say. */
+export interface Concerns {
+  /** This device was removed from the account and only stays readable (ADR 0796); the server is not at fault. */
+  removed: boolean;
+  /** Another device changed the master password (Unix seconds), and nobody has entered the new one here yet. */
+  passwordBy: { name: string; time: number } | null;
+}
+
 /**
  * How much the extension may see of web pages (07 §4.1 point 4): Komfort
  * (field mark, hit count, save prompt; needs the optional permission for
@@ -501,6 +509,8 @@ export interface Api {
   "health.report": [Empty, ShownHealth];
   "diag.check": [Empty, DiagResult[]];
   "sync.state": [Empty, SyncState];
+  /** What the status alone does not tell (ADR 0805, 0807). */
+  "app.concerns": [Empty, Concerns];
   "sync.now": [Empty, SyncReport];
   /** After the server was restored from a backup (SCR-20): the devices it waits for, or whether this device was left behind. */
   "restored.look": [Empty, { phase: RestorePhase | null; late: ReanchorPreview | null }];
@@ -948,6 +958,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "health.report": { parse: none, from: ["vault"] },
   "diag.check": { parse: none, from: ["popup", "vault"] },
   "sync.state": { parse: none, from: ["vault"] },
+  "app.concerns": { parse: none, from: ["popup", "vault"] },
   "sync.now": { parse: none, from: ["popup", "vault"] },
   "restored.look": { parse: none, from: ["vault"] },
   "restored.finish": {

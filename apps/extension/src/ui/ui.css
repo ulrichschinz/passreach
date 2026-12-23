@@ -1013,7 +1013,9 @@
   --pr-thread-color: var(--pr-text-muted);
 }
 
-.pr-thread--untrusted {
+.pr-thread--untrusted,
+.pr-thread--removed,
+.pr-thread--noKeys {
   --pr-thread-color: var(--pr-vermilion);
 }
 

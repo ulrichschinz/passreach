@@ -168,6 +168,14 @@ passwd-new-again = New master password again
 passwd-too-short = The new master password needs at least 8 characters.
 passwd-done = Master password changed.
 passwd-unknown = No answer came to the password change, so it may have taken effect. Try the new master password first, then the old one.
+# Another device changed the password, and nobody has entered the new one here yet (docs/adr/0805).
+# $date (text) – date, already formatted. $name (text) – name of the device.
+passwd-changed-by = The master password was changed on { $date } on the device “{ $name }”.
+# $name (text) – name of the device.
+passwd-changed-help = If that was you, lock this device and unlock it with the new master password; then this notice goes away. If not, set it again under Settings, Security, and enter the one you used until now as the current master password. Then revoke “{ $name }”.
+# $name (text) – name of the device.
+passwd-changed-help-cli = If that was you, enter the new master password at the next unlock; then this notice goes away. If not, set it again with “passreach change-password”, and enter the one you used until now as the current master password. Then revoke “{ $name }”.
+passwd-changed-action = Check the master password
 kit-title = Emergency kit
 kit-intro = Show your emergency kit again to print it or save it. It holds your Account Secret Key: keep it away from this computer.
 kit-show = Show emergency kit
@@ -203,6 +211,10 @@ rotate-kit-new = Your keys have changed, so you need a new emergency kit. Print 
 rotate-kit-confirm = New kit printed or saved
 rotate-kit-reminder = The key change is not finished: confirm that you printed or saved the new emergency kit.
 rotate-done = Key rotation finished.
+# Why a key rotation, or a sync after one, does not go on (docs/adr/0807).
+rotate-other-window = Another window or program on this device changed the keys of your account. Lock the vault here and unlock it again. Your changes are saved.
+rotate-still-below = Some items are still encrypted with the old keys. Unlock your other devices, let them sync, then confirm the new emergency kit again.
+rotate-left-behind = Some changes are only on this device. They cannot be sent, because a key for them is missing in the account. Unlock your other devices and let them sync. If that does not help, export your vault here.
 
 ## Devices that stay after a revocation or key rotation (SCR-15)
 

@@ -168,6 +168,14 @@ passwd-new-again = Neues Master-Passwort wiederholen
 passwd-too-short = Das neue Master-Passwort braucht mindestens 8 Zeichen.
 passwd-done = Master-Passwort geändert.
 passwd-unknown = Auf die Änderung des Passworts kam keine Antwort; sie kann trotzdem gelten. Versuche zuerst das neue Master-Passwort, dann das alte.
+# Ein anderes Gerät hat das Passwort geändert, und hier hat noch niemand das neue eingegeben (docs/adr/0805).
+# $date (text) – Datum, schon formatiert. $name (text) – Name des Geräts.
+passwd-changed-by = Das Master-Passwort wurde am { $date } auf dem Gerät „{ $name }“ geändert.
+# $name (text) – Name des Geräts.
+passwd-changed-help = Wenn du das warst, sperre dieses Gerät und entsperre es mit dem neuen Master-Passwort, dann verschwindet dieser Hinweis. Wenn nicht, setze es unter Einstellungen, Sicherheit neu und gib dabei dein bisheriges als aktuelles Master-Passwort ein. Widerrufe dann „{ $name }“.
+# $name (text) – Name des Geräts.
+passwd-changed-help-cli = Wenn du das warst, gib beim nächsten Entsperren das neue Master-Passwort ein, dann verschwindet dieser Hinweis. Wenn nicht, setze es mit „passreach change-password“ neu und gib dabei dein bisheriges als aktuelles Master-Passwort ein. Widerrufe dann „{ $name }“.
+passwd-changed-action = Master-Passwort prüfen
 kit-title = Notfallkit
 kit-intro = Zeige dein Notfallkit erneut, um es zu drucken oder zu speichern. Es enthält deinen Account Secret Key: bewahre es nicht auf diesem Computer auf.
 kit-show = Notfallkit anzeigen
@@ -203,6 +211,10 @@ rotate-kit-new = Deine Schlüssel haben sich geändert, darum brauchst du ein ne
 rotate-kit-confirm = Neues Kit gedruckt oder gespeichert
 rotate-kit-reminder = Der Schlüsselwechsel ist nicht abgeschlossen: Bestätige, dass du das neue Notfallkit gedruckt oder gespeichert hast.
 rotate-done = Schlüsselrotation abgeschlossen.
+# Warum eine Schlüsselrotation oder ein Abgleich danach nicht weitergeht (docs/adr/0807).
+rotate-other-window = Ein anderes Fenster oder Programm auf diesem Gerät hat die Schlüssel deines Kontos gewechselt. Sperre den Tresor hier und entsperre ihn wieder. Deine Änderungen sind gespeichert.
+rotate-still-below = Einige Einträge sind noch mit den alten Schlüsseln verschlüsselt. Entsperre deine anderen Geräte, lass sie sich abgleichen und bestätige das neue Notfallkit dann noch einmal.
+rotate-left-behind = Einige Änderungen gibt es nur auf diesem Gerät. Senden lassen sich diese nicht, weil ein Schlüssel dafür im Konto fehlt. Entsperre deine anderen Geräte und lass sie sich abgleichen. Hilft das nicht, exportiere hier deinen Tresor.
 
 ## Geräte, die nach Widerruf oder Schlüsselrotation bleiben (SCR-15)
 

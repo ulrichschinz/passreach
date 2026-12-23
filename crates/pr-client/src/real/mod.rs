@@ -33,6 +33,16 @@
 //!   identified by `server_id` from the invitation or kit, checked
 //!   against `GET /v1/server`.
 
+// A browser client has one thread, and `Http`, `Store` and `Platform` hold
+// JavaScript values there. The types stay the same as on a native client.
+#![cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::arc_with_non_send_sync,
+        reason = "wasm32 is single threaded; the Arcs are the native client's types"
+    )
+)]
+
 mod attach;
 mod branch;
 mod chainstate;
@@ -61,6 +71,9 @@ mod settings;
 mod staging;
 mod stubs;
 mod transfer;
+mod words;
+
+pub use words::message_of;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -1730,6 +1743,7 @@ impl RealClient {
         }
         let (p, split) = self.unless_owed(self.pull_vault(true).await)?;
         pulled += p;
+        self.tell_exhausted().await?;
         let new_conflicts = self.with_vaults(|v, _| {
             let now = edits::open_conflicts(&v.personal);
             let new = now

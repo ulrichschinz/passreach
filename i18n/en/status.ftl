@@ -31,6 +31,11 @@ status-behind = Sending the restored server what it is missing
 status-untrusted = Server responses are being rejected
 status-untrusted-short = Server not trusted
 status-untrusted-action = What can I do?
+# A device that was removed and stays readable (docs/adr/0807).
+status-removed = removed from the account
+# The keys of the account were changed, and this device does not have the new ones.
+status-grant-rejected = new keys are missing
+status-grant-rejected-title = This device does not have the new keys of your account
 status-locked = locked
 status-no-account = no account on this device yet
 status-open-diagnosis = Check connection
@@ -91,7 +96,9 @@ late-done = { $count ->
    *[other] This device syncs again. The changes to { $count } items were brought over.
 }
 late-block-keys = This is not possible here, because the keys of the account differ. Export your items on this device, sign in again with the current emergency kit and import the file there.
-late-block-removed = This is not possible here, because this device was removed from the account. What only this device has is still readable here. Export your items on this device, add it again as a new device and import the file there.
+# Only removed, with or without a restore of the server.
+late-removed-title = This device was removed from the account
+late-block-removed = Another device removed this one while the two were not in step. So there may be changes here that nobody else has. What is on this device stays readable, but nothing is sent or received any more. Export your items here, add the device again as a new one and import the file there.
 # $names (text) – names of the devices, separated by commas.
 late-block-devices = This device knows that these devices were removed, but the server lets them in again: { $names }. Remove them on another device first, then try again here.
 # $names (text) – names of the devices, separated by commas.

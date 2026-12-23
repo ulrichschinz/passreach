@@ -665,6 +665,8 @@ The status line at the bottom of the popup and the vault view:
 | **Server restored, waiting for your confirmation** | the server was restored from a backup and takes changes only after you have confirmed that no device is missing; what you change waits on this device | unlock PassReach once on each of your devices, then confirm on one of them under **Check connection** |
 | **Sending the restored server what it is missing** | the restored server lacks data that this device has; it is sent again | nothing |
 | **Server not trusted** / "Server responses are being rejected" | data from the server failed a check; PassReach does not take any of it | see [chapter 9](09-troubleshooting.md#server-trust-states); do not change anything, tell the server's operator |
+| **removed from the account** | another device removed this one; it stays readable and no longer syncs | export, add the device again, import |
+| **new keys are missing** | the keys of the account were changed, and this device does not have the new ones | export, sign in again with the newest emergency kit, import |
 | **locked** | the vault is locked | unlock in the popup |
 | **no account on this device yet** | the extension is not set up | sign in on the setup page |
 

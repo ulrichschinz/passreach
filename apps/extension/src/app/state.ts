@@ -45,12 +45,15 @@ export function useAppState(l10n: Localizer): { state: AppState | undefined; fai
   };
 }
 
-/** The status thread's state for a client status (09 §6.6). */
-export function threadState(status: Status): ThreadState {
+/** The status thread's state for a client status (09 §6.6); `removed`: concerns.ts. */
+export function threadState(status: Status, removed = false): ThreadState {
   if (status.lock === "noAccount") return { kind: "noAccount" };
   if (status.lock !== "unlocked") return { kind: "locked" };
   const trust = status.trust.kind;
-  if (trust === "serverUntrusted" || trust === "serverIdentityMismatch" || trust === "grantRejected") return { kind: "untrusted" };
+  // Neither is the server's fault.
+  if (removed && trust === "serverUntrusted") return { kind: "removed" };
+  if (trust === "grantRejected") return { kind: "noKeys" };
+  if (trust === "serverUntrusted" || trust === "serverIdentityMismatch") return { kind: "untrusted" };
   if (status.connection === "offline") return status.pendingWrites > 0 ? { kind: "offline", count: status.pendingWrites } : { kind: "offline" };
   // After a restore changes wait until the user has confirmed that no device is missing (ADR 0775).
   if (trust === "restoring") return { kind: "restoring", count: status.pendingWrites };

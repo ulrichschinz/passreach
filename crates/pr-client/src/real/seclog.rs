@@ -105,7 +105,7 @@ pub(super) fn decode(b: &[u8]) -> Vec<SecurityEvent> {
 
 /// The security-log entry for a verified chain entry, if it is one the
 /// user cares about. Device entries name the device concerned.
-fn of_chain(e: &pr_account::ChainEvent) -> Option<SecurityEvent> {
+pub(super) fn of_chain(e: &pr_account::ChainEvent) -> Option<SecurityEvent> {
     use SecurityEventKind as K;
     let k = match e.kind {
         "genesis" | "device_add" => K::DeviceAdded,

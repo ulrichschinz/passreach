@@ -771,8 +771,8 @@ impl Replica {
     ///
     /// # Errors
     /// [`ReplicaError::UnknownItem`]; [`ReplicaError::NotEditable`] if the
-    /// item is not damaged, a local change replaces it already, or it has no
-    /// [`Replica::usable_body`].
+    /// item is not damaged, a local change replaces it already, its revision
+    /// cannot grow, or it has no [`Replica::usable_body`].
     pub fn restore_damaged(&mut self, item_id: &Id16) -> Result<(), ReplicaError> {
         let item = self.items.get(item_id).ok_or(ReplicaError::UnknownItem)?;
         if !matches!(item.status, ItemStatus::Damaged { .. })
@@ -842,7 +842,7 @@ impl Replica {
 
     /// Items whose revision cannot grow any more: no commit can change them,
     /// and a key rotation leaves them under their old key, where every
-    /// device goes on reading them (ADR 0803).
+    /// device goes on reading them (ADR 0806).
     pub fn exhausted(&self) -> impl Iterator<Item = &Id16> {
         self.items
             .iter()
@@ -1216,7 +1216,7 @@ impl Replica {
                 continue;
             };
             let current = self.state.item(&id).map(|s| s.revision);
-            if !self.held(&p) && p.base_revision != current {
+            if !self.held(&p) && (p.base_revision != current || current == Some(u64::MAX)) {
                 match self.rebase_one(id, p, current, report) {
                     Some(kept) => p = kept,
                     None => continue,
@@ -1440,6 +1440,10 @@ impl Replica {
             let ItemStatus::Open(c) = &i.status else {
                 continue;
             };
+            // Nothing can be merged into it, and it cannot be deleted.
+            if i.record.revision == u64::MAX {
+                continue;
+            }
             if self
                 .outbox
                 .get(id)
@@ -1523,7 +1527,7 @@ impl Replica {
             if p.base_revision != current || (p.is_void() && current.is_none()) {
                 continue;
             }
-            // One item must not hold up all others.
+            // One item must not hold up the others (ADR 0806).
             let Some(revision) = current.unwrap_or(0).checked_add(1) else {
                 continue;
             };

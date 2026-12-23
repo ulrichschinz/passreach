@@ -54,6 +54,13 @@ fn status(ctx: &mut Ctx<'_>) -> R<Option<RestorePhase>> {
         Err(e) => e,
     };
     match block_on(ctx.client.sync().reanchor_preview()) {
+        // Removed: with or without a restore of the server (ADR 0807).
+        Ok(p) if p.block == Some(ReanchorBlock::DeviceRemoved) => {
+            say!(ctx, "{}.", tr("late-removed-title"));
+            say!(ctx, "");
+            say!(ctx, "{}", tr("late-block-removed"));
+            Ok(None)
+        }
         Ok(p) if p.needed => {
             say!(ctx, "{}", tr("late-body"));
             say!(ctx, "");
@@ -202,7 +209,9 @@ fn block_text(b: &ReanchorBlock) -> String {
     };
     match b {
         ReanchorBlock::KeysDiffer => tr("late-block-keys"),
-        ReanchorBlock::DeviceRemoved => tr("late-block-removed"),
+        ReanchorBlock::DeviceRemoved => {
+            format!("{}. {}", tr("late-removed-title"), tr("late-block-removed"))
+        }
         ReanchorBlock::RemovedDevices { names } => {
             tr_arg("late-block-devices", "names", &list(names))
         }

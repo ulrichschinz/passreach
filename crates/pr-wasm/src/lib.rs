@@ -141,8 +141,11 @@ fn error_to_js(error: &ClientError) -> JsValue {
     let data = error
         .serialize(&serde_wasm_bindgen::Serializer::new())
         .unwrap_or_else(|_| js_sys::Object::new().into());
-    let user_message = error
-        .message()
+    #[cfg(feature = "real")]
+    let message = pr_client::real::message_of(error);
+    #[cfg(not(feature = "real"))]
+    let message = error.message();
+    let user_message = message
         .and_then(|m| to_js(&m).ok())
         .unwrap_or(JsValue::UNDEFINED);
     PassReachErrorJs::new(&error.to_string(), error.code(), data, user_message).into()
@@ -482,6 +485,23 @@ impl WasmClient {
 #[cfg(any(feature = "fake", all(feature = "real", target_arch = "wasm32")))]
 #[wasm_bindgen]
 impl WasmClient {
+    /// The `SecurityEvent` of the change of the master password by another
+    /// device that nobody has confirmed here yet by entering the new one
+    /// (ADR 0805), else `undefined`. Not part of the client API (frozen).
+    #[wasm_bindgen(js_name = passwordChangedBy, unchecked_return_type = "Promise<SecurityEvent | undefined>")]
+    pub fn password_changed_by(&self) -> Promise {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        let live = self.live.clone();
+        future_to_promise(async move {
+            #[cfg(all(feature = "real", target_arch = "wasm32"))]
+            if let Some(live) = live {
+                let by = live.password_changed_by().await;
+                return to_js(&by.map_err(|e| error_to_js(&e))?);
+            }
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
     /// The items that hold `password` in a password field, for the reuse
     /// warning of a submitted login (`spec/protocol.md` §13). Reveals and
     /// logs nothing. Not part of the client API (frozen, ADR 0719).

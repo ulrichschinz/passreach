@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use pr_account::{
     AccountKeys, AccountSecretKey, ChainState, Composite, DeviceKeys, EmergencyKit, Password,
-    RekeyInput, VaultRoots, base32_decode,
+    PreparedRekey, RekeyInput, VaultRoots, base32_decode,
 };
 use pr_crypto::SymmetricKey;
 use pr_format::{
@@ -33,9 +33,11 @@ pub struct Rogue {
     pub account: Replica,
     pub account_keys: Keyring,
     /// The account's keys at the epoch it has seen last.
-    secrets: AccountKeys,
+    pub secrets: AccountKeys,
     /// Content for records that say nothing.
     sample: ItemBody,
+    /// The next version of a password envelope it makes.
+    version: u64,
 }
 
 fn keyring(epoch: u32, key: &SymmetricKey) -> Keyring {
@@ -149,6 +151,7 @@ impl Rogue {
             account_keys,
             secrets,
             sample,
+            version: 100,
         }
     }
 
@@ -310,6 +313,11 @@ impl Rogue {
     /// The request for new keys that every device stays in, with an envelope
     /// that hands no earlier root on; it says so with zero bytes.
     pub fn rotation(&self) -> RekeyRequest {
+        self.prepared(PW, &VaultRoots::default()).request
+    }
+
+    /// The whole rotation, with a password and earlier roots of its choice.
+    pub fn prepared(&self, password: &str, roots: &VaultRoots) -> PreparedRekey {
         let head = |r: &Replica| {
             let h = r.state().head().unwrap();
             let head = VaultHead {
@@ -324,17 +332,15 @@ impl Rogue {
             signer: self.device.signer(),
             current_ik: &self.secrets.identity_sig,
             old_ask: &self.secrets.ask,
-            roots: &VaultRoots::default(),
+            roots,
             remaining: self.chain.active_devices(),
             vault_heads: VaultHeads(heads.into()),
-            password: &Password::new(PW),
+            password: &Password::new(password),
             kdf: pr_crypto::KdfParams::DEFAULT,
             envelope_version: 50,
             time: NOW,
         };
-        pr_account::prepare_rekey(input, &Composite)
-            .unwrap()
-            .request
+        pr_account::prepare_rekey(input, &Composite).unwrap()
     }
 
     pub async fn pull_account(&mut self) {
@@ -481,6 +487,50 @@ impl Rogue {
             };
             r.commit_accepted(&built, ring).unwrap();
         }
+    }
+
+    /// Writes `content` over `id` with the highest revision there is.
+    pub async fn write_last(&mut self, account: bool, id: Id16, content: &pr_vault::RecordContent) {
+        use pr_vault::VaultKeys;
+        let (r, ring) = if account {
+            (&self.account, &self.account_keys)
+        } else {
+            (&self.personal, &self.keys)
+        };
+        let epoch = self.epoch();
+        let meta = pr_vault::RecordMeta {
+            vault_id: *r.state().vault_id(),
+            item_id: id,
+            revision: u64::MAX,
+            base_revision: r.item(&id).map(|i| i.record().revision),
+            epoch,
+        };
+        let record = pr_vault::seal_record(ring.key(epoch).unwrap(), &meta, content).unwrap();
+        self.send(account, vec![record], Vec::new(), NOW).await;
+    }
+
+    /// Anchors a password envelope with the account's right keys under a
+    /// password only this device knows.
+    pub async fn exchange_password(&mut self) {
+        self.chain = pr_sync::refresh_chain(&self.api, &self.chain)
+            .await
+            .unwrap();
+        let version = self.version;
+        self.version += 1;
+        let (req, chain) = pr_account::change_password(
+            &self.chain,
+            self.device.signer(),
+            &self.secrets.urk,
+            &self.secrets.ask,
+            &Password::new("nobody else knows this"),
+            pr_crypto::KdfParams::DEFAULT,
+            version,
+            NOW,
+            &Composite,
+        )
+        .unwrap();
+        self.api.put_envelope(&req).await.unwrap();
+        self.chain = chain;
     }
 
     /// Signs in again after the server was restored.

@@ -12,8 +12,18 @@
 //!   `native.rs`).
 
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock, Weak};
 
 use pr_client::Client;
+use pr_client::real::RealClient;
+
+/// The open client, for what is not part of the client API.
+static LIVE: OnceLock<Weak<RealClient>> = OnceLock::new();
+
+/// The client [`open`] has made, if it is the real one.
+pub fn live() -> Option<Arc<RealClient>> {
+    LIVE.get()?.upgrade()
+}
 
 /// Global options that pick and configure the backend.
 #[derive(Debug, Clone, Default)]
@@ -51,7 +61,7 @@ impl Options {
 /// Opens the selected backend. `onboarding` asks for a device without an
 /// account (the fake then starts empty; the real client opens its store
 /// either way).
-pub fn open(opts: &Options, onboarding: bool) -> Result<Box<dyn Client>, String> {
+pub fn open(opts: &Options, onboarding: bool) -> Result<Arc<dyn Client>, String> {
     if opts.use_fake() {
         return open_fake(opts, onboarding);
     }
@@ -59,18 +69,18 @@ pub fn open(opts: &Options, onboarding: bool) -> Result<Box<dyn Client>, String>
 }
 
 #[cfg(feature = "fake")]
-fn open_fake(opts: &Options, onboarding: bool) -> Result<Box<dyn Client>, String> {
+fn open_fake(opts: &Options, onboarding: bool) -> Result<Arc<dyn Client>, String> {
     use pr_client::fake::FakeClient;
     let seed = opts.seed.unwrap_or(FakeClient::DEFAULT_SEED);
     if onboarding || opts.empty {
-        Ok(Box::new(FakeClient::without_account(seed)))
+        Ok(Arc::new(FakeClient::without_account(seed)))
     } else {
-        Ok(Box::new(FakeClient::new(seed)))
+        Ok(Arc::new(FakeClient::new(seed)))
     }
 }
 
 #[cfg(not(feature = "fake"))]
-fn open_fake(_opts: &Options, _onboarding: bool) -> Result<Box<dyn Client>, String> {
+fn open_fake(_opts: &Options, _onboarding: bool) -> Result<Arc<dyn Client>, String> {
     Err("this build has no fake backend (feature `fake`)".to_owned())
 }
 
@@ -79,8 +89,7 @@ fn open_fake(_opts: &Options, _onboarding: bool) -> Result<Box<dyn Client>, Stri
 /// Construction runs inside the tokio runtime (`crate::exec::enter`), as
 /// the hyper transport requires; every later call goes through
 /// `crate::exec::block_on` on the same runtime.
-fn open_real(opts: &Options) -> Result<Box<dyn Client>, String> {
-    use std::sync::Arc;
+fn open_real(opts: &Options) -> Result<Arc<dyn Client>, String> {
     let _rt = crate::exec::enter();
     let dir = opts.data_dir();
     crate::native::private_dir(&dir)
@@ -96,5 +105,7 @@ fn open_real(opts: &Options) -> Result<Box<dyn Client>, String> {
             crate::cmd::client_err(&e)
         )
     })?;
-    Ok(Box::new(client))
+    let client = Arc::new(client);
+    let _ = LIVE.set(Arc::downgrade(&client));
+    Ok(client)
 }

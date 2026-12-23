@@ -728,6 +728,8 @@ Der Statusfaden unten im Popup und in der Tresor-Ansicht:
 | **Server wiederhergestellt, wartet auf deine Bestätigung** | der Server wurde aus einer Sicherung wiederhergestellt und nimmt Änderungen erst an, wenn du bestätigt hast, dass kein Gerät fehlt; was du änderst, wartet auf diesem Gerät | PassReach auf jedem deiner Geräte einmal entsperren, dann auf einem davon unter **Verbindung prüfen** bestätigen |
 | **Sendet dem wiederhergestellten Server, was ihm fehlt** | dem wiederhergestellten Server fehlen Daten, die dieses Gerät hat; sie werden erneut gesendet | nichts |
 | **Server nicht vertrauenswürdig** / „Server-Antworten werden abgelehnt“ | Daten vom Server haben eine Prüfung nicht bestanden; PassReach übernimmt nichts davon | siehe [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers); nichts ändern, der Person Bescheid sagen, die den Server betreibt |
+| **aus dem Konto entfernt** | ein anderes Gerät hat dieses entfernt; es bleibt lesbar und synchronisiert nicht mehr | exportieren, das Gerät neu hinzufügen, importieren |
+| **neue Schlüssel fehlen** | die Schlüssel des Kontos wurden gewechselt, und dieses Gerät hat die neuen nicht | exportieren, mit dem neuesten Notfallkit neu anmelden, importieren |
 | **gesperrt** | der Tresor ist gesperrt | im Popup entsperren |
 | **noch kein Konto auf diesem Gerät** | die Erweiterung ist nicht eingerichtet | auf der Einrichtungsseite anmelden |
 

@@ -31,6 +31,11 @@ status-behind = Sendet dem wiederhergestellten Server, was ihm fehlt
 status-untrusted = Server-Antworten werden abgelehnt
 status-untrusted-short = Server nicht vertrauenswürdig
 status-untrusted-action = Was tun?
+# Ein Gerät, das entfernt wurde und lesbar bleibt (docs/adr/0807).
+status-removed = aus dem Konto entfernt
+# Die Schlüssel des Kontos wurden gewechselt, und dieses Gerät hat die neuen nicht.
+status-grant-rejected = neue Schlüssel fehlen
+status-grant-rejected-title = Diesem Gerät fehlen die neuen Schlüssel deines Kontos
 status-locked = gesperrt
 status-no-account = noch kein Konto auf diesem Gerät
 status-open-diagnosis = Verbindung prüfen
@@ -91,7 +96,9 @@ late-done = { $count ->
    *[other] Dieses Gerät gleicht sich wieder ab. Die Änderungen an { $count } Einträgen wurden übernommen.
 }
 late-block-keys = Das geht hier nicht, weil sich die Schlüssel des Kontos unterscheiden. Exportiere deine Einträge auf diesem Gerät, melde es mit dem aktuellen Notfallkit neu an und importiere die Datei dort.
-late-block-removed = Das geht hier nicht, weil dieses Gerät aus dem Konto entfernt wurde. Was nur dieses Gerät hat, ist hier weiterhin lesbar. Exportiere deine Einträge auf diesem Gerät, füge es als neues Gerät wieder hinzu und importiere die Datei dort.
+# Nur entfernt, ob mit oder ohne Wiederherstellung des Servers.
+late-removed-title = Dieses Gerät wurde aus dem Konto entfernt
+late-block-removed = Ein anderes Gerät hat dieses entfernt, und sie waren dabei nicht auf demselben Stand. Deshalb gibt es hier vielleicht Änderungen, die sonst niemand hat. Was auf diesem Gerät ist, bleibt lesbar, aber es wird nichts mehr gesendet oder empfangen. Exportiere deine Einträge hier, füge das Gerät neu hinzu und importiere die Datei dort.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
 late-block-devices = Dieses Gerät weiß, dass diese Geräte entfernt wurden, der Server lässt sie aber wieder zu: { $names }. Entferne sie zuerst auf einem anderen Gerät und versuche es dann hier noch einmal.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.

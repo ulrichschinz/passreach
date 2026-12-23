@@ -90,7 +90,6 @@ The new kit after a rotation (`Account::emergency_kit`,
 | Case | Proposed id | Variables | en | de |
 |---|---|---|---|---|
 | `TrustState::Restoring` | `status-restoring` | – | The server is being restored. This device keeps working; changes are sent later. | Der Server wird wiederhergestellt. Dieses Gerät arbeitet weiter; Änderungen werden später gesendet. |
-| `TrustState::GrantRejected` | `status-grant-rejected` | – | New keys from another device were not accepted. This device keeps the previous keys. | Neue Schlüssel von einem anderen Gerät wurden nicht übernommen. Dieses Gerät behält die bisherigen Schlüssel. |
 
 The existing `pair-safety-number-intro` says "The digits must be exactly the
 same", but the safety number is six words (`spec/protocol.md` §9.1 step 3);

@@ -115,6 +115,8 @@ lint:
     cargo clippy --workspace --exclude pr-wasm --exclude pr-test-dit --no-deps --all-targets --all-features --locked -- -D warnings -F unsafe_code
     # The two documented exceptions of tools/ci/check-lint-config.sh (deny, not forbid).
     cargo clippy -p pr-wasm -p pr-test-dit --all-targets --all-features --locked -- -D warnings
+    # The browser build of the same crates: code behind target_arch = "wasm32".
+    cargo clippy -p pr-client -p pr-wasm --target wasm32-unknown-unknown --features pr-wasm/real --locked -- -D warnings
 
 # Lint policy is configuration: workspace lints, `[lints] workspace = true`
 # in every crate, `#![forbid(unsafe_code)]` in every crate root (ADR 0002).

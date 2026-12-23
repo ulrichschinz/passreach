@@ -57,6 +57,8 @@ import { LockScreen } from "../app/LockScreen";
 import { asksAgain, confirmed } from "../app/PasswordDialog";
 import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, threadState, useAppState } from "../app/state";
+import { useConcerns } from "../app/concerns";
+import { PasswordNotice } from "../app/PasswordNotice";
 import { useAppText } from "../app/texts";
 import { Generator } from "../app/Generator";
 import { timer } from "../../../../design/dist/tokens";
@@ -212,6 +214,7 @@ function Unlocked({ state }: { state: AppState }) {
   const moved = useRef(false);
 
   const [status, setStatus] = useState<Status>(state.status);
+  const concerns = useConcerns(status);
   const [data, setData] = useState<PopupData | undefined>(undefined);
   const [value, setValue] = useState("");
   /** The generator panel (07 §4.4), opened by the "generate" command. */
@@ -1151,7 +1154,7 @@ function Unlocked({ state }: { state: AppState }) {
     );
   }
 
-  const thread = threadState(status);
+  const thread = threadState(status, concerns.removed);
   // Locked from the menu, a command or elsewhere: the page's app state
   // follows the background's push and shows the lock screen.
   if (status.lock !== "unlocked") return null;
@@ -1210,7 +1213,8 @@ function Unlocked({ state }: { state: AppState }) {
             />
           </div>
           </div>
-          {thread.kind === "untrusted" ? <UntrustedBanner onHelp={() => { openPage("vault.html#diagnosis"); }} /> : null}
+          <UntrustedBanner state={thread.kind} onHelp={() => { openPage("vault.html#diagnosis"); }} />
+          {concerns.passwordBy === null ? null : <PasswordNotice by={concerns.passwordBy} onOpen={() => { openPage("vault.html#settings"); }} />}
           {genOpen ? (
             <div
               class="pr-popup__generator"

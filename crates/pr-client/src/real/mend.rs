@@ -16,6 +16,9 @@ use pr_vault::{ItemStatus, Replica};
 use super::{RealClient, Vaults, change_err};
 use crate::*;
 
+/// What a reason contains; [`super::message_of`] knows it by it.
+pub(super) const LEFT_BEHIND: &str = "only on this device and cannot be sent";
+
 /// Records already named in the security log, by item and revision.
 pub(super) type Told = BTreeSet<(Id16, u64)>;
 
@@ -38,7 +41,7 @@ pub(super) fn told_before(v: &Vaults) -> Told {
 }
 
 /// The devices that wrote the last possible revision of an item: nobody can
-/// change it any more, and no rotation can re-encrypt it (ADR 0803).
+/// change it any more, and no rotation can re-encrypt it (ADR 0806).
 fn exhausted(r: &Replica, visible: bool, told: &mut Told) -> Writers {
     r.exhausted()
         .filter(|id| told.insert((**id, u64::MAX)))
@@ -76,7 +79,17 @@ impl RealClient {
                     writers.push((by, None));
                 }
             }
-            writers.extend(exhausted(&v.account, false, &mut v.told));
+            Ok(writers)
+        })?;
+        self.tell(writers).await;
+        Ok(())
+    }
+
+    /// Names whoever wrote an item in one of the vaults that nobody can
+    /// change any more ([`exhausted`]), each once.
+    pub(super) async fn tell_exhausted(&self) -> ClientResult<()> {
+        let writers = self.with_vaults(|v, _| {
+            let mut writers = exhausted(&v.account, false, &mut v.told);
             writers.extend(exhausted(&v.personal, true, &mut v.told));
             Ok(writers)
         })?;
@@ -106,7 +119,7 @@ impl RealClient {
             Ok(0) | Err(_) => Ok(()),
             Ok(n) => Err(ClientError::InvalidState {
                 reason: format!(
-                    "{n} change(s) are only on this device and cannot be sent: \
+                    "{n} change(s) are {LEFT_BEHIND}: \
                      a key for them is missing in the account"
                 ),
             }),

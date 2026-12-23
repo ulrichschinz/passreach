@@ -429,8 +429,10 @@ passreach passwd
 Changes the master password. It asks for the current master password and
 the new one (twice on a terminal); the new one needs at least 8 characters.
 A wrong current password changes nothing. Your other devices unlock with the
-new password after their next sync. The emergency kit and the recovery code
-stay valid.
+new password after their next sync, and until then they name the device that
+changed it
+([chapter 7](07-sync-and-devices.md#the-master-password-was-changed-on-another-device)).
+The emergency kit and the recovery code stay valid.
 
 ### kit (alias: emergency-kit)
 
@@ -573,7 +575,7 @@ the program ends.
 | Field | Values |
 |---|---|
 | Vault | `no account`, `locked`, `unlocked` |
-| Server trust | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. After a restored server backup: `server behind (re-uploading)` or `restoring (waits for your devices: passreach after-restore)`. `key grant rejected` is planned. `status` does not check the vault, so it can say `ok` while `ls` and `sync` fail with `[ServerUntrusted]`; the error counts. |
+| Server trust | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. After a restored server backup: `server behind (re-uploading)` or `restoring (waits for your devices: passreach after-restore)`. `removed from the account`: another device removed this one; `new keys are missing`: the account keys were changed and this device did not get the new ones; both come with what you can do. `status` does not check the vault, so it can say `ok` while `ls` and `sync` fail with `[ServerUntrusted]`; the error counts. |
 | Connection | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 What the trust states mean: [chapter 9](09-troubleshooting.md#server-trust-states).

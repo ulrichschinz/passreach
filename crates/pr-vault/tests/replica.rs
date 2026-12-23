@@ -551,39 +551,6 @@ fn a_record_whose_key_is_missing_waits() {
     assert_eq!(a.replica.state(), b.replica.state());
 }
 
-/// An item whose revision cannot grow any more holds up no other item, and
-/// no change of it is lost (ADR 0803).
-#[test]
-fn an_item_at_the_last_revision_blocks_nothing() {
-    let (fx, mut server, mut a, mut b) = setup();
-    b.sync(&fx, &mut server, T0);
-    let id = only_item(&a);
-    let other = a.replica.create(login("Bank", "pw", T0)).unwrap();
-    a.sync(&fx, &mut server, T0);
-    b.sync(&fx, &mut server, T0);
-    b.replica.edit(&id, login("Mine", "pw", T0 + 1)).unwrap();
-    let r = record(id, u64::MAX, None, &content(login("Last", "pw", T0 + 1)));
-    faulty(&fx, &mut server, &a, vec![r], vec![], T0 + 1);
-    // The change made meanwhile becomes an item of its own.
-    let report = b.pull(&fx, &server);
-    assert_eq!(report.split.len(), 1);
-    b.sync(&fx, &mut server, T0 + 2);
-    a.sync(&fx, &mut server, T0 + 2);
-    assert_eq!(a.replica.exhausted().collect::<Vec<_>>(), vec![&id]);
-    assert_eq!(a.body(&id).unwrap().name.expose(), "Last");
-    assert_eq!(
-        a.replica.edit(&id, login("No", "pw", T0 + 3)),
-        Err(ReplicaError::NotEditable)
-    );
-    // The rotation takes everything else.
-    a.keys.insert(1, vault_key(1));
-    a.epoch = 1;
-    assert_eq!(a.replica.queue_reseal(1), 2);
-    a.sync(&fx, &mut server, T0 + 4);
-    let epoch = |i: &Id16| a.replica.item(i).unwrap().record().epoch;
-    assert_eq!((epoch(&id), epoch(&other)), (0, 1));
-}
-
 #[test]
 fn a_local_change_replaces_a_damaged_remote_revision() {
     let (fx, mut server, mut a, mut b) = setup();
@@ -1768,4 +1735,73 @@ fn an_undone_change_is_written_again() {
     assert_eq!(a.body(&id), Some(one));
     let now = stamp(&a.replica);
     assert!(now != first && now != second);
+}
+
+/// An item whose revision cannot grow any more holds up no other item, and
+/// no change of it is lost (ADR 0806).
+#[test]
+fn an_item_at_the_last_revision_blocks_nothing() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    let other = a.replica.create(login("Bank", "pw", T0)).unwrap();
+    a.sync(&fx, &mut server, T0);
+    b.sync(&fx, &mut server, T0);
+    b.replica.edit(&id, login("Mine", "pw", T0 + 1)).unwrap();
+    let r = record(id, u64::MAX, None, &content(login("Last", "pw", T0 + 1)));
+    faulty(&fx, &mut server, &a, vec![r], vec![], T0 + 1);
+    // The change made meanwhile becomes an item of its own.
+    let report = b.pull(&fx, &server);
+    assert_eq!(report.split.len(), 1);
+    b.sync(&fx, &mut server, T0 + 2);
+    a.sync(&fx, &mut server, T0 + 2);
+    assert_eq!(a.replica.exhausted().collect::<Vec<_>>(), vec![&id]);
+    assert_eq!(a.body(&id).unwrap().name.expose(), "Last");
+    assert_eq!(
+        a.replica.edit(&id, login("No", "pw", T0 + 3)),
+        Err(ReplicaError::NotEditable)
+    );
+    // The rotation takes everything else.
+    a.keys.insert(1, vault_key(1));
+    a.epoch = 1;
+    assert_eq!(a.replica.queue_reseal(1), 2);
+    a.sync(&fx, &mut server, T0 + 4);
+    let epoch = |i: &Id16| a.replica.item(i).unwrap().record().epoch;
+    assert_eq!((epoch(&id), epoch(&other)), (0, 1));
+}
+
+/// A change of such an item that a version before ADR 0806 has queued
+/// already, on that very revision: it is skipped, and the next pull makes an
+/// item of it. A queued re-encryption or deletion is dropped.
+#[test]
+fn a_queued_change_of_an_item_at_the_last_revision_holds_up_nothing() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    a.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    let r = record(id, u64::MAX, None, &content(login("Last", "pw", T0 + 1)));
+    faulty(&fx, &mut server, &a, vec![r], vec![], T0 + 1);
+    b.pull(&fx, &server);
+    let base = b.replica.current(&id).cloned();
+    let queued = |content: RecordContent, reseal_to| OutboxEntry {
+        item_id: id,
+        base_revision: Some(u64::MAX),
+        base: base.clone(),
+        content,
+        reseal_to,
+        seen: None,
+        lineage: Vec::new(),
+    };
+    for (entry, split) in [
+        (queued(content(login("Mine", "pw", T0 + 2)), None), 1),
+        (queued(base.clone().unwrap(), Some(1)), 0),
+        (queued(RecordContent::Tombstone, None), 0),
+    ] {
+        let mut b = b.replica.clone();
+        let report = b.absorb(vec![entry], None);
+        assert_eq!(report.split.len(), split);
+        assert_eq!(b.pending_count(), split);
+        let built = b.prepare_commit(&fx.author(1, 1), &keyring(&[0]), 0, T0 + 3);
+        assert_eq!(built.unwrap().map_or(0, |c| c.records.len()), split);
+    }
 }

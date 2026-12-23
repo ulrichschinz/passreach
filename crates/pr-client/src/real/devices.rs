@@ -179,7 +179,7 @@ impl RealClient {
         self.sync_in_gate().await?;
         // ADR 0126: the master password (the current one, so after the
         // sync), before anything changes.
-        let old = self.open_with_password(proof).await?;
+        let old = self.open_to_remove(proof, |d| *d == target).await?;
         let (chain, device, heads, recovery) = self.with_vaults(|v, a| {
             check_target(&a.chain, &a.device_id, &target)?;
             let mut heads = BTreeMap::new();
