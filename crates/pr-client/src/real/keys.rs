@@ -146,3 +146,67 @@ impl RealClient {
             .await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use pr_store::{MemoryStore, Store};
+
+    use super::super::key_order_tests::{client, client_with, rotate};
+    use super::*;
+    use crate::*;
+
+    /// The row on the disk holds roots of another chain (a server lost the
+    /// rotation they come from) or nothing readable: neither counts, and the
+    /// device opens everything all the same (ADR 0801).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn roots_on_the_disk_that_do_not_fit_the_chain_do_not_count() {
+        let (_other_mock, _, other) = client().await;
+        rotate(&other).await.expect("rotated");
+        let foreign = other.with_vaults(|v, _| Ok(v.roots.clone()));
+        let foreign = foreign.expect("unlocked");
+
+        let store = Arc::new(MemoryStore::new());
+        let platform = Arc::new(crate::platform::FixedPlatform::new(1_000, 1));
+        let open = |net: Arc<dyn pr_sync::Http>| {
+            RealClient::with_storage(net, store.clone(), platform.clone())
+        };
+        let (_mock, net, c) = client_with(open).await;
+        rotate(&c).await.expect("rotated");
+        let (right, false_row) = c
+            .with_vaults(|v, a| {
+                let device = a.device.as_ref().expect("device");
+                Ok((
+                    v.roots.clone(),
+                    row(device, a.chain.account_id(), &foreign)?,
+                ))
+            })
+            .expect("unlocked");
+        assert_eq!(foreign.iter().count(), 2);
+        let damaged = StoreOp::Put {
+            table: pr_store::Table::Meta,
+            key: persist::META_VAULT_ROOTS.to_vec(),
+            value: vec![7; 60],
+        };
+        drop(c);
+        for op in [false_row, damaged] {
+            store.commit(vec![op]).await.expect("written");
+            let c = open(net.clone());
+            c.load().await.expect("loads");
+            let pw = SecretString::from("correct horse battery staple");
+            c.unlock_with_password(pw).await.expect("opens");
+            c.with_vaults(|v, a| {
+                assert!(v.follows(&a.chain));
+                let held: Vec<_> = v.roots.iter().map(|(e, r)| (e, *r.as_bytes())).collect();
+                let want: Vec<_> = right.iter().map(|(e, r)| (e, *r.as_bytes())).collect();
+                assert_eq!(held, want);
+                Ok(())
+            })
+            .expect("unlocked");
+            let list = c.vault().list(ListFilter::default()).await.expect("list");
+            assert!(list.len() == 1 && list[0].damaged_by.is_none());
+            c.sync().now().await.expect("sync");
+        }
+    }
+}

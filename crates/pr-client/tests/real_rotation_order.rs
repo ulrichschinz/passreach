@@ -57,6 +57,8 @@ enum Fate {
     AnswerLost,
     /// It never leaves.
     Lost,
+    /// The client hears nothing, and it arrives when the test says so.
+    Late,
 }
 
 /// Which requests are held back.
@@ -67,6 +69,8 @@ enum Hold {
     Nth(u32),
     /// The next upload of a vault commit.
     Push,
+    /// The next request for new keys.
+    Rekey,
     Every,
 }
 
@@ -74,6 +78,9 @@ struct Net {
     inner: HyperHttp,
     hold: Mutex<Hold>,
     held: Mutex<Vec<oneshot::Sender<Fate>>>,
+    late: Mutex<Option<HttpReq>>,
+    /// What becomes of requests for new keys, the repeated one included.
+    no_rekey: Mutex<Option<Fate>>,
     /// The request held back last is an upload of a vault commit.
     held_push: AtomicBool,
     /// Vault commit uploads never leave.
@@ -96,12 +103,18 @@ impl Net {
                 false
             }
             Hold::Push => is_push(req),
+            Hold::Rekey => req.url.ends_with("/account/rekey"),
             Hold::Every => return true,
         };
         if hit {
             *h = Hold::None;
         }
         hit
+    }
+    /// The late request arrives. Says whether the server took it.
+    async fn arrive(&self) -> bool {
+        let req = self.late.lock().unwrap().take().expect("a late request");
+        self.inner.send(req).await.unwrap().status == 200
     }
     fn waiting(&self) -> bool {
         !self.held.lock().unwrap().is_empty()
@@ -130,10 +143,17 @@ impl Http for Net {
             if is_push(&req) && self.no_push.load(SeqCst) {
                 fate = Fate::Lost;
             }
+            let rekey = req.url.ends_with("/account/rekey");
+            if rekey && let Some(f) = *self.no_rekey.lock().unwrap() {
+                fate = f;
+            }
+            if fate == Fate::Late {
+                *self.late.lock().unwrap() = Some(req);
+                return Err(SyncError::Offline);
+            }
             if fate == Fate::Lost {
                 return Err(SyncError::Offline);
             }
-            let rekey = req.url.ends_with("/account/rekey");
             let r = self.inner.send(req).await;
             if rekey && r.as_ref().is_ok_and(|r| r.status == 200) {
                 self.rotations.fetch_add(1, SeqCst);
@@ -164,6 +184,8 @@ impl Dev {
                 inner: HyperHttp::new(),
                 hold: Mutex::new(Hold::None),
                 held: Mutex::default(),
+                late: Mutex::default(),
+                no_rekey: Mutex::default(),
                 held_push: false.into(),
                 no_push: false.into(),
                 rotations: 0.into(),
@@ -790,6 +812,89 @@ async fn a_device_that_missed_two_rotations_goes_on_without_the_lost_one() {
         let all = items(&["one", "two", "three"]);
         all_have(&[&db], vec![b], 0, &all).await;
     }
+}
+
+/// The request for new keys is still on its way when its answer is given up.
+/// Whatever the client does meanwhile (a sync, a restart, a second rotation
+/// of this process or of another one), it has the keys once the request
+/// arrives (ADR 0803: no write-ahead record is overwritten or deleted early).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_for_new_keys_that_arrives_late() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Meanwhile {
+        Sync,
+        Restart,
+        Again,
+        AgainElsewhere,
+    }
+    use Meanwhile::*;
+    for m in [Sync, Restart, Again, AgainElsewhere] {
+        let (_mock, link) = server().await;
+        let (da, db) = (Dev::new("a"), Dev::new("b"));
+        let (mut a, kit) = da.create(&link).await;
+        add(&a, "one").await;
+        a.sync().now().await.unwrap();
+        let b = db.join(&kit).await;
+        a.sync().now().await.unwrap();
+        *da.net.no_rekey.lock().unwrap() = Some(Fate::Late);
+        assert!(rotate(&a).await.is_err(), "{m:?}");
+        *da.net.no_rekey.lock().unwrap() = None;
+        match m {
+            Sync => {
+                a.sync().now().await.unwrap();
+                assert!(da.net.arrive().await);
+            }
+            Restart => {
+                drop(a);
+                a = da.reopen().await;
+                a.sync().now().await.unwrap();
+                assert!(da.net.arrive().await);
+            }
+            Again | AgainElsewhere => {
+                let other = da.reopen().await;
+                let c = if m == Again { a.clone() } else { other };
+                da.net.hold(Hold::Rekey);
+                let second = tokio::spawn(async move { rotate(&c).await });
+                da.settled(&second).await;
+                // Now both write-ahead records are on the disk.
+                assert!(da.net.arrive().await, "{m:?}");
+                da.net.release(Fate::Arrives);
+                let _ = soon(second).await.unwrap();
+            }
+        }
+        add(&a, "two").await;
+        drop(a);
+        let a = da.reopen().await;
+        a.sync().now().await.unwrap();
+        assert_eq!(a.status().trust, TrustState::Ok, "{m:?}");
+        assert!(a.account().rotation_state().await.unwrap().is_some());
+        let all = items(&["one", "two"]);
+        all_have(&[&da, &db], vec![a, b], 0, &all).await;
+    }
+}
+
+/// The records go once nothing can need them: afterwards there is none.
+#[tokio::test(flavor = "multi_thread")]
+async fn write_ahead_records_go_when_they_are_settled() {
+    let (_mock, link) = server().await;
+    let da = Dev::new("a");
+    let (a, _) = da.create(&link).await;
+    let records = || async {
+        let rows = da.store.scan(Table::Meta, b"rekey-pending").await;
+        rows.unwrap().len()
+    };
+    *da.net.no_rekey.lock().unwrap() = Some(Fate::Lost);
+    assert!(rotate(&a).await.is_err());
+    *da.net.no_rekey.lock().unwrap() = None;
+    a.sync().now().await.unwrap();
+    assert_eq!(records().await, 1, "the request may still arrive");
+    rotate(&a).await.unwrap();
+    a.sync().now().await.unwrap();
+    // The first one links to an entry the chain has gone past; the second is
+    // kept while its rotation is open.
+    assert_eq!(records().await, 1);
+    a.account().confirm_rotation_kit().await.unwrap();
+    assert_eq!(records().await, 0);
 }
 
 /// A client without a store is locked after the server took the rotation and

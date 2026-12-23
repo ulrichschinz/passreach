@@ -2303,6 +2303,13 @@ mod key_order_tests {
 
     /// A client with one uploaded item.
     pub(super) async fn client() -> (MockServer, Arc<Net>, RealClient) {
+        client_with(RealClient::new).await
+    }
+
+    /// The same with a client of the caller's making.
+    pub(super) async fn client_with(
+        make: impl FnOnce(Arc<dyn Http>) -> RealClient,
+    ) -> (MockServer, Arc<Net>, RealClient) {
         let key = pr_crypto::SigningKey::generate().expect("key");
         let public = key.verifying_key().as_bytes().to_vec();
         let mock = MockServer::start(Config {
@@ -2318,7 +2325,7 @@ mod key_order_tests {
             allowed: AtomicUsize::new(usize::MAX),
             uploads: Mutex::default(),
         });
-        let c = RealClient::new(net.clone());
+        let c = make(net.clone());
         let info = DeviceInfo {
             name: "first".to_owned(),
             platform: DevicePlatform::Cli,
