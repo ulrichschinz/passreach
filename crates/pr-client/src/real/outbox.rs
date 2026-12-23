@@ -157,6 +157,14 @@ impl VaultDisk {
         self.unreadable.len()
     }
 
+    /// The newest head of the vault this device can vouch for: the
+    /// replica's, or the stored one the pages did not lead to. `None` if the
+    /// disk was not read, so there may be a newer one.
+    pub(super) fn known_head(&self, r: &Replica) -> Option<Option<VaultHead>> {
+        self.loaded
+            .then(|| self.owed.clone().or_else(|| r.state().head().cloned()))
+    }
+
     /// Queues a page the replica has just taken over.
     pub(super) fn add_page(&mut self, r: &Replica, page: &CommitsResponse) -> ClientResult<()> {
         if let Some(h) = r.state().head() {

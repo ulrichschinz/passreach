@@ -13,12 +13,13 @@
 //!   local head. A shorter one that is an ancestor is a server behind; any
 //!   other one is a fork, and nothing of it is taken over.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use pr_account::{ChainState, Composite};
 use pr_format::{
-    BootstrapResponse, ChainHead, ChainPayload, KeyEnvelope, PwEnvelope, RecoveryEnvelope,
-    RestoreUploadRequest, SignedChainEntry, Wire,
+    BootstrapResponse, ChainHead, ChainPayload, KeyEnvelope, PwEnvelope, ReconcileRequest,
+    RecoveryEnvelope, RestoreUploadRequest, SignedChainEntry, Wire,
 };
 use pr_sync::{Api, SyncError};
 
@@ -306,6 +307,49 @@ impl RealClient {
         let login = enroll.login_emergency_kit(&account_id, k_auth.as_bytes());
         if login.await.is_ok() && self.upload_missing(&enroll).await.is_ok() {
             let _ = self.sync_in_gate().await;
+        }
+    }
+
+    /// After a device login and before this device writes anything: tells the
+    /// server the heads it has verified (`spec/protocol.md` §6.9, SCR-18,
+    /// ADR 0765). `true` if the account is in the restore phase: it takes
+    /// what it lost, up to these heads, and nothing new. Asked again until
+    /// the server says that the phase is over.
+    ///
+    /// A server that has something else at one of these positions is not
+    /// judged here: the pull that follows proves the fork.
+    pub(super) async fn state_heads(&self) -> ClientResult<bool> {
+        let (api, req) = self.with_vaults(|v, a| {
+            let mut vault_heads = BTreeMap::new();
+            for personal in [false, true] {
+                let (r, _, d) = v.side(personal);
+                let Some(head) = d.known_head(r) else {
+                    // A head stated too low would end the phase too early.
+                    return Ok((a.api.clone(), None));
+                };
+                if let Some(h) = head {
+                    vault_heads.insert(*r.state().vault_id(), h);
+                }
+            }
+            let chain_head = a.chain.head();
+            Ok((
+                a.api.clone(),
+                Some(ReconcileRequest {
+                    chain_head,
+                    vault_heads: pr_format::VaultHeads(vault_heads),
+                }),
+            ))
+        })?;
+        if !api.heads_due() {
+            return Ok(false);
+        }
+        let Some(req) = req else {
+            // The server says itself whether it takes a change.
+            return Ok(false);
+        };
+        match api.reconcile(&req).await {
+            Err(SyncError::Api { status: 409, .. }) => Ok(true),
+            r => r.map_err(sync_err),
         }
     }
 

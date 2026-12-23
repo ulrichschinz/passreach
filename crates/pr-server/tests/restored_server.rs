@@ -559,6 +559,73 @@ async fn a_lone_kit_device_brings_its_own_entry_back() {
     }
 }
 
+/// A sync in the restore phase: nothing is lost, nothing is sent, and the
+/// server is not suspected.
+async fn waits(c: &RealClient) {
+    let restoring = ClientError::Server {
+        code: "Restoring".to_owned(),
+    };
+    assert_eq!(c.sync().now().await.err(), Some(restoring));
+    assert_eq!(c.status().trust, TrustState::Restoring);
+    assert_eq!(c.status().connection, Connection::Online);
+}
+
+/// `spec/protocol.md` §6.9 (SCR-18): after passreachd's own restore the device
+/// that never saw the lost changes comes first and wants to write. Without the
+/// phase that forks the vault for good (`a_fork_is_refused_...`). It waits, over
+/// a restart as well; the phase ends by itself when the last device has
+/// connected, and no change of anyone is lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_missed_the_lost_changes_waits_for_the_others() {
+    let mut s = Server::start("phase");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let id = add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    b.sync().now().await.unwrap();
+    s.own_backup();
+    // Lost with the backup: a device, two items and a new password.
+    let c = join(&dc, &kit, "c").await;
+    add(&c, "from-c").await;
+    c.sync().now().await.unwrap();
+    a.sync().now().await.unwrap();
+    set_password(&a, &id, "new").await;
+    add(&a, "from-a").await;
+    a.sync().now().await.unwrap();
+    s.own_restore();
+
+    // B is running and has a session from before the restore.
+    add(&b, "from-b").await;
+    waits(&b).await;
+    assert_eq!(b.status().pending_writes, 1);
+    drop(b);
+    let b = db.reopen().await;
+    assert_eq!(b.status().trust, TrustState::Restoring);
+    waits(&b).await;
+    assert_eq!(b.status().pending_writes, 1);
+    // A brings the lost changes back, its new one waits too: C, which came
+    // back with A's upload, is still missing.
+    add(&a, "late").await;
+    waits(&a).await;
+    waits(&b).await;
+    assert_eq!(b.status().pending_writes, 1);
+    c.sync().now().await.unwrap();
+    sync_all(&[&b, &a, &c]).await;
+    let want: BTreeSet<_> = [
+        ("one", "new"),
+        ("from-a", "from-a"),
+        ("from-b", "from-b"),
+        ("from-c", "from-c"),
+        ("late", "late"),
+    ]
+    .map(|(n, p)| (n.to_owned(), p.to_owned()))
+    .into();
+    for d in [&da, &db, &dc] {
+        assert_eq!(content(&*d.reopen().await).await, want);
+    }
+}
+
 /// The same with passreachd's own backup and restore, a key rotation after
 /// the backup, and devices that are running, locked and restarted.
 #[tokio::test(flavor = "multi_thread")]
@@ -582,14 +649,16 @@ async fn passreachds_own_restore_after_a_key_rotation() {
     c.lock().await.unwrap();
     drop(a);
     s.own_restore();
-    // A never saw B's last edit; whoever comes first, nothing forks as long
-    // as a device only adds what it has.
+    // A never saw B's last edit. Whoever comes first, the account takes only
+    // what it lost until all three have connected (SCR-18).
     c.unlock_with_password(SecretString::from(PW))
         .await
         .unwrap();
-    assert_eq!(c.status().trust, TrustState::Ok);
+    assert_eq!(c.status().trust, TrustState::Restoring);
     let a = da.reopen().await;
     add(&a, "three").await;
+    waits(&a).await;
+    b.sync().now().await.unwrap();
     sync_all(&[&a, &b, &c]).await;
     let want: BTreeSet<_> = [("one", "two"), ("three", "three")]
         .map(|(n, p)| (n.to_owned(), p.to_owned()))

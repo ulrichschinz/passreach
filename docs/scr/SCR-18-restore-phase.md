@@ -18,6 +18,8 @@
 4. The phase ends when every active device has stated its heads and the server
    holds them, or by the administrator. The old text said "a client".
 5. New audit kind `restore.reconciled`.
+6. When the phase begins, the server ends the sessions and enrolment tokens of
+   the backup, so that every device logs in and states its heads.
 
 ## Vectors
 Two new files. `spec_manifest::PINNED`: 140 → 142 structures, 226 → 230 valid,

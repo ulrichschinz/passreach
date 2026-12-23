@@ -39,6 +39,7 @@ diag-ok = In Ordnung.
 diag-skipped = Nicht geprüft, weil ein Schritt davor nicht geklappt hat.
 diag-vault-current = Dein Tresor ist auf dem neuesten Stand.
 diag-vault-behind = Dem Server fehlen Änderungen, die dieses Gerät schon hat, etwa nach dem Zurückspielen einer Sicherung. Dieses Gerät reicht sie nach. Es geht nichts verloren, und für dich ist nichts zu tun.
+diag-vault-restoring = Dein Server wurde aus einer Sicherung wiederhergestellt und wartet, bis sich alle deine Geräte verbunden haben. Entsperre jedes einmal. Was du bis dahin änderst, bleibt auf diesem Gerät gespeichert und wird später gesendet. Hast du eines der Geräte nicht mehr, sag der Person Bescheid, die den Server betreibt.
 diag-login-expired = Die Anmeldung ist abgelaufen. Entsperre deinen Tresor, dann meldet sich dieses Gerät neu an.
 diag-login-revoked = Dieses Gerät hat keinen Zugang mehr zu deinem Tresor. Wenn du es weiter nutzen willst, füge es von einem anderen Gerät aus neu hinzu.
 diag-more = Eine ausführliche Diagnose zeigt der Befehl „passreach doctor“ im Terminal.

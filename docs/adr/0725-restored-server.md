@@ -50,14 +50,13 @@ sync nor unlock online.
    for good, and a restart would silently go back behind it.
 
 ## Consequences
-- Devices converge if the first ones to write after a restore hold the lost
-  commits. A device that never saw them and writes first creates a real
-  fork, which the others refuse. Preventing it needs the read-only phase
-  after a restore that §6.9 recommends for the server; resolving it needs
-  the deliberate re-anchoring of §6.9. Neither exists yet. The same holds if
-  no device is left that has every record of the lost commits. The handbook
-  (chapter 3, "What a restore means for clients") gives the order that avoids
-  a fork and the way out by export, kit login and import, with its losses.
+- After `passreachd restore` the phase of ADR 0765 keeps a device that never saw
+  the lost commits from writing first, so no fork arises. A fork is still
+  possible if the restore bypasses `passreachd restore`, if the administrator
+  ends the phase early, or if no device is left that has every record of the
+  lost commits. Resolving one needs the deliberate re-anchoring of §6.9, which
+  does not exist yet. The handbook (chapter 3, "What a restore means for
+  clients") gives the way out by export, kit login and import, with its losses.
 - Not brought back: attachments uploaded after the backup (clients keep no
   copy of blobs), rotation grants (a device that has not taken a rotation
   over yet signs in with the new kit) and the recovery-code verifier (the

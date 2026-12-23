@@ -89,7 +89,7 @@ impl RealClient {
                     (DeviceOrigin::Genesis, _) => AddedBy::FirstDevice,
                     (DeviceOrigin::Paired, Some(by)) => AddedBy::Device {
                         id: DeviceId::from_bytes(by.cert.device_id),
-                        name: by.cert.name.clone(),
+                        name: by.name.clone(),
                     },
                     _ => AddedBy::KitOrRecoveryCode,
                 };
@@ -143,9 +143,9 @@ impl RealClient {
         // head, and no live sync may replace the chain in between.
         let _pass = self.sync_gate.enter().await;
         self.sync_in_gate().await?;
-        let (api, chain, device) = self.with_account(|a| {
+        let api = self.own_ready().await?;
+        let (chain, device) = self.with_account(|a| {
             Ok((
-                a.api.clone(),
                 a.chain.clone(),
                 a.device.clone().ok_or(ClientError::Locked)?,
             ))
@@ -159,11 +159,10 @@ impl RealClient {
         let (entry, next) =
             pr_account::device_rename(&chain, device.signer(), name, now_secs(), &Composite)
                 .map_err(internal)?;
+        // On disk with the answer, like every own entry (ADR 0725).
+        let pages = self.own_pages(&next, vec![entry.clone()], |_| {}).await?;
         api.chain_append(entry).await.map_err(sync_err)?;
-        self.with_account(|a| {
-            a.chain = next;
-            Ok(())
-        })
+        self.take_own(next, None, &pages).await
     }
 
     pub(super) async fn revoke_impl(

@@ -43,7 +43,7 @@ pub(super) fn devices(c: &RealClient) -> ApiFuture<'_, Vec<Device>> {
 pub(super) fn device_of(d: &pr_account::DeviceRecord, own: &pr_format::Id16) -> Device {
     Device {
         id: DeviceId::from_bytes(d.cert.device_id),
-        name: d.cert.name.clone(),
+        name: d.name.clone(),
         platform: platform_of(&d.cert.platform),
         last_seen: None,
         this_device: d.cert.device_id == *own,

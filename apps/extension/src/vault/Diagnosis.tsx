@@ -51,6 +51,10 @@ export function Diagnosis({ status }: { status: Status }) {
   }, [status.trust.kind, status.connection]);
   const steps = checked === undefined ? undefined : reconcile(checked, status);
   const word = (s: Shown): string => {
+    if (s.step === "diag-step-vault" && (s.outcome === "ok" || s.outcome === "pending")) {
+      if (status.trust.kind === "restoring") return t("diag-vault-restoring");
+      if (status.trust.kind === "serverBehind") return t("diag-vault-behind");
+    }
     if (s.outcome === "ok") return s.step === "diag-step-vault" ? t("diag-vault-current") : t("diag-ok");
     if (s.outcome === "pending") return t("diag-vault-pending", { count: s.pending ?? 0 });
     if (s.outcome === "skipped") return t("diag-skipped");

@@ -241,7 +241,7 @@ fn field_key_name(key: u64) -> Option<String> {
 fn device_names(a: &AccountState) -> BTreeMap<Id16, String> {
     a.chain
         .devices()
-        .map(|d| (d.cert.device_id, d.cert.name.clone()))
+        .map(|d| (d.cert.device_id, d.name.clone()))
         .collect()
 }
 

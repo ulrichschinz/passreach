@@ -402,7 +402,7 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let trust = match &s.trust {
         TrustState::Ok => "ok".to_owned(),
         TrustState::ServerBehind => "server behind (re-uploading)".to_owned(),
-        TrustState::Restoring => "restoring".to_owned(),
+        TrustState::Restoring => "restoring (waits for your other devices)".to_owned(),
         TrustState::ServerUntrusted { reason } => format!("SERVER UNTRUSTED ({reason:?})"),
         TrustState::ServerIdentityMismatch => "SERVER IDENTITY MISMATCH".to_owned(),
         TrustState::GrantRejected => "key grant rejected".to_owned(),

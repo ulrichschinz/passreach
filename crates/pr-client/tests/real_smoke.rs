@@ -1099,6 +1099,9 @@ async fn two_devices_pair() {
         names.sort();
         assert_eq!(names, ["Work phone", "laptop"]);
     }
+    // The list the user confirms before a revocation names it the same.
+    let stay = a.devices().stay_preview(None).await.unwrap().devices;
+    assert!(stay.iter().any(|d| d.device.name == "Work phone"));
     for bad in ["  ", &"x".repeat(65), "x\n00000000  Phone", "x\u{1b}[2K"] {
         assert!(b.devices().rename_this_device(bad).await.is_err());
     }

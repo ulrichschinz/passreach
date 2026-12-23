@@ -1168,6 +1168,8 @@ impl RealClient {
         let online = async {
             self.login().await?;
             self.refresh_account_chain().await?;
+            // Before the pulls, which send a restored server what it lost.
+            self.state_heads().await?;
             // Rotated elsewhere: the new keys before the new records.
             self.adopt_rotation().await?;
             self.pull_vault(false).await?;
@@ -1178,10 +1180,15 @@ impl RealClient {
                     .map(|_| ())
                     .map_err(internal)
             })?;
-            self.pull_vault(true).await.map(drop)
+            self.pull_vault(true).await?;
+            self.state_heads().await
         }
         .await;
         self.note_outcome(&online);
+        if online == Ok(true) {
+            self.set_trust(TrustState::Restoring);
+        }
+        let online = online.map(drop);
         match (online, disk, keys) {
             (Err(e @ (ClientError::DeviceRevoked | ClientError::Locked)), ..) => Err(e),
             (Err(e), Ok(()), Ok(())) => {
@@ -1721,6 +1728,8 @@ impl RealClient {
         // What another process on this device wrote meanwhile.
         let _ = self.refresh(false).await;
         let _ = self.refresh(true).await;
+        // A restored server takes back only what a device has stated.
+        self.state_heads().await?;
         // Another device rotated the keys: take the new epoch over first
         // (R-02, `spec/protocol.md` §8.2).
         self.adopt_rotation().await?;
@@ -1743,6 +1752,13 @@ impl RealClient {
             let new = u32::try_from(new.count()).unwrap_or(u32::MAX);
             Ok(new.saturating_add(split))
         })?;
+        if self.state_heads().await? {
+            // Other devices may hold commits the server lost: what is new
+            // here waits in the outbox, or it would fork the vault.
+            self.flush(false).await?;
+            self.flush(true).await?;
+            return Err(chainstate::restoring());
+        }
         let mut pushed = self.push_vault(false).await?;
         pushed += self.push_vault(true).await?;
         // Whatever a write above could not store: now, or the user hears.

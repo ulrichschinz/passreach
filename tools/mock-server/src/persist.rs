@@ -63,6 +63,18 @@ pub fn begin_restoring_in(bytes: &[u8], now: u64) -> Option<Vec<u8>> {
     Some(d.to_snapshot())
 }
 
+/// [`begin_restoring_in`] for a snapshot that comes back from a backup: the
+/// sessions and enrolment tokens in it end as well. A device states its heads
+/// after a login, and one with a token from before the backup would have no
+/// reason to log in.
+pub fn restored(bytes: &[u8], now: u64) -> Option<Vec<u8>> {
+    let mut d = loaded(bytes)?;
+    d.sessions.clear();
+    d.enrolls.clear();
+    d.begin_restoring(now);
+    Some(d.to_snapshot())
+}
+
 /// `Some(())` if `v` is an array of exactly `n` elements. Version 1 never
 /// said how long its arrays are, so there the check is skipped.
 fn len(v: &Value, version: u64, n: usize) -> Option<()> {
@@ -732,6 +744,9 @@ mod tests {
         assert_eq!(old.restoring, new.restoring);
         assert!(d.snapshot_round_trips());
 
+        let fresh = loaded(&restored(&snap, 9).unwrap()).unwrap();
+        assert!(fresh.sessions.is_empty() && fresh.enrolls.is_empty());
+        assert!(fresh.accounts[&[1; 16]].restoring.is_some());
         let again = begin_restoring_in(&snap, 9).unwrap();
         back.load_snapshot(&again).unwrap();
         let r = back.accounts[&[1; 16]].restoring.clone().unwrap();

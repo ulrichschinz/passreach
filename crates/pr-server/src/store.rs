@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use pr_mock_server::domain::{begin_restoring_in, convert_snapshot};
+use pr_mock_server::domain::{convert_snapshot, restored};
 use pr_mock_server::util::log_line;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -166,7 +166,7 @@ fn begin_restoring(conn: &mut Connection) -> Result<(), String> {
         .optional()
         .map_err(e)?;
     if let Some(old) = old {
-        let Some(new) = begin_restoring_in(&old, pr_mock_server::util::unix_now()) else {
+        let Some(new) = restored(&old, pr_mock_server::util::unix_now()) else {
             return Ok(());
         };
         tx.execute("UPDATE state SET snapshot = ?1 WHERE id = 1", params![new])

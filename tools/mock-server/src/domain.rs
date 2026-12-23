@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, HashMap};
 
 #[path = "persist.rs"]
 mod persist;
-pub use persist::{SNAPSHOT_VERSION, begin_restoring_in, convert_snapshot, snapshot_version};
+pub use persist::{
+    SNAPSHOT_VERSION, begin_restoring_in, convert_snapshot, restored, snapshot_version,
+};
 #[path = "restoring.rs"]
 mod restoring;
 use restoring::Restoring;

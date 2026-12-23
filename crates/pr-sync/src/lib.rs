@@ -25,6 +25,7 @@ extern crate alloc;
 use alloc::sync::Arc;
 use core::future::Future;
 use core::pin::Pin;
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use pr_account::{ChainRule, ChainState, DeviceKeys};
@@ -36,9 +37,9 @@ use pr_format::{
     CommitPushResponse, CommitsResponse, CreateAccountRequest, CreateAccountResponse,
     DevicesResponse, EnvelopeUpdateRequest, ErrorBody, GrantsResponse, Hash32, HttpMethod, Id16,
     IdentityAuthSigInput, Key32, PairingConfirm, PairingCreateRequest, PairingHandover,
-    PairingHello, PairingStatusResponse, RecoveryUpdateRequest, RekeyRequest, RestoreUploadRequest,
-    Secret, ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, VaultHead,
-    VerifierUpdateRequest, Wire,
+    PairingHello, PairingStatusResponse, ReconcileRequest, ReconcileResponse,
+    RecoveryUpdateRequest, RekeyRequest, RestoreUploadRequest, Secret, ServerInfoResponse,
+    ServerResponseSigInput, Signature, SignedChainEntry, VaultHead, VerifierUpdateRequest, Wire,
 };
 use pr_vault::{AuthorTable, Keyring, PullReport, Replica, VerifyError};
 
@@ -349,6 +350,9 @@ pub struct Api {
     base: String,
     http: Arc<dyn Http>,
     token: Mutex<Option<[u8; 32]>>,
+    /// Logged in, and the server has not yet said that the account is out of
+    /// the restore phase ([`Self::reconcile`]).
+    heads_due: AtomicBool,
     server_id: [u8; 32],
     server_key: Mutex<Option<Arc<pr_crypto::VerifyingKey>>>,
 }
@@ -372,6 +376,7 @@ impl Api {
             base: base.trim_end_matches('/').to_owned(),
             http,
             token: Mutex::new(None),
+            heads_due: AtomicBool::new(false),
             server_id,
             server_key: Mutex::new(None),
         }
@@ -739,7 +744,32 @@ impl Api {
                 .await?,
         )?;
         self.set_token(*resp.token.expose());
+        self.heads_due.store(true, Ordering::SeqCst);
         Ok(())
+    }
+
+    /// Whether this session still owes the server the heads this device has
+    /// verified: from a device login until an answer that the account is not
+    /// in the restore phase (`spec/protocol.md` §6.9, SCR-18).
+    #[must_use]
+    pub fn heads_due(&self) -> bool {
+        self.heads_due.load(Ordering::SeqCst)
+    }
+
+    /// `POST /v1/account/reconcile`: states the heads this device has
+    /// verified itself. `true`: the account is in the restore phase and takes
+    /// only what the server lost. A server without this endpoint has none.
+    pub async fn reconcile(&self, req: &ReconcileRequest) -> Result<bool, SyncError> {
+        let r = self
+            .call_auth("POST", "/v1/account/reconcile", Some(encode(req)?))
+            .await;
+        let restoring = match r {
+            Ok(body) => decode::<ReconcileResponse>(&body)?.restoring,
+            Err(SyncError::Api { status: 404, .. }) => false,
+            Err(e) => return Err(e),
+        };
+        self.heads_due.store(restoring, Ordering::SeqCst);
+        Ok(restoring)
     }
 
     /// `POST /v1/auth/emergency-kit`: the enrolment token, kept as the

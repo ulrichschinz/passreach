@@ -894,7 +894,8 @@ Clients keep their verified commits (without old records) and chain entries for 
 - **Restore phase (SCR-18, ADR 0765).** After `passreachd restore` every account of the
   server is in the restore phase: it takes only what brings back lost data. Otherwise a
   device that never saw the lost commits could write first, and the devices that hold them
-  would find a fork.
+  would find a fork. When the phase begins the server ends every session and enrolment
+  token that came with the backup, so that each device logs in again.
   - **What the client does.** After every device login, before it writes anything, the
     client sends `POST /v1/account/reconcile` (`api.md` §2.6) with the chain head and the
     vault heads it has verified itself. The answer `restoring: false` means there is no

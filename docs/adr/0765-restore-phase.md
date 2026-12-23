@@ -33,15 +33,23 @@ report may be exactly the one that lacks the lost commits.
 6. The phase and the statements are part of the state snapshot (version 2,
    ADR 0737, which no release has written yet) and survive a restart.
 
-## What the client has to do
-Not part of this change; without it a restored account stays read-only until
-the administrator reopens it.
-- After every device login and before it writes: send the verified chain head and
-  vault heads. `false`, or `NotFound` from an older server: go on as always.
-- `true`: pull, upload the missing entries (`POST /v1/account/restore`) and
-  commits, send the heads again.
-- `503 Restoring` on any change: keep it in the outbox, show the state, try again
-  later or after an `event: chain`. Never `ServerUntrusted`.
+## What the client does
+- After every device login, before it writes: it sends the verified chain head and
+  vault heads (`RealClient::state_heads`). `false`, or `NotFound` from an older
+  server: it goes on as always. If the disk could not be read it states nothing;
+  a head stated too low could end the phase too early.
+- `true`: it pulls, which uploads the missing commits, and sends the heads again.
+  While the answer stays `true` it sends nothing new: the changes wait in the
+  outbox, an explicit sync ends with `Restoring`, the trust state is `Restoring`,
+  and the user is told to unlock the other devices. Never `ServerUntrusted`.
+- An unlock during the phase succeeds and shows the same state.
+- `ChainConflict` or `HeadMoved` as the answer is not judged on its own: the
+  verified pull proves a fork or not.
+
+A client states its heads after a **login**. Sessions are part of the snapshot, so
+a device with a token from before the backup would have no reason to log in. The
+restored server therefore ends every session and enrolment token when it begins
+the phase; the client then logs in by itself.
 
 ## Consequences
 - A forgotten device blocks the account until the administrator acts. The
@@ -53,4 +61,7 @@ the administrator reopens it.
 - A device can keep its own account in the phase by stating a head nobody has.
   It holds the account's keys anyway.
 - Tests: `tests/api-contract` (`restoring`), `crates/pr-server/tests/hardening.rs`
-  (`a_restored_account_waits_for_its_devices`), `crates/pr-admin`.
+  (`a_restored_account_waits_for_its_devices`), `crates/pr-admin`, and client and
+  server together in `crates/pr-server/tests/restored_server.rs`
+  (`a_device_that_missed_the_lost_changes_waits_for_the_others`,
+  `passreachds_own_restore_after_a_key_rotation`).

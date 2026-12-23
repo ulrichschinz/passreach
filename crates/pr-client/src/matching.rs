@@ -78,6 +78,7 @@ fn display_pair(saved: &Origin, page: &Origin, reason: Option<MismatchReason>) -
 
 /// How a page is named in a dialog: the host for `https` on the default
 /// port, else the full origin.
+#[cfg(feature = "fake")]
 pub(crate) fn shown(o: &Origin) -> String {
     if o.is_https() && o.port().is_none() {
         o.host().to_owned()

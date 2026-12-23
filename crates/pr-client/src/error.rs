@@ -444,6 +444,7 @@ impl ClientError {
             Self::ServerIdentityMismatch { .. } => m("conn-identity-title"),
             Self::Offline => m("conn-offline-title"),
             Self::Connection { problem } => connection_message(problem),
+            Self::Server { code } if code == "Restoring" => m("diag-vault-restoring"),
             Self::Server { .. } => m("conn-server-error-title"),
             Self::SessionExpired => m("diag-login-expired"),
             Self::DeviceRevoked => m("diag-login-revoked"),
