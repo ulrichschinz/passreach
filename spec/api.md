@@ -239,8 +239,8 @@ answer.
 3. Path, method, query, `Host` and `Content-Type` (§1.1) → `404 NotFound` /
    `400 BadRequest`; body above the configured limit → `413 TooLarge`.
 4. Authentication on Token and Enroll endpoints: a missing, unknown or expired token, or a
-   token of the wrong kind (an `enroll_token` anywhere but `POST /v1/account/chain` and
-   `POST /v1/account/restore`) →
+   token of the wrong kind (an `enroll_token` anywhere but `POST /v1/account/chain`,
+   `POST /v1/account/restore` and `POST /v1/vaults/{vault_id}/commits`, §2.7) →
    `401 Unauthorized` — or `429 RateLimited` while the source is over its failure bucket
    (§1.6), or no answer (connection closed) above the global signing budget (step 1); every
    such failure counts toward that bucket. A revoked or excluded device →

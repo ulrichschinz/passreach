@@ -331,6 +331,7 @@ impl Outcome<'_> {
         let name = format!("{} {} -> {}", r.method, r.target, self.status);
         let sent = decode(&r.body).ok();
         let sent = sent.as_ref();
+        let asked = self.asked(s, sent);
         if self.success() {
             let e = self.endpoint.expect("success only on an endpoint");
             if e.auth.is_token() {
@@ -341,7 +342,17 @@ impl Outcome<'_> {
                 self.check_login(s, sent, &name);
             }
         }
-        self.check_changes(r, sent, &name);
+        self.check_changes(r, sent, asked, &name);
+    }
+
+    /// The account whose identity challenge a device login answers: the way in
+    /// for a device the restored server does not know (ADR 0798).
+    fn asked(&self, s: &Session, sent: Option<&Value>) -> Option<Vec<u8>> {
+        if !self.is("POST", "/v1/auth/device") {
+            return None;
+        }
+        let (identity, account) = s.challenges.get(field(sent, 2)?)?;
+        identity.then(|| account.clone())
     }
 
     /// A success of `p` on a token endpoint.
@@ -355,8 +366,11 @@ impl Outcome<'_> {
         name: &str,
     ) {
         let chain = self.is("POST", "/v1/account/chain");
+        // With an enrolment token a commit is only kept (503); a success says
+        // that the vault has it already, and nothing changes (ADR 0797).
+        let known = p.device.is_none() && self.is("POST", "/v1/vaults/*/commits");
         assert!(
-            p.device.is_some() || chain,
+            p.device.is_some() || chain || known && self.before.bytes == self.after.bytes,
             "{name}: an enroll token used as a session"
         );
         if chain {
@@ -370,7 +384,7 @@ impl Outcome<'_> {
             );
         }
         let token = token_of(r).unwrap();
-        if p.device.is_none() || self.is("POST", "/v1/auth/logout") {
+        if (p.device.is_none() && !known) || self.is("POST", "/v1/auth/logout") {
             assert_eq!(self.after.named(&token), None, "{name}: token not spent");
         }
         let account = self.before.find(Table::Accounts, &p.account).unwrap();
@@ -432,19 +446,33 @@ impl Outcome<'_> {
         }
         let device = self.is("POST", "/v1/auth/device");
         let identity = self.is("POST", "/v1/auth/identity");
+        let mut kept = false;
         if device || identity {
-            // The nonce is one this server gave to this subject, unused.
-            assert_eq!(
-                s.challenges.remove(nonce.unwrap()),
-                Some((identity, subject.unwrap().to_vec())),
-                "{name}: a login over a wrong nonce"
-            );
+            // The nonce is one this server gave to this subject, unused. A
+            // device may also answer the identity challenge of an account: it
+            // gets an enrolment token of that account, never a session.
+            let challenge = s.challenges.remove(nonce.unwrap());
+            if let (true, Some((true, account))) = (device, &challenge) {
+                let p = self.after.principal(field(self.answer, 1).unwrap());
+                let p = p.unwrap();
+                assert_eq!((&p.account, &p.device), (account, &None), "{name}");
+                kept = true;
+            } else {
+                assert_eq!(
+                    challenge,
+                    Some((identity, subject.unwrap().to_vec())),
+                    "{name}: a login over a wrong nonce"
+                );
+            }
             // Nobody here can sign: the harness has no device or identity
             // key, and the recorded signatures are over other nonces.
             assert!(!s.verify, "{name}: a login with a forged signature");
             let sig = field(sent, 3).unwrap();
             assert!(sig.iter().any(|b| *b != 0), "{name}: an empty signature");
         } else if !self.is("POST", "/v1/auth/emergency-kit") {
+            return;
+        }
+        if kept {
             return;
         }
         let token = field(self.answer, 1).unwrap();
@@ -515,12 +543,15 @@ impl Outcome<'_> {
         }
     }
 
-    fn check_changes(&self, r: &Req, sent: Option<&Value>, name: &str) {
+    fn check_changes(&self, r: &Req, sent: Option<&Value>, asked: Option<Vec<u8>>, name: &str) {
         let changes = changes(self.before, self.after);
         if changes.is_empty() {
             return;
         }
-        let actors = self.actors(r, sent);
+        let mut actors = self.actors(r, sent);
+        // Its attempts are in that account's audit log, its token too.
+        let by_kept_chain = asked.is_some();
+        actors.extend(asked);
         let path = r.target.split('?').next().unwrap();
         for c in changes {
             let t = c.table;
@@ -552,7 +583,8 @@ impl Outcome<'_> {
                     }
                     Table::Enrolls => {
                         (self.is("POST", "/v1/auth/emergency-kit")
-                            || self.is("POST", "/v1/auth/identity"))
+                            || self.is("POST", "/v1/auth/identity")
+                            || by_kept_chain)
                             && field(self.answer, 1).is_some_and(|x| h(x)[..] == c.key[..])
                     }
                     Table::Pairings => self.is("POST", "/v1/pairing"),
