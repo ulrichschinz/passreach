@@ -9,6 +9,8 @@
 //! to loopback hosts (the local server and the mock); any other `http://`
 //! URL is refused before a connection is made (fail closed).
 
+use core::time::Duration;
+
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper_rustls::HttpsConnector;
@@ -16,13 +18,18 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
-use crate::{ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture};
+use crate::{
+    ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture, answer_timeout_ms,
+    body_timeout_ms,
+};
 
 /// hyper client: https via rustls, plain http to loopback only.
 #[derive(Clone)]
 pub struct HyperHttp {
     /// `None` if the TLS setup failed: every request then fails closed.
     client: Option<Client<HttpsConnector<HttpConnector>, Full<Bytes>>>,
+    /// Replaces [`answer_timeout_ms`] (tests).
+    wait: Option<Duration>,
 }
 
 /// Whether `url` may be requested: `https://` to any host, `http://` only
@@ -103,7 +110,19 @@ impl HyperHttp {
                 .build();
             Client::builder(TokioExecutor::new()).build(https)
         });
-        Self { client }
+        Self { client, wait: None }
+    }
+
+    /// The same with another time limit for every answer (tests).
+    #[must_use]
+    pub fn with_answer_timeout(mut self, wait: Duration) -> Self {
+        self.wait = Some(wait);
+        self
+    }
+
+    fn wait(&self, body_len: usize) -> Duration {
+        self.wait
+            .unwrap_or_else(|| Duration::from_millis(u64::from(answer_timeout_ms(body_len))))
     }
 }
 
@@ -127,6 +146,12 @@ impl ByteStream for HyperStream {
 }
 
 impl Http for HyperHttp {
+    fn detach(&self, task: SyncFuture<'static, ()>) {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(task);
+        }
+    }
+
     fn stream(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpStream, SyncError>> {
         Box::pin(async move {
             if !transport_allowed(&req.url) {
@@ -141,12 +166,13 @@ impl Http for HyperHttp {
             for (k, v) in &req.headers {
                 b = b.header(k.as_str(), v.as_str());
             }
+            let wait = self.wait(req.body.len());
             let r = b
                 .body(Full::new(Bytes::from(req.body)))
                 .map_err(|e| SyncError::Transport(e.to_string()))?;
-            let resp = tokio::time::timeout(core::time::Duration::from_secs(30), client.request(r))
+            let resp = tokio::time::timeout(wait, client.request(r))
                 .await
-                .map_err(|_| SyncError::Transport("timeout".into()))?
+                .map_err(|_| SyncError::Offline)?
                 .map_err(|e| tls_error(&e).map_or(SyncError::Offline, SyncError::Transport))?;
             let status = resp.status().as_u16();
             let server_sig = resp
@@ -176,7 +202,7 @@ impl Http for HyperHttp {
             for (k, v) in &req.headers {
                 b = b.header(k.as_str(), v.as_str());
             }
-            let wait = crate::answer_timeout(req.body.len());
+            let wait = self.wait(req.body.len());
             let r = b
                 .body(Full::new(Bytes::from(req.body)))
                 .map_err(|e| SyncError::Transport(e.to_string()))?;
@@ -194,12 +220,24 @@ impl Http for HyperHttp {
                 .get("passreach-server-sig")
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
-            let body = tokio::time::timeout(crate::BODY_TIMEOUT, resp.into_body().collect())
+            // Every part of the answer must come in time as well.
+            let mut incoming = resp.into_body();
+            let mut body = Vec::new();
+            let start = std::time::Instant::now();
+            let left = |received| {
+                let elapsed = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let ms = body_timeout_ms(received, elapsed);
+                Duration::from_millis(u64::from(ms)).min(self.wait(0))
+            };
+            while let Some(frame) = tokio::time::timeout(left(body.len()), incoming.frame())
                 .await
                 .map_err(|_| SyncError::Offline)?
-                .map_err(|e| SyncError::Transport(e.to_string()))?
-                .to_bytes()
-                .to_vec();
+            {
+                let frame = frame.map_err(|e| SyncError::Transport(e.to_string()))?;
+                if let Ok(d) = frame.into_data() {
+                    body.extend_from_slice(&d);
+                }
+            }
             Ok(HttpResp {
                 status,
                 body,
@@ -283,6 +321,63 @@ mod tests {
         assert!(matches!(r, Err(SyncError::Offline)), "{r:?}");
     }
 
+    /// X-LOCKHANG: a server that accepts and never answers, or stops in the
+    /// middle of an answer, counts as unreachable after the time limit; the
+    /// silent event stream stays open far longer than that.
+    #[test]
+    fn a_silent_server_is_offline_but_a_silent_event_stream_is_not() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        block_on(async {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = l.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                while let Ok((mut s, _)) = l.accept().await {
+                    tokio::spawn(async move {
+                        let mut buf = [0u8; 2048];
+                        let n = s.read(&mut buf).await.unwrap_or(0);
+                        let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        if head.starts_with("GET /half") {
+                            let _ = s
+                                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nhalf")
+                                .await;
+                        }
+                        if head.starts_with("GET /events") {
+                            let _ = s
+                                .write_all(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n")
+                                .await;
+                            tokio::time::sleep(Duration::from_millis(900)).await;
+                            let _ = s.write_all(b"4\r\nping\r\n").await;
+                        }
+                        tokio::time::sleep(Duration::from_secs(60)).await;
+                    });
+                }
+            });
+            let http = HyperHttp::new().with_answer_timeout(Duration::from_millis(150));
+            for path in ["never", "half"] {
+                let r = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    http.send(get(&format!("http://127.0.0.1:{port}/{path}"))),
+                )
+                .await
+                .unwrap();
+                assert!(matches!(r, Err(SyncError::Offline)), "{path}: {r:?}");
+            }
+            let mut s = http
+                .stream(get(&format!("http://127.0.0.1:{port}/events")))
+                .await
+                .unwrap();
+            assert_eq!(s.body.next().await.unwrap().unwrap(), b"ping");
+        });
+        assert_eq!(answer_timeout_ms(0), 20_000);
+        assert!(answer_timeout_ms(4 << 20) > 120_000);
+        // A part may take 20 s; a trickle ends after 5 min, a large body on
+        // a slow line does not.
+        assert_eq!(body_timeout_ms(0, 0), 20_000);
+        assert_eq!(body_timeout_ms(300, 299_000), 1_009);
+        assert_eq!(body_timeout_ms(300, 301_000), 0);
+        assert_eq!(body_timeout_ms(64 << 20, 900_000), 20_000);
+    }
+
     #[test]
     fn https_refuses_a_server_that_is_not_tls() {
         // A plain TCP listener that answers with HTTP/1.1 text: the TLS
@@ -320,7 +415,7 @@ mod tests {
                 .send(get(&format!("http://127.0.0.1:{port}/v1/server")))
                 .await;
             assert_eq!(r.err(), Some(SyncError::Offline));
-            assert!(start.elapsed() < crate::answer_timeout(0) * 2);
+            assert!(start.elapsed() < 2 * Duration::from_millis(answer_timeout_ms(0).into()));
             silent.abort();
         });
     }

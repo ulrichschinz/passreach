@@ -52,6 +52,7 @@ import {
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
 import { LockScreen } from "../app/LockScreen";
+import { asksAgain, confirmed } from "../app/PasswordDialog";
 import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, threadState, useAppState } from "../app/state";
 import { useAppText } from "../app/texts";
@@ -218,7 +219,7 @@ function Unlocked({ state }: { state: AppState }) {
   /** The first frame draws only the first screens of recent entries; the rest follows right after it (07 §3). */
   const [allRecent, setAllRecent] = useState(false);
   const [view, setView] = useState<View>("list");
-  const [detail, setDetail] = useState<{ item: ItemView; password?: string; code?: { code: string; remaining: number; period: number } } | undefined>(undefined);
+  const [detail, setDetail] = useState<{ item: ItemView; password?: string; code?: { code: string; remaining: number; period: number }; codeAsks?: true } | undefined>(undefined);
   const [opening, setOpening] = useState<{ n: number; by: OpenedBy }>({ n: 0, by: "none" });
   const confirmGuard = useAnswerGuard(opening.n, opening.by);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -286,7 +287,10 @@ function Unlocked({ state }: { state: AppState }) {
         (code) => {
           if (live) setDetail((d) => (d === undefined || d.item.summary.id !== codeFor ? d : { ...d, code }));
         },
-        () => undefined,
+        (e: unknown) => {
+          // The time after the master password is over: the code goes, a button asks again.
+          if (live && asksAgain(e)) setDetail((d) => (d === undefined || d.item.summary.id !== codeFor ? d : { item: d.item, codeAsks: true }));
+        },
       );
     }, Math.max(1, codeLeft) * 1000 + 50);
     return () => {
@@ -443,7 +447,8 @@ function Unlocked({ state }: { state: AppState }) {
     if (row?.item === undefined) return;
     const confirm = row.relation === undefined ? "none" : row.relation.kind;
     try {
-      const r = await request("fill.item", frameOrigin === undefined ? { id: row.item.id, confirm } : { id: row.item.id, confirm, frameOrigin });
+      const { id } = row.item;
+      const r = await confirmed(() => request("fill.item", frameOrigin === undefined ? { id, confirm } : { id, confirm, frameOrigin }));
       if (r.outcome === "needsFrame" && r.frameOrigin !== undefined) {
         // The login form is in a frame of another site: ask, naming it.
         setFrameAsk({ row, origin: r.frameOrigin });
@@ -512,7 +517,13 @@ function Unlocked({ state }: { state: AppState }) {
     const item = await loadItem(row);
     if (item === undefined) return;
     const field = fieldOf(item, kind);
-    const text = field === undefined ? undefined : await fieldValue(field);
+    let text: string | undefined;
+    try {
+      text = field === undefined ? undefined : await fieldValue(field);
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+      return;
+    }
     if (text === undefined || text === "") {
       // The entry has no such field; that is no missing feature (critique 1, m1).
       say(t(kind === "password" ? "popup-no-field.password" : "popup-no-field.username"), "hint");
@@ -528,7 +539,8 @@ function Unlocked({ state }: { state: AppState }) {
       return;
     }
     try {
-      const code = await request("totp.code", { id: row.item.id });
+      const { id } = row.item;
+      const code = await confirmed(() => request("totp.code", { id }));
       await copyAndSay(code.code, row.relation === undefined ? "default" : "warning");
     } catch (e) {
       say(failureText(l10n, e), "hint");
@@ -573,8 +585,9 @@ function Unlocked({ state }: { state: AppState }) {
         say(t("popup-totp-scan-none"), "hint");
         return;
       }
-      await request("totp.add", { id: row.item.id, uri });
-      const code = await request("totp.code", { id: row.item.id });
+      const { id } = row.item;
+      await request("totp.add", { id, uri });
+      const code = await confirmed(() => request("totp.code", { id }));
       setDetail((d) => (d === undefined ? d : { ...d, code }));
       say(t("popup-totp-added"), "hint");
     } catch (e) {
@@ -586,16 +599,23 @@ function Unlocked({ state }: { state: AppState }) {
     const item = await loadItem(row);
     if (item === undefined) return;
     const pw = fieldOf(item, "password");
-    const password = large && pw !== undefined ? await fieldValue(pw) : undefined;
+    let password: string | undefined;
+    try {
+      password = large && pw !== undefined ? await fieldValue(pw) : undefined;
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+      return;
+    }
     let code: { code: string; remaining: number; period: number } | undefined;
+    let codeAsks = false;
     if (row.item?.hasTotp === true) {
       try {
         code = await request("totp.code", { id: item.summary.id });
-      } catch {
-        code = undefined;
+      } catch (e) {
+        codeAsks = asksAgain(e);
       }
     }
-    setDetail({ item, ...(password === undefined ? {} : { password }), ...(code === undefined ? {} : { code }) });
+    setDetail({ item, ...(codeAsks ? { codeAsks: true as const } : {}), ...(password === undefined ? {} : { password }), ...(code === undefined ? {} : { code }) });
     setView(large ? "large" : "quick");
   };
 
@@ -890,6 +910,19 @@ function Unlocked({ state }: { state: AppState }) {
             {detail.code === undefined ? null : (
               <TotpCode code={detail.code.code} period={detail.code.period} onCopy={(c) => void copyAndSay(c)} />
             )}
+            {detail.codeAsks !== true ? null : (
+              <Button
+                variant="ruled"
+                onClick={() => {
+                  confirmed(() => request("totp.code", { id: item.summary.id })).then(
+                    (code) => { setDetail((d) => (d?.item.summary.id !== item.summary.id ? d : { item: d.item, code })); },
+                    (e: unknown) => { say(failureText(l10n, e), "hint"); },
+                  );
+                }}
+              >
+                {t("confirm-access.show-code")}
+              </Button>
+            )}
             {/* A login without an address fits no page: say so instead of offering a fill that is refused. */}
             {current?.item !== undefined && item.summary.host === undefined && item.summary.template === "login" ? (
               <>
@@ -911,7 +944,7 @@ function Unlocked({ state }: { state: AppState }) {
                 {t("popup-fill-action")}
               </Button>
             )}
-            {current?.item === undefined || item.summary.host === undefined || detail.code !== undefined ? null : (
+            {current?.item === undefined || item.summary.host === undefined || detail.code !== undefined || detail.codeAsks === true ? null : (
               <Button variant="quiet" onClick={() => void scanTotp(current)}>
                 {t("popup-totp-scan")}
               </Button>
@@ -934,7 +967,11 @@ function Unlocked({ state }: { state: AppState }) {
   } else {
     body = (
       <>
-        {save === undefined ? null : <SaveCard offer={save} page={page} onDone={(text) => { setSave(undefined); setIndex(-1); if (text !== "") say(text, "hint"); focusNext.current = "reach"; }} onFail={(e) => { say(failureText(l10n, e), "hint"); }} />}
+        {save === undefined ? null : <SaveCard offer={save} page={page} onDone={(text) => { setSave(undefined); setIndex(-1); if (text !== "") say(text, "hint"); focusNext.current = "reach"; }} onFail={(e) => {
+          say(failureText(l10n, e), "hint");
+          // The offer is still held; it may have changed (its item is gone).
+          request("popup.open", {}).then((d) => { setSave(d.save); }, () => undefined);
+        }} />}
         {/* 09 §6.2 "Ohne Treffer": on a page without hits, the empty state
             and "Login anlegen" come first; recent entries stay below. */}
         {data !== undefined && page !== undefined && save === undefined && !codes && mode === "search" && query === "" && data.hits.length === 0 && data.related.length === 0 ? (

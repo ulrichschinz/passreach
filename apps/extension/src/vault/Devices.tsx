@@ -6,7 +6,6 @@
 // device was unlocked and is confirmed by typing the device's name and the
 // master password. The dialog shows the home seal like every confirmation.
 
-import type { ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { Device, PairingOffer, PairingStatus, RotationProgress, WasUnlocked } from "../shared/core";
@@ -14,6 +13,7 @@ import type { ShownRevokeOutcome } from "../shared/protocol";
 import { Button, Dialog, Field, HomeSeal, InputField, Sigil } from "../ui";
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
+import { PasswordDialog } from "../app/PasswordDialog";
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import type { Say } from "./Shell";
@@ -403,45 +403,5 @@ function AfterRevoke({ name, outcome, seal, say, onDismiss }: { name: string; ou
         />
       )}
     </section>
-  );
-}
-
-/** Asks for the master password once, for one action (home seal shown, 09 §5). */
-export function PasswordDialog({ title, seal, onClose, onPassword }: { title: string; seal: ComponentChildren; onClose: () => void; onPassword: (password: string) => Promise<void> }) {
-  const t = useAppText();
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    if (busy || password === "") return;
-    setBusy(true);
-    try {
-      await onPassword(password);
-    } catch (e) {
-      setError(failureText(l10n, e));
-      setPassword("");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={title}
-      seal={seal}
-      actions={
-        <>
-          <Button variant="ruled" busy={busy} onClick={() => void go()}>
-            {title}
-          </Button>
-          <Button variant="quiet" onClick={onClose}>
-            {t("common-cancel")}
-          </Button>
-        </>
-      }
-    >
-      <InputField label={t("lock-password-label")} type="password" value={password} onInput={setPassword} error={error} autoFocus onEnter={() => void go()} />
-    </Dialog>
   );
 }

@@ -49,6 +49,10 @@ export function LockScreen({ state, onUnlocked, reason, inputRef }: Props) {
   useEffect(() => {
     document.body.dataset["ready"] = "lock";
   }, []);
+  // Known only after the lock, when this page is there already.
+  useEffect(() => {
+    if (state.lockedBy === "passwordChange") setNote(t("passwd-unknown"));
+  }, [state.lockedBy]);
 
   const submit = async () => {
     if (busy) return;

@@ -162,6 +162,7 @@ passwd-new = New master password
 passwd-new-again = New master password again
 passwd-too-short = The new master password needs at least 8 characters.
 passwd-done = Master password changed.
+passwd-unknown = No answer came to the password change, so it may have taken effect. Try the new master password first, then the old one.
 kit-title = Emergency kit
 kit-intro = Show your emergency kit again to print it or save it. It holds your Account Secret Key: keep it away from this computer.
 kit-show = Show emergency kit

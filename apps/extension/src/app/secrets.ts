@@ -7,6 +7,7 @@
 // the view that shows it.
 
 import { request } from "../shared/channel";
+import { confirmed } from "./PasswordDialog";
 import type { FieldView, ItemView } from "../shared/core";
 import type { TextId } from "../ui/text";
 import type { Args } from "../i18n";
@@ -17,10 +18,13 @@ export function fieldOf(item: ItemView, kind: string): FieldView | undefined {
   return item.fields.find((f) => f.kind === kind);
 }
 
-/** The value of a field: plain values directly, hidden ones through the background. */
+/** The value of a field: plain values directly, hidden ones through the background (which may ask for the master password again). */
 export async function fieldValue(field: FieldView): Promise<string | undefined> {
   if (field.value.kind === "plain") return field.value.value;
-  if (field.value.kind === "hidden") return request("vault.reveal", { handle: field.value.handle });
+  if (field.value.kind === "hidden") {
+    const { handle } = field.value;
+    return confirmed(() => request("vault.reveal", { handle }));
+  }
   return undefined;
 }
 

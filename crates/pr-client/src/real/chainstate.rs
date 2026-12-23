@@ -23,7 +23,7 @@ use pr_format::{
 use pr_sync::{Api, SyncError};
 
 use super::gate::Pass;
-use super::{RealClient, internal, persist, sync_err};
+use super::{AccountState, RealClient, internal, persist, sync_err};
 use crate::*;
 
 /// The code of the error a sync gives while the server lacks data that only
@@ -189,6 +189,21 @@ pub(super) fn with_own_page(
     Ok(pages)
 }
 
+/// The metadata of `a` as it is stored next to its chain.
+pub(super) fn saved_of(a: &AccountState) -> persist::Saved {
+    let head = a.chain.head();
+    persist::Saved {
+        account_id: *a.chain.account_id(),
+        device_id: a.device_id,
+        personal_vault_id: a.personal_vault_id,
+        server_id: a.server_id,
+        genesis_hash: *a.chain.genesis_hash(),
+        head_seq: head.seq,
+        head_hash: head.entry_hash,
+        urls: a.urls.clone(),
+    }
+}
+
 impl RealClient {
     pub(super) fn set_trust(&self, t: TrustState) {
         self.lock_inner().trust = t;
@@ -215,19 +230,7 @@ impl RealClient {
 
     /// The account metadata as it is stored next to the chain.
     pub(super) fn saved_now(&self) -> ClientResult<persist::Saved> {
-        self.with_account(|a| {
-            let head = a.chain.head();
-            Ok(persist::Saved {
-                account_id: *a.chain.account_id(),
-                device_id: a.device_id,
-                personal_vault_id: a.personal_vault_id,
-                server_id: a.server_id,
-                genesis_hash: *a.chain.genesis_hash(),
-                head_seq: head.seq,
-                head_hash: head.entry_hash,
-                urls: a.urls.clone(),
-            })
-        })
+        self.with_account(|a| Ok(saved_of(a)))
     }
 
     pub(super) fn set_stored_head(&self, head: Option<ChainHead>) {
@@ -296,10 +299,18 @@ impl RealClient {
     /// on disk first: a commit that needs the new chain is stored only
     /// after it, so an offline start can always verify what it finds.
     pub(super) async fn take_chain(&self, next: ChainState) -> ClientResult<()> {
-        let (api, current) = self.with_account(|a| Ok((a.api.clone(), a.chain.head())))?;
+        let current = self.with_account(|a| Ok(a.chain.head()))?;
         if next.head() == current && self.chain_is_stored()? {
             return Ok(());
         }
+        self.fetch_chain(&next).await
+    }
+
+    /// [`Self::take_chain`] without the shortcut for a chain that is there
+    /// already: the server's chain, which must contain `next`, and the
+    /// envelopes it names. Needs no session.
+    pub(super) async fn fetch_chain(&self, next: &ChainState) -> ClientResult<()> {
+        let api = self.with_account(|a| Ok(a.api.clone()))?;
         let mut tries = 0;
         let (chain, pw, key, pages) = loop {
             let b = Self::bootstrap_chain(&api, next.account_id(), next.genesis_hash()).await?;

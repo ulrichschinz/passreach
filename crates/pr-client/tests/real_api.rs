@@ -429,7 +429,6 @@ async fn unsupported_calls_fail_closed() {
         a.remove_platform_key().await.map(drop),
         "remove_platform_key",
     );
-    unsupported(a.confirm_access(pw(PW)).await, "confirm_access");
     unsupported(
         c.unlock_with_pin("1234".into()).await.map(drop),
         "unlock_with_pin",

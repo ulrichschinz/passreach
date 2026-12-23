@@ -14,9 +14,9 @@ import type { SecurityEvent, Settings, Status } from "../shared/core";
 import type { DemoScenario, ImportOutcome } from "../shared/protocol";
 import { Button, Field, InputField } from "../ui";
 import { l10n, languageChoice, setLanguageChoice, setThemeChoice, themeChoice, type LanguageChoice, type ThemeChoice } from "../app/boot";
-import { failureText } from "../app/state";
+import { failureKind, failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
-import { PasswordDialog } from "./Devices";
+import { confirmed, PasswordDialog } from "../app/PasswordDialog";
 import { printKit, saveKit } from "./kit";
 import type { EmergencyKit, RotationProgress } from "../shared/core";
 import type { Say } from "./Shell";
@@ -233,6 +233,7 @@ export function SettingsPage({ status, demo, say }: Props) {
               ))}
             </ul>
           )}
+          <p class="pr-note">{t("settings-until-restart")}</p>
         </Setting>,
         <Setting key="eq" label={t("settings-equivalent")} words={[t("settings-filling"), ...settings.equivalentDomains.flat()]} query={query}>
           {settings.equivalentDomains.length === 0 ? (
@@ -246,6 +247,7 @@ export function SettingsPage({ status, demo, say }: Props) {
               ))}
             </ul>
           )}
+          <p class="pr-note">{t("settings-until-restart")}</p>
         </Setting>,
       ],
     },
@@ -450,7 +452,7 @@ function Transfer({ say }: { say: Say }) {
     }
     setBusy("export");
     try {
-      const b64 = await request("transfer.export", { password: pw });
+      const b64 = await confirmed(() => request("transfer.export", { password: pw }));
       const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
       const a = document.createElement("a");
@@ -675,7 +677,7 @@ function ChangePassword({ say }: { say: Say }) {
       say(t("passwd-done"));
     } catch (e) {
       setOld("");
-      setError(failureText(l10n, e));
+      setError(failureKind(e) === "invalidState" ? t("passwd-unknown") : failureText(l10n, e));
     } finally {
       setBusy(false);
     }

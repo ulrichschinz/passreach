@@ -7,7 +7,7 @@
 // WASM core loads behind them and every request waits for it.
 
 import type { Status } from "../shared/core";
-import { type Push } from "../shared/protocol";
+import { type AppState, type Push } from "../shared/protocol";
 import { requireWebext, type Port } from "../shared/webext";
 import { Core } from "./core";
 import { createHandlers, type Capture } from "./handlers";
@@ -15,7 +15,7 @@ import { KeyHold } from "./hold";
 import { Outbox } from "./outbox";
 import { indicate } from "./indicator";
 import { createRouter, type Route } from "./router";
-import { acceptsEventPort, classify, originOf } from "./senders";
+import { acceptsEventPort, originOf } from "./senders";
 import { fillByCommand } from "./fill";
 import { FillRecords, type Held } from "./saving";
 import { syncCapture } from "./capture";
@@ -57,19 +57,21 @@ async function showState(core: Core): Promise<void> {
 }
 
 /** Why the vault locked on its own; the lock screen says it (I-01). */
-const lockedBy: { value: "idle" | "system" | "restart" | undefined } = { value: undefined };
+const lockedBy: { value: AppState["lockedBy"] } = { value: undefined };
 
 const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }> = Core.start(api).then((core) => {
   const hold = new KeyHold(
     api,
     async (by) => {
-      lockedBy.value = by;
-      // Idle timeout or system lock: lock, drop a captured login (07 §4.3), tell the pages.
+      // Idle timeout, sleep or system lock. Only this can fail the lock (the
+      // key hold then tries again); what follows cannot open the vault again.
       const status = await core.client.lock();
-      await clipboard.clearNow().catch(() => undefined);
+      lockedBy.value = by;
+      // A captured login goes with the lock (07 §4.3); then tell the pages.
       capture.value = undefined;
       pending.clear();
-      await core.noteLock(false);
+      await clipboard.clearNow().catch(() => undefined);
+      await core.noteLock(false).catch(() => undefined);
       push({ kind: "status", status });
       void showState(core);
     },
@@ -202,12 +204,15 @@ async function pump(core: Core, hold: KeyHold): Promise<void> {
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   ready
     .then(async ({ route, hold }) => {
+      // The guard comes first (spec/protocol.md §11.4): after a sleep the
+      // first message must not find the vault still open.
+      const kind = typeof message === "object" && message !== null ? (message as { kind?: unknown }).kind : undefined;
+      if (!(await hold.admits(kind))) return { ok: false, failure: { code: "Locked" } };
       const reply = await route(message, sender);
-      // Only an accepted request from one of our pages counts as activity:
-      // a web page's content script (refused, or a reported submission)
-      // cannot keep the vault open.
-      const who = classify(sender, self);
-      if ((reply as { ok?: unknown }).ok === true && who.ok && who.sender.kind !== "content") hold.touch();
+      // Only what the user did counts as activity (ADR 0712): the pages
+      // report keys and clicks, and the popup opens because of one. The
+      // router has checked that the sender may send this.
+      if ((reply as { ok?: unknown }).ok === true && (kind === "activity" || kind === "popup.open")) hold.touch();
       sendChanges();
       return reply;
     })
@@ -233,17 +238,32 @@ api.runtime.onConnect.addListener((port) => {
   });
 });
 
+/** A command or menu entry: guarded like a message, and it is the user's activity. */
+function byUser(run: (core: Core) => Promise<unknown>): void {
+  void ready
+    .then(async ({ core, hold }) => {
+      if (!(await hold.admits())) return;
+      hold.touch();
+      await run(core).catch(async (e: unknown) => {
+        // "Ask again" needs the master password: only the popup can ask for it.
+        if ((e as { errorCode?: unknown } | null)?.errorCode === "RepromptRequired") await api.action.openPopup?.();
+      });
+    })
+    .catch(() => undefined)
+    .then(sendChanges);
+}
+
 // Keyboard shortcut (E-05 sprint cut): fill the page's first Match into
 // the top frame. The command grants activeTab, like the toolbar button.
 // The other commands (fill username/password/code, generate) act on the
 // focused field like the context menu (menus.ts).
 api.commands?.onCommand.addListener((command) => {
   if (command === "fill-login") {
-    void ready.then(({ core }) => fillByCommand(core, api, fills)).catch(() => undefined).then(sendChanges);
+    byUser((core) => fillByCommand(core, api, fills));
     return;
   }
   if (!isAction(command)) return;
-  void ready.then(({ core }) => runAction(core, api, command, fills)).catch(() => undefined).then(sendChanges);
+  byUser((core) => runAction(core, api, command, fills));
 });
 
 // Context menu in page fields and the address bar keyword (E-05, menus.ts).
@@ -255,9 +275,14 @@ api.contextMenus?.onClicked.addListener((info) => {
   if (!isAction(action)) return;
   // Only the top frame is filled (fill.ts); a click in a frame does nothing there.
   if (info.frameId !== undefined && info.frameId !== 0) return;
-  void ready.then(({ core }) => runAction(core, api, action, fills)).catch(() => undefined).then(sendChanges);
+  byUser((core) => runAction(core, api, action, fills));
 });
-registerOmnibox(api, texts, () => ready.then(({ core }) => core));
+registerOmnibox(api, texts, () =>
+  ready.then(async ({ core, hold }) => {
+    if (!(await hold.admits())) throw new Error("locked");
+    return core;
+  }),
+);
 
 // First run (07 §4.1): a new installation has no account yet, so the
 // setup opens in a tab. The fake starts without an account for it.

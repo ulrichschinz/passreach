@@ -54,17 +54,6 @@ fn rate_limited() -> SyncError {
     }
 }
 
-/// How long a platform's [`Http`] waits for the answer to a request with a
-/// body of `len` bytes: 15 s, and the time the body needs at 32 KiB/s. A
-/// server that accepts and never answers counts as not reachable then.
-#[must_use]
-pub const fn answer_timeout(len: usize) -> core::time::Duration {
-    core::time::Duration::from_secs(15 + (len as u64) / (32 * 1024))
-}
-
-/// How long the body of an answer may take once its headers are there.
-pub const BODY_TIMEOUT: core::time::Duration = core::time::Duration::from_secs(300);
-
 /// Detail of the [`SyncError::ServerIdentityMismatch`] for an unsigned
 /// `502`, `503` or `504`: what a reverse proxy without backend sends. The
 /// response is discarded like any other unsigned one; the caller may treat
@@ -129,6 +118,36 @@ pub trait Http: MaybeSendSync {
         let _ = req;
         Box::pin(async { Err(SyncError::Transport("streaming unsupported".into())) })
     }
+
+    /// Runs `task` on its own, best effort: nobody waits for it, and it may
+    /// never run (ADR 0710: the end of a session is announced to the server
+    /// without holding up the lock). The default drops it.
+    fn detach(&self, task: SyncFuture<'static, ()>) {
+        drop(task);
+    }
+}
+
+/// Longest wait, in ms, for the answer to begin after a request with
+/// `body_len` bytes was started: 20 s, plus the time the body takes on a
+/// slow line (32 KiB/s). Also the longest silence within a normal answer.
+/// The event stream has only the first of the two limits (ADR 0711).
+#[must_use]
+pub fn answer_timeout_ms(body_len: usize) -> u32 {
+    let extra = u32::try_from(body_len / 32).unwrap_or(u32::MAX);
+    20_000u32.saturating_add(extra)
+}
+
+/// Longest wait, in ms, for the next part of a normal answer whose head came
+/// `elapsed_ms` ago and of which `received` bytes are there: a silence of
+/// [`answer_timeout_ms`], and in all 5 min plus the time what has arrived
+/// takes at 32 KiB/s. A large answer on a slow line gets through; a server
+/// that sends a byte now and then does not hold a sync (ADR 0711). 0: the
+/// time is up.
+#[must_use]
+pub fn body_timeout_ms(received: usize, elapsed_ms: u64) -> u32 {
+    let all = 300_000u64.saturating_add((received / 32) as u64);
+    let left = u32::try_from(all.saturating_sub(elapsed_ms)).unwrap_or(u32::MAX);
+    left.min(answer_timeout_ms(0))
 }
 
 /// The body chunks of a streaming response.
@@ -196,8 +215,10 @@ const SSE_MAX_PENDING: usize = 64 * 1024;
 /// Errors of the sync engine. Details never contain secrets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncError {
-    /// No connection.
+    /// No connection, or no answer in time.
     Offline,
+    /// The caller locked meanwhile; the outcome at the server is unknown.
+    Cancelled,
     /// Transport failure.
     Transport(String),
     /// The server answered with an error body (`spec/errors.md`).
@@ -1046,10 +1067,18 @@ impl Api {
             .map(|_| ())
     }
 
-    /// `POST /v1/auth/logout`; a `401` counts as success.
-    pub async fn logout(&self) -> Result<(), SyncError> {
-        let r = self.call_auth("POST", "/v1/auth/logout", None).await;
-        self.clear_token();
+    /// Takes the session token out, for [`Api::end_session`].
+    #[must_use]
+    pub fn take_token(&self) -> Option<[u8; 32]> {
+        self.token.lock().ok().and_then(|mut t| t.take())
+    }
+
+    /// `POST /v1/auth/logout` for a token this object no longer holds; a
+    /// `401` counts as success.
+    pub async fn end_session(&self, token: [u8; 32]) -> Result<(), SyncError> {
+        let r = self
+            .call_with("POST", "/v1/auth/logout", None, Some(token))
+            .await;
         match r {
             Ok(_) | Err(SyncError::Api { status: 401, .. }) | Err(SyncError::NoSession) => Ok(()),
             Err(e) => Err(e),

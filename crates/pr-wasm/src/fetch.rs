@@ -3,100 +3,120 @@
 
 //! `pr_sync::Http` on the global `fetch` (works in pages, workers and the
 //! extension's service worker; sprint version, C-07).
+//!
+//! `fetch` has no time limit of its own: a server that accepts a request
+//! and never answers would hold a sync for ever (ADR 0711). Every request
+//! gets one until its answer begins, and a normal answer also for every
+//! part of its body; the event stream may stay silent as long as it likes.
+//! A request whose future is dropped (the vault was locked, ADR 0710) is
+//! aborted.
 
-use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
-use pr_sync::{ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture};
-use wasm_bindgen::{JsCast, JsValue};
-use wasm_bindgen_futures::JsFuture;
+use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
+use pr_sync::{
+    ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture, answer_timeout_ms,
+    body_timeout_ms,
+};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+
+#[wasm_bindgen(inline_js = "export class FetchCall {
+  constructor() { this.control = new AbortController(); }
+  async within(ms, work) {
+    const timer = setTimeout(() => this.control.abort(), ms);
+    try { return await work; } finally { clearTimeout(timer); }
+  }
+  async open(url, init, ms) {
+    init.signal = this.control.signal;
+    const answer = await this.within(ms, globalThis.fetch(url, init));
+    this.reader = answer.body === null ? undefined : answer.body.getReader();
+    return [answer.status, answer.headers.get('passreach-server-sig')];
+  }
+  async next() {
+    if (this.reader !== undefined) {
+      const part = await this.reader.read();
+      if (!part.done) return part.value;
+    }
+    // Complete: nothing is left to abort, the connection stays usable.
+    this.complete = true;
+    return undefined;
+  }
+  nextWithin(ms) { return this.within(ms, this.next()); }
+  abort() { if (this.complete !== true) this.control.abort(); }
+}")]
+extern "C" {
+    /// One request: its `AbortController` and the reader of its answer.
+    type FetchCall;
+
+    #[wasm_bindgen(constructor)]
+    fn new() -> FetchCall;
+    #[wasm_bindgen(method)]
+    fn open(this: &FetchCall, url: &str, init: &Object, ms: u32) -> Promise;
+    #[wasm_bindgen(method)]
+    fn next(this: &FetchCall) -> Promise;
+    #[wasm_bindgen(method, js_name = nextWithin)]
+    fn next_within(this: &FetchCall, ms: u32) -> Promise;
+    #[wasm_bindgen(method)]
+    fn abort(this: &FetchCall);
+}
 
 /// HTTP through `fetch`.
 pub(crate) struct FetchHttp;
+
+/// A request under way; dropping it before its answer is complete ends it.
+struct Call(FetchCall);
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 fn js_err(e: &JsValue) -> SyncError {
     SyncError::Transport(e.as_string().unwrap_or_else(|| "fetch failed".to_owned()))
 }
 
-/// Aborts a `fetch` when its time is up; dropping it stops the clock.
-struct Deadline {
-    controller: JsValue,
-    timer: JsValue,
+/// No answer, a broken connection or no answer in time.
+async fn offline(p: Promise) -> Result<JsValue, SyncError> {
+    JsFuture::from(p).await.map_err(|_| SyncError::Offline)
 }
 
-impl Deadline {
-    /// `None` where the platform has no `AbortController` or timers.
-    fn start(time: core::time::Duration) -> Option<Self> {
-        let global = js_sys::global();
-        let get = |o: &JsValue, k: &str| Reflect::get(o, &k.into()).ok();
-        let class: Function = get(&global, "AbortController")?.dyn_into().ok()?;
-        let controller = Reflect::construct(&class, &Array::new()).ok()?;
-        let mut d = Self {
-            controller,
-            timer: JsValue::UNDEFINED,
-        };
-        d.restart(time)?;
-        Some(d)
-    }
-
-    fn restart(&mut self, time: core::time::Duration) -> Option<()> {
-        self.stop();
-        let global = js_sys::global();
-        let abort: Function = Reflect::get(&self.controller, &"abort".into())
-            .ok()?
-            .dyn_into()
-            .ok()?;
-        let set: Function = Reflect::get(&global, &"setTimeout".into())
-            .ok()?
-            .dyn_into()
-            .ok()?;
-        let bound = Reflect::get(&abort, &"bind".into())
-            .ok()?
-            .dyn_into::<Function>()
-            .ok()?
-            .call1(&abort, &self.controller)
-            .ok()?;
-        self.timer = set
-            .call2(&global, &bound, &(time.as_millis() as f64).into())
-            .ok()?;
-        Some(())
-    }
-
-    fn stop(&mut self) {
-        if self.timer.is_undefined() {
-            return;
+impl Call {
+    /// Sends the request; status and `PassReach-Server-Sig` (`None` when
+    /// absent; CORS must expose it).
+    async fn open(req: HttpReq) -> Result<(Self, u16, Option<String>), SyncError> {
+        let init = Object::new();
+        let set = |k: &str, v: &JsValue| Reflect::set(&init, &k.into(), v).map_err(|e| js_err(&e));
+        set("method", &req.method.into())?;
+        let headers = Array::new();
+        for (k, v) in &req.headers {
+            headers.push(&Array::of2(&k.into(), &v.into()));
         }
-        let global = js_sys::global();
-        if let Ok(f) = Reflect::get(&global, &"clearTimeout".into())
-            && let Ok(f) = f.dyn_into::<Function>()
-        {
-            let _ = f.call1(&global, &self.timer);
+        set("headers", &headers)?;
+        if !req.body.is_empty() {
+            set("body", &Uint8Array::from(req.body.as_slice()))?;
         }
-        self.timer = JsValue::UNDEFINED;
-    }
-}
-
-impl Drop for Deadline {
-    fn drop(&mut self) {
-        self.stop();
+        let call = Self(FetchCall::new());
+        let limit = answer_timeout_ms(req.body.len());
+        let head: Array = offline(call.0.open(&req.url, &init, limit)).await?.into();
+        let status = head.get(0).as_f64().unwrap_or(0.0) as u16;
+        Ok((call, status, head.get(1).as_string()))
     }
 }
 
 async fn send(req: HttpReq) -> Result<HttpResp, SyncError> {
-    let mut deadline = Deadline::start(pr_sync::answer_timeout(req.body.len()));
-    let (status, server_sig, resp) = fetch_resp(req, deadline.as_ref()).await?;
-    if let Some(d) = &mut deadline {
-        d.restart(pr_sync::BODY_TIMEOUT);
+    let (call, status, server_sig) = Call::open(req).await?;
+    let mut body = Vec::new();
+    let start = js_sys::Date::now();
+    loop {
+        // A clock set back counts as no time gone.
+        let elapsed = (js_sys::Date::now() - start).max(0.0) as u64;
+        let limit = body_timeout_ms(body.len(), elapsed);
+        let part = offline(call.0.next_within(limit)).await?;
+        if part.is_undefined() {
+            break;
+        }
+        body.extend_from_slice(&Uint8Array::new(&part).to_vec());
     }
-    let array_buffer: Function = Reflect::get(&resp, &"arrayBuffer".into())
-        .map_err(|e| js_err(&e))?
-        .dyn_into()
-        .map_err(|e| js_err(&e))?;
-    let p: Promise = array_buffer
-        .call0(&resp)
-        .map_err(|e| js_err(&e))?
-        .dyn_into()
-        .map_err(|e| js_err(&e))?;
-    let buf = JsFuture::from(p).await.map_err(|e| js_err(&e))?;
-    let body = Uint8Array::new(&buf).to_vec();
     Ok(HttpResp {
         status,
         body,
@@ -104,115 +124,38 @@ async fn send(req: HttpReq) -> Result<HttpResp, SyncError> {
     })
 }
 
-/// Reads a `fetch` body through its `ReadableStream` reader.
-struct FetchStream {
-    reader: JsValue,
-}
+/// The body of the event stream, without a time limit.
+struct FetchStream(Call);
 
 impl ByteStream for FetchStream {
     fn next(&mut self) -> SyncFuture<'_, Option<Result<Vec<u8>, SyncError>>> {
         Box::pin(async move {
-            let read: Function = match Reflect::get(&self.reader, &"read".into())
-                .and_then(|f| f.dyn_into::<Function>().map_err(JsValue::from))
-            {
-                Ok(f) => f,
-                Err(e) => return Some(Err(js_err(&e))),
-            };
-            let p: Promise = match read
-                .call0(&self.reader)
-                .and_then(|p| p.dyn_into::<Promise>().map_err(JsValue::from))
-            {
-                Ok(p) => p,
-                Err(e) => return Some(Err(js_err(&e))),
-            };
-            let r = match JsFuture::from(p).await {
-                Ok(r) => r,
-                Err(_) => return Some(Err(SyncError::Offline)),
-            };
-            if Reflect::get(&r, &"done".into())
-                .ok()
-                .and_then(|d| d.as_bool())
-                .unwrap_or(true)
-            {
-                return None;
+            match offline(self.0.0.next()).await {
+                Ok(part) if part.is_undefined() => None,
+                Ok(part) => Some(Ok(Uint8Array::new(&part).to_vec())),
+                Err(e) => Some(Err(e)),
             }
-            let v = Reflect::get(&r, &"value".into()).ok()?;
-            Some(Ok(Uint8Array::new(&v).to_vec()))
         })
     }
-}
-
-async fn stream(req: HttpReq) -> Result<HttpStream, SyncError> {
-    // Only until the headers are there: the stream itself stays open.
-    let deadline = Deadline::start(pr_sync::answer_timeout(req.body.len()));
-    let (status, server_sig, resp) = fetch_resp(req, deadline.as_ref()).await?;
-    drop(deadline);
-    let body = Reflect::get(&resp, &"body".into()).map_err(|e| js_err(&e))?;
-    let get_reader: Function = Reflect::get(&body, &"getReader".into())
-        .map_err(|e| js_err(&e))?
-        .dyn_into()
-        .map_err(|e| js_err(&e))?;
-    let reader = get_reader.call0(&body).map_err(|e| js_err(&e))?;
-    Ok(HttpStream {
-        status,
-        server_sig,
-        body: Box::new(FetchStream { reader }),
-    })
-}
-
-async fn fetch_resp(
-    req: HttpReq,
-    deadline: Option<&Deadline>,
-) -> Result<(u16, Option<String>, JsValue), SyncError> {
-    let global = js_sys::global();
-    let fetch: Function = Reflect::get(&global, &"fetch".into())
-        .map_err(|e| js_err(&e))?
-        .dyn_into()
-        .map_err(|e| js_err(&e))?;
-    let init = Object::new();
-    let set = |k: &str, v: &JsValue| Reflect::set(&init, &k.into(), v).map_err(|e| js_err(&e));
-    set("method", &req.method.into())?;
-    if let Some(d) = deadline {
-        let signal = Reflect::get(&d.controller, &"signal".into()).map_err(|e| js_err(&e))?;
-        set("signal", &signal)?;
-    }
-    let headers = Array::new();
-    for (k, v) in &req.headers {
-        headers.push(&Array::of2(&k.into(), &v.into()));
-    }
-    set("headers", &headers)?;
-    if !req.body.is_empty() {
-        set("body", &Uint8Array::from(req.body.as_slice()))?;
-    }
-    let promise: Promise = fetch
-        .call2(&global, &req.url.into(), &init)
-        .map_err(|e| js_err(&e))?
-        .dyn_into()
-        .map_err(|e| js_err(&e))?;
-    let resp = JsFuture::from(promise)
-        .await
-        .map_err(|_| SyncError::Offline)?;
-    let status = Reflect::get(&resp, &"status".into())
-        .ok()
-        .and_then(|s| s.as_f64())
-        .unwrap_or(0.0) as u16;
-    // `PassReach-Server-Sig` (null when absent; CORS must expose it).
-    let server_sig = Reflect::get(&resp, &"headers".into())
-        .ok()
-        .and_then(|h| {
-            let get: Function = Reflect::get(&h, &"get".into()).ok()?.dyn_into().ok()?;
-            get.call1(&h, &"passreach-server-sig".into()).ok()
-        })
-        .and_then(|v| v.as_string());
-    Ok((status, server_sig, resp))
 }
 
 impl Http for FetchHttp {
     fn stream(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpStream, SyncError>> {
-        Box::pin(stream(req))
+        Box::pin(async move {
+            let (call, status, server_sig) = Call::open(req).await?;
+            Ok(HttpStream {
+                status,
+                server_sig,
+                body: Box::new(FetchStream(call)),
+            })
+        })
     }
 
     fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
         Box::pin(send(req))
+    }
+
+    fn detach(&self, task: SyncFuture<'static, ()>) {
+        spawn_local(task);
     }
 }

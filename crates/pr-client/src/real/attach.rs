@@ -291,8 +291,10 @@ impl RealClient {
         id: ItemId,
         att: AttachmentId,
     ) -> ClientResult<SecretBytes> {
+        let confirmed = self.access_confirmed();
         let a = self.with_vaults(|v, _| {
             let (_, b) = super::items::get_body(&v.personal, &id)?;
+            super::items::check_reprompt(&b, confirmed)?;
             find(&b, &att)
         })?;
         let blob = self.download_blob(&a).await?;

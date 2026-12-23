@@ -50,7 +50,7 @@ export interface Context {
   /** The submitted login waiting for the popup, if any (memory only, never stored). */
   capture: { value: Capture | undefined };
   /** Why the vault locked on its own (set by the key hold, cleared at unlock). */
-  lockedBy?: { value: "idle" | "system" | "restart" | undefined };
+  lockedBy?: { value: AppState["lockedBy"] };
   /** Called when a save card appears or goes (the toolbar badge). */
   saveChanged: () => void;
   /** The browser this background runs in. */
@@ -76,9 +76,14 @@ async function orUnsupported<T>(call: () => Promise<T>, fallback: T): Promise<T>
   try {
     return await call();
   } catch (e) {
-    if (typeof e === "object" && e !== null && (e as { errorCode?: unknown }).errorCode === "Unsupported") return fallback;
+    if (codeOf(e) === "Unsupported") return fallback;
     throw e;
   }
+}
+
+/** The client's error code (`PassReachError`), if it is one. */
+function codeOf(e: unknown): unknown {
+  return typeof e === "object" && e !== null ? (e as { errorCode?: unknown }).errorCode : undefined;
 }
 
 /** Settings the real client cannot give yet (its defaults, `Settings` docs). */
@@ -161,8 +166,13 @@ export function createHandlers(ctx: Context): Handlers {
     if (mine !== undefined) {
       if (mine.kind === "new" || mine.itemId === undefined) return { kind: "save", id: mine.id, username: mine.username };
       const itemId = mine.itemId;
-      const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
-      return { kind: "update", id: mine.id, username: mine.username, item };
+      const item = hits.find((h) => h.id === itemId) ?? (await stillThere(itemId));
+      if (item !== undefined) return { kind: "update", id: mine.id, username: mine.username, item };
+      // The item to update is gone (deleted here or on another device): the
+      // password is still the only copy, so it is offered as a new login.
+      mine.kind = "new";
+      mine.itemId = undefined;
+      return { kind: "save", id: mine.id, username: mine.username };
     }
     // Pending saves the client keeps itself (the fake client's demo data).
     const here = parseOrigin(page.origin);
@@ -174,16 +184,30 @@ export function createHandlers(ctx: Context): Handlers {
     return { kind: "update", id: pending.id, username: pending.username, item };
   }
 
+  /** An item that is neither deleted nor in the trash. */
+  async function stillThere(id: string): Promise<ShownItem | undefined> {
+    try {
+      const { summary } = await c().vaultGet(id);
+      return summary.trashedAt === undefined ? shown(summary) : undefined;
+    } catch (e) {
+      if (codeOf(e) === "NotFound") return undefined;
+      throw e;
+    }
+  }
+
   /** Hands this page's capture, if any, to `decide`; "already saved" is answered at once, the rest is held in `ctx.pending`. */
   async function holdCapture(page: PageInfo, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
     const now = Date.now();
     for (const [k, p] of ctx.pending) if (now > p.until) ctx.pending.delete(k);
     const held = capture();
     if (held !== undefined && held.origin === page.origin) {
-      ctx.capture.value = undefined;
-      ctx.saveChanged();
       // The comparison runs only now, when the user opened the popup (prompt-no-oracle item 3).
       const verdict = decide(held.username, held.password, await knownOf(hits), held.current);
+      // The capture is given up only now that it has a verdict: an error
+      // above keeps it. A lock or a newer submission meanwhile wins.
+      if (ctx.capture.value !== held) return undefined;
+      ctx.capture.value = undefined;
+      ctx.saveChanged();
       if (verdict.kind === "already") {
         const item = hits.find((h) => h.id === verdict.id);
         if (item !== undefined) return { kind: "already", item };
@@ -206,7 +230,16 @@ export function createHandlers(ctx: Context): Handlers {
         const f = item.fields.find((x) => x.kind === kind);
         if (f === undefined) return undefined;
         if (f.value.kind === "plain") return f.value.value;
-        if (f.value.kind === "hidden") return c().vaultReveal(f.value.handle);
+        if (f.value.kind === "hidden") {
+          try {
+            return await c().vaultReveal(f.value.handle);
+          } catch (e) {
+            // An "ask again" item keeps its password to itself. It counts as
+            // unknown, so the same username offers an update.
+            if (codeOf(e) === "RepromptRequired") return undefined;
+            throw e;
+          }
+        }
         return undefined;
       };
       out.push({ id: h.id, username: (await text("username")) ?? (await text("email")), password: await text("password") });
@@ -218,15 +251,32 @@ export function createHandlers(ctx: Context): Handlers {
    * Mirrors "never ask to save on" into storage.session as hashes (SCR-03
    * item 2 (b)), so a capture is checked the same way locked or unlocked.
    */
-  async function mirrorNever(hosts?: readonly string[]): Promise<void> {
-    const list = hosts ?? (await orUnsupported(() => c().settingsGet(), undefined))?.neverSaveHosts;
-    if (list === undefined) return;
-    await ctx.api.storage.session.set({ [NEVER_KEY]: await Promise.all(list.map(neverHash)) });
+  async function mirrorNever(removed: readonly string[] = []): Promise<void> {
+    const list = (await orUnsupported(() => c().settingsGet(), undefined))?.neverSaveHosts ?? [];
+    // Added to what is there: the client has the list only in memory (ADR
+    // 0713), so after a restart of the background the hashes know more.
+    const kept = new Set(((await ctx.api.storage.session.get(NEVER_KEY))[NEVER_KEY] ?? []) as string[]);
+    for (const h of await Promise.all(removed.map(neverHash))) kept.delete(h);
+    for (const h of await Promise.all(list.map(neverHash))) kept.add(h);
+    await ctx.api.storage.session.set({ [NEVER_KEY]: [...kept] });
   }
 
-  /** Answers a save card the background holds itself. */
+  /**
+   * Answers a save card the background holds itself. While the answer is
+   * worked on it cannot be given twice; if it fails, the question is back
+   * with its password (a lock drops both).
+   */
   async function answerHeld(held: Held, answer: "save" | "notNow" | "never"): Promise<void> {
     ctx.pending.delete(held.id);
+    try {
+      await carryOut(held, answer);
+    } catch (e) {
+      if (c().status().lock === "unlocked") ctx.pending.set(held.id, held);
+      throw e;
+    }
+  }
+
+  async function carryOut(held: Held, answer: "save" | "notNow" | "never"): Promise<void> {
     if (answer === "save") {
       if (held.kind === "update" && held.itemId !== undefined) {
         const item = await c().vaultGet(held.itemId);
@@ -298,11 +348,16 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "lock.lock": async () => {
       const s = await c().lock();
-      await ctx.clipboard?.clearNow().catch(() => undefined);
       ctx.capture.value = undefined;
       ctx.pending.clear();
-      await ctx.core.noteLock(false);
+      await ctx.clipboard?.clearNow().catch(() => undefined);
+      await ctx.core.noteLock(false).catch(() => undefined);
       return status(s);
+    },
+    activity: () => Promise.resolve(null),
+    "access.confirm": async ({ password }) => {
+      await c().confirmAccess({ kind: "password", value: password });
+      return null;
     },
     "popup.open": async () => {
       const s = c().status();
@@ -319,7 +374,8 @@ export function createHandlers(ctx: Context): Handlers {
         for (const x of [...found.hits, ...found.related]) seen.add(x.item.id);
         const known = [...found.hits, ...found.related].find((x) => x.item.sigil.kind === "web");
         if (known !== undefined) page.registrable = known.item.sigil.key;
-        data.save = await saveOffer(page, data.hits);
+        // The list must open even if the offer cannot be made; it stays held.
+        data.save = await saveOffer(page, data.hits).catch(() => undefined);
       }
       const recent = await c().vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
       data.recent = recent.filter((x) => !seen.has(x.id)).slice(0, RECENT).map(shown);
@@ -435,7 +491,17 @@ export function createHandlers(ctx: Context): Handlers {
     // Fails closed: the client checks the password (platform KDF) before it hands over any key.
     "devices.confirmPairing": async ({ id, matches, password }) => c().devicesConfirmPairing(id, matches, { kind: "password", value: password }),
     "account.changePassword": async ({ old, new: next }) => {
-      await c().changePassword(old, next);
+      try {
+        await c().changePassword(old, next);
+      } catch (e) {
+        // A lock cut the change: the lock screen says that its outcome is unknown.
+        const now = c().status();
+        if (ctx.lockedBy !== undefined && now.lock === "locked" && codeOf(e) === "InvalidState") {
+          ctx.lockedBy.value = "passwordChange";
+          status(now);
+        }
+        throw e;
+      }
       return null;
     },
     "account.kit": async ({ password }) => c().emergencyKit({ kind: "password", value: password }),
@@ -472,8 +538,11 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "settings.get": async () => orUnsupported(() => c().settingsGet(), { ...DEFAULT_SETTINGS, serverUrls: c().status().account?.serverUrls ?? [] }),
     "settings.set": async ({ settings }) => {
+      const before = (await orUnsupported(() => c().settingsGet(), DEFAULT_SETTINGS)).neverSaveHosts;
       const saved = await c().settingsSet(settings);
-      await mirrorNever(saved.neverSaveHosts).catch(() => undefined);
+      await mirrorNever(before.filter((h) => !saved.neverSaveHosts.includes(h))).catch(() => undefined);
+      // The key hold reads the lock time again.
+      status(c().status());
       return saved;
     },
     "health.report": async () => {

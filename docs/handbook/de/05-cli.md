@@ -903,7 +903,9 @@ Ohne Option zum Ändern scheitert der Befehl mit
 `nothing to change; see `passreach help``.
 
 `edit` nimmt außerdem `--totp` (fragt verdeckt nach einem neuen
-Einmal-Code-Geheimnis) und `--reprompt` oder `--no-reprompt`.
+Einmal-Code-Geheimnis) und `--reprompt` oder `--no-reprompt`. `--no-reprompt`
+fragt nach dem Master-Passwort, ebenso das Wiederherstellen einer Fassung aus
+der Zeit vor `--reprompt`.
 
 ### rm (Aliase: remove, delete)
 

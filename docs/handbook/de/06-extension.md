@@ -135,7 +135,9 @@ und **Entsperren**.
 Beim Entsperren holt die Erweiterung den Tresor vom Server; der Server muss
 also laufen.
 
-Zum Sperren: Popup-Menü → **Sperren**, oder tippe `> sperren` ins Popup. Der
+Zum Sperren: Popup-Menü → **Sperren**, oder tippe `> sperren` ins Popup.
+Sperren wartet nie auf den Server; eine noch nicht gesendete Änderung bleibt
+verschlüsselt auf diesem Gerät und geht nach dem nächsten Entsperren hinaus. Der
 Tresor sperrt sich außerdem von selbst nach einer Zeit ohne Aktivität
 ([Einstellungen](#einstellungen), Standard 15 Minuten) und immer, wenn der
 Hintergrund endet (Neustart des Browsers, Neuladen der Erweiterung). In der
@@ -571,7 +573,10 @@ zeigt wie der Knopf in der Symbolleiste, ob der Tresor gesperrt ist.
   Bankkonto, Ausweis, API-Zugang, SSH-Schlüssel, WLAN, Softwarelizenz oder
   Eigene Vorlage. Das Formular zeigt dann die Felder dieser Art (Adressen nur
   bei Arten, die welche haben). Jedes Formular hat außerdem **Tags** und den
-  Schalter **Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin**.
+  Schalter **Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin**. Ein
+  solcher Eintrag fragt nach dem Master-Passwort, bevor er einen geheimen Wert,
+  einen Code oder einen Anhang hergibt, und auch, wenn du den Schalter wieder
+  ausschaltest. Die Bestätigung gilt fünf Minuten oder bis zum Sperren.
   Notizen, **Speichern** oder **Abbrechen**. Die Wahl **Typ** oben macht aus
   dem neuen Eintrag eine Karte, Identität, sichere Notiz, einen SSH-Schlüssel,
   WLAN-, Softwarelizenz-, Bankkonto-, Ausweis-, API-Zugangs- oder eigenen
@@ -647,22 +652,23 @@ ab.
 ## Einstellungen
 
 Du öffnest sie im Popup-Menü oder im Menü des Tresors (**Einstellungen**). In
-der Alpha liegen die Einstellungen im Arbeitsspeicher der Erweiterung und
-fallen beim Neustart des Browsers auf die Standardwerte zurück; nur Thema, Sprache
-und die Server-Adresse bleiben erhalten.
+der Alpha bleiben die Einstellungen auf diesem Gerät über Neustarts erhalten,
+mit zwei Ausnahmen: **Nie zum Speichern fragen auf** und **Gleichwertige
+Domains** nennen Websites und liegen nur im Arbeitsspeicher der Erweiterung,
+bis sie verschlüsselt gespeichert werden können.
 
 | Einstellung | Auswahl | In der Alpha |
 |---|---|---|
 | **Wiederherstellungs-Code** (Sicherheit) | **Wiederherstellungs-Code erstellen** / **… ersetzen**, **… entfernen** | Zeigt, ob ein Code eingerichtet ist. Jede Aktion fragt nach dem Master-Passwort; ein neuer Code (`RC-` und 13 Gruppen zu 4) wird nur einmal angezeigt, schreib ihn auf. Ersetzen macht den alten Code ungültig. |
-| **Master-Passwort** (Sicherheit) | **Master-Passwort ändern** | Fragt nach dem aktuellen Master-Passwort und zweimal nach dem neuen (mindestens 8 Zeichen). Andere Geräte entsperren nach ihrer nächsten Synchronisierung mit dem neuen; Notfallkit und Wiederherstellungs-Code bleiben gültig. |
+| **Master-Passwort** (Sicherheit) | **Master-Passwort ändern** | Fragt nach dem aktuellen Master-Passwort und zweimal nach dem neuen (mindestens 8 Zeichen). Andere Geräte entsperren nach ihrer nächsten Synchronisierung mit dem neuen; Notfallkit und Wiederherstellungs-Code bleiben gültig. Kommt keine Antwort vom Server, kann die Änderung trotzdem gelten: Versuche beim Entsperren zuerst das neue, dann das alte. |
 | **Notfallkit** (Sicherheit) | **Notfallkit anzeigen**, dann **Notfallkit drucken**, **Notfallkit als Datei speichern**, **Ausblenden** | Fragt nach dem Master-Passwort und zeigt das Kit. Drucken öffnet ein Blatt mit allen Teilen des Kits und den Druckdialog des Browsers (der auch „Als PDF speichern“ anbietet); Speichern lädt eine Textdatei herunter. Lösche gespeicherte Dateien nach dem Drucken: Sie enthalten deinen Account Secret Key. Dieselben beiden Knöpfe gibt es beim Anlegen eines Kontos. |
 | **Schlüsselrotation** (Sicherheit) | **Schlüssel rotieren**, dann **Notfallkit drucken**, **Notfallkit als Datei speichern**, **Neues Kit gedruckt oder gespeichert** | Fragt nach dem Master-Passwort, ersetzt die Kontoschlüssel und verschlüsselt jeden Eintrag neu, dann zeigt sie das neue Notfallkit. Vernichte das alte Kit. Die Rotation bleibt offen, bis du das neue Kit bestätigst; bis dahin zeigt jede Tresorseite eine Erinnerung, die hierher führt. Siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation). |
 | **Sicherheitsprotokoll** (Sicherheit) | **N weitere Ereignisse zeigen** | Die Sicherheitsereignisse des Kontos, neueste zuerst, mit Zeit und Gerätename: Geräte hinzugefügt und widerrufen, Master-Passwort geändert, Wiederherstellungs-Code erstellt, benutzt oder entfernt, Schlüssel erneuert (aus der geprüften Kontokette, auf jedem Gerät gleich) und auf diesem Gerät: Notfallkit angezeigt, geheime Werte angezeigt, Anhänge geöffnet. Zuerst erscheinen die neuesten 50. |
-| **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. Sperrt das Betriebssystem den Bildschirm, sperrt sich der Tresor sofort mit. |
+| **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt sofort. Aktivität sind Tasten, Klicks und Scrollen in den eigenen Seiten von PassReach, seine Tastenkürzel und sein Kontextmenü; eine nur offene Seite zählt nicht. Der Tresor sperrt auch, nachdem der Rechner geschlafen hat. Sperrt das Betriebssystem den Bildschirm, sperrt sich der Tresor sofort mit. |
 | **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
 | **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Gilt für jedes Kopieren in Popup und Tresor. |
 | **Neue Logins zum Speichern anbieten** | „Ja: Anmeldungen auf allen Websites bemerken“ / „Nur nach einem Ausfüllen durch PassReach“ | „Ja“ erfragt den Zugriff auf alle Websites und achtet dann auf jeder Seite auf abgeschickte Logins. |
-| **Nie zum Speichern fragen auf** | Liste von Websites | Wird von **Nie für diese Seite** in einem Speicherangebot gefüllt. |
+| **Nie zum Speichern fragen auf** | Liste von Websites | Wird von **Nie für diese Seite** in einem Speicherangebot gefüllt. Geht beim Neustart des Browsers verloren. |
 | **Gleichwertige Domains** | Gruppen von Domains | Wird angezeigt, aber von den Füllregeln der Alpha noch nicht genutzt. |
 | **Thema** | Wie das System, Nacht, Papier | Bleibt über Neustarts erhalten. |
 | **Sprache** | Wie im Browser, Deutsch, English | Bleibt über Neustarts erhalten; die Seite lädt neu und zeigt die neue Sprache. Offene Popups übernehmen sie beim nächsten Öffnen. |

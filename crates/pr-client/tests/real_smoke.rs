@@ -302,7 +302,7 @@ async fn persistent_client_reloads_and_unlocks() {
             .create(login("Forum", "bob", "pw-forum"))
             .await
             .unwrap();
-        c.lock().await.unwrap(); // pushes the outbox first
+        c.lock().await.unwrap(); // the outbox stays on disk (ADR 0710)
     }
     let store = Arc::new(pr_store::SqliteStore::open(&db).unwrap());
     let c = RealClient::with_storage(http.clone(), store, platform.clone());

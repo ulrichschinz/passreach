@@ -31,7 +31,7 @@ impl Account for RealClient {
         unsup("Account::remove_platform_key")
     }
     fn confirm_access(&self, proof: AccessProof) -> ApiFuture<'_, ()> {
-        unsup("Account::confirm_access")
+        Box::pin(self.confirm_access_impl(proof))
     }
     fn change_password(&self, old: SecretString, new: SecretString) -> ApiFuture<'_, ()> {
         Box::pin(self.change_password_impl(old, new))
@@ -245,6 +245,6 @@ impl SettingsApi for RealClient {
         super::extras::ready(Ok(self.settings_get()))
     }
     fn set(&self, settings: Settings) -> ApiFuture<'_, Settings> {
-        super::extras::ready(Ok(self.settings_set(settings)))
+        Box::pin(self.settings_set(settings))
     }
 }

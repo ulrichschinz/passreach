@@ -20,6 +20,7 @@ import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shar
 import type { ItemDetail, ShownItem } from "../shared/protocol";
 import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
 import { l10n } from "../app/boot";
+import { asksAgain, confirmed } from "../app/PasswordDialog";
 import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
@@ -244,7 +245,7 @@ export function Items({ say, route }: { say: Say; route: Route }) {
           say(t("popup-no-code"));
           return;
         }
-        text = (await request("totp.code", { id: item.id })).code;
+        text = (await confirmed(() => request("totp.code", { id: item.id }))).code;
       } else {
         const detail = await request("vault.get", { id: item.id });
         const field = fieldOf(detail.item, kind);
@@ -621,6 +622,8 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
 
   // The live code: fetched again when its period ends, so it never goes stale.
   const [codeTurn, setCodeTurn] = useState(0);
+  /** An "ask again" item: the code shows only after the master password, and only on a click. */
+  const [codeAsks, setCodeAsks] = useState(false);
   useEffect(() => {
     if (detail?.item.summary.hasTotp !== true) return;
     let live = true;
@@ -629,11 +632,16 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
       (c) => {
         if (!live) return;
         setCode(c);
+        setCodeAsks(false);
         timer = window.setTimeout(() => {
           setCodeTurn((x) => x + 1);
         }, Math.max(1, c.remaining) * 1000 + 50);
       },
-      () => undefined,
+      (e: unknown) => {
+        if (!live) return;
+        setCode(undefined);
+        setCodeAsks(asksAgain(e));
+      },
     );
     return () => {
       live = false;
@@ -662,7 +670,7 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
 
   const restore = async (revision: number) => {
     try {
-      await request("vault.restoreRevision", { id: s.id, revision });
+      await confirmed(() => request("vault.restoreRevision", { id: s.id, revision }));
       say(t("vault-history-entry.restored", { revision }));
       setTick((x) => x + 1);
       onChanged();
@@ -840,6 +848,22 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
           <TotpCode code={code.code} period={code.period} remaining={code.remaining} onCopy={copied} />
         </>
       )}
+      {!codeAsks ? null : (
+        <>
+          <h3 class="pr-heading">{t("totp-label")}</h3>
+          <Button
+            variant="ruled"
+            onClick={() => {
+              confirmed(() => request("totp.code", { id })).then(
+                () => { setCodeTurn((x) => x + 1); },
+                (e: unknown) => { if (!asksAgain(e)) say(failureText(l10n, e)); },
+              );
+            }}
+          >
+            {t("confirm-access.show-code")}
+          </Button>
+        </>
+      )}
       {item.passkeys.length === 0 ? null : (
         <>
           <h3 class="pr-heading">{t("vault-section-passkeys")}</h3>
@@ -885,7 +909,7 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
               label={t("vault-password-replaced", { date: formatDate(locale, h.replacedAt) })}
               value=""
               secret
-              load={() => request("vault.reveal", { handle: h.handle })}
+              load={() => confirmed(() => request("vault.reveal", { handle: h.handle }))}
               onCopy={copied}
             />
           ))}

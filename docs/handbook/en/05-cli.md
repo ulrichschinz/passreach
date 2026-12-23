@@ -850,7 +850,8 @@ Updated "Bank".
 Without any change option it fails with `nothing to change; see `passreach help``.
 
 `edit` also takes `--totp` (asks for a new one-time code secret, hidden) and
-`--reprompt` or `--no-reprompt`.
+`--reprompt` or `--no-reprompt`. `--no-reprompt` asks for the master password,
+as does restoring a revision from before `--reprompt`.
 
 ### rm (aliases: remove, delete)
 

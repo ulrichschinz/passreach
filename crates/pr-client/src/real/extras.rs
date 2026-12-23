@@ -3,7 +3,7 @@
 
 //! Small namespaces the sprint version answers itself: unlock methods
 //! (none set up), devices from the verified chain, the password generator,
-//! templates, settings (in memory).
+//! templates.
 
 use super::{RealClient, internal};
 use crate::*;
@@ -118,31 +118,7 @@ pub(super) fn templates() -> Vec<Template> {
         .collect()
 }
 
-pub(super) fn default_settings() -> Settings {
-    Settings {
-        lock_timeout_secs: 900,
-        timeout_action: TimeoutAction::Lock,
-        clipboard_clear_secs: 30,
-        equivalent_domains: Vec::new(),
-        never_save_hosts: Vec::new(),
-        default_match_mode: MatchMode::Host,
-        server_urls: Vec::new(),
-    }
-}
-
 impl RealClient {
-    pub(super) fn settings_get(&self) -> Settings {
-        let mut s = self
-            .settings
-            .lock()
-            .map(|s| s.clone())
-            .unwrap_or_else(|_| default_settings());
-        if let Ok(urls) = self.with_account(|a| Ok(a.urls.clone())) {
-            s.server_urls = urls;
-        }
-        s
-    }
-
     /// Keeps a generated password or passphrase for the session history,
     /// only while unlocked (newest first, at most [`GENERATED_LIMIT`]).
     pub(super) fn remember_generated(&self, value: &SecretString) {
@@ -180,12 +156,5 @@ impl RealClient {
             Err(p) => p.into_inner(),
         };
         g.clear();
-    }
-
-    pub(super) fn settings_set(&self, settings: Settings) -> Settings {
-        if let Ok(mut s) = self.settings.lock() {
-            *s = settings;
-        }
-        self.settings_get()
     }
 }

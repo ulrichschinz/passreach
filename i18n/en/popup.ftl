@@ -91,7 +91,7 @@ popup-page-save-hint = Save in { -brand-name }?
 popup-saved = Item saved.
 popup-updated = Password updated.
 # $host – host name of the open page.
-popup-never-confirmed = You will not be asked to save for { $host } again.
+popup-never-confirmed = You will not be asked to save for { $host } again until the browser restarts.
 
 ## Placeholder of the pre-release build, until E-00 brings the real popup.
 
@@ -248,6 +248,7 @@ settings-save-offer-comfort = Yes: notice logins on all sites (needs access to a
 settings-save-offer-strict = Only after a fill by { -brand-name }
 settings-save-offer-denied = Without access to all sites { -brand-name } cannot notice new logins.
 settings-none = None so far.
+settings-until-restart = { -brand-name } keeps this list only until the browser restarts.
 settings-equivalent = Equivalent domains
 settings-theme = Theme
 settings-theme-system = Like the system
@@ -478,3 +479,8 @@ seclog-RecoveryCodeUsed = Signed in with the recovery code
 seclog-SecretRevealed = Secret revealed
 seclog-AttachmentOpened = Attachment opened
 seclog-EmergencyKitShown = Emergency kit shown
+
+confirm-access = Your master password, please
+    .action = Confirm
+    .note = This item asks again before it shows or fills anything. Your answer holds for five minutes.
+    .show-code = Show code

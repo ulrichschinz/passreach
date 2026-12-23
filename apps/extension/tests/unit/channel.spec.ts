@@ -105,7 +105,8 @@ test.describe("allow-table", () => {
     for (const k of kinds) {
       if (k.startsWith("setup.")) expect(API[k].from, k).toEqual(["setup"]);
       // Shared with the vault's settings: mode, server address and sign-in (E-01 sprint), recovery sign-in (R-01).
-      else if (!["app.state", "mode.set", "server.get", "server.set", "account.login", "recovery.login"].includes(k)) expect(allowed("setup", k), k).toBe(false);
+      // Every page reports the user's activity (ADR 0712).
+      else if (!["activity", "app.state", "mode.set", "server.get", "server.set", "account.login", "recovery.login"].includes(k)) expect(allowed("setup", k), k).toBe(false);
     }
   });
 

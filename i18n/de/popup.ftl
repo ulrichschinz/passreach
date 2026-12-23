@@ -91,7 +91,7 @@ popup-page-save-hint = In { -brand-name } speichern?
 popup-saved = Eintrag gespeichert.
 popup-updated = Passwort aktualisiert.
 # $host – Hostname der offenen Seite.
-popup-never-confirmed = Für { $host } wird nicht mehr nach dem Speichern gefragt.
+popup-never-confirmed = Für { $host } wird bis zum Neustart des Browsers nicht mehr nach dem Speichern gefragt.
 
 ## Platzhalter der Vorabversion, bis E-00 das echte Popup bringt.
 
@@ -248,6 +248,7 @@ settings-save-offer-comfort = Ja: Anmeldungen auf allen Websites bemerken (brauc
 settings-save-offer-strict = Nur nach einem Ausfüllen durch { -brand-name }
 settings-save-offer-denied = Ohne Zugriff auf alle Websites kann { -brand-name } neue Logins nicht bemerken.
 settings-none = Bisher keine.
+settings-until-restart = { -brand-name } behält diese Liste nur bis zum Neustart des Browsers.
 settings-equivalent = Gleichwertige Domains
 settings-theme = Thema
 settings-theme-system = Wie das System
@@ -478,3 +479,8 @@ seclog-RecoveryCodeUsed = Mit dem Wiederherstellungs-Code angemeldet
 seclog-SecretRevealed = Geheimen Wert angezeigt
 seclog-AttachmentOpened = Anhang geöffnet
 seclog-EmergencyKitShown = Notfallkit angezeigt
+
+confirm-access = Bitte dein Master-Passwort
+    .action = Bestätigen
+    .note = Dieser Eintrag fragt nach, bevor er etwas zeigt oder ausfüllt. Deine Bestätigung gilt fünf Minuten.
+    .show-code = Code zeigen

@@ -105,8 +105,8 @@ export interface AppState {
   mode: ExtMode | undefined;
   /** A submitted login waits to be saved (07 §4.3): the lock screen says why to unlock. */
   saveWaiting: boolean;
-  /** Why the vault locked on its own, while it stays locked: idle timeout, the system locking the screen, or a restart of the browser or extension. */
-  lockedBy?: "idle" | "system" | "restart";
+  /** Why the vault locked on its own, while it stays locked: idle timeout, the system locking the screen, or a restart of the browser or extension; or that a lock cut a password change whose outcome is unknown. */
+  lockedBy?: "idle" | "system" | "restart" | "passwordChange";
 }
 
 /**
@@ -311,6 +311,10 @@ export interface Api {
   "lock.password": [{ password: string }, Status];
   "lock.pin": [{ pin: string }, Status];
   "lock.lock": [Empty, Status];
+  /** The user did something in one of our pages (a key, a click): the idle time starts again (ADR 0712). */
+  activity: [Empty, null];
+  /** The master password again for items with "ask again"; the client then gives their values for five minutes (`RepromptRequired`, ADR 0714). */
+  "access.confirm": [{ password: string }, null];
   "popup.open": [Empty, PopupData];
   "vault.list": [{ filter: ListFilter }, ShownItem[]];
   /** Search, within a view and tag when `filter` is given (the vault's chips). */
@@ -572,6 +576,8 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "lock.password": { parse: fields(["password"], (r) => { const p = text(r["password"]); return p === undefined ? undefined : { password: p }; }), from: UNLOCKERS },
   "lock.pin": { parse: fields(["pin"], (r) => { const p = text(r["pin"], 256); return p === undefined ? undefined : { pin: p }; }), from: UNLOCKERS },
   "lock.lock": { parse: none, from: UNLOCKERS },
+  activity: { parse: none, from: ["popup", "vault", "setup", "passkey"] },
+  "access.confirm": { parse: fields(["password"], password), from: ["popup", "vault"] },
   "popup.open": { parse: none, from: ["popup"] },
   // The popup lists the "Codes" view of its chip (09 §6.2).
   "vault.list": { parse: struct("filter"), from: ["popup", "vault"] },

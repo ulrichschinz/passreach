@@ -162,6 +162,7 @@ passwd-new = Neues Master-Passwort
 passwd-new-again = Neues Master-Passwort wiederholen
 passwd-too-short = Das neue Master-Passwort braucht mindestens 8 Zeichen.
 passwd-done = Master-Passwort geändert.
+passwd-unknown = Auf die Änderung des Passworts kam keine Antwort; sie kann trotzdem gelten. Versuche zuerst das neue Master-Passwort, dann das alte.
 kit-title = Notfallkit
 kit-intro = Zeige dein Notfallkit erneut, um es zu drucken oder zu speichern. Es enthält deinen Account Secret Key: bewahre es nicht auf diesem Computer auf.
 kit-show = Notfallkit anzeigen

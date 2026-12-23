@@ -63,7 +63,7 @@ const META_LAST_SYNC: &[u8] = b"last-sync";
 const META_LOCAL_PW_ENV: &[u8] = b"local-pw-envelope";
 /// The write-ahead record of a key rotation (`LocalSealed`, purpose
 /// `rekey-pending`, ADR 0121).
-const META_REKEY_PENDING: &[u8] = b"rekey-pending";
+pub(super) const META_REKEY_PENDING: &[u8] = b"rekey-pending";
 /// Present (one version byte) while the server's emergency-kit verifier
 /// must be set again after a restore upload of this device (ADR 0122,
 /// ADR 0725).

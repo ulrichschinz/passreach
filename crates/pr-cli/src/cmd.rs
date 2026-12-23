@@ -6,10 +6,10 @@
 use std::fmt::Write as _;
 
 use pr_client::{
-    AccessProof, ApiFuture, Client, ClientError, Device, DeviceInfo, DevicePlatform, FieldDraft,
-    FieldInput, FieldKind, FieldValue, ItemDraft, ItemId, ItemSummary, ItemView, ListFilter,
-    ListView, LockState, MatchMode, PassphraseOptions, PasswordOptions, SecretHandle, SecretString,
-    TrustState, UriView, UsernameOptions, WasUnlocked,
+    AccessProof, ApiFuture, Client, ClientError, ClientResult, Device, DeviceInfo, DevicePlatform,
+    FieldDraft, FieldInput, FieldKind, FieldValue, ItemDraft, ItemId, ItemSummary, ItemView,
+    ListFilter, ListView, LockState, MatchMode, PassphraseOptions, PasswordOptions, SecretHandle,
+    SecretString, TrustState, UriView, UsernameOptions, WasUnlocked,
 };
 
 use crate::args::Args;
@@ -226,24 +226,25 @@ pub(crate) fn confirm_access(ctx: &Ctx<'_>) -> R<()> {
         .confirm_access(AccessProof::Password(pw)))
 }
 
-pub(crate) fn reveal(ctx: &Ctx<'_>, handle: &SecretHandle) -> R<SecretString> {
-    match block_on(ctx.client.vault().reveal(handle.clone())) {
+/// Runs a call; if the item asks for the master password again, asks for it
+/// and runs the call once more.
+pub(crate) fn confirmed<T>(ctx: &Ctx<'_>, call: impl Fn() -> ClientResult<T>) -> R<T> {
+    let r = match call() {
         Err(ClientError::RepromptRequired) => {
             confirm_access(ctx)?;
-            api(ctx.client.vault().reveal(handle.clone()))
+            call()
         }
-        other => other.map_err(|e| client_err(&e)),
-    }
+        other => other,
+    };
+    r.map_err(|e| client_err(&e))
+}
+
+pub(crate) fn reveal(ctx: &Ctx<'_>, handle: &SecretHandle) -> R<SecretString> {
+    confirmed(ctx, || block_on(ctx.client.vault().reveal(handle.clone())))
 }
 
 pub(crate) fn totp_code(ctx: &Ctx<'_>, id: &ItemId) -> R<pr_client::TotpCode> {
-    match block_on(ctx.client.totp().code(id.clone())) {
-        Err(ClientError::RepromptRequired) => {
-            confirm_access(ctx)?;
-            api(ctx.client.totp().code(id.clone()))
-        }
-        other => other.map_err(|e| client_err(&e)),
-    }
+    confirmed(ctx, || block_on(ctx.client.totp().code(id.clone())))
 }
 
 fn this_device(args: &Args) -> DeviceInfo {
@@ -1861,7 +1862,14 @@ pub fn edit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if !changed {
         return Err("nothing to change; see `passreach help`".to_owned());
     }
-    let updated = api(ctx.client.vault().update(id, item.revision, draft))?;
+    // Switching "ask again" off needs the master password (ADR 0714).
+    let updated = confirmed(ctx, || {
+        block_on(
+            ctx.client
+                .vault()
+                .update(id.clone(), item.revision, draft.clone()),
+        )
+    })?;
     say!(ctx, "Updated \"{}\".", updated.summary.name);
     Ok(())
 }
@@ -2397,7 +2405,9 @@ pub fn attach(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                     std::path::PathBuf::from(base)
                 }
             };
-            let content = api(ctx.client.vault().attachment(id, a.id.clone()))?;
+            let content = confirmed(ctx, || {
+                block_on(ctx.client.vault().attachment(id.clone(), a.id.clone()))
+            })?;
             write_private(&out, content.expose(), args.flag("force"))?;
             say!(ctx, "Saved \"{}\" to {}.", a.name, out.display());
             Ok(())
@@ -2457,7 +2467,14 @@ pub fn passwd(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let old = password("Current master password: ")?;
     let new = term::read_new_secret("New master password: ", "Repeat new master password: ")
         .map_err(io_err)?;
-    api(ctx.client.account().change_password(old, new))?;
+    block_on(ctx.client.account().change_password(old, new)).map_err(|e| match e {
+        ClientError::InvalidState { .. } => {
+            "the server did not answer; the change may have taken effect. Try the new master \
+             password first, then the old one."
+                .to_owned()
+        }
+        e => client_err(&e),
+    })?;
     say!(
         ctx,
         "Master password changed. Your other devices unlock with the new password after \

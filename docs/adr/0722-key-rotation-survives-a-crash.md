@@ -18,8 +18,9 @@ store, and no transaction covers both.
    stores the account vault keys of all epochs it holds in `meta/epoch-keys`,
    sealed like outbox rows (ADR 0720). They are loaded at unlock and deleted
    by the first sync after `rotation_end` when no record of the account
-   vault is below the epoch. This also covers a device that takes a rotation
-   over that is not complete.
+   vault is below the epoch, together with the write-ahead record of ADR
+   0121 if a cut confirmation of the kit left it. This also covers a device
+   that takes a rotation over that is not complete.
 2. **Order of the switch.** (a) in one transaction the new key set (epoch,
    password envelope, sealed device keys) as `meta/key-set/‖epoch` and the
    account chain that names the new epoch, with its pinned head (ADR 0725);
@@ -28,7 +29,10 @@ store, and no transaction covers both.
    password envelope, and all key sets deleted. Until (b) the old
    set opens, from then on the new one. An unlock tries the envelopes on the
    disk with the ASK in the slot, so it always finds the set that fits; it
-   then finishes the switch, or takes a later rotation over right away. Sets
+   then finishes the switch, also without the server, opens the vaults with
+   it and takes a later rotation over like an unlocked device. (a) to (c)
+   come before the keys change in memory, so a lock (ADR 0710) cuts none of
+   them, and a disk that fails leaves the process with the keys it had. Sets
    are only deleted in (c): any number of cut-off switches in a row leaves
    the set of every ASK the slot may hold. (c) is guarded (ADR 0721) by the
    device keys read before (a); if another process has switched meanwhile,
@@ -64,7 +68,7 @@ store, and no transaction covers both.
 - Two processes that resume the same rotation at the same moment may both
   make a personal vault key. The guarded write (ADR 0721) lets one change of
   the item win before either is sent.
-- Tests: `a_rotation_killed_*`, `rotation_cut_off_*`,
+- Tests: `tests/real_lock_steps.rs` (a lock at every step); `a_rotation_killed_*`, `rotation_cut_off_*`,
   `resuming_a_cut_off_rotation_keeps_the_vault`,
   `a_take_over_cut_off_*`, `a_device_opens_after_a_rotation_elsewhere`,
   `a_locked_process_finds_the_keys_the_other_one_switched_to` in

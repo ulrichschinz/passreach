@@ -299,7 +299,9 @@ fn restore_revision(ctx: &mut Ctx<'_>, args: &Args, from: usize) -> R<()> {
         .ok_or(USAGE)?;
     ensure_unlocked(ctx)?;
     let id = resolve(ctx, &query, ListView::All)?;
-    let item = api(ctx.client.vault().restore_revision(id.clone(), rev))?;
+    let item = crate::cmd::confirmed(ctx, || {
+        block_on(ctx.client.vault().restore_revision(id.clone(), rev))
+    })?;
     // The restored content is a pending edit: its revision number is the one
     // the server gives it at the sync (which `history` then lists). Report
     // that number, not the last synced one; without a sync, give none.
@@ -509,7 +511,9 @@ pub fn attach(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             let name = args.value("name").ok_or(usage)?;
             let out = args.value("out").ok_or(usage)?;
             let a = find(name)?;
-            let content = api(ctx.client.vault().attachment(id, a.id.clone()))?;
+            let content = crate::cmd::confirmed(ctx, || {
+                block_on(ctx.client.vault().attachment(id.clone(), a.id.clone()))
+            })?;
             cmd::write_new_private(out, content.expose()).map_err(|e| format!("{out}: {e}"))?;
             say!(ctx, "Saved \"{}\" to {out} (mode 0600).", a.name);
         }

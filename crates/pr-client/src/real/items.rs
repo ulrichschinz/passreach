@@ -387,6 +387,40 @@ pub(super) fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)
     Ok((rev, body))
 }
 
+/// `RepromptRequired` for an item with "ask again" outside the "confirm
+/// again" window.
+pub(super) fn check_reprompt(b: &ItemBody, confirmed: bool) -> ClientResult<()> {
+    if b.reprompt.unwrap_or(false) && !confirmed {
+        return Err(ClientError::RepromptRequired);
+    }
+    Ok(())
+}
+
+/// The same for a change that would take the protection away (ADR 0714):
+/// "ask again" switched off, or a hidden field shown in the clear. Without
+/// this, one edit would replace the master password. A new value for such a
+/// field counts too, so that the answer never tells whether it equals the
+/// stored one.
+fn check_loosened(cur: &ItemBody, new: &ItemBody, confirmed: bool) -> ClientResult<()> {
+    let hidden = |id: &[u8; 8]| {
+        cur.fields
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .any(|f| f.field_id == *id && f.sensitive)
+    };
+    let shows = new
+        .fields
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .any(|f| !f.sensitive && hidden(&f.field_id));
+    if shows || !new.reprompt.unwrap_or(false) {
+        check_reprompt(cur, confirmed)?;
+    }
+    Ok(())
+}
+
 impl RealClient {
     pub(super) fn read_items<T>(
         &self,
@@ -485,12 +519,10 @@ impl crate::Vault for RealClient {
 
     fn reveal(&self, handle: SecretHandle) -> ApiFuture<'_, SecretString> {
         let item_id = handle.item_id.clone();
+        let confirmed = self.access_confirmed();
         let out = self.read_items(|r| {
             let (_, b) = get_body(r, &handle.item_id)?;
-            if b.reprompt.unwrap_or(false) {
-                // Sprint: no "confirm again" window yet.
-                return Err(ClientError::RepromptRequired);
-            }
+            check_reprompt(&b, confirmed)?;
             match &handle.target {
                 SecretTarget::Field { field_id } => b
                     .fields
@@ -542,10 +574,12 @@ impl crate::Vault for RealClient {
     fn update(&self, id: ItemId, _base_revision: u64, draft: ItemDraft) -> ApiFuture<'_, ItemView> {
         // Sprint: edits apply to the local current revision; merging with
         // remote changes happens in the replica on the next pull (§7.2).
+        let confirmed = self.access_confirmed();
         let r = (|| {
             self.write_items(|r| {
                 let (_, b) = get_body(r, &id)?;
                 let body = apply_draft(&b, &draft, now_secs())?;
+                check_loosened(&b, &body, confirmed)?;
                 r.edit(&id.to_bytes(), body).map_err(super::change_err)
             })?;
             self.view_of(&id)
@@ -655,6 +689,7 @@ impl crate::Vault for RealClient {
     }
 
     fn restore_revision(&self, id: ItemId, revision: u64) -> ApiFuture<'_, ItemView> {
+        let confirmed = self.access_confirmed();
         let r = (|| {
             self.write_items(|r| {
                 let (_, cur) = get_body(r, &id)?;
@@ -663,6 +698,9 @@ impl crate::Vault for RealClient {
                     // The current (possibly not yet synced) content.
                     return Ok(());
                 };
+                // Every one: an old revision may show a field the item does
+                // not have any more (ADR 0714).
+                check_reprompt(&cur, confirmed)?;
                 let body = restored_body(cur, old, now_secs());
                 r.edit(&id.to_bytes(), body).map_err(super::change_err)
             })?;
@@ -722,11 +760,10 @@ pub(super) fn totp_setup(uri: &str) -> ApiFuture<'static, TotpSetup> {
 
 /// `Totp::code`: the current code of the item's first TOTP field.
 pub(super) fn totp_code<'a>(c: &'a RealClient, id: &ItemId) -> ApiFuture<'a, TotpCode> {
+    let confirmed = c.access_confirmed();
     ready(c.read_items(|r| {
         let (_, b) = get_body(r, id)?;
-        if b.reprompt.unwrap_or(false) {
-            return Err(ClientError::RepromptRequired);
-        }
+        check_reprompt(&b, confirmed)?;
         let f = b
             .fields
             .as_deref()

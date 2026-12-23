@@ -141,6 +141,7 @@ impl RealClient {
         } else {
             Confirmation::presence()
         };
+        let confirmed = uv || self.access_confirmed();
         let r = self.write_items(|r| {
             if let Some(id) = &request.item_id {
                 let (_, b) = get_body(r, id)?;
@@ -149,7 +150,7 @@ impl RealClient {
                         reason: "item is in the trash".to_owned(),
                     });
                 }
-                if b.reprompt.unwrap_or(false) && !uv {
+                if b.reprompt.unwrap_or(false) && !confirmed {
                     return Err(ClientError::RepromptRequired);
                 }
             }
@@ -242,7 +243,7 @@ impl RealClient {
             .passkey_uv(request.proof.clone(), request.user_verification)
             .await?;
         let (reprompt, pk) = self.read_items(|r| find(r))?;
-        if reprompt && !uv {
+        if reprompt && !uv && !self.access_confirmed() {
             return Err(ClientError::RepromptRequired);
         }
         let cdj = passkey::client_data_json(false, &request.challenge, &origin.to_url())

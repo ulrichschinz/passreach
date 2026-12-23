@@ -7,6 +7,7 @@
 import { render, type ComponentChildren } from "preact";
 import { localizerFor, type Localizer } from "../i18n";
 import { TextContext } from "../ui";
+import { reportActivity } from "./activity";
 import "./app.css";
 
 export type ThemeChoice = "system" | "nacht" | "papier";
@@ -72,6 +73,7 @@ export function mount(page: string, app: () => ComponentChildren): void {
   applyTheme(themeChoice());
   document.documentElement.lang = l10n.locale;
   document.body.dataset["page"] = page;
+  reportActivity();
   const root = document.getElementById("app");
   if (root === null) throw new Error(`${page}: no #app element`);
   render(<TextContext.Provider value={l10n}>{app()}</TextContext.Provider>, root);

@@ -202,6 +202,84 @@ fn reveal_and_reprompt() {
     ));
 }
 
+/// ADR 0714: an edit must not replace the master password. Switching "ask
+/// again" off or unhiding a field needs the "confirm again" window, also by
+/// restoring an old revision; other edits do not.
+#[test]
+fn ask_again_cannot_be_edited_away() {
+    let c = unlocked();
+    let id = item(&*c, "Mail").id;
+    let edit = |reprompt: bool, sensitive: bool| {
+        let v = block_on(c.vault().get(id.clone())).unwrap();
+        let draft = ItemDraft {
+            template: v.summary.template.clone(),
+            name: v.summary.name.clone(),
+            fields: v
+                .fields
+                .iter()
+                .map(|f| FieldDraft {
+                    field_id: Some(f.field_id.clone()),
+                    section: f.section.clone(),
+                    sensitive: f.sensitive && sensitive,
+                    value: FieldInput::Keep,
+                    ..FieldDraft::new(f.kind.clone(), &f.label, "")
+                })
+                .collect(),
+            uris: v.uris.clone(),
+            reprompt,
+            ..ItemDraft::default()
+        };
+        block_on(c.vault().update(id.clone(), v.revision, draft))
+    };
+    let before = block_on(c.vault().get(id.clone())).unwrap().revision;
+    edit(true, true).unwrap();
+    edit(true, true).unwrap();
+    let refused = Some(ClientError::RepromptRequired);
+    assert_eq!(edit(false, true).err(), refused);
+    assert_eq!(edit(true, false).err(), refused);
+    let old = block_on(c.vault().restore_revision(id.clone(), before));
+    assert_eq!(old.err(), refused);
+    block_on(
+        c.account()
+            .confirm_access(AccessProof::Password(SecretString::from(
+                fixture().password(),
+            ))),
+    )
+    .unwrap();
+    edit(false, true).unwrap();
+}
+
+/// Every restore of an "ask again" item needs the master password: an old
+/// revision may show a field the item does not have any more.
+#[test]
+fn old_revisions_do_not_go_around_ask_again() {
+    let c = unlocked();
+    let mut open = FieldDraft::new(FieldKind::Password, "Password", "s3cret");
+    open.sensitive = false;
+    let draft = |fields: Vec<FieldDraft>| ItemDraft {
+        template: "login".into(),
+        name: "Two steps".into(),
+        fields,
+        reprompt: true,
+        ..ItemDraft::default()
+    };
+    let v = block_on(c.vault().create(draft(vec![open]))).unwrap();
+    let id = v.summary.id.clone();
+    let hidden = FieldDraft {
+        field_id: Some(v.fields[0].field_id.clone()),
+        sensitive: true,
+        value: FieldInput::Keep,
+        ..FieldDraft::new(FieldKind::Password, "Password", "")
+    };
+    let mut revision = v.revision;
+    for fields in [vec![hidden], Vec::new()] {
+        let u = c.vault().update(id.clone(), revision, draft(fields));
+        revision = block_on(u).unwrap().revision;
+    }
+    let r = block_on(c.vault().restore_revision(id, v.revision));
+    assert_eq!(r.err(), Some(ClientError::RepromptRequired));
+}
+
 #[test]
 fn create_validates_and_update_keeps_secrets() {
     let c = unlocked();

@@ -76,6 +76,11 @@ name = "real_rotation"
 path = "tests/real_rotation.rs"
 required-features = ["real"]
 
+[[test]]
+name = "real_lock"
+path = "tests/real_lock.rs"
+required-features = ["real", "fake"]
+
 # The contract suite (docs/05 §4, F-04): written against `&dyn Client`, run
 # against the fake here and against the real client later (ADR 0579).
 [[test]]

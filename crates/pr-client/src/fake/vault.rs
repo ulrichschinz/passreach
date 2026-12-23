@@ -541,6 +541,7 @@ impl Vault for FakeClient {
                 ));
             }
             let local = apply_draft(s, Some(&r.data), draft)?;
+            s.check_loosened(&id, &local)?;
             let data = if base_revision == r.revision() {
                 local
             } else {
@@ -740,6 +741,7 @@ impl Vault for FakeClient {
                 .data
                 .clone();
             let cur = r.data.clone();
+            s.check_reprompt(&id)?;
             // The content comes back; the item's place (trash, archive), its
             // attachments and passkeys and the history stay current.
             let mut data = ItemData {
@@ -858,6 +860,19 @@ impl Conflicts for FakeClient {
     ) -> ApiFuture<'_, ItemView> {
         self.op(move |s| {
             let now = s.now;
+            let turns_off = |c: &super::data::ConflictData| {
+                matches!(&c.target, ConflictRef::Key { key } if key == "reprompt")
+                    && c.value != "true"
+            };
+            if resolution == Resolution::UseOther
+                && s.item(&item)?
+                    .data
+                    .conflicts
+                    .iter()
+                    .any(|c| c.id == conflict && turns_off(c))
+            {
+                s.check_reprompt(&item)?;
+            }
             edit(s, &item, |d| {
                 let pos = d
                     .conflicts

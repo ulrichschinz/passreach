@@ -114,7 +114,9 @@ vault is locked.", the **Master password** field and **Unlock**.
 
 Unlocking fetches the vault from the server, so the server must be running.
 
-To lock: popup menu → **Lock**, or type `> lock` in the popup. The vault also
+To lock: popup menu → **Lock**, or type `> lock` in the popup. Locking never
+waits for the server; a change not sent yet stays encrypted on this device and
+goes out after the next unlock. The vault also
 locks by itself after a period without activity
 ([settings](#settings), default 15 minutes) and whenever the background ends
 (browser restart, extension reload). In the alpha, the last two also forget
@@ -512,7 +514,10 @@ the lock state like the toolbar button.
   ID document, API access, SSH key, Wi-Fi, Software license or Custom. The
   form then shows that type's fields (addresses only for types that have
   them). Every form also has **Tags** and the switch **Before showing or
-  filling, ask me to confirm it is me**.
+  filling, ask me to confirm it is me**. Such an item asks for the master
+  password before it gives a secret value, a code or an attachment, and also
+  when you switch this off again. The answer holds for five minutes or until
+  the vault locks.
   **Save** or **Cancel**. The **Type** choice at the top turns the new item
   into a card, identity, secure note, SSH key, Wi-Fi, software licence, bank
   account, ID document, API access or custom item: the form then shows that
@@ -584,21 +589,22 @@ the popup and the vault) or `> sync` in the popup syncs right away.
 ## Settings
 
 Open them from the popup menu or the vault menu (**Settings**). In the alpha
-the settings live in the extension's memory and return to their defaults
-when the browser restarts; only the theme, the language and the server address are kept.
+the settings are kept on this device across restarts, with two exceptions:
+**Never ask to save on** and **Equivalent domains** name web sites and live in
+the extension's memory only until they can be stored encrypted.
 
 | Setting | Choices | In the alpha |
 |---|---|---|
 | **Recovery code** (Security) | **Create a recovery code** / **Replace the recovery code**, **Remove the recovery code** | Shows whether a code is set up. Each action asks for the master password; a new code (`RC-` and 13 groups of 4) is shown once, write it down. Replacing makes the old code stop working. |
 | **Security log** (Security) | **Show N more events** | The account's security events, newest first, with time and device name: devices added and revoked, master password changed, recovery code created, used or removed, keys rotated (from the verified account chain, the same on every device), and on this device emergency kit shown, secrets revealed and attachments opened. Shows the newest 50 at first. |
-| **Master password** (Security) | **Change master password** | Asks for the current master password and the new one twice (at least 8 characters). Other devices unlock with the new one after their next sync; the emergency kit and the recovery code stay valid. |
+| **Master password** (Security) | **Change master password** | Asks for the current master password and the new one twice (at least 8 characters). Other devices unlock with the new one after their next sync; the emergency kit and the recovery code stay valid. If the server does not answer, the change may still have taken effect: when unlocking, try the new password first, then the old one. |
 | **Emergency kit** (Security) | **Show emergency kit**, then **Print emergency kit**, **Save emergency kit as a file**, **Hide** | Asks for the master password and shows the kit. Print opens a sheet with all parts of the kit and the browser's print dialog (which also offers "Save as PDF"); Save downloads a text file. Delete saved files once printed: they hold your Account Secret Key. The same two buttons work while you create an account. |
 | **Key rotation** (Security) | **Rotate keys**, then **Print emergency kit**, **Save emergency kit as a file**, **New kit printed or saved** | Asks for the master password, replaces the account keys and re-encrypts every item, then shows the new emergency kit. Destroy the old kit. The rotation stays open until you confirm the new kit; until then every vault page shows a reminder that leads here. See [chapter 7](07-sync-and-devices.md#key-rotation). |
-| **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. The vault also locks at once when the operating system locks the screen. |
+| **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies at once. Activity means keys, clicks and scrolling in PassReach's own pages, its shortcuts and its context menu; an open page alone does not count. The vault also locks after the computer slept. The vault also locks at once when the operating system locks the screen. |
 | **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
 | **Clear the clipboard after** | 10, 30, 60, 120 seconds | Applied to every copy in the popup and the vault. |
 | **Offer to save new logins** | "Yes: notice logins on all sites" / "Only after a fill by PassReach" | "Yes" asks for access to all sites and then watches for submitted logins on every page. |
-| **Never ask to save on** | list of sites | Filled by **Never for this site** on a save offer. |
+| **Never ask to save on** | list of sites | Filled by **Never for this site** on a save offer. Not kept when the browser restarts. |
 | **Equivalent domains** | groups of domains | Shown, not yet used by the alpha's fill rules. |
 | **Theme** | Like the system, Night, Paper | Kept across restarts. |
 | **Language** | Like the browser, Deutsch, English | Kept across restarts; the page reloads to show the new language. Open popups pick it up the next time they open. |

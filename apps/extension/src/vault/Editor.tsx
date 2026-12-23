@@ -19,6 +19,7 @@ import type { ItemDetail } from "../shared/protocol";
 import { Button, Dialog, InputField, KeyHint, Sigil } from "../ui";
 import { parseTags } from "./listing";
 import { l10n } from "../app/boot";
+import { confirmed } from "../app/PasswordDialog";
 import { fieldLabel } from "../app/secrets";
 import { failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
@@ -188,7 +189,7 @@ export function Editor({ detail, create, address, onClose }: Props) {
     setBusy(true);
     try {
       const draft = draftOf(form, detail);
-      const saved = detail === undefined ? await request("vault.create", { draft }) : await request("vault.update", { id: detail.item.summary.id, revision: detail.item.revision, draft });
+      const saved = detail === undefined ? await request("vault.create", { draft }) : await confirmed(() => request("vault.update", { id: detail.item.summary.id, revision: detail.item.revision, draft }));
       onClose(saved);
     } catch (e) {
       setError(failureText(l10n, e));

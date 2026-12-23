@@ -55,7 +55,7 @@ export function Field({ label, value: given, secret = false, mono = secret, onCo
       if (v === undefined) return;
       setLoaded(v);
       then(v);
-    });
+    }, () => undefined);
   };
   const [revealed, setRevealed] = useState(initiallyRevealed || initiallyLarge);
   const [large, setLarge] = useState(initiallyLarge);

@@ -19,7 +19,7 @@
 //! - `vault ‖ index (u64)`: a prepared commit of format version 1 (ADR
 //!   0680), converted at the first unlock.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use pr_account::DeviceKeys;
@@ -27,7 +27,7 @@ use pr_format::{CommitsResponse, Hash32, Id16, VaultHead, Wire};
 use pr_store::{Entries, Guard, StoreOp, Table};
 use pr_vault::{AuthorTable, InFlight, Keyring, OutboxEntry, Replica, ReplicaError};
 
-use super::{RealClient, internal, local_seal};
+use super::{AccountState, RealClient, internal, local_seal};
 use crate::*;
 
 /// `meta`: number of the last write to a vault's outbox (ADR 0721).
@@ -527,6 +527,38 @@ fn convert_v1(r: &mut Replica, keys: &Keyring, value: &[u8]) -> Result<(), Repli
     r.restore_pending(&page.records, built_on, keys).map(|_| ())
 }
 
+/// A client without storage locks: its unsent changes, sealed as they would
+/// be on disk, go to `kept`, from where the next unlock takes them back
+/// ([`RealClient::refresh`]). If this lock cuts an unlock that has not done
+/// so yet, what is there stays.
+pub(super) fn keep(a: &mut AccountState, kept: &mut HashMap<Id16, Entries>) {
+    let (Some(v), Some(device)) = (&mut a.vaults, &a.device) else {
+        return;
+    };
+    let account_id = *a.chain.account_id();
+    for personal in [false, true] {
+        let (r, _, d) = v.side(personal);
+        let taken_back = d.loaded;
+        // Nothing of it counts as written.
+        let Ok(p) = plan(r, &mut VaultDisk::new(), device, &account_id) else {
+            continue;
+        };
+        let rows = p.into_iter().flat_map(|p| p.ops).filter_map(|op| match op {
+            StoreOp::Put {
+                table: Table::Outbox,
+                key,
+                value,
+            } => Some((key, value)),
+            _ => None,
+        });
+        let all = kept.entry(*r.state().vault_id()).or_default();
+        if taken_back {
+            all.clear();
+        }
+        all.extend(rows);
+    }
+}
+
 impl RealClient {
     /// Brings the disk to what the replica holds: unsent changes, the
     /// commit in flight, verified pages. A change is reported as saved only
@@ -578,7 +610,7 @@ impl RealClient {
     /// unlock: everything).
     pub(super) async fn refresh(&self, personal: bool) -> ClientResult<()> {
         let Some(storage) = &self.storage else {
-            return Ok(());
+            return self.take_back(personal);
         };
         let _pass = self.write_gate.enter().await;
         let known = self.with_vaults(|v, _| {
@@ -600,6 +632,27 @@ impl RealClient {
             }
         }
         self.refresh_in_gate(personal).await
+    }
+
+    /// Without storage: what the last lock kept ([`keep`]), once.
+    fn take_back(&self, personal: bool) -> ClientResult<()> {
+        let kept = self.lock_inner().kept_outbox.clone();
+        self.with_vaults(|v, a| {
+            let device = a.device.as_ref().ok_or(ClientError::Locked)?;
+            let (r, k, d) = v.side(personal);
+            if d.loaded {
+                return Ok(());
+            }
+            let snapshot = Snapshot {
+                generation: None,
+                rows: kept.get(r.state().vault_id()).cloned().unwrap_or_default(),
+                pages: Entries::new(),
+                head: None,
+            };
+            let authors = pr_sync::authors(&a.chain, &[*r.state().vault_id()]);
+            take_over(r, d, k, &authors, device, a.chain.account_id(), snapshot);
+            Ok(())
+        })
     }
 
     async fn refresh_in_gate(&self, personal: bool) -> ClientResult<()> {

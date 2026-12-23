@@ -452,6 +452,20 @@ impl State {
         Ok(())
     }
 
+    /// The same for a change that would take the protection away: "ask
+    /// again" switched off, or a hidden field shown in the clear (ADR 0714).
+    pub fn check_loosened(&self, id: &ItemId, new: &data::ItemData) -> ClientResult<()> {
+        let cur = &self.item(id)?.data;
+        let shows = new
+            .fields
+            .iter()
+            .any(|f| !f.sensitive && cur.fields.iter().any(|c| c.id == f.id && c.sensitive));
+        if shows || !new.reprompt {
+            self.check_reprompt(id)?;
+        }
+        Ok(())
+    }
+
     /// Checks a PIN against the PIN slot (`08` §10.1): a wrong PIN counts
     /// toward the slot, never toward the password pause; the fifth deletes
     /// the slot.

@@ -12,6 +12,7 @@ import type { AttachmentView } from "../shared/core";
 import { MAX_ATTACHMENT_BYTES } from "../shared/protocol";
 import { Button } from "../ui";
 import { l10n } from "../app/boot";
+import { confirmed } from "../app/PasswordDialog";
 import { failureText } from "../app/state";
 import { useAppText } from "../app/texts";
 import type { Say } from "./Shell";
@@ -90,7 +91,7 @@ export function Attachments({
     setBusy(a.id);
     try {
       const bytes = fromBase64(
-        await request("vault.attachment", { id: itemId, attachment: a.id }),
+        await confirmed(() => request("vault.attachment", { id: itemId, attachment: a.id })),
       );
       const url = URL.createObjectURL(
         new Blob([bytes], { type: "application/octet-stream" }),

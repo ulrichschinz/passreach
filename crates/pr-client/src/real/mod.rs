@@ -25,10 +25,9 @@
 //! templates, settings, attachments, history, recovery, rotation.
 //!
 //! Known limits of the sprint version:
-//! - **No persistence yet.** The client lives in memory; `lock` drops the
-//!   decrypted replicas (after trying to push the outbox) and
-//!   `unlock_with_password` pulls the vaults again from the server, so
-//!   unlocking needs the server.
+//! - `lock` drops the keys and the decrypted replicas at once and waits for
+//!   nothing (ADR 0710); changes not sent yet stay in the outbox and go out
+//!   after the next unlock.
 //! - The server's response signatures are not verified yet; the server is
 //!   identified by `server_id` from the invitation or kit, checked
 //!   against `GET /v1/server`.
@@ -37,6 +36,7 @@
 
 mod attach;
 mod chainstate;
+mod cut;
 mod devices;
 mod diagnose;
 mod extras;
@@ -51,6 +51,7 @@ mod recovery;
 mod reupload;
 mod rotation;
 mod seclog;
+mod settings;
 mod stubs;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -142,6 +143,7 @@ fn change_err(e: pr_vault::ReplicaError) -> ClientError {
 fn sync_err(e: SyncError) -> ClientError {
     match e {
         SyncError::Offline => ClientError::Offline,
+        SyncError::Cancelled => ClientError::Locked,
         SyncError::Transport(d) => ClientError::Internal {
             detail: format!("transport: {d}"),
         },
@@ -469,6 +471,12 @@ struct Inner {
     /// Head of the account chain on disk (its bootstrap pages reach it);
     /// `None` if unknown.
     stored_head: Option<pr_format::ChainHead>,
+    /// When "confirm again" was last answered (Unix seconds); dropped on
+    /// lock.
+    confirmed_at: Option<u64>,
+    /// Without storage only: the unsent changes of a locked client, sealed
+    /// as they would be on disk, by vault id (ADR 0710).
+    kept_outbox: std::collections::HashMap<Id16, pr_store::Entries>,
     /// Pairings started on this device, by mailbox id.
     pairings: std::collections::HashMap<Id16, pairing::Started>,
     /// The pairing this new device answered.
@@ -482,6 +490,8 @@ impl Default for Inner {
             trust: TrustState::Ok,
             connection: Connection::Online,
             stored_head: None,
+            confirmed_at: None,
+            kept_outbox: std::collections::HashMap::new(),
             pairings: std::collections::HashMap::new(),
             joining: None,
         }
@@ -492,6 +502,8 @@ impl Default for Inner {
 /// version offers.
 pub struct RealClient {
     http: Arc<dyn Http>,
+    /// Ends the requests under way at every lock (ADR 0710).
+    cut: Arc<cut::Cut>,
     inner: Mutex<Inner>,
     /// Held while the vaults are pulled or pushed (ADR 0700).
     sync_gate: gate::Gate,
@@ -531,16 +543,27 @@ impl RealClient {
     /// (natively `pr_sync::native::HyperHttp`).
     #[must_use]
     pub fn new(http: Arc<dyn Http>) -> Self {
+        let (http, cut) = Self::cut_http(http);
         Self {
             http,
+            cut,
             inner: Mutex::new(Inner::default()),
             sync_gate: gate::Gate::default(),
             write_gate: gate::Gate::default(),
             storage: None,
-            settings: Mutex::new(extras::default_settings()),
+            settings: Mutex::new(settings::defaults()),
             generated: Mutex::new(Vec::new()),
             local_log: Mutex::new(None),
         }
+    }
+
+    fn cut_http(inner: Arc<dyn Http>) -> (Arc<dyn Http>, Arc<cut::Cut>) {
+        let cut = Arc::new(cut::Cut::default());
+        let http = Arc::new(cut::CutHttp {
+            inner,
+            cut: Arc::clone(&cut),
+        });
+        (http, cut)
     }
 
     /// A persistent client: account metadata and sealed device keys in
@@ -553,13 +576,15 @@ impl RealClient {
         store: Arc<dyn pr_store::Store>,
         platform: Arc<dyn crate::platform::Platform>,
     ) -> Self {
+        let (http, cut) = Self::cut_http(http);
         Self {
             http,
+            cut,
             inner: Mutex::new(Inner::default()),
             sync_gate: gate::Gate::default(),
             write_gate: gate::Gate::default(),
             storage: Some(persist::Storage { store, platform }),
-            settings: Mutex::new(extras::default_settings()),
+            settings: Mutex::new(settings::defaults()),
             generated: Mutex::new(Vec::new()),
             local_log: Mutex::new(None),
         }
@@ -574,6 +599,7 @@ impl RealClient {
         let Some(storage) = &self.storage else {
             return Ok(self.status_now());
         };
+        self.load_settings(storage).await?;
         let Some((mut saved, sealed, ask)) = storage.load().await? else {
             return Ok(self.status_now());
         };
@@ -1062,15 +1088,21 @@ impl RealClient {
     /// After the URK is known: opens the vaults and brings them up to date.
     async fn open_vaults(&self, urk: Urk) -> ClientResult<()> {
         let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
-        self.open_vaults_at(urk, epoch).await
+        self.open_vaults_at(urk, epoch, self.cut.generation()).await
     }
 
     /// Opens the vaults with the URK of `epoch`: first from the stored chain,
     /// commit pages and outbox (ADR 0680 step 4), then from the server. If
     /// the local copy opens, no answer of the server and no missing answer
     /// keeps the user out (ADR 0726); the status shows it. The one exception
-    /// is the pinned server saying that this device was removed.
-    async fn open_vaults_at(&self, urk: Urk, epoch: u32) -> ClientResult<()> {
+    /// is the pinned server saying that this device was removed. If the
+    /// account has moved on to a newer epoch, the vaults open with the old
+    /// keys and take the new ones over like an unlocked device.
+    ///
+    /// The unlock began under `generation`: a lock since then wins (ADR
+    /// 0710).
+    async fn open_vaults_at(&self, urk: Urk, epoch: u32, generation: u64) -> ClientResult<()> {
+        let device = self.with_account(|a| a.device.clone().ok_or(ClientError::Locked))?;
         // The live sync starts as soon as the vaults are there: not before
         // the stored pages and the outbox are back in them.
         let _pass = self.sync_gate.enter().await;
@@ -1078,7 +1110,16 @@ impl RealClient {
             self.learn_personal_vault().await?;
         }
         let vk = vk_account(&urk)?;
-        self.with_account(|a| {
+        let opened = self.with_account(|a| {
+            if self.cut.generation() != generation {
+                return Err(ClientError::Locked);
+            }
+            if a.vaults.is_some() {
+                // Another unlock was faster; its vaults may hold changes.
+                return Ok(false);
+            }
+            // An unlock that failed meanwhile may have dropped it.
+            a.device = Some(device);
             a.vaults = Some(Vaults {
                 account: Replica::account_vault(a.device_id, *a.chain.account_vault_id()),
                 account_keys: keyring(epoch, &vk),
@@ -1088,9 +1129,15 @@ impl RealClient {
                 personal_disk: outbox::VaultDisk::new(),
                 urk,
             });
-            Ok(())
+            Ok(true)
         })?;
-        let r = self.fill_vaults().await;
+        if !opened {
+            return Ok(());
+        }
+        let mut r = self.fill_vaults().await;
+        if self.cut.generation() != generation {
+            r = Err(ClientError::Locked);
+        }
         if r.is_err() {
             let _ = self.with_account(|a| {
                 a.vaults = None;
@@ -1128,7 +1175,7 @@ impl RealClient {
         .await;
         self.note_outcome(&online);
         match (online, disk, keys) {
-            (Err(ClientError::DeviceRevoked), ..) => Err(ClientError::DeviceRevoked),
+            (Err(e @ (ClientError::DeviceRevoked | ClientError::Locked)), ..) => Err(e),
             (Err(e), Ok(()), Ok(())) => {
                 if chainstate::trust_after(&e).is_none() {
                     self.lock_inner().connection = Connection::Offline;
@@ -1459,6 +1506,35 @@ impl RealClient {
     }
 
     async fn unlock_impl(&self, password: SecretString) -> ClientResult<Status> {
+        let generation = self.cut.generation();
+        let unfit = self.with_account(|a| {
+            let fits = pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).is_ok();
+            Ok((!fits).then(|| a.chain.clone()))
+        })?;
+        if let Some(chain) = unfit {
+            self.fetch_chain(&chain).await?;
+        }
+        let r = match self.unlock_with(&password, generation).await {
+            // Perhaps the password was changed elsewhere, or here and the
+            // answer was lost.
+            Err(ClientError::WrongPassword { .. }) if self.fetch_newer().await => {
+                self.unlock_with(&password, generation).await
+            }
+            r => r,
+        };
+        if r.is_err() {
+            let _ = self.with_account(|a| {
+                if a.vaults.is_none() && a.sealed_device.is_some() {
+                    a.device = None;
+                }
+                Ok(())
+            });
+        }
+        r.map(|()| self.status_now())
+    }
+
+    /// Unlocks with the envelopes this device holds.
+    async fn unlock_with(&self, password: &SecretString, generation: u64) -> ClientResult<()> {
         // Anchor and KDF floor first, then the KDF outside the lock (it may
         // run in a separate instance), then the opening.
         let params = self.with_account(|a| {
@@ -1470,9 +1546,9 @@ impl RealClient {
             Ok(Some((a.pw_envelope.salt, kdf)))
         })?;
         let Some((salt, kdf)) = params else {
-            return Ok(self.status_now());
+            return Ok(());
         };
-        let pw = derive_password(self.platform(), &password, salt, &kdf).await?;
+        let pw = derive_password(self.platform(), password, salt, &kdf).await?;
         let opened = self.with_account(|a| {
             if a.vaults.is_some() {
                 return Ok(None);
@@ -1496,64 +1572,80 @@ impl RealClient {
             let k_auth = Some((u.k_auth, env));
             Ok(Some(((u.urk, a.chain.epoch(), k_auth), sealed)))
         });
-        let opened = match opened {
+        let (urk, epoch, k_auth) = match opened {
             // The keys were rotated while this device was locked (R-02).
-            Err(ClientError::WrongPassword { attempts }) => {
-                match self.unlock_after_rotation(&password).await? {
-                    Some((urk, epoch)) => Some((urk, epoch, None)),
-                    None => return Err(ClientError::WrongPassword { attempts }),
-                }
+            Err(e @ ClientError::WrongPassword { .. }) => {
+                let old = self.unlock_after_rotation(password, generation).await?;
+                let (urk, epoch) = old.ok_or(e)?;
+                (urk, epoch, None)
             }
-            other => match other? {
-                Some((opened, sealed)) => {
-                    if let Some((account_id, sealed)) = sealed {
-                        self.open_device_keys(&account_id, &opened.0, &sealed)
-                            .await?;
-                    }
-                    Some(opened)
+            other => {
+                let Some((opened, sealed)) = other? else {
+                    return Ok(());
+                };
+                if let Some((account_id, sealed)) = sealed {
+                    self.open_device_keys(&account_id, &opened.0, &sealed, generation)
+                        .await?;
                 }
-                None => None,
-            },
+                opened
+            }
         };
-        if let Some((urk, epoch, k_auth)) = opened {
-            if epoch == self.with_account(|a| Ok(a.chain.epoch()))? {
-                // Before the server is asked: only the envelope that was
-                // opened may be kept, not one that arrives meanwhile.
-                self.save_local_envelope().await;
-            }
-            self.open_vaults_at(urk, epoch).await?;
-            if let Some((k_auth, envelope)) = k_auth {
-                self.renew_k_auth(&k_auth, &envelope).await;
-            }
+        if k_auth.is_some() {
+            // Before the server is asked: only the envelope that was
+            // opened may be kept, not one that arrives meanwhile.
+            self.save_local_envelope().await;
         }
-        Ok(self.status_now())
+        self.open_vaults_at(urk, epoch, generation).await?;
+        if let Some((k_auth, envelope)) = k_auth {
+            self.renew_k_auth(&k_auth, &envelope).await;
+        }
+        Ok(())
     }
 
-    async fn lock_impl(&self) -> ClientResult<Status> {
-        let has_pending = self
-            .with_vaults(|v, _| Ok(v.personal.pending_count() + v.account.pending_count() > 0))
-            .unwrap_or(false);
-        if has_pending {
-            // With storage the outbox is on disk and goes out at the next
-            // sync; try now anyway. Without storage this is the last chance.
-            let _ = self.sync_impl().await;
+    /// Whether the server has a longer chain than this locked device; it is
+    /// taken over then, with the envelopes it names. Needs no session.
+    async fn fetch_newer(&self) -> bool {
+        let Ok((api, chain)) = self.with_account(|a| Ok((a.api.clone(), a.chain.clone()))) else {
+            return false;
+        };
+        let after = Some(chain.head_seq());
+        match api.bootstrap(chain.account_id(), after).await {
+            Ok(b) if !b.chain.is_empty() => self.fetch_chain(&chain).await.is_ok(),
+            _ => false,
         }
+    }
+
+    /// Locks (ADR 0710): the keys and everything decrypted go first and at
+    /// once. Nothing here waits, neither for the network nor for a sync
+    /// that holds the gate. Changes not sent yet are in the outbox on disk
+    /// (ADR 0720) and go out after the next unlock.
+    fn lock_now(&self) -> ClientResult<Status> {
+        // First the generation: an unlock that is about to finish sees it
+        // and gives up, or has finished and is undone below.
+        self.cut.cut();
+        self.forget_generated();
         let api = {
             let mut g = self.lock_inner();
-            match g.account.as_mut() {
-                None => return Err(ClientError::NoAccount),
-                Some(a) => {
-                    a.vaults = None;
-                    self.forget_generated();
-                    if a.sealed_device.is_some() {
-                        // Persisted sealed: drop the keys until the next unlock.
-                        a.device = None;
-                    }
-                    a.api.clone()
-                }
+            g.confirmed_at = None;
+            let g = &mut *g;
+            let a = g.account.as_mut().ok_or(ClientError::NoAccount)?;
+            if self.storage.is_none() {
+                // Without storage the sealed outbox is kept in memory.
+                outbox::keep(a, &mut g.kept_outbox);
             }
+            a.vaults = None;
+            if a.sealed_device.is_some() {
+                // Persisted sealed: drop the keys until the next unlock.
+                a.device = None;
+            }
+            a.api.clone()
         };
-        let _ = api.logout().await;
+        // The server learns of it when it can.
+        if let Some(token) = api.take_token() {
+            self.http.detach(Box::pin(async move {
+                let _ = api.end_session(token).await;
+            }));
+        }
         Ok(self.status_now())
     }
 
@@ -1682,7 +1774,7 @@ impl Client for RealClient {
     }
 
     fn lock(&self) -> ApiFuture<'_, Status> {
-        Box::pin(self.lock_impl())
+        extras::ready(self.lock_now())
     }
 
     fn sigil(&self, kind: SigilKind, key: &str, size: u32) -> ClientResult<String> {

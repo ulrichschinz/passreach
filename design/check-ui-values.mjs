@@ -94,6 +94,21 @@ const EXCEPTIONS = [
     name: "HOLD_TICK_MS",
     why: "security limit, not a design value (08 §10)",
   },
+  {
+    file: "src/shared/limits.ts",
+    name: "HOLD_GAP_MS",
+    why: "security limit, not a design value (spec/protocol.md §11.4)",
+  },
+  {
+    file: "src/shared/limits.ts",
+    name: "HOLD_DRIFT_MS",
+    why: "security limit, not a design value (spec/protocol.md §11.4)",
+  },
+  {
+    file: "src/shared/limits.ts",
+    name: "ACTIVITY_MS",
+    why: "security limit, not a design value (ADR 0712)",
+  },
 ];
 
 /** Names in this file that hold a number literal: `const pause = 300`. */

@@ -18,3 +18,12 @@ export const CEREMONY_MS = 5 * 60 * 1000;
 
 /** The key hold's guard tick: keeps the background alive and checks the idle lock every 20 s (08 §10, spec/protocol.md §11.2–§11.5). */
 export const HOLD_TICK_MS = 20 * 1000;
+
+/** More than 60 s since the last guard tick, on either clock, locks (spec/protocol.md §11.4). */
+export const HOLD_GAP_MS = 60 * 1000;
+
+/** The wall and the monotonic clock more than 10 s apart since the last tick lock (spec/protocol.md §11.4). */
+export const HOLD_DRIFT_MS = 10 * 1000;
+
+/** A page reports the user's activity at most every 5 s (ADR 0712). */
+export const ACTIVITY_MS = 5 * 1000;

@@ -406,7 +406,7 @@ test.describe("minors", () => {
     const save = popupBy(page, "Speichern-Abfrage");
     await page.waitForTimeout(motion.guard);
     await save.getByRole("button", { name: "Nie für diese Seite" }).click();
-    await expectText(save.locator(".pr-slip-region"), "Für login.example.com wird nicht mehr nach dem Speichern gefragt.");
+    await expectText(save.locator(".pr-slip-region"), "Für login.example.com wird bis zum Neustart des Browsers nicht mehr nach dem Speichern gefragt.");
     await expect(save.locator(".pr-prompt")).toHaveCount(0);
     const update = popupBy(page, "Aktualisieren-Abfrage");
     await update.getByRole("button", { name: "Nicht jetzt" }).click();

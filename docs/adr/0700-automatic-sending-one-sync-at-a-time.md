@@ -33,7 +33,8 @@ reported "server not trusted" (`CommitSignature`) although nothing was wrong.
 ## Consequences
 - The server learns the time of each change more exactly than before; the
   CLI and the live sync already behave this way.
-- Locking waits for a sync that is under way.
+- Locking does not wait for a sync that is under way: it ends it (ADR 0710,
+  which corrects the first version of this ADR).
 - Tests: `syncs_at_the_same_time_do_not_disturb_each_other` (fails without
   the gate), `unit/outbox.spec.ts`, `ext/sync-address.spec.ts`,
   `ext/real.spec.ts` against a real `passreachd`.

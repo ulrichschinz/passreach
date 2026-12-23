@@ -49,12 +49,11 @@ started offline never learned the server key and could not sync any more.
    Whoever can send them could also drop the connection.
 8. **Author position ahead of the chain** (`spec/protocol.md` §6.4 step 3):
    the client reads the chain again and repeats the page.
-9. **Time limits.** A request waits 15 s for the answer's headers plus the
-   time its body needs at 32 KiB/s, natively and in the browser.
+9. **Time limits.** As ADR 0711 says, natively and in the browser.
 
 ## Consequences
 - With a server that accepts and never answers, start and unlock take up to
-  15 s each before the local vault opens.
+  20 s each before the local vault opens.
 - A store written by an older version whose pinned head is ahead of its
   bootstrap pages needs one start with the server; then it is repaired.
 - Tests: `crates/pr-server/tests/restored_server.rs`, unit tests of

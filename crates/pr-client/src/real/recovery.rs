@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use pr_account::{ChainState, Composite, DeviceKeys, RecoveryCode, Unlocked};
 use pr_format::{EnvelopeUpdateRequest, KeyEnvelope, PwEnvelope, RecoveryEnvelope, Wire};
-use pr_sync::Api;
+use pr_sync::{Api, SyncError};
 
 use super::chainstate::with_own_page;
 use super::{
@@ -20,6 +20,17 @@ use super::{
     platform_name, sync_err,
 };
 use crate::*;
+
+/// How long "confirm again" holds (`Account::confirm_access`: 5 minutes).
+const CONFIRM_WINDOW_SECS: u64 = 300;
+
+/// The request for a new password envelope was sent and no answer came: the
+/// server may have taken it or not.
+fn outcome_unknown() -> ClientError {
+    ClientError::InvalidState {
+        reason: "no answer to the password change; it may have taken effect".to_owned(),
+    }
+}
 
 /// The verified chain and the envelopes current at its head.
 struct Fetched {
@@ -29,6 +40,14 @@ struct Fetched {
     recovery_env: Option<RecoveryEnvelope>,
     /// The pages with entries, as received.
     pages: Vec<Vec<u8>>,
+}
+
+/// `PUT /v1/account/envelope`. Without an answer the outcome is unknown.
+async fn put_envelope(api: &Api, req: &EnvelopeUpdateRequest) -> ClientResult<()> {
+    api.put_envelope(req).await.map(drop).map_err(|e| match e {
+        SyncError::Cancelled | SyncError::Offline | SyncError::Transport(_) => outcome_unknown(),
+        e => sync_err(e),
+    })
 }
 
 /// Bootstrap pages from `chain` (or from Genesis with `genesis_hash`) up to
@@ -129,6 +148,31 @@ impl RealClient {
         })
     }
 
+    /// "Confirm again" (`07` §1.1): the master password opens the window in
+    /// which items with `reprompt` give their values. Neither a PIN nor a
+    /// passkey does (owner decision: only the master password unlocks).
+    pub(super) async fn confirm_access_impl(&self, proof: AccessProof) -> ClientResult<()> {
+        let generation = self.cut.generation();
+        self.with_vaults(|_, _| Ok(()))?;
+        drop(self.open_with_password(proof).await?);
+        let mut g = self.lock_inner();
+        // A lock during the key derivation wins.
+        if self.cut.generation() != generation {
+            return Err(ClientError::Locked);
+        }
+        g.confirmed_at = Some(now_secs());
+        Ok(())
+    }
+
+    /// Whether the "confirm again" window is open. A clock set back closes
+    /// it.
+    pub(super) fn access_confirmed(&self) -> bool {
+        let now = now_secs();
+        self.lock_inner()
+            .confirmed_at
+            .is_some_and(|at| now >= at && now - at < CONFIRM_WINDOW_SECS)
+    }
+
     pub(super) async fn create_recovery_code_impl(
         &self,
         proof: AccessProof,
@@ -191,7 +235,9 @@ impl RealClient {
 
     /// Changes the master password: opens the anchored envelope with `old`,
     /// seals a new one under `new` and appends its `pw_envelope_hash`
-    /// entry (`08` §5). The vault stays unlocked.
+    /// entry (`08` §5). The vault stays unlocked. `InvalidState`: the outcome
+    /// is unknown (ADR 0710); at the next unlock the new password works if
+    /// the server took it, else the old one.
     pub(super) async fn change_password_impl(
         &self,
         old: SecretString,
@@ -221,8 +267,19 @@ impl RealClient {
                 p.pw_envelope = req.pw_envelope.clone();
             })
             .await?;
-        api.put_envelope(&req).await.map_err(sync_err)?;
-        self.take_own(next, Some(req.pw_envelope), &pages).await
+        let generation = self.cut.generation();
+        match put_envelope(&api, &req).await {
+            Ok(()) => self.take_own(next, Some(req.pw_envelope), &pages).await,
+            // Look whether it took effect, unless a lock cut it.
+            Err(e) if e == outcome_unknown() && self.cut.generation() == generation => {
+                self.fetch_chain(&chain).await.map_err(|_| e.clone())?;
+                self.open_with_password(AccessProof::Password(new))
+                    .await
+                    .map(drop)
+                    .map_err(|_| e)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// The emergency kit again (`08` §11), for printing: needs the master
@@ -371,7 +428,7 @@ impl RealClient {
         let boot = with_own_page(f.pages, &chain, vec![added, req.entry.clone()], |p| {
             p.pw_envelope = req.pw_envelope.clone();
         })?;
-        api.put_envelope(&req).await.map_err(sync_err)?;
+        put_envelope(&api, &req).await?;
         let sealed_device = self
             .persist_new(
                 &chain,
@@ -474,7 +531,7 @@ impl RealClient {
             }
             None => Vec::new(),
         };
-        api.put_envelope(&req).await.map_err(sync_err)?;
+        put_envelope(&api, &req).await?;
         self.with_account(|a| {
             a.key_envelope = f.key_env.clone();
             a.device = Some(device.clone());
@@ -483,5 +540,93 @@ impl RealClient {
         self.take_own(next, Some(req.pw_envelope), &pages).await?;
         self.open_vaults(keys.urk).await?;
         Ok(self.status_now())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::invite_link;
+    use super::*;
+    use crate::{Client, DeviceInfo, DevicePlatform};
+    use pr_mock_server::server::{Config, MockServer, ResponseSigner};
+
+    #[derive(Debug)]
+    struct RealSigner {
+        key: pr_crypto::SigningKey,
+        public: Vec<u8>,
+    }
+
+    impl ResponseSigner for RealSigner {
+        fn public(&self) -> &[u8] {
+            &self.public
+        }
+        fn server_id(&self) -> [u8; 32] {
+            pr_crypto::h(&self.public)
+        }
+        fn sign(&self, input: &[u8]) -> Vec<u8> {
+            self.key
+                .sign(pr_crypto::labels::SERVER_RESPONSE, input)
+                .unwrap()
+        }
+    }
+
+    async fn mock() -> MockServer {
+        let key = pr_crypto::SigningKey::generate().unwrap();
+        let public = key.verifying_key().as_bytes().to_vec();
+        MockServer::start(Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            signer: Some(Arc::new(RealSigner { key, public })),
+            ..Config::default()
+        })
+        .await
+        .unwrap()
+    }
+
+    /// "Confirm again" holds for five minutes, not for good, and not before
+    /// its start (a clock set back).
+    #[test]
+    fn the_confirm_window_ends() {
+        let c = RealClient::new(Arc::new(pr_sync::native::HyperHttp::new()));
+        assert!(!c.access_confirmed());
+        let confirmed = |at: u64| {
+            c.lock_inner().confirmed_at = Some(at);
+            c.access_confirmed()
+        };
+        let now = now_secs();
+        assert!(confirmed(now));
+        assert!(confirmed(now - CONFIRM_WINDOW_SECS + 30));
+        assert!(!confirmed(now - CONFIRM_WINDOW_SECS));
+        assert!(!confirmed(now + 60));
+    }
+
+    /// A chain without the envelope it names: the unlock fetches that one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unlock_fetches_the_envelope_of_the_chain() {
+        let mock = mock().await;
+        let c = RealClient::new(Arc::new(pr_sync::native::HyperHttp::new()));
+        let link = invite_link(&mock.base_url(), &mock.server_id(), &mock.add_invite(None));
+        let device = DeviceInfo {
+            name: "laptop".to_owned(),
+            platform: DevicePlatform::Cli,
+        };
+        c.onboarding()
+            .create_account(&link, "old password 1".into(), device)
+            .await
+            .unwrap();
+        let old = c.with_account(|a| Ok(a.pw_envelope.clone())).unwrap();
+        c.account()
+            .change_password("old password 1".into(), "new password 1".into())
+            .await
+            .unwrap();
+        c.lock().await.unwrap();
+        c.with_account(|a| {
+            a.pw_envelope = old;
+            Ok(())
+        })
+        .unwrap();
+        c.unlock_with_password("new password 1".into())
+            .await
+            .unwrap();
+        mock.stop().await;
     }
 }
