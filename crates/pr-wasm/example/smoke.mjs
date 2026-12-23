@@ -184,7 +184,11 @@ assert.ok((await rescue.devicesList()).some((d) => d.thisDevice && d.name === "B
 const proof = { kind: "password", value: WasmClient.fakePassword() };
 assert.equal(await c.rotationState(), undefined);
 const oldKit = await c.emergencyKit(proof);
-await c.rotateKeys(proof);
+// The user confirms which devices stay (SCR-15).
+const preview = await c.devicesStayPreview(undefined);
+const stay = { headSeq: preview.headSeq, remaining: preview.devices.map((d) => d.device.id) };
+assert.ok(stay.remaining.length > 1);
+await c.rotateKeys(stay, proof);
 assert.equal((await c.rotationState()).kitConfirmed, false);
 await assert.rejects(c.confirmRotationKit(), (e) => e.errorCode === "InvalidState");
 const newKit = await c.emergencyKit(proof);

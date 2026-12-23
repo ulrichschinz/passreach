@@ -90,14 +90,40 @@ new = "if self.restoring.is_some() && self.chain.is_empty() {"
 target = "pr-client/local_state"
 file = "crates/pr-client/src/real/outbox.rs"
 old = """
-        } else {
-            d.unreadable.insert(key.clone());
-        }
+        let snapshot = self.read_disk(&vault_id, head).await?;
+        self.with_vaults(|v, a| {
+            let device = a.device.as_ref().ok_or(ClientError::Locked)?;
+            let authors = pr_sync::authors(&a.chain, &[vault_id]);
+            let (r, k, d) = v.side(personal);
+            if d.session != session {
+                return Err(ClientError::Locked);
+            }
+            take_over(r, d, k, &authors, device, a.chain.account_id(), snapshot);
+            Ok(())
+        })
+    }
 """
 new = """
-        } else {
-            d.converted.push(key.clone());
+        let snapshot = self.read_disk(&vault_id, head).await?;
+        let lost = self.with_vaults(|v, a| {
+            let device = a.device.as_ref().ok_or(ClientError::Locked)?;
+            let authors = pr_sync::authors(&a.chain, &[vault_id]);
+            let (r, k, d) = v.side(personal);
+            if d.session != session {
+                return Err(ClientError::Locked);
+            }
+            take_over(r, d, k, &authors, device, a.chain.account_id(), snapshot);
+            Ok(d.unreadable.iter().cloned().collect::<Vec<_>>())
+        })?;
+        if let Some(storage) = &self.storage {
+            let ops = lost.into_iter().map(|key| StoreOp::Delete {
+                table: Table::Outbox,
+                key,
+            });
+            storage.store.commit(ops.collect()).await.map_err(internal)?;
         }
+        Ok(())
+    }
 """
 
 [regex-without-anchors]
