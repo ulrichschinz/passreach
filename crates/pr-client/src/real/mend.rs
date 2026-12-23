@@ -527,24 +527,35 @@ mod tests {
         api.push(&vault, &req).await.expect("push");
     }
 
-    /// A rotation that goes on after a cut repairs what was written since.
+    /// A rotation that goes on after a cut repairs what was written since,
+    /// the vault keys and any other item, and says who it was.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_re_encryption_repairs() {
         let (_mock, _net, c) = client().await;
-        rotate(&c).await.expect("rotated");
-        let there = |c: &RealClient| {
-            c.with_vaults(|v, a| Ok(shared_items(&v.account, &a.personal_vault_id).count()))
-        };
-        let id = c.with_vaults(|v, a| {
-            Ok(vault_keys_item(&v.account, &a.personal_vault_id)
-                .expect("it")
-                .0)
+        let ids = c.with_vaults(|v, a| {
+            let body = v.personal.usable().next().expect("an item").1.clone();
+            let other = v.account.create(body).map_err(change_err)?;
+            let found = vault_keys_item(&v.account, &a.personal_vault_id);
+            Ok([found.expect("the item").0, other])
         });
-        write(&c, true, Some(id.expect("unlocked")), 0).await;
-        c.pull_vault(false).await.expect("pulled");
-        assert_eq!(there(&c), Ok(0));
+        let ids = ids.expect("unlocked");
+        c.sync().now().await.expect("sync");
+        rotate(&c).await.expect("rotated");
+        for id in ids {
+            write(&c, true, Some(id), 0).await;
+            c.pull_vault(false).await.expect("pulled");
+        }
+        let open = |c: &RealClient| {
+            c.with_vaults(|v, _| Ok(ids.map(|id| v.account.current(&id).is_some())))
+        };
+        assert_eq!(open(&c), Ok([false, false]));
         let p = c.reseal_all().await.expect("goes on");
-        assert_eq!((there(&c), p.done), (Ok(1), p.total));
+        assert_eq!((open(&c), p.done), (Ok([true, true]), p.total));
+        let log = c.account().security_log().await.expect("log");
+        let told = log
+            .iter()
+            .filter(|e| e.kind == SecurityEventKind::AccountDataRepaired);
+        assert_eq!(told.count(), 2);
     }
 
     /// The old key of the account vault goes with the end of the rotation,

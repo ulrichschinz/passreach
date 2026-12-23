@@ -189,6 +189,8 @@ async fn end(w: &World) {
     let account = w.victim.client.account();
     account.confirm_rotation_kit().await.expect("rotation ends");
     assert!(account.rotation_state().await.unwrap().is_none());
+    // From here on the victim does not have the old account key any more.
+    w.victim.sync().await.unwrap();
 }
 
 /// The names of the items a device can read.
