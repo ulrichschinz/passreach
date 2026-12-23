@@ -373,9 +373,15 @@ cannot find out what your vault holds. Open the popup to answer:
 - **Not now** drops the offer; **Never for this site** adds the site to
   "Never ask to save on".
 
+The card names the site you entered the login on ("Entered on"), and the login
+is saved for that site only. You can answer on any page, for example when the
+login took you to another address. If several logins wait, the one for the open
+page comes first and the others follow, one card each.
+
 If the vault is locked, the popup asks you to unlock first. A login that
 PassReach filled and you submit unchanged raises no badge. An offer waits at
-most five minutes and goes when the vault locks; it is kept only in memory.
+most five minutes and goes when the vault locks; it is kept only in memory. At
+most 20 offers wait, 5 of one site; after that an older one goes.
 
 PassReach notices logins you type only if you turn on **Settings →
 Filling → Offer to save new logins → Yes** and allow access to all sites.
@@ -656,6 +662,8 @@ The status line at the bottom of the popup and the vault view:
 | **offline — N changes wait for the server** | the server cannot be reached and N changes are stored on this device | start the server; they are sent at the next sync |
 | **N conflicts to check** | an item was changed on two devices at once | open the item named above the list and choose **Keep current value** or **Use other value** |
 | **offline — changes will be sent later** | the server cannot be reached | start the server; pending changes stay stored and are sent by themselves once it is back. A restarted browser shows the account locked and unlocks offline from the stored data |
+| **Server restored, waiting for your other devices** | the server was restored from a backup and takes changes only after every device has connected; what you change waits on this device | unlock PassReach once on each of your devices |
+| **Sending the restored server what it is missing** | the restored server lacks data that this device has; it is sent again | nothing |
 | **Server not trusted** / "Server responses are being rejected" | data from the server failed a check; PassReach does not take any of it | see [chapter 9](09-troubleshooting.md#server-trust-states); do not change anything, tell the server's operator |
 | **locked** | the vault is locked | unlock in the popup |
 | **no account on this device yet** | the extension is not set up | sign in on the setup page |

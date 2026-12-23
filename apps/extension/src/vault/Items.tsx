@@ -15,7 +15,7 @@
 
 import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { request, subscribe } from "../shared/channel";
+import { request } from "../shared/channel";
 import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shared/core";
 import { neverRead, rowText } from "../shared/damaged";
 import type { ItemDetail, ShownItem } from "../shared/protocol";
@@ -23,6 +23,7 @@ import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, Reac
 import { l10n } from "../app/boot";
 import { asksAgain, confirmed } from "../app/PasswordDialog";
 import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
+import { useItemsLoad } from "../app/follow";
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import { Attachments } from "./Attachments";
@@ -121,36 +122,36 @@ export function Items({ say, route }: { say: Say; route: Route }) {
   const lineTag = mode === "tag" && query !== "" ? query : undefined;
   const filter = { view, sort, tag: tag, template: undefined };
 
-  useEffect(() => {
-    request("vault.tags", {}).then(setTags, () => {
-      setTags([]);
-    });
+  useItemsLoad(async (live) => {
+    const r = await request("vault.tags", {}).catch(() => []);
+    if (live()) setTags(r);
   }, [reload]);
 
-  useEffect(() => {
-    let live = true;
-    // The search keeps to the chosen view and tag (critique 1, M5).
-    const load =
-      mode === "search" && query !== ""
-        ? request("vault.search", { query, filter })
-        : lineTag !== undefined
-          ? request("vault.tagged", { prefix: lineTag })
-          : request("vault.list", { filter });
-    load.then(
-      (r) => {
-        if (!live) return;
-        const searching = mode === "search" && query !== "";
-        setItems(sort === "name" && !searching ? byName(r, locale) : r);
+  /** The item the keyboard selection is on, for a list that changes under it. */
+  const selectedId = useRef<string | undefined>(undefined);
+  useItemsLoad(
+    async (live, again) => {
+      const searching = mode === "search" && query !== "";
+      try {
+        // The search keeps to the chosen view and tag (critique 1, M5).
+        const r = await (searching ? request("vault.search", { query, filter }) : lineTag !== undefined ? request("vault.tagged", { prefix: lineTag }) : request("vault.list", { filter }));
+        if (!live()) return;
+        const next = sort === "name" && !searching ? byName(r, locale) : r;
+        if (again) {
+          // A change from elsewhere: selection and choice stay on the items
+          // they were on, never on whatever took their place.
+          const id = selectedId.current;
+          setIndex(id === undefined ? -1 : next.findIndex((x) => x.id === id));
+          setChosen((was) => (was === undefined ? was : new Set(next.map((x) => x.id).filter((x) => was.has(x)))));
+        }
+        setItems(next);
         document.body.dataset["ready"] = "items";
-      },
-      (e: unknown) => {
-        if (live) say(failureText(l10n, e));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [mode, query, view, sort, tag, lineTag, reload]);
+      } catch (e) {
+        if (live()) say(failureText(l10n, e));
+      }
+    },
+    [mode, query, view, sort, tag, lineTag, reload],
+  );
 
   const list = items ?? [];
 
@@ -173,6 +174,7 @@ export function Items({ say, route }: { say: Say; route: Route }) {
 
   // In two columns the selection is the open item.
   const selected = wide && openIndex >= 0 ? openIndex : list.length === 0 || index < 0 ? -1 : Math.min(index, list.length - 1);
+  selectedId.current = list[selected]?.id;
   const rowId = (i: number) => `${listId}-o${String(i)}`;
 
   useEffect(() => {
@@ -629,35 +631,27 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
   }, [damagedBy]);
 
   // A sync or another page can change the item while it is shown.
-  useEffect(
-    () =>
-      subscribe((push) => {
-        if (push.kind === "items") setTick((x) => x + 1);
-      }),
-    [],
-  );
-  useEffect(() => {
-    let live = true;
-    request("vault.get", { id }).then(
-      (d) => {
-        if (!live) return;
+  useItemsLoad(
+    async (live, again) => {
+      const history = request("vault.history", { id }).then(
+        (h) => {
+          if (live()) setHistory(h);
+        },
+        () => undefined,
+      );
+      try {
+        const d = await request("vault.get", { id });
+        if (!live()) return;
         setDetail(d);
         document.body.dataset["ready"] = "item";
-      },
-      (e: unknown) => {
-        if (live) say(failureText(l10n, e));
-      },
-    );
-    request("vault.history", { id }).then(
-      (h) => {
-        if (live) setHistory(h);
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [id, tick]);
+      } catch (e) {
+        // Deleted here or elsewhere: the list closes the item, no error to tell.
+        if (live() && !again) say(failureText(l10n, e));
+      }
+      await history;
+    },
+    [id, tick],
+  );
 
   // The live code: fetched again when its period ends, so it never goes stale.
   const [codeTurn, setCodeTurn] = useState(0);

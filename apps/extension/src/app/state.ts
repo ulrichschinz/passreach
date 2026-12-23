@@ -5,53 +5,42 @@
 // port, and helpers that turn the client's status and failures into what
 // the components show.
 
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ClientError, Status } from "../shared/core";
 import { RequestFailed, request, subscribe } from "../shared/channel";
 import type { AppState } from "../shared/protocol";
 import type { SyncState as ThreadState } from "../ui";
 import type { Localizer } from "../i18n";
+import { StateFollower } from "./follow";
 
-/** The app state, refreshed whenever the background reports a new status. */
+/** The app state, kept current by the background's pushes (follow.ts). */
 export function useAppState(): { state: AppState | undefined; failed: boolean; refresh: () => void } {
   const [state, setState] = useState<AppState | undefined>(undefined);
   const [failed, setFailed] = useState(false);
-  const [tick, setTick] = useState(0);
+  const follower = useRef<StateFollower | undefined>(undefined);
   useEffect(() => {
-    let live = true;
-    request("app.state", {}).then(
-      (s) => {
-        if (live) setState(s);
-      },
+    const f = new StateFollower(
+      () => request("app.state", {}),
+      setState,
       () => {
-        if (live) setFailed(true);
+        setFailed(true);
       },
     );
+    follower.current = f;
+    f.ask();
+    const unsubscribe = subscribe((push) => {
+      if (push.kind === "status") f.pushed(push.status);
+    });
     return () => {
-      live = false;
+      f.stop();
+      unsubscribe();
     };
-  }, [tick]);
-  useEffect(
-    () =>
-      subscribe((push) => {
-        if (push.kind !== "status") return;
-        setState((old) => {
-          // A lock or an account change needs the full state (home seal,
-          // unlock methods); anything else only replaces the status.
-          if (old === undefined || old.status.lock !== push.status.lock) {
-            setTick((t) => t + 1);
-            return old;
-          }
-          return { ...old, status: push.status };
-        });
-      }),
-    [],
-  );
+  }, []);
   return {
     state,
     failed,
     refresh: () => {
-      setTick((t) => t + 1);
+      follower.current?.ask();
     },
   };
 }
@@ -63,7 +52,10 @@ export function threadState(status: Status): ThreadState {
   const trust = status.trust.kind;
   if (trust === "serverUntrusted" || trust === "serverIdentityMismatch" || trust === "grantRejected") return { kind: "untrusted" };
   if (status.connection === "offline") return status.pendingWrites > 0 ? { kind: "offline", count: status.pendingWrites } : { kind: "offline" };
+  // After a restore changes wait for the other devices, not for this one (ADR 0765).
+  if (trust === "restoring") return { kind: "restoring", count: status.pendingWrites };
   if (status.conflicts > 0) return { kind: "conflicts", count: status.conflicts };
+  if (trust === "serverBehind") return { kind: "behind" };
   if (status.pendingWrites > 0) return { kind: "pending", count: status.pendingWrites };
   return { kind: "connected" };
 }

@@ -7,17 +7,20 @@
 // WASM core loads behind them and every request waits for it.
 
 import type { Status } from "../shared/core";
-import { type AppState, type Push } from "../shared/protocol";
-import { requireWebext, type Port } from "../shared/webext";
-import { Core } from "./core";
-import { createHandlers, type Capture } from "./handlers";
+import { type AppState } from "../shared/protocol";
+import { requireWebext } from "../shared/webext";
+import { Core, registrableDomain } from "./core";
+import { createHandlers } from "./handlers";
+import { HeldLogins } from "./held";
 import { KeyHold } from "./hold";
+import { Live } from "./live";
 import { Outbox } from "./outbox";
 import { indicate } from "./indicator";
+import { Pushes } from "./pushes";
 import { createRouter, type Route } from "./router";
 import { acceptsEventPort, originOf } from "./senders";
 import { fillByCommand } from "./fill";
-import { FillRecords, type Held } from "./saving";
+import { FillRecords } from "./saving";
 import { syncCapture } from "./capture";
 import { ClipboardClearer } from "./clipboard";
 import { isAction, registerMenus, registerOmnibox, runAction } from "./menus";
@@ -29,20 +32,13 @@ const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
 if (ownOrigin === undefined) throw new Error("the extension has no origin");
 const self = { id: api.runtime.id, origin: ownOrigin };
-const ports = new Set<Port>();
+const pushes = new Pushes();
 
-function push(message: Push): void {
-  for (const port of ports) {
-    try {
-      port.postMessage(message);
-    } catch {
-      ports.delete(port);
-    }
-  }
-}
-
-const capture: { value: Capture | undefined } = { value: undefined };
-const pending = new Map<string, Held>();
+/** Submitted logins that wait for the popup (memory only, ADR 0781). */
+const held = new HeldLogins(
+  (host) => registrableDomain(host) ?? host,
+  () => void ready.then(({ core }) => showState(core)),
+);
 const fills = new FillRecords(5 * 60 * 1000);
 const carried = new Map<number, { origin: string; username: string; until: number }>();
 const browserName = api.runtime.getURL("").startsWith("moz-extension:") ? "firefox" : "chromium";
@@ -50,14 +46,16 @@ const clipboard = new ClipboardClearer(api, browserName);
 
 /** The toolbar button follows the lock state and a waiting save (09 §5). */
 async function showState(core: Core): Promise<void> {
-  const held = pending;
   const status = core.client.status();
   const waiting = status.lock === "unlocked" ? (await core.client.pendingSaveList().catch(() => [])).length > 0 : false;
-  await indicate(api, status.lock, capture.value !== undefined || held.size > 0 || waiting);
+  await indicate(api, status.lock, held.size > 0 || waiting);
 }
 
 /** Why the vault locked on its own; the lock screen says it (I-01). */
 const lockedBy: { value: AppState["lockedBy"] } = { value: undefined };
+
+/** The live sync of the current client. */
+let following: Live | undefined;
 
 const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }> = Core.start(api).then((core) => {
   const hold = new KeyHold(
@@ -68,11 +66,10 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
       const status = await core.client.lock();
       lockedBy.value = by;
       // A captured login goes with the lock (07 §4.3); then tell the pages.
-      capture.value = undefined;
-      pending.clear();
+      held.clear();
       await clipboard.clearNow().catch(() => undefined);
       await core.noteLock(false).catch(() => undefined);
-      push({ kind: "status", status });
+      pushes.status(status);
       void showState(core);
     },
     async () => (await core.client.settingsGet()).lockTimeoutSecs,
@@ -82,18 +79,17 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
     api,
     changed: (status: Status) => {
       if (status.lock !== "locked") lockedBy.value = undefined;
-      push({ kind: "status", status });
+      pushes.status(status);
       void hold.follow(status.lock);
       void showState(core);
     },
     demoPage: { url: null },
-    capture,
+    held,
     lockedBy,
     saveChanged: () => {
       void showState(core);
     },
     browser: browserName,
-    pending,
     fills,
     carried,
     clipboard,
@@ -101,8 +97,8 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
   });
   const outbox = new Outbox({
     client: () => core.client,
-    done: () => {
-      push({ kind: "status", status: core.client.status() });
+    done: (report) => {
+      pushes.synced(core.client.status(), report);
     },
     retry: timer.syncRetry,
     retryMax: timer.syncRetryMax,
@@ -118,10 +114,10 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
   void resync();
   core.onNewClient = () => {
     void pump(core, hold);
-    void live(core);
+    live(core);
   };
   void pump(core, hold);
-  void live(core);
+  live(core);
   return { route: createRouter(handlers, self), core, hold, outbox };
 });
 
@@ -132,12 +128,15 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
  */
 function sendChanges(): void {
   void ready.then(({ core, outbox }) => {
-    if (core.client.status().pendingWrites === 0) return;
-    push({ kind: "status", status: core.client.status() });
+    // Also what this answer has just told one page (pushes.ts).
+    pushes.status(core.client.status());
     outbox.kick();
   });
 }
-globalThis.addEventListener("online", () => void ready.then(({ outbox }) => { outbox.online(); }));
+globalThis.addEventListener("online", () => void ready.then(({ outbox }) => {
+  outbox.online();
+  following?.online();
+}));
 
 /** Komfort mode with the permission for all sites: capture.js on every page (E-06). */
 async function resync(): Promise<void> {
@@ -149,33 +148,20 @@ async function resync(): Promise<void> {
 api.permissions?.onAdded?.addListener(() => void resync());
 api.permissions?.onRemoved?.addListener(() => void resync());
 
-/**
- * Live sync (S-07): follows the server's event stream while unlocked and
- * syncs on every change hint, so a change on another device shows up here
- * at once. Errors (offline, locked, session gone) back off from 1 s to 60 s;
- * ends when the client is replaced.
- */
-async function live(core: Core): Promise<void> {
-  const generation = core.generation;
-  let delay: number = timer.syncRetry;
-  while (generation === core.generation && core.client.liveSync()) {
-    if (core.client.status().lock !== "unlocked") {
-      await new Promise((r) => setTimeout(r, timer.syncLocked));
-      continue;
-    }
-    try {
-      const report = await core.client.watchOnce();
-      delay = timer.syncRetry;
-      if (generation !== core.generation) break;
-      if (report !== undefined) {
-        push({ kind: "status", status: core.client.status() });
-        if (report.pulled > 0 || report.newConflicts > 0) push({ kind: "items" });
-      }
-    } catch {
-      await new Promise((r) => setTimeout(r, delay));
-      delay = Math.min(delay * 2, timer.syncRetryMax);
-    }
-  }
+/** Live sync (live.ts) with the current client; ends when the client is replaced. */
+function live(core: Core): void {
+  const { client, generation } = core;
+  following = new Live({
+    client,
+    current: () => generation === core.generation,
+    done: (report) => {
+      pushes.synced(client.status(), report);
+    },
+    retry: timer.syncRetry,
+    retryMax: timer.syncRetryMax,
+    locked: timer.syncLocked,
+  });
+  void following.run();
 }
 
 /** Forwards the events of the current client to the open pages until the client is replaced. */
@@ -185,25 +171,24 @@ async function pump(core: Core, hold: KeyHold): Promise<void> {
   for (;;) {
     const event = await events.next();
     if (event === undefined || generation !== core.generation) break;
-    if (event.kind === "statusChanged") push({ kind: "status", status: event.status });
+    if (event.kind === "statusChanged") pushes.status(event.status);
     else if (event.kind === "locked") {
       // 07 §4.3: captured values go with the lock.
-      capture.value = undefined;
-      pending.clear();
-      push({ kind: "status", status: core.client.status() });
+      held.clear();
+      pushes.status(core.client.status());
     }
     if (event.kind === "statusChanged" || event.kind === "locked") {
       void hold.follow(core.client.status().lock);
       void showState(core);
     }
-    else if (event.kind === "itemsChanged") push({ kind: "items" });
+    else if (event.kind === "itemsChanged") pushes.items();
   }
   events.free();
 }
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   ready
-    .then(async ({ route, hold }) => {
+    .then(async ({ route, hold, core }) => {
       // The guard comes first (spec/protocol.md §11.4): after a sleep the
       // first message must not find the vault still open.
       const kind = typeof message === "object" && message !== null ? (message as { kind?: unknown }).kind : undefined;
@@ -213,6 +198,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // report keys and clicks, and the popup opens because of one. The
       // router has checked that the sender may send this.
       if ((reply as { ok?: unknown }).ok === true && (kind === "activity" || kind === "popup.open")) hold.touch();
+      pushes.answered(kind, reply, core.client.status());
       sendChanges();
       return reply;
     })
@@ -229,12 +215,12 @@ api.runtime.onConnect.addListener((port) => {
     port.disconnect();
     return;
   }
-  ports.add(port);
+  pushes.add(port);
   port.onDisconnect.addListener(() => {
-    ports.delete(port);
+    pushes.remove(port);
   });
   void ready.then(({ core }) => {
-    if (ports.has(port)) port.postMessage({ kind: "status", status: core.client.status() } satisfies Push);
+    pushes.greet(port, core.client.status());
   });
 });
 

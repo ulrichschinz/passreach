@@ -12,6 +12,10 @@ export type SyncState =
   | { kind: "pending"; count: number }
   | { kind: "offline"; count?: number }
   | { kind: "conflicts"; count: number }
+  /** The server was restored from a backup and waits for the other devices; `count` changes wait with it. */
+  | { kind: "restoring"; count: number }
+  /** The restored server gets back from this device what it is missing. */
+  | { kind: "behind" }
   | { kind: "untrusted" }
   | { kind: "locked" }
   | { kind: "noAccount" };
@@ -149,6 +153,12 @@ export function StatusThread({ state, onOpen, onSync, onHelp, hints, notice = nu
             : t("status-offline")
           : state.kind === "conflicts"
             ? t("status-conflicts", { count: state.count })
+          : state.kind === "restoring"
+            ? state.count > 0
+              ? t("status-restoring-pending", { count: state.count })
+              : t("status-restoring")
+          : state.kind === "behind"
+            ? t("status-behind")
           : state.kind === "locked"
             ? t("status-locked")
             : state.kind === "noAccount"

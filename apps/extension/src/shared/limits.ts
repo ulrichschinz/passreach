@@ -10,6 +10,10 @@
 /** The background holds a captured login at most 5 minutes, then drops it and its badge (07 §4.3, 08 §6). */
 export const CAPTURE_MS = 5 * 60 * 1000;
 
+/** At most so many submitted logins wait for an answer, over all sites and of one site (ADR 0781). */
+export const HELD_MAX = 20;
+export const HELD_PER_SITE = 5;
+
 /** A multi-step login carries the chosen item for this tab for 2 minutes (07 §4.2). */
 export const CARRY_MS = 2 * 60 * 1000;
 

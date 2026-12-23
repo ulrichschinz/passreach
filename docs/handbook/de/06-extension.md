@@ -415,10 +415,17 @@ dein Tresor enthält. Öffne das Popup, um zu antworten:
 - **Nicht jetzt** verwirft das Angebot; **Nie für diese Seite** trägt die
   Seite in „Nie zum Speichern fragen auf“ ein.
 
+Die Karte nennt die Website, auf der du das Login eingegeben hast
+(„Eingegeben auf“), und nur für sie wird es gespeichert. Antworten kannst du auf
+jeder Seite, etwa wenn dich die Anmeldung zu einer anderen Adresse geführt hat.
+Warten mehrere Logins, kommt das der offenen Seite zuerst, die anderen folgen
+mit je einer eigenen Karte.
+
 Ist der Tresor gesperrt, bittet das Popup zuerst ums Entsperren. Ein Login,
 das PassReach gefüllt hat und das du unverändert abschickst, setzt kein
 Abzeichen. Ein Angebot wartet höchstens fünf Minuten und verschwindet beim
-Sperren; es liegt nur im Arbeitsspeicher.
+Sperren; es liegt nur im Arbeitsspeicher. Es warten höchstens 20 Angebote, 5 je
+Website; danach verschwindet ein älteres.
 
 Getippte Logins bemerkt PassReach nur, wenn du **Einstellungen → Füllen →
 Neue Logins zum Speichern anbieten → Ja** wählst und den Zugriff auf alle
@@ -718,6 +725,8 @@ Der Statusfaden unten im Popup und in der Tresor-Ansicht:
 | **offline — N Änderungen warten auf den Server** | der Server ist nicht erreichbar, N Änderungen sind auf diesem Gerät gespeichert | den Server starten; sie gehen von selbst hinaus, sobald er wieder da ist |
 | **N Konflikte zu prüfen** | ein Eintrag wurde auf zwei Geräten zugleich geändert | den über der Liste genannten Eintrag öffnen und **Jetzigen Wert behalten** oder **Anderen Wert nehmen** wählen |
 | **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; ausstehende Änderungen bleiben gespeichert und gehen von selbst hinaus, sobald er wieder da ist. Ein neu gestarteter Browser zeigt das Konto gesperrt und entsperrt offline aus den gespeicherten Daten |
+| **Server wiederhergestellt, wartet auf deine anderen Geräte** | der Server wurde aus einer Sicherung wiederhergestellt und nimmt Änderungen erst an, wenn sich jedes Gerät gemeldet hat; was du änderst, wartet auf diesem Gerät | PassReach auf jedem deiner Geräte einmal entsperren |
+| **Sendet dem wiederhergestellten Server, was ihm fehlt** | dem wiederhergestellten Server fehlen Daten, die dieses Gerät hat; sie werden erneut gesendet | nichts |
 | **Server nicht vertrauenswürdig** / „Server-Antworten werden abgelehnt“ | Daten vom Server haben eine Prüfung nicht bestanden; PassReach übernimmt nichts davon | siehe [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers); nichts ändern, der Person Bescheid sagen, die den Server betreibt |
 | **gesperrt** | der Tresor ist gesperrt | im Popup entsperren |
 | **noch kein Konto auf diesem Gerät** | die Erweiterung ist nicht eingerichtet | auf der Einrichtungsseite anmelden |

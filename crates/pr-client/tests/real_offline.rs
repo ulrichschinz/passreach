@@ -366,6 +366,32 @@ async fn a_device_started_offline_syncs_when_the_server_is_back() {
     assert_eq!(names(&b).await, ["Later", "Mail"]);
 }
 
+/// The server is down while it is restored, and this device notices. When it
+/// answers again, the device is online and says what the server waits for;
+/// a change stays here until then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_server_that_answers_is_not_offline() {
+    let (m, link) = mock().await;
+    let da = Dev::new();
+    let (a, kit) = account(&da, &link).await;
+    a.sync().now().await.unwrap();
+    // A second device, so that this one cannot end the phase alone.
+    let _b = join(&Dev::new(), &kit, "second").await;
+    a.sync().now().await.unwrap();
+    da.net.offline(true);
+    a.vault().create(login("Waits", "u", "pw")).await.unwrap();
+    assert_eq!(a.sync().now().await, Err(ClientError::Offline));
+    assert_eq!(a.status().connection, Connection::Offline);
+    m.begin_restoring();
+    da.net.offline(false);
+    assert!(a.sync().now().await.is_err());
+    let s = a.status();
+    assert_eq!(
+        (s.connection, s.trust, s.pending_writes),
+        (Connection::Online, TrustState::Restoring, 1)
+    );
+}
+
 // ------------------------------------------------------- just joined --
 
 /// Joined by kit or by pairing, closed at once, and the next start is

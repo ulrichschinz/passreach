@@ -124,6 +124,11 @@ export function relationOf(item: Pick<ShownItem, "id" | "host">, group: Group, d
   return { kind: "unrelated", page: page.host, saved: item.host };
 }
 
+/** Only a card about this page's site takes the place of "Hier"; one of another site must not hide what fills here. */
+function insteadOfHere(offer: SaveOffer | undefined): boolean {
+  return offer?.from.here === true;
+}
+
 /** The command rows for a line in command mode: `>` lists all, `+` only "neu" (09 §6.2). */
 export function commandRows(value: string, locale: "de" | "en"): number[] {
   const plus = value.trimStart().startsWith("+");
@@ -218,6 +223,8 @@ function Unlocked({ state }: { state: AppState }) {
   /** -1: nothing selected. A page without hits preselects nothing (critique 1, M2). */
   const [index, setIndex] = useState(-1);
   const [save, setSave] = useState<SaveOffer | undefined>(undefined);
+  /** Logins that wait for an answer after the card shown. */
+  const [saveMore, setSaveMore] = useState(0);
   /** The first frame draws only the first screens of recent entries; the rest follows right after it (07 §3). */
   const [allRecent, setAllRecent] = useState(false);
   const [view, setView] = useState<View>("list");
@@ -250,8 +257,9 @@ function Unlocked({ state }: { state: AppState }) {
         setData(d);
         setStatus(d.status);
         setSave(d.save);
+        setSaveMore(d.saveMore);
         // Enter fills only a hit of this page; without one nothing is preselected.
-        setIndex(d.hits.length > 0 && d.save === undefined ? 0 : -1);
+        setIndex(d.hits.length > 0 && !insteadOfHere(d.save) ? 0 : -1);
       },
       (e: unknown) => {
         if (live) say(failureText(l10n, e), "hint");
@@ -391,8 +399,8 @@ function Unlocked({ state }: { state: AppState }) {
     } else if (codes) {
       for (const item of codesList ?? []) rows.push(asRow(item, "results"));
     } else if (mode === "search") {
-      // A save card takes the place of "Hier" (09 §6.2).
-      if (save === undefined) for (const item of data.hits) rows.push(asRow(item, "here"));
+      // A save card for this page takes the place of "Hier" (09 §6.2).
+      if (!insteadOfHere(save)) for (const item of data.hits) rows.push(asRow(item, "here"));
       for (const item of data.related) rows.push(asRow(item, "related"));
       for (const item of allRecent ? data.recent : data.recent.slice(0, FIRST_RECENT)) rows.push(asRow(item, "recent"));
     }
@@ -482,7 +490,7 @@ function Unlocked({ state }: { state: AppState }) {
   };
 
   /** The selection the list starts with: the first hit, else none. */
-  const firstIndex = (v: string) => (v.trim() !== "" ? 0 : data !== undefined && data.hits.length > 0 && save === undefined ? 0 : -1);
+  const firstIndex = (v: string) => (v.trim() !== "" ? 0 : data !== undefined && data.hits.length > 0 && !insteadOfHere(save) ? 0 : -1);
 
   // The background checks page and level again and fills the active tab
   // (background/fill.ts). The popup only says what the user confirmed:
@@ -1097,14 +1105,21 @@ function Unlocked({ state }: { state: AppState }) {
   } else {
     body = (
       <>
-        {save === undefined ? null : <SaveCard offer={save} page={page} onDone={(text) => { setSave(undefined); setIndex(-1); if (text !== "") say(text, "hint"); focusNext.current = "reach"; }} onFail={(e) => {
+        {save === undefined ? null : <SaveCard key={save.kind === "already" ? `already-${save.item.id}` : save.id} offer={save} more={saveMore} onDone={(text) => {
+          setSave(undefined);
+          setIndex(-1);
+          if (text !== "") say(text, "hint");
+          focusNext.current = "reach";
+          // The next login that waits gets its own card.
+          if (saveMore > 0) setLoads((n) => n + 1);
+        }} onFail={(e) => {
           say(failureText(l10n, e), "hint");
           // The offer is still held; it may have changed (its item is gone).
-          request("popup.open", {}).then((d) => { setSave(d.save); }, () => undefined);
+          request("popup.open", {}).then((d) => { setSave(d.save); setSaveMore(d.saveMore); }, () => undefined);
         }} />}
         {/* 09 §6.2 "Ohne Treffer": on a page without hits, the empty state
             and "Login anlegen" come first; recent entries stay below. */}
-        {data !== undefined && page !== undefined && save === undefined && !codes && mode === "search" && query === "" && data.hits.length === 0 && data.related.length === 0 ? (
+        {data !== undefined && page !== undefined && !insteadOfHere(save) && !codes && mode === "search" && query === "" && data.hits.length === 0 && data.related.length === 0 ? (
           <div class="pr-empty pr-empty--page">
             <p>{t("popup-empty")}</p>
             <Button variant="filled" icon="plus" onClick={() => { newLogin(page); }}>
@@ -1243,14 +1258,15 @@ function Unlocked({ state }: { state: AppState }) {
 }
 
 /**
- * The save card (09 §6.2, 07 §4.3) in place of "Hier": "Speichern" for a
- * new login, "Aktualisieren" for a hit of this page, or the quiet "schon
- * gespeichert". The client decided which when the popup opened. Enter in
+ * The save card (09 §6.2, 07 §4.3): "Speichern" for a new login,
+ * "Aktualisieren" for a hit of its site, or the quiet "schon gespeichert".
+ * It always names the site the login was submitted on, which need not be
+ * the open page (ADR 0781). The client decided which when the popup opened. Enter in
  * the Reichweite line never answers it: saving takes a click, or Tab and
  * Space on the button (ADR 0607). The card's buttons pass the answer guard
  * (no held key, no double click).
  */
-function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: PageInfo | undefined; onDone: (text: string) => void; onFail: (e: unknown) => void }) {
+function SaveCard({ offer, more, onDone, onFail }: { offer: SaveOffer; more: number; onDone: (text: string) => void; onFail: (e: unknown) => void }) {
   const t = useAppText();
   const id = useId();
   const guard = useAnswerGuard(offer, "none");
@@ -1262,12 +1278,25 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
       if (a === "save" && username.trim() !== (offer.username ?? "")) await request("save.edit", { id: offer.id, username: username.trim() === "" ? null : username.trim() });
       await request("save.answer", { id: offer.id, answer: a });
       if (a === "save") onDone(offer.kind === "update" ? t("popup-updated") : t("popup-saved"));
-      else if (a === "never") onDone(t("popup-never-confirmed", { host: hostForText(page?.host ?? "") }));
+      else if (a === "never") onDone(t("popup-never-confirmed", { host: hostForText(offer.from.host) }));
       else onDone("");
     } catch (e) {
       onFail(e);
     }
   };
+  const { from } = offer;
+  // Port and scheme only where they matter: `https://` on its own port is the usual case.
+  const address = from.origin.replace(/^https:\/\//, "");
+  const site = (
+    <>
+      {from.here ? null : <p class="pr-note">{t("popup-save-elsewhere")}</p>}
+      <dl class="pr-confirm__hosts" data-offer-site={from.origin}>
+        <dt>{t("popup-save-site")}</dt>
+        <dd>{address === from.host ? <HostName host={from.host} registrable={from.registrable} /> : <SiteCompared site={address} other={address} />}</dd>
+      </dl>
+    </>
+  );
+  const waiting = more === 0 ? null : <p class="pr-note">{t("popup-save-more", { count: more })}</p>;
   if (offer.kind === "already") {
     return (
       <section class="pr-prompt pr-prompt--quiet" aria-labelledby={id}>
@@ -1278,6 +1307,8 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
           </h2>
         </div>
         <p class="pr-note">{offer.item.name}</p>
+        {site}
+        {waiting}
         <div class="pr-prompt__actions">
           <Button variant="quiet" onClick={() => { onDone(""); }}>
             {t("dialog-close")}
@@ -1293,11 +1324,12 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
   return (
     <section class="pr-prompt" aria-labelledby={id} onKeyDownCapture={guard.onKeyDownCapture}>
       <div class="pr-prompt__head">
-        {update ? <Sigil source={svg(offer.item.sigilSvg)} size="row" /> : page === undefined ? null : <Sigil source={svg(page.sigilSvg)} size="row" />}
+        <Sigil source={svg(update ? offer.item.sigilSvg : from.sigilSvg)} size="row" />
         <h2 class="pr-prompt__title" id={id}>
           {update ? t("popup-update-question", { name: offer.item.name }) : t("popup-save-question")}
         </h2>
       </div>
+      {site}
       {reused.length === 0 ? null : (
         <div class="pr-prompt__reuse" role="alert">
           <h3 class="pr-confirm__title">
@@ -1314,7 +1346,7 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
                 <dd>{r.saved === undefined ? "–" : <SiteCompared site={r.saved} other={r.current} />}</dd>
               </Fragment>
             ))}
-            <dt>{t("popup-host-page")}</dt>
+            <dt>{t(from.here ? "popup-host-page" : "popup-save-site")}</dt>
             <dd>
               <SiteCompared site={reused[0]?.current ?? ""} other={reused[0]?.saved ?? reused[0]?.current ?? ""} />
             </dd>
@@ -1328,7 +1360,7 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
           {update ? t("popup-update") : t("popup-save")}
         </Button>
         <div class="pr-prompt__quiet">
-          <Button variant="quiet" onClick={() => void answer("notNow")}>
+          <Button variant="quiet" data-guard="" onClick={guard.guarded(() => void answer("notNow"))}>
             {t("popup-not-now")}
           </Button>
           <span aria-hidden="true">·</span>
@@ -1337,6 +1369,7 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
           </Button>
         </div>
       </div>
+      {waiting}
     </section>
   );
 }

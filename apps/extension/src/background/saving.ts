@@ -47,17 +47,6 @@ export function decide(username: string | undefined, password: string, hits: rea
   return first === undefined ? { kind: "new" } : { kind: "update", id: first.id };
 }
 
-/** A submitted login waiting for the user's answer in the popup (memory only, dropped on lock). */
-export interface Held {
-  id: string;
-  origin: string;
-  username: string | undefined;
-  password: string;
-  kind: "new" | "update";
-  itemId: string | undefined;
-  until: number;
-}
-
 /** A new login item for `origin` (09 §6.2 "Speichern"). */
 export function newLoginDraft(origin: string, username: string | undefined, password: string, labels: { username: string; password: string }): ItemDraft {
   const host = new URL(origin).hostname;

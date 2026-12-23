@@ -6,12 +6,13 @@
 // asked for, and the user keeps the current one or takes the other. A line
 // above the list leads to the items that wait for this choice.
 
-import { useEffect, useState } from "preact/hooks";
-import { request, subscribe } from "../shared/channel";
+import { useState } from "preact/hooks";
+import { request } from "../shared/channel";
 import type { ConflictView, FieldValue, ItemView, Resolution } from "../shared/core";
 import type { ShownItem } from "../shared/protocol";
 import { Button, Field, Icon } from "../ui";
 import { l10n } from "../app/boot";
+import { useItemsLoad } from "../app/follow";
 import { confirmed } from "../app/PasswordDialog";
 import { fieldLabel } from "../app/secrets";
 import { failureKind, failureText, formatDate } from "../app/state";
@@ -137,27 +138,11 @@ const NAMED = 5;
 export function ConflictItems({ reload, onOpen }: { reload: number; onOpen: (item: ShownItem) => void }) {
   const t = useAppText();
   const [items, setItems] = useState<ShownItem[]>([]);
-  const [pushed, setPushed] = useState(0);
   // A sync can bring a conflict while the page is open.
-  useEffect(
-    () =>
-      subscribe((push) => {
-        if (push.kind === "items") setPushed((n) => n + 1);
-      }),
-    [],
-  );
-  useEffect(() => {
-    let live = true;
-    request("vault.conflicts", {}).then(
-      (r) => {
-        if (live) setItems(r);
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [reload, pushed]);
+  useItemsLoad(async (live) => {
+    const r = await request("vault.conflicts", {});
+    if (live()) setItems(r);
+  }, [reload]);
   if (items.length === 0) return null;
   return (
     <div class="pr-conflicts__items" role="group" aria-label={t("vault-conflict-title")}>

@@ -80,6 +80,15 @@ popup-copied-other-site = Kopiert. In 30 Sekunden wieder weg. Der Eintrag gehör
 ## Speichern und Aktualisieren
 
 popup-save-question = Speichern?
+# Die Seite, auf der ein Login abgeschickt wurde; gespeichert wird nur für sie.
+popup-save-site = Eingegeben auf
+# Darüber, wenn die offene Seite zu einer anderen Website gehört.
+popup-save-elsewhere = Du hast dieses Login auf einer anderen Website eingegeben als der, die jetzt offen ist. Es wird nur für die Website gespeichert, auf der du es eingegeben hast.
+# $count (number) – weitere Logins, die auf eine Antwort warten.
+popup-save-more = { $count ->
+    [one] Ein weiteres Login wartet auf deine Antwort.
+   *[other] { $count } weitere Logins warten auf deine Antwort.
+}
 # $name – Name des Eintrags.
 popup-update-question = Passwort für { $name } aktualisieren?
 popup-save = Speichern

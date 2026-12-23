@@ -59,6 +59,9 @@ test("the status thread shows the true state (09 §6.6)", () => {
   expect(threadState(status({ trust: { kind: "serverIdentityMismatch" }, connection: "offline" }))).toEqual({ kind: "untrusted" });
   expect(threadState(status({ trust: { kind: "serverUntrusted", reason: "rollback" } }))).toEqual({ kind: "untrusted" });
   expect(threadState(status({ trust: { kind: "grantRejected" } }))).toEqual({ kind: "untrusted" });
+  expect(threadState(status({ trust: { kind: "restoring" }, pendingWrites: 2, conflicts: 1 }))).toEqual({ kind: "restoring", count: 2 });
+  expect(threadState(status({ trust: { kind: "restoring" }, connection: "offline" }))).toEqual({ kind: "offline" });
+  expect(threadState(status({ trust: { kind: "serverBehind" }, pendingWrites: 2 }))).toEqual({ kind: "behind" });
   expect(threadState(status({ lock: "locked", trust: { kind: "serverIdentityMismatch" } }))).toEqual({ kind: "locked" });
   expect(threadState(status({ lock: "noAccount" }))).toEqual({ kind: "noAccount" });
 });
