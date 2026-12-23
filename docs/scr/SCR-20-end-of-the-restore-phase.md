@@ -1,8 +1,9 @@
 # SCR-20 — A person ends the restore phase, and a late device can come back
 
 - Status: **proposed** 2026-12-23, owner review pending.
-- Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776, ADR 0777, ADR 0795.
-- Affected: `spec/protocol.md` §6.9, `spec/api.md` §2.6, `spec/errors.md`,
+- Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776, ADR 0777, ADR 0795,
+  ADR 0796, ADR 0797.
+- Affected: `spec/protocol.md` §6.9, `spec/api.md` §2.6, §2.7, §3, `spec/errors.md`,
   `spec/cddl/70-api.cddl`, `spec/vectors/api/Reconcile{Request,Response}.json`,
   `spec/vectors/api/RestorePhase.json` (new), `spec/tools/gen_vectors.py`,
   `crates/pr-format`, `tools/vectors` (pinned counts), and the client API
@@ -21,17 +22,24 @@
    `Account::recovery_code_lost`, `RestorePhase`, `RestoreDevice`,
    `ReanchorBlock`, new fields in `ReanchorPreview` and `ReanchorOutcome`.
 5. `POST /v1/account/restore` answers `HeadsStale` if the vaults went on without a
-   `device_revoke` or `rotation_begin` in the upload. Before, the entry was taken
-   and every client refused the vault from then on.
+   `device_revoke` or `rotation_begin` in the upload, or if the server does not have the
+   commits up to the heads the entry names. Before, the entry was taken and every client
+   refused the vault from then on.
 6. Client API: `ReanchorBlock::WrittenByRemoved { names, let_in }`: a device this one
    knows as removed has written on the server's branch, or let others in.
 7. A device keeps its own verified branch if the server's chain cuts off commits it
-   holds, also after its own removal.
+   holds. After its own removal it closes only if the removal names exactly its own vault
+   heads and no change waits; otherwise it stays readable (ADR 0796).
 8. §6.9: re-anchoring keeps every personal vault key read on the old branch and writes
    an item again that only this device can still read. During the phase a client neither
    repairs records nor calls any damaged (ADR 0795, with SCR-21).
+9. `POST /v1/vaults/{id}/commits` keeps a commit aside that needs a chain entry the server
+   does not have yet, and answers `503 Restoring` (before: `BadSignature`). The endpoint
+   takes an `enroll_token` as well, for such commits only. `/restore` takes entries and
+   kept commits in one step, and clients upload the commits first (ADR 0797).
 
-No error code is new. `HeadsStale` gets a second endpoint.
+No error code is new. `HeadsStale` gets a second endpoint, `Restoring` a second meaning, and
+`/restore` can answer `QuotaExceeded`.
 
 ## Vectors
 `spec_manifest::PINNED`: 148 structures, 257 valid, 1183 invalid.

@@ -9,7 +9,7 @@
 use pr_api_contract::vectors;
 use pr_mock_server::cbor::{Value, decode};
 
-use crate::fixtures::{Id, login};
+use crate::fixtures::{Id, VaultModel, content_hash, login};
 use crate::harness::{Client, Env};
 
 /// Bytes of a vector.
@@ -119,14 +119,40 @@ impl Sample {
             )
             .await
             .ok("ChainAppendResponse");
-        // This removal names heads the server has not reached: outside the
-        // restore phase only a device of the account may say so (ADR 0777).
+        self.reach_heads(env).await;
         let body = Value::map([(1, Value::Array(vec![self.full[4].clone()]))]);
-        let v = self
-            .client
+        let v = env
+            .client()
             .post_v("/v1/account/restore", &body)
             .await
             .ok("ChainAppendResponse");
         assert_eq!(v.get(1).and_then(Value::as_uint), Some(4));
+    }
+
+    /// Takes both vaults past the heads entries 4 and 5 name (personal 3,
+    /// account 1), which are no real commits, and drops the commits there:
+    /// what is past retention the server cannot compare (ADR 0797).
+    pub async fn reach_heads(&self, env: &Env) {
+        let req = vv("CreateAccountRequest", "basic");
+        for (field, vault, up_to) in [(6, self.avid, 2), (7, self.vid, 4)] {
+            let genesis = req.get(field).and_then(|g| g.get(1)).expect("genesis");
+            let mut m = VaultModel::genesis(vault, self.aid, self.did, Vec::new());
+            m.hash = content_hash(genesis);
+            m.state.clear();
+            for op in crate::fixtures::content(genesis)
+                .at(9)
+                .and_then(Value::as_array)
+                .expect("ops")
+            {
+                let rev = op.at(1).and_then(Value::as_uint).expect("revision");
+                let hash = op.at(2).and_then(Value::as_bytes).expect("hash");
+                let hash = hash.try_into().expect("32");
+                m.state.insert(id16(op.at(0).expect("item")), (rev, hash));
+            }
+            for n in 0..up_to {
+                m.push_new_items(&self.client, 1, n).await;
+            }
+            env.prune(&vault, u64::from(up_to)).await;
+        }
     }
 }

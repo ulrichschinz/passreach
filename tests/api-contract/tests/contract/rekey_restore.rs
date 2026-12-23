@@ -359,12 +359,14 @@ async fn restore_rule_vectors() {
     c.post_v("/v1/account/restore", &zero)
         .await
         .err("BadSignature");
-    // Heads the server has not reached: only with a session (ADR 0777).
+    // Heads the server has not reached (ADR 0797).
+    for c in [&c, &s.client] {
+        c.post_v("/v1/account/restore", &body)
+            .await
+            .err("HeadsStale");
+    }
+    s.reach_heads(&env).await;
     c.post_v("/v1/account/restore", &body)
-        .await
-        .err("HeadsStale");
-    s.client
-        .post_v("/v1/account/restore", &body)
         .await
         .ok("ChainAppendResponse");
     for id in [

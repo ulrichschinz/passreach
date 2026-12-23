@@ -127,7 +127,7 @@ pub const ENDPOINTS: &[Endpoint] = &[
         &["after", "limit"],
         NoBody,
     ),
-    ep("POST", "/v1/vaults/*/commits", Token, &[], Cbor),
+    ep("POST", "/v1/vaults/*/commits", TokenOrEnroll, &[], Cbor),
     ep("GET", "/v1/vaults/*/snapshot", Token, &["after"], NoBody),
     ep("GET", "/v1/vaults/*/records/*/*", Token, &[], NoBody),
     ep("POST", "/v1/blobs", Token, &[], Cbor),

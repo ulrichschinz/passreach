@@ -189,6 +189,10 @@ impl RealClient {
     /// stored head, nobody can tell a restore from a server set back
     /// (`spec/protocol.md` §6.4). During the phase the device waits instead.
     pub(super) fn check_owes_nothing(&self) -> ClientResult<()> {
+        if self.owes_entries() {
+            // Nobody brings back any more what they depend on.
+            return Err(chainstate::FORKED);
+        }
         self.with_vaults(|v, _| {
             if v.account_disk.owes() || v.personal_disk.owes() {
                 return Err(untrusted(UntrustedReason::Rollback));
@@ -213,6 +217,8 @@ impl RealClient {
             Err(ClientError::Server { code }) if code == chainstate::RESTORING => {}
             Err(e) => return Err(e),
         }
+        // What this one cannot bring back is no reason to wait for it.
+        let owes = self.owes_entries();
         self.with_account(|a| {
             let devices = a.chain.devices().filter(|d| d.is_active());
             Ok(Some(RestorePhase {
@@ -221,7 +227,8 @@ impl RealClient {
                 devices: devices
                     .map(|d| RestoreDevice {
                         device: super::extras::device_of(d, &a.device_id),
-                        missing: phase.waiting.contains(&d.cert.device_id),
+                        missing: phase.waiting.contains(&d.cert.device_id)
+                            && !(owes && d.cert.device_id == a.device_id),
                     })
                     .collect(),
             }))
@@ -252,14 +259,36 @@ impl RealClient {
         let Some((api, mut req)) = self.heads()? else {
             return Err(restoring());
         };
-        let without: BTreeSet<Id16> = lost.iter().map(DeviceId::to_bytes).collect();
+        let mut without: BTreeSet<Id16> = lost.iter().map(DeviceId::to_bytes).collect();
+        let owes = self.owes_entries();
+        if owes {
+            // Whoever could bring back its last entries was given up: the
+            // phase ends where the server is. There the devices those entries
+            // remove are active and missing; nobody waits for them.
+            let waiting = self.lock_inner().phase.clone().map(|p| p.waiting);
+            self.with_account(|a| {
+                let removed = |id: &Id16| a.chain.device(id).is_some_and(|d| !d.is_active());
+                without.extend(waiting.into_iter().flatten().filter(removed));
+                Ok(())
+            })?;
+            req.chain_head = api.account().await.map_err(sync_err)?.chain_head;
+        }
         req.finish_without = Some(without.into_iter().collect());
         let answer = api.reconcile(&req).await.map_err(sync_err)?;
         self.note_phase(answer.as_ref()).await;
         if answer.is_some_and(|a| a.restoring) {
             return Err(ClientError::DevicesChanged);
         }
-        self.sync_in_gate().await
+        match self.sync_in_gate().await {
+            // The phase is over; the status says that this device has to
+            // join the others.
+            Err(ClientError::ServerUntrusted { .. }) if owes => Ok(SyncReport {
+                pulled: 0,
+                pushed: 0,
+                new_conflicts: 0,
+            }),
+            r => r,
+        }
     }
 
     /// The server's chain with the envelopes it names, verified from the
@@ -837,6 +866,6 @@ impl RealClient {
     }
 }
 
-fn is_restoring(e: &ClientError) -> bool {
+pub(super) fn is_restoring(e: &ClientError) -> bool {
     matches!(e, ClientError::Server { code } if code == chainstate::RESTORING)
 }

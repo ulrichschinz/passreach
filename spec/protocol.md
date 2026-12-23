@@ -759,7 +759,7 @@ Device-specific settings (timeout, theme) are local only.
   `state_root` (it knows all hashes), limits and quota. **Precisely (SCR-03):** the author
   checks of §6.4 steps 2–3 against its own chain — `author_account_id` is the vault's
   account (personal vaults; shared vaults: member log, §12), the author device is in the chain, `author_chain_seq` is at most the server's
-  chain head seq, the device is active at `author_chain_seq`, and a device inactive since
+  chain head seq (a commit beyond it is kept aside, §6.9), the device is active at `author_chain_seq`, and a device inactive since
   then writes only up to the cut-off of the entry that ended it (`BadSignature`); the
   author need not be the uploading device (re-uploads, §6.9); and step 6 (an op of an item
   in the current state raises its revision, else `BadRequest`); an op that reuses a purged
@@ -843,7 +843,8 @@ Clients keep their verified commits (without old records) and chain entries for 
   The client re-uploads the missing commits with their current records and the missing
   chain entries in original form; the server accepts them because they are validly signed
   and connect. It uploads the chain entries **first** (the server checks commit authors
-  against its chain, §6.7) and then the commits. If the client lacks older records that another device still has, the vault
+  against its chain, §6.7) and then the commits, except before an entry that ends a device
+  (below). If the client lacks older records that another device still has, the vault
   waits in **Restoring** until a device supplies them.
 - **Chain and envelopes (ADR 0120).** Clients also keep the **current** password envelope,
   key envelope and recovery envelope locally (ciphertext, anchored by their chain hashes).
@@ -858,9 +859,21 @@ Clients keep their verified commits (without old records) and chain entries for 
   went on differently since, putting that entry back would make every client refuse them
   for good. So the server takes it back only if each head it names is a commit of its own
   history and none of the ended devices has a commit after it; otherwise `HeadsStale`,
-  and nothing changes. A head the server has not reached is taken only in the restore
-  phase or with a session of the account. A client **MUST** compare its vaults with the
-  server's before it re-uploads chain entries, and upload none if one of them forked.
+  and nothing changes. This holds for every caller, in and outside the restore phase: the
+  device that has the commits up to a head may never come back. A client **MUST** compare
+  its vaults with the server's before it re-uploads chain entries, and upload none if one
+  of them forked.
+- **Commits before such an entry (SCR-20, ADR 0797).** Before it uploads a `device_revoke`
+  or `rotation_begin`, a client **MUST** upload the commits up to the `vault_heads` it
+  names. If it does not have them all, it does not upload the entry. A commit whose
+  `author_chain_seq` is beyond the server's chain head cannot be checked yet. If it follows
+  the head of the vault, or the last commit kept for it, the server keeps it aside and
+  answers `503 Restoring`. A kept commit is not part of the vault: it is in no answer, and
+  the client **MUST NOT** treat it as accepted. When `POST /v1/account/restore` brings the
+  entry, the server first adds the kept commits up to its `vault_heads`, each with all
+  checks of §6.7 against the chain before that entry; entries and commits take effect
+  together or not at all. The server may drop kept commits at any time; the client then
+  gets `HeadsStale`, uploads them once more, and treats a second `HeadsStale` as a fork.
 - **Authentication of `/restore` (ADR 0122).** The device's own `device_add` may have been
   lost with the backup, so it may be unknown to the restored server and unable to log in.
   `POST /v1/account/restore` therefore needs **no session token** as long as every entry is
@@ -915,9 +928,13 @@ Clients keep their verified commits (without old records) and chain entries for 
 - **A device that holds more than the server's chain leaves it (SCR-20, ADR 0777).** If a
   fetched chain ends a device and thereby cuts off commits the client has verified and
   stored, the client keeps its own chain and state, stays readable and exportable, and
-  reports ServerUntrusted (`CommitAfterRevoke`). This includes its own removal: a device
-  with verified commits or unsent changes the others do not have keeps them. It cannot
-  re-anchor, because it was removed.
+  reports ServerUntrusted (`CommitAfterRevoke`). It cannot re-anchor after its own removal.
+- **A device closes after its own removal only with proof (SCR-20, ADR 0796).** The entry
+  that ends the device must name exactly the device's own head (same counter and hash) for
+  every vault it holds, and no local change may wait. Then the others have everything it
+  holds. In every other case it stays readable and exportable, takes nothing over and
+  sends nothing. A client **MUST NOT** conclude from a higher counter that the server has
+  its commits: after a restore the vaults may have gone on without them.
 - **Restore phase (SCR-18, SCR-20, ADR 0765, ADR 0775).** After `passreachd restore` every account of the
   server is in the restore phase: it takes only what brings back lost data. Otherwise a
   device that never saw the lost commits could write first, and the devices that hold them

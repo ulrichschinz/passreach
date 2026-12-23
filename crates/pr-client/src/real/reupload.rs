@@ -106,9 +106,30 @@ impl RealClient {
             Ancestry::ServerBehind => {}
         }
         self.set_trust(TrustState::ServerBehind);
+        let next = server.counter.saturating_add(1);
+        for (_, request) in self.stored_commits(personal, next, local.counter).await? {
+            let request = request.ok_or_else(restoring)?;
+            match api.push(&vault_id, &request).await {
+                Ok(_) => {}
+                Err(SyncError::Api { status: 409, .. }) => return Ok(()),
+                Err(e) => return Err(sync_err(e)),
+            }
+        }
+        Ok(())
+    }
+
+    /// The commits `from..=to` of a vault as they are sent again, with their
+    /// counters; `None` for one whose records are not all here.
+    pub(super) async fn stored_commits(
+        &self,
+        personal: bool,
+        from: u64,
+        to: u64,
+    ) -> ClientResult<Vec<(u64, Option<CommitPushRequest>)>> {
         let storage = self.storage.as_ref().ok_or_else(restoring)?;
         // Pages the disk refused so far are needed there now (ADR 0720).
         let _ = self.flush(personal).await;
+        let vault_id = self.with_vaults(|v, _| Ok(*v.side(personal).0.state().vault_id()))?;
         let mut commits: BTreeMap<u64, SignedCommit> = BTreeMap::new();
         let mut records = BTreeMap::new();
         for bytes in storage.load_pages(&vault_id).await? {
@@ -124,33 +145,23 @@ impl RealClient {
                 commits.insert(c.content.value().counter, c);
             }
         }
-        for counter in server.counter.saturating_add(1)..=local.counter {
-            let known = self.with_vaults(|v, _| {
-                let r = if personal { &v.personal } else { &v.account };
-                Ok(r.commit_hash_at(counter))
-            })?;
-            let commit = commits
-                .remove(&counter)
-                .filter(|c| Some(commit_hash(c)) == known)
-                .ok_or_else(restoring)?;
-            let records = commit
-                .content
-                .value()
-                .ops
-                .iter()
-                .map(|o| records.get(&o.record_hash).cloned())
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(restoring)?;
-            match api
-                .push(&vault_id, &CommitPushRequest { commit, records })
-                .await
-            {
-                Ok(_) => {}
-                Err(SyncError::Api { status: 409, .. }) => return Ok(()),
-                Err(e) => return Err(sync_err(e)),
-            }
-        }
-        Ok(())
+        self.with_vaults(|v, _| {
+            let (r, _, _) = v.side(personal);
+            let whole = |commit: SignedCommit| {
+                let ops = commit.content.value().ops.iter();
+                let records = ops.map(|o| records.get(&o.record_hash).cloned());
+                let records = records.collect::<Option<Vec<_>>>()?;
+                Some(CommitPushRequest { commit, records })
+            };
+            Ok((from..=to)
+                .map(|n| {
+                    let known = r.commit_hash_at(n);
+                    let c = commits.remove(&n);
+                    let c = c.filter(|c| Some(commit_hash(c)) == known);
+                    (n, c.and_then(whole))
+                })
+                .collect())
+        })
     }
 }
 

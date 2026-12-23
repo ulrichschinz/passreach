@@ -132,11 +132,12 @@ async fn push_errors() {
     let s = Sample::create(&env).await;
     let path = commits_path(&s.vid);
     // The vector commit names author_chain_seq 1, beyond the server's chain
-    // head (seq 0): BadSignature (protocol.md §6.7, SCR-03).
+    // head (seq 0): only kept until that entry is here (protocol.md §6.9,
+    // ADR 0797).
     s.client
         .post(&path, &vb("CommitPushRequest", "basic"))
         .await
-        .err("BadSignature");
+        .err("Restoring");
     s.add_device_2().await;
     for id in [
         "record-not-in-ops",
