@@ -129,6 +129,11 @@ pub(super) struct VaultDisk {
 }
 
 impl VaultDisk {
+    /// The disk has had this vault at some commit, also if it lost it.
+    pub(super) fn has_head(&self) -> bool {
+        self.head.is_some()
+    }
+
     pub(super) fn new() -> Self {
         static SESSIONS: AtomicU64 = AtomicU64::new(0);
         Self {

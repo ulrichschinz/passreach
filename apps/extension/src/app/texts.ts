@@ -106,7 +106,6 @@ export const APP_IDS = [
   "stay-by-kit",
   "stay-doubt-added",
   "stay-doubt-kit",
-  "stay-rotation-open",
   "devices-last-seen",
   "devices-platform-android",
   "devices-platform-chromium",

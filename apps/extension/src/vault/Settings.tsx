@@ -942,17 +942,6 @@ function RotateSetting({ say }: { say: Say }) {
                 // The list is out of date: show the current one. After a wrong password
                 // the ticks stay as the user set them.
                 if (failureKind(e) === "devicesChanged") setRound((n) => n + 1);
-                // Another device's rotation is open and keeps other devices: say so and
-                // show it, because its new kit has to be confirmed first.
-                if (failureKind(e) === "invalidState") {
-                  const other = await request("devices.rotation", {});
-                  if (other !== null) {
-                    setOpen(other);
-                    setAsking(null);
-                    say(t("stay-rotation-open"));
-                    return;
-                  }
-                }
                 throw e;
               }
             }

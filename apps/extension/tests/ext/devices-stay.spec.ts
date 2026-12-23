@@ -106,7 +106,7 @@ test("the key rotation shows the same list", async ({ driver: d }) => {
   expect((await devices(d)).filter((x) => !x.revoked)).toHaveLength(all.length - 1);
 });
 
-test("a removed device is not kept silently by a rotation that is already open", async ({ driver: d }) => {
+test("a removed device goes also while a rotation that keeps it is open", async ({ driver: d }) => {
   await d.open("vault.html#settings");
   await waitFor(d, () => document.body.dataset["ready"] === "settings", null);
   await click(d, "button", "Rotate keys");
@@ -118,9 +118,9 @@ test("a removed device is not kept silently by a rotation that is already open",
   await click(d, `${DIALOG} [data-stay] input:not(:disabled)`);
   await fill(d, `${DIALOG} input[type=password]`, PASSWORD);
   await d.press("Enter");
-  await waitFor(d, () => document.body.innerText.includes("Another key rotation is still open."), null);
+  await waitFor(d, (dialog) => document.querySelector(dialog) === null, DIALOG);
   await waitFor(d, () => document.body.innerText.includes("The key change is not finished"), null);
-  expect((await devices(d)).filter((x) => !x.revoked)).toHaveLength(stay.remaining.length);
+  expect((await devices(d)).filter((x) => !x.revoked)).toHaveLength(stay.remaining.length - 1);
 });
 
 test("a list that is out of date is loaded again in the dialog", async ({ driver: d }) => {

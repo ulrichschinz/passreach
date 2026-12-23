@@ -2333,22 +2333,18 @@ pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         None => {
             // After a sync, so that a rotation of another device counts.
             api(ctx.client.sync().now())?;
-            if let Some(p) = api(ctx.client.account().rotation_state())? {
+            let other_devices = !args.all("keep").is_empty() || !args.all("drop").is_empty();
+            if let Some(p) = api(ctx.client.account().rotation_state())?
+                && !other_devices
+            {
                 // Its list of devices is fixed; confirming its kit also
-                // re-encrypts what is left.
-                if !args.all("keep").is_empty() || !args.all("drop").is_empty() {
-                    return Err(
-                        "a key rotation is already open and its list of devices is fixed, so \
-                         --keep and --drop have no effect and nothing was changed; finish it \
-                         with `passreach rotate`, then use `passreach devices revoke <device>`"
-                            .to_owned(),
-                    );
-                }
+                // re-encrypts what is left. For other devices a new rotation
+                // replaces it.
                 say!(
                     ctx,
                     "A key rotation is already open ({} of {} items re-encrypted); no new one is \
                      started. The devices that stay were chosen when it began: check them with \
-                     `passreach devices`.",
+                     `passreach devices`. To choose others, use --keep and --drop.",
                     p.done,
                     p.total
                 );

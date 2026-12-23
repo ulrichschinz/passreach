@@ -280,6 +280,11 @@ impl RealClient {
             ))
         })?;
         let api = self.ensure_session().await?;
+        {
+            // Not after the user has compared the numbers.
+            let _pass = self.sync_gate.enter().await;
+            self.require_current_keys().await?;
+        }
         let mut ps = Zeroizing::new([0u8; 20]);
         pr_crypto::random_bytes(&mut ps[..]).map_err(internal)?;
         let pid = pairing_id_of(&ps);
@@ -427,6 +432,7 @@ impl RealClient {
         let (_pass, api) = self.begin_own().await?;
         // A rotation may have begun since the start: the URK handed over is
         // the one of the chain's epoch.
+        self.refresh_account_chain().await?;
         self.require_current_keys().await?;
         let (account_id, genesis_hash, chain, existing, device, urk, ask, heads) = self
             .with_vaults(|v, a| {

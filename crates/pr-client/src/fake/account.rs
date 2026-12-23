@@ -1185,26 +1185,19 @@ impl Account for FakeClient {
             check_server(s)?;
             let total = count(s.items.len());
             if s.server.rotation_open(&account_of(s)) {
-                // Resumes the open rotation if it keeps exactly the
+                // Goes on with the open rotation if it keeps exactly the
                 // confirmed devices: its new kit still waits for the
-                // user's confirmation; no new keys.
+                // user's confirmation; no new keys. Else a new one replaces
+                // it (SCR-22).
                 sync_devices(s);
-                if stay.head_seq != devices_seq(s) {
-                    return Err(ClientError::DevicesChanged);
-                }
-                if s.devices
-                    .iter()
-                    .any(|d| d.revoked == stay.remaining.contains(&d.id))
-                {
-                    return Err(ClientError::InvalidState {
-                        reason: "the open key rotation keeps other devices".into(),
+                let same = |d: &Device| d.revoked != stay.remaining.contains(&d.id);
+                if stay.head_seq == devices_seq(s) && s.devices.iter().all(same) {
+                    return Ok(RotationProgress {
+                        done: total,
+                        total,
+                        kit_confirmed: false,
                     });
                 }
-                return Ok(RotationProgress {
-                    done: total,
-                    total,
-                    kit_confirmed: false,
-                });
             }
             sync_devices(s);
             keep_only(s, None, &stay)?;

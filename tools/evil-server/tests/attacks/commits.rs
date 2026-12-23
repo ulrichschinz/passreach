@@ -9,16 +9,18 @@ use pr_format::{CommitsResponse, Embedded, Signature, Signed, VaultHead};
 use pr_vault::{BuiltCommit, Untrusted, VerifyError};
 
 use crate::rogue::{NOW, Rogue};
+use crate::vault_keys::settings;
 use crate::world::{PW, Refusal, World, cases, login};
 
 async fn refused_at_sync(name: &str, want: Refusal) {
     let w = World::new().await;
+    let mut r = w.rogue().await;
     if name == "record-other-vault" {
-        // The proxy learns the account vault's records from a new
-        // device's first pull.
-        w.kit_login().await.1.unwrap();
+        // The proxy learns a record of the account vault from the victim's
+        // pull.
+        settings(&w, &mut r).await;
     }
-    w.rogue().await.be_busy().await;
+    r.be_busy().await;
     w.attack(name);
     w.sync_is_refused(want).await;
     // Nothing of the genuine changes is missing afterwards.

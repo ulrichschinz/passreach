@@ -461,8 +461,8 @@ rotation; no leaves it open until `passreach rotate confirm-kit`. The old
 kit no longer opens the account, and a recovery code stops working. Destroy
 the old kit once a new server backup is stored off the server; older backups
 open only with it. `status` says whether a rotation is open and how many items
-are re-encrypted. While a rotation is open, `rotate` finishes that one: its list
-of devices is fixed, so `--keep` and `--drop` are refused. Other devices take the
+are re-encrypted. While a rotation is open, `rotate` finishes that one; with
+`--keep` or `--drop` a new one for other devices replaces it. Other devices take the
 new keys over at their next unlocked sync; see
 [chapter 7](07-sync-and-devices.md#key-rotation).
 

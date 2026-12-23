@@ -422,23 +422,24 @@ fn rotate_status_and_usage() {
     );
 }
 
-/// An open rotation has a fixed list: `--keep` and `--drop` are refused
-/// instead of ignored.
+/// An open rotation has a fixed list: with `--drop` a new one replaces it
+/// (SCR-22), and the device is out.
 #[test]
-fn rotate_refuses_a_device_list_while_a_rotation_is_open() {
+fn rotate_with_a_device_list_replaces_an_open_rotation() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     let preview = crate::exec::block_on(fake.devices().stay_preview(None)).unwrap();
-    let pw = AccessProof::Password(SecretString::from(FakeClient::PASSWORD));
-    crate::exec::block_on(fake.account().rotate_keys(preview.suggested(), pw)).unwrap();
-    for line in ["rotate --yes --drop Phone", "rotate --yes --keep Phone"] {
-        let e = run(&fake, line).unwrap_err();
-        assert!(
-            e.contains("already open") && e.contains("devices revoke"),
-            "{e}"
-        );
-    }
+    let pw = || AccessProof::Password(SecretString::from(FakeClient::PASSWORD));
+    let mut stay = preview.suggested();
+    crate::exec::block_on(fake.account().rotate_keys(stay.clone(), pw())).unwrap();
+    let phone = preview.devices.iter().find(|d| d.device.name == "Phone");
+    let phone = phone.unwrap().device.id.clone();
+    stay.remaining.retain(|d| *d != phone);
+    stay.head_seq = crate::exec::block_on(fake.devices().stay_preview(None))
+        .unwrap()
+        .head_seq;
+    crate::exec::block_on(fake.account().rotate_keys(stay, pw())).unwrap();
     let list = crate::exec::block_on(fake.devices().list()).unwrap();
-    assert!(list.iter().any(|d| d.name == "Phone" && !d.revoked));
+    assert!(list.iter().any(|d| d.id == phone && d.revoked));
 }
 
 /// SCR-15: the list of devices that stay names the date and who added each

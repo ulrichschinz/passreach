@@ -126,7 +126,7 @@ Die Gerätebindung (Geräteschlüssel), der ASK und das Passwort bilden zusammen
             ┌─────────────────────────────────┼──────────────────────────┬──────────────┘
             ▼                                 ▼                          ▼
   Identitätsschlüssel (gewrappt mit URK)   Persönliche Vault Keys    Kontakt-Pins, lokale
-  IK_sig: ML-DSA-87+ECDSA-P384             VK_personal (256 Bit)     Einstellungen (verschl.)
+  IK_sig: ML-DSA-87+ECDSA-P384             VK_personal (aus URK)     Einstellungen (verschl.)
   IK_kem: ML-KEM-1024+P-384                       │
             │                                     ▼
             │ signiert Kontokette          Item Key (pro Item, 256 Bit, einmalig je Revision)
@@ -209,7 +209,7 @@ Verbindlich: `08` §7.1. Kurzfassung: Das **vorhandene** Gerät erzeugt einen Pa
 ### 7.4 Geräte widerrufen und Rotation
 Verbindlich: `08` §3.3 und §4.8.
 - `device_revoke` steht in der Kette und hält die Köpfe aller Tresore fest. Das widerrufene Gerät kann danach weder Kette noch Tresore fortschreiben; der Server verweigert seine Sitzungen sofort.
-- Das Gerät **kennt** aber weiterhin die Schlüssel, die es hatte. Der Assistent rotiert deshalb standardmäßig: neue Identitätsschlüssel, neuer URK, neuer ASK, neue Vault Keys, Neuverschlüsselung aller Items. Die Rotation ist ein wiederaufnehmbarer Ablauf, den jedes verbleibende Gerät fortsetzen kann.
+- Das Gerät **kennt** aber weiterhin die Schlüssel, die es hatte. Der Assistent rotiert deshalb standardmäßig: neue Identitätsschlüssel, neuer URK, neuer ASK, neue Vault Keys (aus dem neuen URK abgeleitet, SCR-22), Neuverschlüsselung aller Items. Die Rotation ist ein wiederaufnehmbarer Ablauf, den jedes verbleibende Gerät fortsetzen kann.
 - **Ehrlicher Hinweis in der Oberfläche:** Was ein gestohlenes entsperrtes Gerät gesehen hat, bleibt kompromittiert. Die Rotation schützt die Zukunft; betroffene Passwörter müssen geändert werden. Der Assistent listet sie auf.
 
 ---

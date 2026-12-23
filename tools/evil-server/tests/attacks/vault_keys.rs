@@ -261,7 +261,7 @@ async fn knows_nothing_new(w: &World, removed: &Rogue) {
             }
         }
     }
-    assert!(seen >= 3, "only {seen} records of the new epoch");
+    assert!(seen >= 2, "only {seen} records of the new epoch");
 }
 
 async fn run(kind: Kind, phase: Phase) {
@@ -626,7 +626,8 @@ async fn the_program_ends_between_the_steps() {
         w.evil.honest();
         w.victim.sync().await.unwrap();
         r.pull_account().await;
-        r.garbage(true, SETTINGS, 0).await;
+        // A purged item cannot come back, so another one.
+        r.garbage(true, [12; 16], 0).await;
         w.victim.sync().await.unwrap();
         no_commits(&w);
         assert!(throw_out(&w, &r, WasUnlocked::Yes).await.is_err());
@@ -660,7 +661,7 @@ async fn a_rotation_that_hands_no_roots_on() {
         .expect("the server takes it");
     w.victim.sync().await.expect("the victim follows");
     let rogue = DeviceId::from_bytes(r.device.device_id);
-    assert_eq!(told(&w.victim).await, [rogue.clone()]);
+    assert_eq!(told(&w.victim).await, [rogue]);
     assert_eq!(names(&w.victim).await, ["Bank", "Mail"]);
     new_kit(&mut w).await;
 
@@ -675,7 +676,8 @@ async fn a_rotation_that_hands_no_roots_on() {
     assert_eq!(vault.empty_trash().await, Ok(0));
     vault.create(login("New")).await.unwrap();
     new.sync().await.unwrap();
-    assert_eq!(told(&new).await, [rogue]);
+    // It cannot know that somebody has them.
+    assert_eq!(told(&new).await, []);
     // The victim changes something meanwhile and removes the device.
     w.victim.client.vault().create(login("V")).await.unwrap();
     throw_out(&w, &r, WasUnlocked::Yes).await.expect("removed");

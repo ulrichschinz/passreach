@@ -492,8 +492,8 @@ ein Wiederherstellungscode wird ungültig. Vernichte das alte Kit, sobald eine n
 Sicherung des Servers außerhalb des Servers liegt; ältere Sicherungen öffnen sich
 nur damit. `status` meldet,
 ob eine Rotation offen ist und wie viele Einträge neu verschlüsselt sind.
-Solange eine Rotation offen ist, schließt `rotate` diese ab: Ihre Geräteliste
-steht fest, deshalb werden `--keep` und `--drop` abgelehnt.
+Solange eine Rotation offen ist, schließt `rotate` diese ab; mit `--keep` oder
+`--drop` ersetzt eine neue Rotation für andere Geräte sie.
 Andere Geräte übernehmen die neuen Schlüssel bei ihrem nächsten entsperrten
 Sync; siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation).
 

@@ -19,7 +19,8 @@ A record that does not open is
 3. **damaged** otherwise.
 
 Damaged items and settings are repaired as before (ADR 0785 no. 1, 2, 4 and 6): from the last
-readable revision, with the author named in the log.
+readable revision, with the author named in the log. A record of kind 1 counts as below every
+epoch, so the next re-encryption repairs it whatever number it claims.
 
 ## Consequences
 - The author table knows the epoch of the account at every entry of the chain.

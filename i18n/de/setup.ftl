@@ -220,4 +220,3 @@ stay-doubt-kit = Ohne Haken, weil das auch ein widerrufenes Gerät gewesen sein 
 # ClientError::DevicesChanged
 stay-changed = Deine Geräte haben sich inzwischen geändert. Prüfe die Liste noch einmal und bestätige dann.
 # Eine Rotation eines anderen Geräts ist offen und behält ein Gerät, das der Nutzer entfernt hat.
-stay-rotation-open = Eine andere Schlüsselrotation ist noch offen. Dabei bleiben die Geräte, die zu Beginn gewählt wurden, deshalb wurde jetzt keines entfernt. Schließe sie unter Einstellungen, Sicherheit ab und widerrufe dann das Gerät.

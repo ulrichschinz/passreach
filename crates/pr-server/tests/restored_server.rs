@@ -1595,7 +1595,7 @@ async fn a_lost_rotation_grant_does_not_close_the_local_vault() {
     s.copy_restore();
     a.sync().now().await.unwrap();
     let r = b.sync().now().await;
-    assert!(matches!(r, Err(ClientError::InvalidState { .. })), "{r:?}");
+    assert_eq!(r.err(), Some(ClientError::GrantRejected));
     add(&b, "unsent").await;
     drop(b);
     for fault in [Fault::None, Fault::Offline] {
@@ -1635,10 +1635,7 @@ async fn a_grant_of_an_earlier_rotation_tells_the_way_out() {
     assert_eq!(b.status().trust, TrustState::GrantRejected);
     for _ in 0..2 {
         let r = b.sync().now().await;
-        let Err(ClientError::InvalidState { reason }) = r else {
-            panic!("{r:?}")
-        };
-        assert!(reason.contains("export your vault first"), "{reason}");
+        assert_eq!(r.err(), Some(ClientError::GrantRejected));
         assert_eq!(b.status().trust, TrustState::GrantRejected);
     }
     let everything = items(&["mail", "unsent"]);
@@ -2566,10 +2563,8 @@ async fn rotated_and_restored(name: &str, backup: u8, b_back: bool) {
     let kit = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
     let c = if backup == 0 {
         for c in [c, dc.reopen().await] {
-            let Err(ClientError::InvalidState { reason }) = c.sync().now().await else {
-                panic!("no way out named")
-            };
-            assert!(reason.contains("export your vault first"), "{reason}");
+            let r = c.sync().now().await;
+            assert_eq!(r.err(), Some(ClientError::GrantRejected));
             assert_eq!(content(&c).await, own);
         }
         let c = join(&Dev::new(), &kit, "c again").await;

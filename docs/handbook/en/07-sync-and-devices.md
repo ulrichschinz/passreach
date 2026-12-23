@@ -172,15 +172,17 @@ came after it: the revoked device could have made it. Tick it if it was you.
 Devices that you paired from the device in your hand keep their tick.
 If a device joins while you are looking, nothing is changed and you see the
 new list. If the connection fails on the way, open the dialog again: it shows
-who is left. While a key rotation is open, its devices are fixed; finish it
-before you remove another one.
+who is left. You can also remove a device while a key rotation is open, even
+the one that began it: a new rotation takes its place.
 
 If a device writes data that no device can read, the item is marked **Damaged**
 with that device's name, and its last readable version stays. Your account's own
-data, such as the vault keys, is repaired by itself; the security log says so and
-names the device. If you do not trust it any more, revoke it. An item can also be
-marked because its key has not reached this device yet; then it cannot be changed
-or deleted here until another of your devices has synced. If a sync reports
+data, such as its settings, is repaired by itself; the security log says so and
+names the device. No device can change the vault keys by what it writes. If you
+do not trust it any more, revoke it. If a device leaves old keys out of a key
+rotation, your other devices keep theirs and name it, but a device added
+afterwards may be unable to read, change or delete some items. Rotate the keys
+once more on an older device; then they open. If a sync reports
 that changes are only on this device, they really are: export the vault there
 before you remove anything.
 
@@ -215,21 +217,17 @@ the new one. The revoked device is refused by the server from the rotation
 on.
 
 If the device that started the rotation is lost or stays away before it was
-done, finish the rotation on another one: print the new kit there and confirm
-it (`passreach kit`, then `passreach rotate confirm-kit`). Until then new changes
-may wait on your devices as "pending". After that you can remove the lost
-device. Add new devices only after you have confirmed the kit: pairing is
-refused while the new keys are not there yet, and a device that signed in with the new kit too early
-opens once the rotation is finished and you unlock it again.
+done, nothing waits for it: your other devices read and write, and you can add
+new ones. Finish the rotation on another device by printing the new kit there and
+confirming it (`passreach kit`, then `passreach rotate confirm-kit`), or remove the
+lost device with new keys at once.
 
-If a sync says that **this device missed a key rotation**, it was away during a
-whole rotation, and the next one is not finished. Unlock the device that
-started it and let it sync, or finish the rotation on another device. If none of them is
-left, export your vault on this device, create a new account and import the
-file. Or remove the lost devices there, at first without new keys (CLI:
-`--revoke-only`): then this device goes on with what it has. Items it never
-received are listed as unreadable. Sync, finish the rotation, and rotate the keys
-once more, because the lost device knows the present ones.
+If a device reports `GrantRejected` ("The keys of your account were changed, and
+this device did not get the new ones"), another device rotated the keys and left
+this one out, by a fault or on purpose. What is on it stays readable. Export the
+vault there, then sign in again with the newest emergency kit and import the file.
+If nobody has such a kit, someone else controls the account: create a new
+one, import the file there, and change the passwords that matter.
 
 ## Conflicts
 

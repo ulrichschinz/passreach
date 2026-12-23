@@ -155,7 +155,7 @@ fn codes_are_unique() {
     let mut codes: Vec<&str> = every_error().iter().map(ClientError::code).collect();
     codes.sort_unstable();
     codes.dedup();
-    assert_eq!(codes.len(), 38, "one code per variant");
+    assert_eq!(codes.len(), 39, "one code per variant");
 }
 
 #[test]

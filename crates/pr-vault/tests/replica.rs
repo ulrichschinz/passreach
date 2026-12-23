@@ -518,9 +518,9 @@ fn a_record_of_a_later_epoch_stays_damaged_after_the_rotation() {
     assert_eq!(a.replica.item(&id).unwrap().status(), &damaged);
     a.replica.reopen(&a.keys).unwrap();
     assert_eq!(a.replica.item(&id).unwrap().status(), &damaged);
-    // The last good revision can be written back.
+    // The next re-encryption writes the last good revision back.
     a.epoch = 1;
-    a.replica.restore_damaged(&id).unwrap();
+    assert_eq!(a.replica.queue_reseal(1), 1);
     a.sync(&fx, &mut server, T0 + 2);
     assert_eq!(a.body(&id).unwrap().name.expose(), "Mail");
 }

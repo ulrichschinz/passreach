@@ -177,16 +177,20 @@ selbst gemacht haben. Setz den Haken, wenn du es warst. Kommt ein Gerät hinzu,
 während du die Liste ansiehst, wird nichts geändert und du siehst die neue
 Liste. Geräte, die du von dem Gerät in deiner Hand aus gekoppelt hast, behalten
 ihren Haken. Bricht die Verbindung unterwegs ab, öffne den Dialog noch einmal:
-Er zeigt, wer noch übrig ist. Solange eine Schlüsselrotation offen ist, stehen
-ihre Geräte fest; schließe sie ab, bevor du ein weiteres entfernst.
+Er zeigt, wer noch übrig ist. Du kannst ein Gerät auch entfernen, solange eine
+Schlüsselrotation offen ist, selbst das, das sie begonnen hat: Eine neue
+Rotation tritt an ihre Stelle.
 
 Schreibt ein Gerät Daten, die kein Gerät lesen kann, wird der Eintrag mit dem
 Namen dieses Geräts als **Beschädigt** markiert, und seine letzte lesbare Fassung
-bleibt. Die Daten deines Kontos selbst, etwa die Tresorschlüssel, werden von
-selbst repariert; das Sicherheitsprotokoll zeigt es an und nennt das Gerät. Traust
-du ihm nicht mehr, widerrufe es. Ein Eintrag kann auch deshalb markiert sein, weil
-sein Schlüssel dieses Gerät noch nicht erreicht hat; dann lässt er sich hier weder
-ändern noch löschen, bis ein anderes deiner Geräte synchronisiert hat. Meldet eine Synchronisation, dass Änderungen nur
+bleibt. Die Daten deines Kontos selbst, etwa seine Einstellungen, werden von
+selbst repariert; das Sicherheitsprotokoll zeigt es an und nennt das Gerät. Die
+Tresorschlüssel kann kein Gerät durch das ändern, was es schreibt. Traust
+du ihm nicht mehr, widerrufe es. Lässt ein Gerät bei einer Schlüsselrotation alte
+Schlüssel weg, behalten deine anderen Geräte ihre und nennen es, aber ein danach
+hinzugefügtes Gerät kann manche Einträge vielleicht weder lesen noch ändern oder
+löschen. Rotiere die Schlüssel dann noch einmal auf einem älteren Gerät; danach
+öffnen sie sich. Meldet eine Synchronisation, dass Änderungen nur
 auf diesem Gerät sind, dann stimmt das: Exportiere dort den Tresor, bevor du
 etwas entfernst.
 
@@ -225,25 +229,19 @@ letzten Passwort, das es kannte; ab dem nächsten Sync gilt dort das neue. Das
 widerrufene Gerät weist der Server ab der Rotation ab.
 
 Ist das Gerät, das die Rotation begonnen hat, verloren oder meldet es sich nicht
-mehr, bevor sie fertig war, schließe sie auf einem anderen ab: Drucke dort das
-neue Kit und bestätige es (`passreach kit`, dann `passreach rotate
-confirm-kit`). Bis dahin können neue Änderungen auf deinen Geräten als
-„ausstehend“ warten. Danach kannst du das verlorene Gerät entfernen. Füge neue
-Geräte erst hinzu, wenn du das Kit bestätigt hast: Solange die neuen
-Schlüssel noch fehlen, wird das Pairing abgelehnt, und ein Gerät, das sich zu
-früh mit dem neuen Kit angemeldet hat, öffnet erst, wenn die Rotation
-abgeschlossen ist und du es wieder entsperrst.
+mehr, bevor sie fertig war, wartet nichts auf es: Deine anderen Geräte lesen und
+schreiben weiter, und du kannst neue hinzufügen. Schließe die Rotation auf einem
+anderen Gerät ab, indem du dort das neue Kit druckst und bestätigst (`passreach
+kit`, dann `passreach rotate confirm-kit`), oder entferne das verlorene Gerät
+sofort mit neuen Schlüsseln.
 
-Meldet eine Synchronisierung **this device missed a key rotation**, war das
-Gerät während einer ganzen Schlüsselrotation weg, und die nächste ist noch nicht
-fertig. Entsperre das Gerät, das sie begonnen hat, und lass es synchronisieren, oder
-schließe die Rotation auf einem anderen Gerät ab. Gibt es keines davon mehr,
-exportiere deinen Tresor auf diesem Gerät, lege ein neues Konto an und
-importiere die Datei. Oder entferne dort die verlorenen Geräte, zuerst ohne neue
-Schlüssel (CLI: `--revoke-only`): Danach arbeitet dieses Gerät mit seinem Stand
-weiter. Einträge, die es nie bekommen hat, stehen als nicht lesbar in der Liste.
-Synchronisiere, schließe die Rotation ab und tausche die Schlüssel dann noch
-einmal, denn das verlorene Gerät kennt die jetzigen.
+Meldet ein Gerät `GrantRejected` („Die Schlüssel deines Kontos wurden gewechselt,
+und dieses Gerät hat die neuen nicht bekommen“), hat ein anderes Gerät die
+Schlüssel rotiert und dieses ausgelassen, durch einen Fehler oder mit Absicht. Was
+darauf ist, bleibt lesbar. Exportiere dort den Tresor, melde dich dann mit dem
+neuesten Notfallkit neu an und importiere die Datei. Hat niemand ein solches Kit,
+bestimmt jemand anderes über das Konto: Lege ein neues an, importiere die Datei
+dort und ändere die Passwörter, auf die es ankommt.
 
 ## Konflikte
 

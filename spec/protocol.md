@@ -1123,7 +1123,9 @@ account resumes it: the state is in the chain, and there is no key left to make.
 - A client that knows an `identity_rotate` with a newer epoch seals nothing new under an older
   vault key; its changes wait until it has the new URK.
 - `rotation_end` waits for no particular record. A record that arrives later under an older
-  key stays readable for every device, and any device re-encrypts it at a later sync.
+  key stays readable for every device, and any device re-encrypts it at a later sync. The
+  same goes for the last readable revision of a damaged item, also if the damaged record
+  claims an epoch its author's account did not have (§6.4 no. 1).
 - An item whose revision cannot grow any more stays under its old key; the client names it to
   the user and goes on with all others.
 - A record that waits for a root (§6.4) is not re-encrypted.

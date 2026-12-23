@@ -104,7 +104,9 @@ plus signature(s). Types: `genesis`, `device_add`, `device_add_recovery`,
 - The genesis hash is the anchor: it is in the emergency kit and the pairing
   link and checked on every verification.
 - Rotation (`rotation_begin` + `identity_rotate`, appended atomically) replaces
-  identity keys, URK, ASK and vault keys; devices not listed count as revoked.
+  identity keys, URK and ASK; the vault keys follow from the URK (SCR-22), and
+  the new key envelope carries the vault roots of all earlier epochs. Devices
+  not listed count as revoked.
 
 Implementation: `crates/pr-account`; the server checks chains with the same
 code (`crates/pr-server/src/verify.rs`).

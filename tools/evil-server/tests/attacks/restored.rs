@@ -149,7 +149,9 @@ async fn late(kind: Kind, item: bool, forked: bool) {
     all_well(&w, &mut r, &late, gone, &want).await;
     restart(&mut late).await;
     let rogue = DeviceId::from_bytes(r.device.device_id);
-    assert!(gone || told(&late).await.contains(&rogue), "not told");
+    // On both branches: its own repair is a change like any other and takes
+    // the place of the damaged record before anyone looks at that.
+    assert!(gone || forked || told(&late).await.contains(&rogue));
     assert_eq!(names(&second).await, want);
 }
 

@@ -1165,8 +1165,11 @@ impl RealClient {
         // the server once.
         let begun = self.with_vaults(|v, _| {
             v.told = mend::told_before(v);
-            let head = |r: &Replica| r.state().head().is_some();
-            Ok(head(&v.account) && head(&v.personal))
+            let begun = |personal| {
+                let (r, _, d) = v.side(personal);
+                r.state().head().is_some() || d.has_head()
+            };
+            Ok([false, true].map(begun) == [true, true])
         })?;
         let online = async {
             self.login().await?;

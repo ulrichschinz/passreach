@@ -378,8 +378,7 @@ function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal:
     try {
       onDone(await request("devices.revoke", { id: device.id, wasUnlocked: was, stay, password }));
     } catch (e) {
-      const open = failureKind(e) === "invalidState" ? await request("devices.rotation", {}).catch(() => null) : null;
-      setError(open === null ? failureText(l10n, e) : t("stay-rotation-open"));
+      setError(failureText(l10n, e));
       setPassword("");
       // The list is out of date: show the current one. After a wrong password
       // the ticks stay as the user set them.

@@ -20,9 +20,7 @@ use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use pr_account::{
-    Composite, DeviceKeys, NewAccount, NewAccountInput, Password, new_account, random_id,
-};
+use pr_account::{Composite, DeviceKeys, NewAccount, NewAccountInput, Password, new_account};
 use pr_crypto::KdfParams;
 use pr_format::{
     CreateAccountRequest, Secret, SignedChainEntry, VaultGenesis, VaultHead, VaultHeads, Wire,
@@ -304,7 +302,7 @@ fn setup(name: &str) -> Setup {
         )
         .unwrap()
     };
-    let personal_id = random_id().unwrap();
+    let personal_id = acct.personal_vault_id;
     let (av, pv) = (genesis(acct.account_vault_id), genesis(personal_id));
     let mut heads = std::collections::BTreeMap::new();
     for (id, c) in [(acct.account_vault_id, &av), (personal_id, &pv)] {

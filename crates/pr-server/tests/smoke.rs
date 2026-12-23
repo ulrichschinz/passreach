@@ -232,7 +232,7 @@ fn signed_identity_survives_restart() {
 /// a login with a wrong signature is refused.
 #[test]
 fn real_account_create_login_and_restart() {
-    use pr_account::{DeviceKeys, NewAccountInput, Password, new_account, random_id};
+    use pr_account::{DeviceKeys, NewAccountInput, Password, new_account};
     use pr_crypto::KdfParams;
     use pr_format::{CreateAccountRequest, Secret, VaultGenesis};
     use pr_mock_server::cbor::Value;
@@ -286,7 +286,7 @@ fn real_account_create_login_and_restart() {
         )
         .unwrap()
     };
-    let personal_id = random_id().unwrap();
+    let personal_id = acct.personal_vault_id;
     let personal = build(&VaultState::empty(personal_id));
     let genesis = |vault| {
         let c = build_commit(

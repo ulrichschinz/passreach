@@ -189,27 +189,6 @@ async fn revoke_with_rotation_two_devices_stay_one_is_out() {
     // The revoked device is out.
     assert!(c.sync().now().await.is_err());
 
-    // No second revocation with rotation while this one is open.
-    let phone = a
-        .devices()
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|d| d.name == "phone")
-        .unwrap();
-    assert!(
-        a.devices()
-            .revoke(
-                phone.id.clone(),
-                WasUnlocked::Unsure,
-                stay(&a, Some(&phone.id)).await,
-                pw()
-            )
-            .await
-            .is_err()
-    );
-
     // Kit confirmed: `rotation_end`; the rotation is closed for everyone.
     let done = a.account().confirm_rotation_kit().await.unwrap();
     assert!(done.kit_confirmed);

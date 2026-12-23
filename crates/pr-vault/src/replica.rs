@@ -803,13 +803,22 @@ impl Replica {
     /// Queue every item whose record is below `epoch` for re-encryption
     /// under `VK[epoch]` (key rotation, `spec/protocol.md` §8.1 step 2), a
     /// damaged one with its [`Replica::usable_body`], except
-    /// [`Replica::exhausted`] ones. Returns how many were queued.
+    /// [`Replica::exhausted`] ones. A record marked with an epoch its
+    /// account did not have ([`Damage::Epoch`]) is below every epoch.
+    /// Returns how many were queued.
     pub fn queue_reseal(&mut self, epoch: u32) -> usize {
         let below: Vec<(Id16, u64, RecordContent)> = self
             .items
             .iter()
             .filter(|(id, i)| {
-                i.record.epoch < epoch
+                let ahead = matches!(
+                    i.status,
+                    ItemStatus::Damaged {
+                        damage: Damage::Epoch,
+                        ..
+                    }
+                );
+                (i.record.epoch < epoch || ahead)
                     && i.record.revision < u64::MAX
                     && !self.outbox.contains_key(*id)
             })

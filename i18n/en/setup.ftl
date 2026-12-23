@@ -220,4 +220,3 @@ stay-doubt-kit = No tick, because a revoked device could have done this. Tick it
 # ClientError::DevicesChanged
 stay-changed = Your devices have changed in the meantime. Check the list again, then confirm.
 # A rotation of another device is open and keeps a device the user removed.
-stay-rotation-open = Another key rotation is still open. It keeps the devices that were chosen when it began, so none was removed now. Finish it under Settings, Security, then revoke the device.
