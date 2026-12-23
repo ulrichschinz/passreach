@@ -22,8 +22,9 @@ use std::time::Duration;
 use pr_client::platform::FixedPlatform;
 use pr_client::real::{RealClient, invite_link};
 use pr_client::*;
+use pr_format::{CommitsResponse, RecordKind, Wire};
 use pr_mock_server::server::{Config, MockServer, ResponseSigner};
-use pr_store::MemoryStore;
+use pr_store::{MemoryStore, Store, Table};
 use pr_sync::native::HyperHttp;
 use pr_sync::{Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture};
 use tokio::sync::{Semaphore, oneshot};
@@ -302,11 +303,30 @@ async fn rotate(c: &RealClient) -> ClientResult<RotationProgress> {
     c.account().rotate_keys(stay, proof()).await
 }
 
+/// The epoch of the current record of every item of both vaults, from the
+/// pages a device has stored.
+async fn stored_epochs(d: &Dev) -> BTreeMap<[u8; 16], u32> {
+    let mut newest: BTreeMap<[u8; 16], pr_format::Record> = BTreeMap::new();
+    for (_, page) in d.store.scan(Table::Commits, &[]).await.unwrap() {
+        for r in CommitsResponse::decode(&page).unwrap().records {
+            let known = newest.get(&r.item_id);
+            if known.is_none_or(|k| k.revision < r.revision) {
+                newest.insert(r.item_id, r);
+            }
+        }
+    }
+    let items = newest
+        .into_iter()
+        .filter(|(_, r)| r.kind == RecordKind::Item);
+    items.map(|(id, r)| (id, r.epoch)).collect()
+}
+
 /// Ends an open rotation on `by`, syncs everyone and compares: running,
 /// restarted, and a new device with the kit of now.
 async fn all_have(devs: &[&Dev], clients: Vec<Arc<RealClient>>, by: usize, want: &Content) {
+    // Whoever missed a rotation can only follow once the next one has its key.
     for c in &clients {
-        c.sync().now().await.unwrap();
+        let _ = c.sync().now().await;
     }
     if clients[by]
         .account()
@@ -338,6 +358,12 @@ async fn all_have(devs: &[&Dev], clients: Vec<Arc<RealClient>>, by: usize, want:
     let kit = clients[by].account().emergency_kit(proof()).await.unwrap();
     drop(clients);
     for d in devs {
+        // Whatever came in under an old key was re-encrypted (ADR 0770,
+        // decision 5); the vault keys always are.
+        let epochs = stored_epochs(d).await;
+        let newest = epochs.values().max().unwrap();
+        let old = epochs.values().filter(|e| *e < newest).count();
+        assert_eq!(old, 0, "{}: still under an old key: {epochs:?}", d.name);
         let c = d.reopen().await;
         assert_eq!(&content(&c).await, want, "{} again", d.name);
     }
@@ -557,6 +583,17 @@ async fn a_cut_sync_never_makes_items_unreadable() {
     assert_eq!(failed, 0);
 }
 
+/// The sync says that the device cannot follow, and the status says so too.
+async fn cannot_follow(c: &RealClient) {
+    let r = c.sync().now().await;
+    let Err(ClientError::InvalidState { reason }) = r else {
+        panic!("{r:?}")
+    };
+    assert!(reason.contains("export your vault"), "{reason}");
+    assert_eq!(c.status().trust, TrustState::GrantRejected);
+    assert_eq!(c.status().connection, Connection::Online);
+}
+
 /// A device was away during a whole rotation, and the next one has only just
 /// begun: it gets the newest account key, but the item with the vault keys is
 /// still under the one it missed. Until that changes it keeps what it has.
@@ -578,7 +615,7 @@ async fn a_device_that_missed_a_rotation_keeps_its_items_during_the_next() {
     let rotation = tokio::spawn(async move { rotate(&a2).await });
     da.settled(&rotation).await;
     for _ in 0..2 {
-        b.sync().now().await.unwrap();
+        cannot_follow(&b).await;
         assert_eq!(content(&b).await, items(&["one"]));
     }
     set_password(&b, &id, "new").await;
@@ -684,6 +721,271 @@ async fn the_rotating_device_comes_back_after_another_made_the_key() {
     soon(t).await.unwrap().unwrap();
     add(&a, "three").await;
     all_have(&[&da, &db], vec![a, b], 0, &items(&["one", "two", "three"])).await;
+}
+
+/// The newest account key alone opens nothing until the rotation has its
+/// personal key: a sign-in with the new kit says so, and works later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_before_the_new_key_works_once_the_rotation_is_finished() {
+    let (_mock, db, b, dc, c) = lost_right_after_the_rotation().await;
+    let kit = b.account().emergency_kit(proof()).await.unwrap();
+    let dd = Dev::new("d");
+    let d = dd.client();
+    let r = d
+        .onboarding()
+        .login_with_emergency_kit(kit.link.clone(), PW.into(), dd.info())
+        .await;
+    let Err(ClientError::InvalidState { reason }) = r else {
+        panic!("{r:?}")
+    };
+    assert!(reason.contains("not finished"), "{reason}");
+    b.account().confirm_rotation_kit().await.unwrap();
+    b.sync().now().await.unwrap();
+    d.unlock_with_password(PW.into()).await.unwrap();
+    assert_eq!(content(&d).await, items(&["one", "two"]));
+    let all = items(&["one", "two"]);
+    all_have(&[&db, &dc, &dd], vec![b, c, d], 0, &all).await;
+}
+
+/// Pairing waits for the same: no device is added that could not open the
+/// vaults. A pairing begun before the rotation can be confirmed after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_device_is_paired_before_the_new_key() {
+    let (_mock, db, b, dc, c) = lost_right_after_the_rotation().await;
+    let refused = |r: ClientError| {
+        assert!(
+            matches!(&r, ClientError::InvalidState { reason } if reason.contains("finish the open")),
+            "{r:?}"
+        );
+    };
+    refused(b.devices().start_pairing().await.unwrap_err());
+    b.account().confirm_rotation_kit().await.unwrap();
+
+    let dd = Dev::new("d");
+    let d = dd.client();
+    let offer = b.devices().start_pairing().await.unwrap();
+    let s = d
+        .onboarding()
+        .pair_as_new_device(offer.link.clone(), dd.info())
+        .await
+        .unwrap();
+    // C rotates, and its new key does not get out.
+    c.sync().now().await.unwrap();
+    dc.net.no_push.store(true, SeqCst);
+    assert!(rotate(&c).await.is_err());
+    b.sync().now().await.unwrap();
+    let d2 = d.clone();
+    let joining = tokio::spawn(async move { d2.onboarding().confirm_pairing(s.id, true).await });
+    let confirm = || b.devices().confirm_pairing(offer.id.clone(), true, proof());
+    refused(soon(confirm()).await.unwrap_err());
+    assert!(
+        b.devices()
+            .list()
+            .await
+            .unwrap()
+            .iter()
+            .all(|d| d.name != "d")
+    );
+    b.account().confirm_rotation_kit().await.unwrap();
+    soon(confirm()).await.unwrap();
+    soon(joining).await.unwrap().unwrap();
+    dc.net.no_push.store(false, SeqCst);
+    let all = items(&["one", "two"]);
+    all_have(&[&db, &dc, &dd], vec![b, c, d], 0, &all).await;
+}
+
+/// B missed a whole rotation, and A is lost after the next rekey and before
+/// its first upload (ADR 0770, limit): nobody can read the vault keys.
+async fn out_of_reach() -> (MockServer, Dev, Arc<RealClient>) {
+    let (mock, link) = server().await;
+    let (da, db) = (Dev::new("a"), Dev::new("b"));
+    let (a, kit) = da.create(&link).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = db.join(&kit).await;
+    b.sync().now().await.unwrap();
+    rotate(&a).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    add(&a, "two").await;
+    a.sync().now().await.unwrap();
+    da.net.no_push.store(true, SeqCst);
+    assert!(rotate(&a).await.is_err());
+    drop(a);
+    add(&b, "three").await;
+    (mock, db, b)
+}
+
+/// Such a device says so, at every sync and after a restart, never claims to
+/// be up to date, and the way out it names works.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_cannot_follow_says_so() {
+    let (mock, db, b) = out_of_reach().await;
+    let last = b.sync().state().await.unwrap().last_ok;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    cannot_follow(&b).await;
+    assert_eq!(b.sync().state().await.unwrap().last_ok, last);
+    drop(b);
+    let b = db.reopen().await;
+    assert_eq!(b.status().trust, TrustState::GrantRejected);
+    cannot_follow(&b).await;
+    assert_eq!(b.status().pending_writes, 1);
+    for r in [
+        rotate(&b).await.map(drop),
+        b.account().confirm_rotation_kit().await.map(drop),
+        b.devices().start_pairing().await.map(drop),
+        revoke(&b, "a", WasUnlocked::Yes).await.map(drop),
+    ] {
+        assert!(
+            matches!(&r, Err(ClientError::InvalidState { reason }) if reason.contains("export your vault")),
+            "{r:?}"
+        );
+    }
+    let file = b
+        .transfer()
+        .export(ExportRequest {
+            format: ExportFormat::PassReachEncrypted,
+            proof: proof(),
+            export_password: Some("export password 1".into()),
+        })
+        .await
+        .unwrap();
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &mock.add_invite(None));
+    let (n, _) = Dev::new("n").create(&link).await;
+    let request = ImportRequest {
+        content: SecretBytes::from(file.content.expose().to_vec()),
+        format: None,
+        password: Some("export password 1".into()),
+    };
+    let plan = n.transfer().plan_import(request).await.unwrap();
+    let choice = ImportChoice::default();
+    n.transfer().apply_import(plan.id, choice).await.unwrap();
+    assert_eq!(content(&n).await, items(&["one", "three"]));
+}
+
+/// The lost device can be removed there: this device names the server's head
+/// although it cannot take it over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_cannot_follow_removes_the_lost_one() {
+    for restart in [false, true] {
+        let (_mock, db, mut b) = out_of_reach().await;
+        if restart {
+            drop(b);
+            b = db.reopen().await;
+        }
+        revoke(&b, "a", WasUnlocked::No).await.unwrap();
+        let list = b.devices().list().await.unwrap();
+        assert!(list.iter().any(|d| d.name == "a" && d.revoked));
+        // What it keeps is untouched, and the next syncs verify.
+        cannot_follow(&b).await;
+        drop(b);
+        let b = db.reopen().await;
+        cannot_follow(&b).await;
+        assert_eq!(content(&b).await, items(&["one", "three"]));
+    }
+}
+
+/// A client without a store is locked after the server took the rotation and
+/// before the first upload: afterwards it has only the new account key, and
+/// the vault keys are readable only as the base of its waiting change.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_without_a_store_is_locked_before_the_first_upload() {
+    let (_mock, link) = server().await;
+    let da = Dev::new("a");
+    let a = Arc::new(RealClient::new(da.net.clone()));
+    a.onboarding()
+        .create_account(&link, PW.into(), da.info())
+        .await
+        .unwrap();
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    da.net.hold(Hold::Push);
+    let a2 = a.clone();
+    let t = tokio::spawn(async move { rotate(&a2).await });
+    da.settled(&t).await;
+    a.lock().await.unwrap();
+    da.net.release(Fate::Lost);
+    assert!(soon(t).await.unwrap().is_err());
+    a.unlock_with_password(PW.into()).await.unwrap();
+    assert_eq!(content(&a).await, items(&["one"]));
+    a.sync().now().await.unwrap();
+    assert_eq!(a.status().trust, TrustState::Ok);
+    a.account().confirm_rotation_kit().await.unwrap();
+    let kit = a.account().emergency_kit(proof()).await.unwrap();
+    let new = Dev::new("new").join(&kit).await;
+    assert_eq!(content(&new).await, items(&["one"]));
+}
+
+/// Another process on the same store has rotated and confirmed: this one has
+/// only to be unlocked again, and says that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_process_unlocks_again_after_a_rotation_of_the_first() {
+    let (_mock, link) = server().await;
+    let da = Dev::new("a");
+    let (a, _) = da.create(&link).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let p2 = da.reopen().await;
+    p2.sync().now().await.unwrap();
+    rotate(&a).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    a.sync().now().await.unwrap();
+    add(&p2, "two").await;
+    let r = p2.sync().now().await;
+    let Err(ClientError::InvalidState { reason }) = r else {
+        panic!("{r:?}")
+    };
+    assert!(reason.contains("lock and unlock"), "{reason}");
+    assert_eq!(p2.status().trust, TrustState::Ok);
+    p2.lock().await.unwrap();
+    p2.unlock_with_password(PW.into()).await.unwrap();
+    p2.sync().now().await.unwrap();
+    assert_eq!(p2.status().pending_writes, 0);
+    all_have(&[&da], vec![a], 0, &items(&["one", "two"])).await;
+}
+
+/// Once a device has the new keys, only the current password exports.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_password_exports_nothing_after_the_take_over() {
+    const NEW: &str = "another password 1";
+    let (_mock, link) = server().await;
+    let (da, db) = (Dev::new("a"), Dev::new("b"));
+    let (a, kit) = da.create(&link).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = db.join(&kit).await;
+    b.sync().now().await.unwrap();
+    let export = |c: Arc<RealClient>, pw: &'static str| async move {
+        c.transfer()
+            .export(ExportRequest {
+                format: ExportFormat::PassReachEncrypted,
+                proof: AccessProof::Password(pw.into()),
+                export_password: Some("export password 1".into()),
+            })
+            .await
+            .map(drop)
+    };
+    a.sync().now().await.unwrap();
+    a.account()
+        .change_password(PW.into(), NEW.into())
+        .await
+        .unwrap();
+    b.sync().now().await.unwrap();
+    let only_changed = export(b.clone(), PW).await;
+    let stay = everyone(&a).await.unwrap();
+    a.account()
+        .rotate_keys(stay, AccessProof::Password(NEW.into()))
+        .await
+        .unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    b.sync().now().await.unwrap();
+    let old = export(b.clone(), PW).await;
+    let new = export(b.clone(), NEW).await;
+    assert!(matches!(
+        only_changed,
+        Err(ClientError::WrongPassword { .. })
+    ));
+    assert!(matches!(old, Err(ClientError::WrongPassword { .. })));
+    new.unwrap();
 }
 
 // ------------------------------------------------------------ at random --

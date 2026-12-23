@@ -209,7 +209,16 @@ If the device that started the rotation is lost or stays away before it was
 done, finish the rotation on another one: print the new kit there and confirm
 it (`passreach kit`, then `passreach rotate confirm-kit`). Until then new changes
 may wait on your devices as "pending". After that you can remove the lost
-device.
+device. Add new devices only after you have confirmed the kit: pairing is
+refused while the new keys are not there yet, and a device that signed in with the new kit too early
+opens once the rotation is finished and you unlock it again.
+
+If a sync says that **this device missed a key rotation**, it was away during a
+whole rotation, and the next one is not finished. Unlock the device that
+started it and let it sync, or finish the rotation on another device. If none of them is
+left, export your vault on this device, create a new account and import the
+file. A lost device can still be removed there, but only without new keys (CLI:
+`--revoke-only`).
 
 ## Conflicts
 

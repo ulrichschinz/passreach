@@ -85,6 +85,31 @@ pub(super) fn count_below(v: &super::Vaults, epoch: u32) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+/// This device cannot read the vault keys (ADR 0770, limit) and has a
+/// vault of its own to save.
+pub(super) fn cannot_follow() -> ClientError {
+    ClientError::InvalidState {
+        reason: "this device missed a key rotation, and the next one is not finished: new items \
+                 do not arrive here, and changes made here are only on this device. Unlock the \
+                 device that started the rotation and let it sync, or finish the rotation on \
+                 another device. If none of them is left, export your vault here, create a new \
+                 account and import the file. A lost device can still be revoked from here \
+                 without new keys"
+            .to_owned(),
+    }
+}
+
+/// A device joined while the account vault was still under the old key, so
+/// it cannot read anything yet.
+pub(super) fn unfinished() -> ClientError {
+    ClientError::InvalidState {
+        reason: "a key rotation of this account is not finished, so this device cannot open the \
+                 vault yet; finish it on a device that was there before (confirm the new \
+                 emergency kit), then unlock here with the master password"
+            .to_owned(),
+    }
+}
+
 /// The device keys of the first set that opens under `urk`, and their
 /// sealed form.
 fn open_any(
@@ -373,9 +398,7 @@ impl RealClient {
             .account
             .visible()
             .find_map(|(id, b)| Some((*id, vault_keys_of(b, personal_vault_id)?)))
-            .ok_or_else(|| ClientError::InvalidState {
-                reason: "the personal vault key is not readable on this device".to_owned(),
-            })?;
+            .ok_or_else(cannot_follow)?;
         let before = vkb.keys.len();
         for e in v.personal_keys.epochs() {
             if let Some(k) = v.personal_keys.key(e) {
@@ -418,6 +441,38 @@ impl RealClient {
                 v.personal.queue_reseal(a.chain.epoch());
             }
             Ok(())
+        })
+    }
+
+    /// Whether a device that joins now could open the vaults. It gets only
+    /// the newest account key, so the item with the vault keys must be under
+    /// that one on the server (`spec/protocol.md` §8.1 step 3). For a caller
+    /// in the gate; syncs if it looks as if not.
+    pub(super) async fn ready_for_devices(&self) -> ClientResult<()> {
+        let ready = || {
+            self.with_vaults(|v, a| {
+                Ok(v.account.items().values().any(|i| {
+                    i.record().epoch >= a.chain.epoch()
+                        && matches!(i.status(), pr_vault::ItemStatus::Open(c)
+                        if c.body().is_some_and(|b| {
+                            vault_keys_of(b, &a.personal_vault_id).is_some()
+                        }))
+                }))
+            })
+        };
+        if ready()? {
+            return Ok(());
+        }
+        self.sync_in_gate().await?;
+        if ready()? {
+            return Ok(());
+        }
+        self.with_vaults(|v, a| {
+            Err(if Self::keys_out_of_reach(v, &a.personal_vault_id) {
+                cannot_follow()
+            } else {
+                super::devices::rotation_open()
+            })
         })
     }
 
@@ -878,6 +933,26 @@ impl RealClient {
                 }
             })?;
             return Ok((g.urk, g.ask, false));
+        }
+        // Another process on this device has rotated, and its record is gone
+        // with the confirmation: the new keys are on this disk, and only the
+        // master password opens them.
+        let held = self.with_account(|a| Ok(AccountSecretKey::from_bytes(a.ask.expose())))?;
+        if let Some(storage) = &self.storage
+            && storage.load_rekey_pending().await?.is_none()
+            && let Some((_, _, ask)) = storage.load().await?
+            && !AccountSecretKey::from_bytes(&ask).ct_eq(&held)
+            && storage
+                .key_sets()
+                .await?
+                .iter()
+                .any(|s| s.epoch >= fresh.epoch())
+        {
+            return Err(ClientError::InvalidState {
+                reason: "the account's keys were rotated by another window or program on this \
+                         device; lock and unlock here to go on, your changes are saved"
+                    .to_owned(),
+            });
         }
         let no_grant = || {
             // The status says so until a sync succeeds, also after a restart.

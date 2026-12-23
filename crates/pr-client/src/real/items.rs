@@ -412,6 +412,16 @@ pub(super) fn sealed_away(r: &Replica, key: &[u8; 16]) -> Option<(ItemBody, Devi
     Some((body, DeviceId::from_bytes(*item.author_device())))
 }
 
+/// Every item of [`sealed_away`] as it is listed.
+fn damaged(r: &Replica) -> impl Iterator<Item = (ItemSummary, ItemBody)> {
+    r.items().keys().filter_map(|id| {
+        let (b, by) = sealed_away(r, id)?;
+        let mut s = summary(id, &b);
+        s.damaged_by = Some(by);
+        Some((s, b))
+    })
+}
+
 pub(super) fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
     let key = id.to_bytes();
     let body = r
@@ -543,12 +553,7 @@ impl crate::Vault for RealClient {
                 .filter(|(s, b)| matches_view(s, b, &filter))
                 .map(|(s, _)| s)
                 .collect();
-            out.extend(r.items().keys().filter_map(|id| {
-                let (b, by) = sealed_away(r, id)?;
-                let mut s = summary(id, &b);
-                s.damaged_by = Some(by);
-                matches_view(&s, &b, &filter).then_some(s)
-            }));
+            out.extend(damaged(r).filter_map(|(s, b)| matches_view(&s, &b, &filter).then_some(s)));
             match filter.sort {
                 SortOrder::Name | SortOrder::LastUsed => {
                     out.sort_by_key(|s| s.name.to_lowercase());
@@ -561,14 +566,17 @@ impl crate::Vault for RealClient {
 
     fn search(&self, query: &str) -> ApiFuture<'_, Vec<ItemSummary>> {
         ready(self.read_items(|r| {
+            let hit = |s: ItemSummary, b: &ItemBody| {
+                if b.trashed_at.flatten().is_some() {
+                    return None;
+                }
+                crate::search::score(&search_doc(&s, b), query).map(|sc| (sc, s))
+            };
             let mut out: Vec<(u32, ItemSummary)> = r
                 .visible()
-                .filter(|(_, b)| b.trashed_at.flatten().is_none())
-                .filter_map(|(id, b)| {
-                    let s = summary(id, b);
-                    crate::search::score(&search_doc(&s, b), query).map(|sc| (sc, s))
-                })
+                .filter_map(|(id, b)| hit(summary(id, b), b))
                 .collect();
+            out.extend(damaged(r).filter_map(|(s, b)| hit(s, &b)));
             out.sort_by(|a, b| {
                 b.0.cmp(&a.0)
                     .then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()))

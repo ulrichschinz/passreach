@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use pr_account::{ChainState, Composite, DeviceOrigin};
-use pr_format::{Id16, VaultHead, VaultHeads};
+use pr_format::{Id16, VaultHeads};
 
 use super::{RealClient, internal, now_secs, sync_err};
 use crate::*;
@@ -73,7 +73,10 @@ impl RealClient {
         &self,
         removing: Option<DeviceId>,
     ) -> ClientResult<StayPreview> {
-        self.sync_impl().await?;
+        {
+            let _pass = self.sync_gate.enter().await;
+            self.sync_in_gate().await?;
+        }
         let removing = removing.map(|d| d.to_bytes());
         self.with_account(|a| {
             if let Some(target) = &removing {
@@ -192,14 +195,13 @@ impl RealClient {
                 (a.personal_vault_id, &v.personal),
             ] {
                 if let Some(h) = r.state().head() {
-                    heads.insert(
-                        vid,
-                        VaultHead {
-                            counter: h.counter,
-                            commit_hash: h.commit_hash,
-                        },
-                    );
+                    heads.insert(vid, h.clone());
                 }
+            }
+            // The pull had to stop before the server's head, but has
+            // verified the way there.
+            if let Some(h) = &v.personal_beyond {
+                heads.insert(a.personal_vault_id, h.clone());
             }
             Ok((
                 a.chain.clone(),
@@ -210,6 +212,12 @@ impl RealClient {
         })?;
         if was_unlocked != WasUnlocked::No {
             if chain.rotation().is_some() {
+                self.with_vaults(|v, a| {
+                    if Self::keys_out_of_reach(v, &a.personal_vault_id) {
+                        return Err(super::rotation::cannot_follow());
+                    }
+                    Ok(())
+                })?;
                 return Err(rotation_open());
             }
             drop((chain, device, heads));

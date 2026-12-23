@@ -278,6 +278,10 @@ impl RealClient {
                 *a.chain.genesis_hash(),
             ))
         })?;
+        {
+            let _pass = self.sync_gate.enter().await;
+            self.ready_for_devices().await?;
+        }
         let api = self.ensure_session().await?;
         let mut ps = Zeroizing::new([0u8; 20]);
         pr_crypto::random_bytes(&mut ps[..]).map_err(internal)?;
@@ -424,6 +428,9 @@ impl RealClient {
         // Hand-over (§9.1 step 4). No sync in between: `device_add` below
         // continues the chain read here.
         let (_pass, api) = self.begin_own().await?;
+        // A rotation may have begun since the start. The pairing stays, and
+        // can be confirmed once the rotation is finished.
+        self.ready_for_devices().await?;
         let (account_id, genesis_hash, chain, existing, device, urk, ask, heads) = self
             .with_vaults(|v, a| {
                 let mut heads = std::collections::BTreeMap::new();
