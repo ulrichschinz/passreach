@@ -1605,7 +1605,39 @@ async fn a_lost_rotation_grant_does_not_close_the_local_vault() {
     }
 }
 
-/// The same after two rotations, the backup in between: the server has only
+/// The device got as far as the chain with the rotation and its own grant,
+/// not to the keys, when the connection went. It has the grant on its disk,
+/// so it follows although the restored server has lost it (ADR 0803), also
+/// after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_that_was_read_is_kept() {
+    for restart in [false, true] {
+        let mut s = Server::start("keptgrant");
+        let (da, db) = (Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        add(&a, "mail").await;
+        a.sync().now().await.unwrap();
+        let mut b = join(&db, &kit, "b").await;
+        a.sync().now().await.unwrap();
+        s.copy_backup();
+        rotate_keys(&a, pw_proof(PW)).await.unwrap();
+        a.account().confirm_rotation_kit().await.unwrap();
+        *db.net.cut_after.lock().unwrap() = Some("/account/grants");
+        assert_eq!(b.sync().now().await.err(), Some(ClientError::Offline));
+        s.copy_restore();
+        db.net.set(Fault::None);
+        a.sync().now().await.unwrap();
+        if restart {
+            drop(b);
+            b = db.reopen().await;
+        }
+        add(&b, "note").await;
+        sync_all(&[&b, &a]).await;
+        assert_eq!(content(&a).await, items(&["mail", "note"]));
+    }
+}
+
+/// A lost grant after two rotations, the backup in between: the server has only
 /// the grant of the first. That is no broken grant. The device says what to
 /// do, its status stays, also after a restart, and the way it names works:
 /// export, sign in again, import.
