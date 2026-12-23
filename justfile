@@ -431,7 +431,7 @@ ext-test: ext-build ext-browsers
     cd {{ ext }}
     failed=0
     PR_DEV_HOSTS=1 npm run build
-    PR_EXPECT_DEV_HOSTS=1 npx playwright test --project ext-chromium --project ext-firefox \
+    PR_EXPECT_DEV_HOSTS=1 npx playwright test --project=ext-chromium --project=ext-firefox \
         tests/ext/fill-safety.spec.ts tests/ext/passkeys.spec.ts tests/ext/passkeys-privacy.spec.ts || failed=1
     npm run build
     npm test || failed=1

@@ -16,17 +16,20 @@ test.use({ extSites: HOSTS.join(",") });
 const frame = (src: string, attrs = "") => `<iframe src="${src}" style="width:400px;height:200px" ${attrs}></iframe>`;
 
 let sites: Sites;
+let stop: (() => void) | undefined; // unset when the tests are skipped
 const pages: Pages = {};
 // Asked before the browser starts: the fixture would open one for nothing.
 test.skip(({ extBrowser }) => !devHosts(extBrowser), "build with PR_DEV_HOSTS=1 only");
 test.beforeEach(async ({ driver: d }) => {
   for (const h of HOSTS) pages[h] = { body: LOGIN };
   sites = await serve(pages);
+  stop = () => { sites.close(); };
   await d.open("vault.html");
   expect(await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 })).toMatchObject({ ok: true });
 });
 test.afterEach(() => {
-  sites.close();
+  stop?.();
+  stop = undefined;
 });
 
 const O = (host: string) => sites.origin(host);
