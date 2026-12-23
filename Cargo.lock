@@ -1351,9 +1351,12 @@ dependencies = [
 name = "pr-admin"
 version = "0.2.0-alpha.1"
 dependencies = [
+ "pr-account",
  "pr-crypto",
+ "pr-format",
  "pr-mock-server",
  "pr-server",
+ "pr-vault",
  "rusqlite",
  "zeroize",
 ]

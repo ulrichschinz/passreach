@@ -129,6 +129,7 @@ Every change to a frozen contract (`spec/`, the public API of
 | [SCR-19](scr/SCR-19-vault-keys-in-a-rotation.md) | Vault keys during and after a rotation |
 | [SCR-20](scr/SCR-20-end-of-the-restore-phase.md) | A person ends the restore phase; a late device comes back |
 | [SCR-21](scr/SCR-21-account-data-repaired.md) | Security log entry for repaired account data |
+| [SCR-22](scr/SCR-22-vault-keys-from-the-urk.md) | Vault keys come from the URK, old ones travel in the key envelope |
 
 Each SCR states its own status (proposed or applied) in its header.
 
@@ -305,6 +306,14 @@ supersessions.
 - [0742](adr/0742-pairing-stores-after-the-head-check.md) A new device stores nothing before the heads are checked
 - [0743](adr/0743-master-password-normalised-in-pr-account.md) `pr-account` normalises the master password
 - [0744](adr/0744-safety-number-words.md) Safety number: six words of 11 bits, one list for all languages
+
+### Vault keys (0800–0804)
+
+- [0800](adr/0800-vault-keys-come-from-the-urk.md) Vault keys come from the URK, old roots travel in the key envelope
+- [0801](adr/0801-a-root-counts-only-if-the-chain-says-so.md) A root counts only if the chain says so
+- [0802](adr/0802-what-a-record-can-do-to-the-keys.md) No record touches a key; what does not open waits or is damaged
+- [0803](adr/0803-the-end-of-a-rotation.md) The end of a rotation, replacing an open one, and write-ahead records
+- [0804](adr/0804-accounts-of-older-test-versions.md) Accounts of older test versions are refused, not converted
 
 ## Documentation next to the code
 

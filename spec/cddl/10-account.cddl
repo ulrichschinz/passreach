@@ -40,14 +40,28 @@ KeyEnvelope = [
   account-id,
   epoch: u32,
   ; aead_seal(HKDF(URK, "passreach/v1/identity"), aad = KeyEnvelopeHeader, IdentityKeys)
-  ; ct length follows the private-key seed sizes (ADR 0302, 0303).
-  sealed_identity: [hash32, nonce24, bstr .size 182],
+  ; ct length follows the private-key seed sizes (ADR 0302, 0303) and the number
+  ; of vault roots, 0 to 4999 (SCR-22).
+  sealed_identity: [hash32, nonce24, bstr .size (183..170151)],
 ]
 
 ; Plaintext of the key envelope. The ASK is carried here so that a device that
 ; receives a rotation grant can authenticate the new ASK: the envelope hash is in
 ; a DK_sig-signed chain entry (ADR 0111).
-IdentityKeys = [suite, "identity-keys", ik_sig_priv: sig-priv, ik_kem_priv: kem-priv, ask: key32]
+; vault_roots[i] = VR[i], the vault root of the earlier epoch i (SCR-22, protocol.md
+; 4.3); 32 zero bytes where the sealing device did not have it. The writer puts in
+; exactly `epoch` roots. A chain has room for 4999 rotations.
+IdentityKeys = [
+  suite, "identity-keys",
+  ik_sig_priv: sig-priv,
+  ik_kem_priv: kem-priv,
+  ask: key32,
+  vault_roots: [*4999 key32],
+]
+
+; Input of the commitment to a vault root (SCR-22):
+; vault_root_hash = H("passreach/v1/vault-commitment" || 0x00 || enc(VaultRootInput)).
+VaultRootInput = [suite, "vault-root", account-id, epoch: u32, root: key32]
 
 ; Optional second envelope (R-01, ADR 0111, SCR-12), URK under the 256-bit
 ; recovery code. Symmetric (no seal_to): 08 lists the label "seal/recovery" but
@@ -87,6 +101,8 @@ GenesisPayload = {
   4: hash32,                       ; pw_envelope_hash
   5: hash32,                       ; key_envelope_hash
   6: vault-id,                     ; account_vault_id
+  7: vault-id,                     ; personal_vault_id, differs from key 6 (SCR-22)
+  8: hash32,                       ; vault_root_hash of epoch 0 (SCR-22)
 }
 
 DeviceRevokePayload = {
@@ -114,6 +130,7 @@ IdentityRotatePayload = {
   3: hash32,                       ; pw_envelope_hash (new)
   4: hash32,                       ; key_envelope_hash (new)
   5: u32,                          ; account epoch that starts with this entry
+  6: hash32,                       ; vault_root_hash of that epoch (SCR-22)
 }
 
 RecoverySetPayload = { 1: hash32 } ; recovery_envelope_hash

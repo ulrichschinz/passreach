@@ -438,6 +438,30 @@ impl<C: Codec, const MIN: usize, const MAX: usize> Codec for List<C, MIN, MAX> {
     }
 }
 
+/// `[*MAX key32]` with room for all keys at once, so that no copy of one stays
+/// behind in memory when the list grows. Safe with a claimed count: the
+/// profile walker has seen every element.
+pub(crate) struct KeyList<const MAX: usize>;
+
+impl<const MAX: usize> Codec for KeyList<MAX> {
+    type Value = Vec<Secret<32>>;
+    const MAX: usize = repeated(MAX, <Secret<32> as Schema>::MAX);
+    fn read_value(r: &mut Reader<'_>) -> Result<Self::Value, DecodeError> {
+        let n = usize::try_from(r.array()?).unwrap_or(usize::MAX);
+        if n > MAX {
+            return Err(DecodeError::CountRange);
+        }
+        let mut v = Vec::with_capacity(n);
+        for _ in 0..n {
+            v.push(Schema::read(r)?);
+        }
+        Ok(v)
+    }
+    fn write_value(v: &Self::Value, w: &mut Writer) {
+        List::<Secret<32>, 0, MAX>::write_value(v, w);
+    }
+}
+
 /// `C / nil`.
 pub(crate) struct Nullable<C>(PhantomData<C>);
 

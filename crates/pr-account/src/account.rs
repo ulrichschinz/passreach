@@ -33,6 +33,7 @@ use crate::envelope::{
 };
 use crate::error::AccountError;
 use crate::kit::EmergencyKit;
+use crate::roots::{VaultRoots, vault_root, vault_root_hash};
 use crate::sig::{EntrySigner, SignatureCheck};
 
 /// A fresh random 16-byte id (`spec/protocol.md` §2.3).
@@ -151,13 +152,14 @@ pub fn sign_entry(
 }
 
 /// The genesis entry, signed by `IK_sig` and then the first device's
-/// `DK_sig` (`spec/protocol.md` §5.3).
+/// `DK_sig` (`spec/protocol.md` §5.3). `vault_ids` are the account vault and
+/// the personal vault.
 ///
 /// # Errors
 /// As [`sign_entry`].
 #[allow(
     clippy::too_many_arguments,
-    reason = "the genesis payload has six fields"
+    reason = "the genesis payload has eight fields"
 )]
 pub fn genesis_entry(
     account_id: Id16,
@@ -167,7 +169,8 @@ pub fn genesis_entry(
     dk_sig: &dyn EntrySigner,
     pw_envelope_hash: Hash32,
     key_envelope_hash: Hash32,
-    account_vault_id: Id16,
+    vault_ids: (Id16, Id16),
+    vault_root_hash: Hash32,
     time: u64,
 ) -> Result<SignedChainEntry, AccountError> {
     let ik_sig_pub: SigPub = ik_sig
@@ -181,7 +184,9 @@ pub fn genesis_entry(
         device,
         pw_envelope_hash,
         key_envelope_hash,
-        account_vault_id,
+        account_vault_id: vault_ids.0,
+        personal_vault_id: vault_ids.1,
+        vault_root_hash,
     };
     let entry = ChainEntry {
         account_id,
@@ -218,6 +223,10 @@ pub struct NewAccount {
     pub account_id: Id16,
     /// The account vault named in the genesis entry.
     pub account_vault_id: Id16,
+    /// The personal vault named in the genesis entry (SCR-22).
+    pub personal_vault_id: Id16,
+    /// The vault root of epoch 0.
+    pub roots: VaultRoots,
     /// The Account Secret Key (secure slot, emergency kit).
     pub ask: AccountSecretKey,
     /// The User Root Key.
@@ -248,12 +257,13 @@ impl core::fmt::Debug for NewAccount {
     }
 }
 
-/// The identity keys and the ASK as the key envelope holds them.
+/// The identity keys and the ASK as the key envelope of epoch 0 holds them.
 fn identity_keys(sig: &SigningKey, kem: &KemPrivateKey, ask: &AccountSecretKey) -> IdentityKeys {
     IdentityKeys {
         ik_sig_priv: Secret::new(*sig.to_seed_bytes()),
         ik_kem_priv: Secret::new(*kem.to_seed()),
         ask: Secret::new(*ask.expose()),
+        vault_roots: Vec::new(),
     }
 }
 
@@ -267,8 +277,10 @@ fn identity_keys(sig: &SigningKey, kem: &KemPrivateKey, ask: &AccountSecretKey) 
 pub fn new_account(input: NewAccountInput<'_>) -> Result<NewAccount, AccountError> {
     let account_id = random_id()?;
     let account_vault_id = random_id()?;
+    let personal_vault_id = random_id()?;
     let ask = AccountSecretKey::generate()?;
     let urk = SymmetricKey::generate()?;
+    let root = vault_root(&account_id, 0, &urk)?;
     let identity_sig = SigningKey::generate()?;
     let identity_kem = KemPrivateKey::generate()?;
     let cert = input.device.cert(&input.device_name, &input.platform)?;
@@ -295,15 +307,20 @@ pub fn new_account(input: NewAccountInput<'_>) -> Result<NewAccount, AccountErro
         &input.device.sig,
         hash_of(&pw_envelope)?,
         hash_of(&key_envelope)?,
-        account_vault_id,
+        (account_vault_id, personal_vault_id),
+        vault_root_hash(&account_id, 0, &root)?,
         input.time,
     )?;
     let pinned = pr_crypto::h(genesis.hash_input());
     let state =
         ChainState::verify_full(core::slice::from_ref(&genesis), &pinned, &crate::Composite)?;
+    let mut roots = VaultRoots::default();
+    roots.add(&state, 0, &root)?;
     Ok(NewAccount {
         account_id,
         account_vault_id,
+        personal_vault_id,
+        roots,
         ask,
         urk,
         identity_sig,
@@ -651,6 +668,11 @@ pub struct AccountKeys {
     pub identity_kem: KemPrivateKey,
     /// The ASK from the key envelope.
     pub ask: AccountSecretKey,
+    /// The vault roots: that of the URK and those the envelope hands on
+    /// (SCR-22).
+    pub roots: VaultRoots,
+    /// The epochs for which the envelope has no matching root.
+    pub wrong_roots: Vec<u32>,
 }
 
 impl core::fmt::Debug for AccountKeys {
@@ -659,12 +681,19 @@ impl core::fmt::Debug for AccountKeys {
     }
 }
 
-fn account_keys(urk: Urk, ik: &IdentityKeys) -> Result<AccountKeys, AccountError> {
+fn account_keys(
+    state: &ChainState,
+    urk: Urk,
+    ik: &IdentityKeys,
+) -> Result<AccountKeys, AccountError> {
+    let (roots, wrong_roots) = VaultRoots::from_envelope(state, &urk, ik)?;
     Ok(AccountKeys {
         urk,
         identity_sig: SigningKey::from_seed_bytes(ik.ik_sig_priv.expose())?,
         identity_kem: KemPrivateKey::from_seed(ik.ik_kem_priv.expose())?,
         ask: AccountSecretKey::from_bytes(ik.ask.expose()),
+        roots,
+        wrong_roots,
     })
 }
 
@@ -689,7 +718,7 @@ pub fn kit_login(
     }
     let Unlocked { urk, k_auth } = open_pw_envelope(state, pw_envelope, password, &kit.ask)?;
     let ik = open_key_envelope(state, key_envelope, &urk)?;
-    Ok((account_keys(urk, &ik)?, k_auth))
+    Ok((account_keys(state, urk, &ik)?, k_auth))
 }
 
 /// The everyday unlock on an enrolled device (`spec/protocol.md` §4.1,
@@ -711,7 +740,7 @@ pub fn password_unlock(
 ) -> Result<(AccountKeys, SymmetricKey), AccountError> {
     let Unlocked { urk, k_auth } = open_pw_envelope(state, pw_envelope, password, ask)?;
     let ik = open_key_envelope(state, key_envelope, &urk)?;
-    Ok((account_keys(urk, &ik)?, k_auth))
+    Ok((account_keys(state, urk, &ik)?, k_auth))
 }
 
 /// The recovery login's key part (`spec/protocol.md` §4.4): the recovery
@@ -729,7 +758,7 @@ pub fn recovery_unlock(
 ) -> Result<AccountKeys, AccountError> {
     let urk = open_recovery_envelope(state, recovery_envelope, code)?;
     let ik = open_key_envelope(state, key_envelope, &urk)?;
-    account_keys(urk, &ik)
+    account_keys(state, urk, &ik)
 }
 
 /// The account's keys from the URK alone (an unlocked device): the anchored
@@ -743,7 +772,7 @@ pub fn unlock_identity(
     urk: Urk,
 ) -> Result<AccountKeys, AccountError> {
     let ik = open_key_envelope(state, key_envelope, &urk)?;
-    account_keys(urk, &ik)
+    account_keys(state, urk, &ik)
 }
 
 /// The kit of an account at the verified head.

@@ -26,8 +26,8 @@ use pr_vault::{Keyring, OutboxEntry, RecordContent, Replica};
 
 use super::chainstate::{self, Boot, anchored, restoring, untrusted};
 use super::{
-    RealClient, Vaults, branch, derive_password, edits, internal, keyring, mend, now_secs, outbox,
-    persist, personal_replica, reupload, sync_err, vk_account,
+    RealClient, Vaults, branch, derive_password, edits, internal, keys, mend, now_secs, outbox,
+    persist, reupload, sync_err,
 };
 use crate::*;
 
@@ -55,8 +55,7 @@ fn fork_of(a: &Replica, b: &Replica) -> Option<u64> {
 ///
 /// An item nobody can read on the server's branch comes along unchanged, if
 /// this device still can: the server gives only the newest revisions, and the
-/// older ones go from the disk with the old branch (ADR 0795). The keys of the
-/// vaults are kept apart ([`mend::kept_row`]).
+/// older ones go from the disk with the old branch (ADR 0795).
 fn own_changes(
     r: &Replica,
     pages: &[CommitsResponse],
@@ -88,9 +87,6 @@ fn own_changes(
         let Some(content) = r.current(&item_id).cloned().or_else(usable) else {
             continue;
         };
-        if content.body().is_some_and(|b| b.item_type == "vault-keys") {
-            continue;
-        }
         let base_revision = base.get(&item_id).copied();
         if base_revision.is_none() && content.body().is_none() {
             // Created and deleted here: the others never saw it.
@@ -302,7 +298,7 @@ impl RealClient {
         refused: bool,
     ) -> ClientResult<Option<ReanchorBlock>> {
         let rotating = match &self.storage {
-            Some(s) => s.load_rekey_pending().await?.is_some(),
+            Some(s) => !s.load_rekey_pending().await?.is_empty(),
             None => false,
         };
         self.with_account(|a| {
@@ -626,49 +622,34 @@ impl RealClient {
         generation: u64,
     ) -> ClientResult<u32> {
         let (chain, pw, key, pages) = server;
-        let (device_id, account_id, personal_id) =
-            self.with_account(|a| Ok((a.device_id, *a.chain.account_id(), a.personal_vault_id)))?;
-        let account_keys = keyring(chain.epoch(), &vk_account(&unlocked.urk)?);
+        let (device_id, account_id, known) =
+            self.with_vaults(|v, a| Ok((a.device_id, *a.chain.account_id(), v.roots.clone())))?;
+        // Both branches have the same key envelope, so the same roots.
+        let epoch = chain.epoch();
+        let (roots, _) = keys::gather(&chain, &key, &unlocked.urk, epoch, &known)?;
+        let (account_keys, personal_keys) = keys::rings(&roots, &chain)?;
         let empty = Replica::account_vault(device_id, *chain.account_vault_id());
-        let mut account = self
+        let account = self
             .server_side(api, empty, &account_keys, &chain, own, false)
             .await?;
-        // The others may have lost, damaged or exchanged the vault keys.
-        let removed = self.with_vaults(|v, _| {
-            let kept = mend::kept(&mut v.account, &v.personal, None);
-            mend::keep(&mut account.replica, &personal_id, &kept);
-            let (new, pages) = (&account.replica, &account.pages);
-            Ok(mend::taken_away(&v.account, new, pages, &personal_id))
-        })?;
-        let mut fresh = Vaults {
+        let empty = Replica::new(device_id, *chain.personal_vault_id());
+        let personal = self
+            .server_side(api, empty, &personal_keys, &chain, own, true)
+            .await?;
+        let fresh = Vaults {
             urk: unlocked.urk,
+            urk_epoch: epoch,
+            roots,
             account: account.replica.clone(),
             account_keys,
-            personal: personal_replica(device_id, personal_id),
-            personal_keys: Keyring::new(),
-            personal_beyond: None,
+            personal: personal.replica.clone(),
+            personal_keys,
             account_disk: outbox::VaultDisk::new(),
             personal_disk: outbox::VaultDisk::new(),
             told: mend::Told::new(),
             forms: edits::Forms::new()?.on_another_branch(),
             imports: Vec::new(),
         };
-        Self::load_personal_keys(&mut fresh, &personal_id)?;
-        let empty = personal_replica(device_id, personal_id);
-        let mut personal = self
-            .server_side(api, empty, &fresh.personal_keys, &chain, own, true)
-            .await?;
-        // The items tell which key of an epoch is the right one.
-        self.with_vaults(|v, _| {
-            let fork = fork_of(&v.personal, &personal.replica);
-            let kept = mend::kept(&mut v.account, &v.personal, fork);
-            mend::keep(&mut fresh.account, &personal_id, &kept);
-            Ok(())
-        })?;
-        fresh.personal = personal.replica.clone();
-        Self::load_personal_keys(&mut fresh, &personal_id)?;
-        let opened = personal.replica.reopen(&fresh.personal_keys);
-        opened.map_err(internal)?;
         let sides = [account, personal];
 
         let mut saved = self.saved_now()?;
@@ -691,8 +672,6 @@ impl RealClient {
                 )
                 .await?
             {
-                drop(_write);
-                self.tell(removed.into_iter().collect()).await;
                 return Ok(n);
             }
         }
@@ -743,9 +722,6 @@ impl RealClient {
             }
             let (plan, replica, disk, stamp, n) = self.with_vaults(|v, a| {
                 let device = a.device.as_ref().ok_or(ClientError::Locked)?;
-                // The keys read there, also by another process since.
-                let fork = fork_of(&v.personal, &sides[1].replica);
-                let kept = mend::kept(&mut v.account, &v.personal, fork);
                 let (r, _, d) = v.side(personal);
                 // Without storage the commits since the fork are not kept.
                 if d.incomplete() || self.storage.is_none() {
@@ -755,10 +731,6 @@ impl RealClient {
                 let entries = own_changes(r, &local, fork_of(r, &side.replica), &side.replica);
                 let n = u32::try_from(entries.len()).unwrap_or(u32::MAX);
                 let mut replica = side.replica.clone();
-                if !personal {
-                    mend::keep(&mut replica, &a.personal_vault_id, &kept);
-                    ops.push(mend::kept_row(device, account_id, &kept)?);
-                }
                 let _ = replica.absorb(entries, None);
                 let (plan, disk) = outbox::replace(&replica, d, &side.pages, device, account_id)?;
                 let stamp: Vec<(Id16, u64)> = r.pending().map(|(id, s)| (*id, s)).collect();
@@ -830,8 +802,6 @@ impl RealClient {
                 }
             }
         }
-        let _ = Self::load_personal_keys(&mut fresh, &a.personal_vault_id);
-        let _ = fresh.personal.reopen(&fresh.personal_keys);
         a.vaults = Some(fresh);
         Ok(Some(carried))
     }

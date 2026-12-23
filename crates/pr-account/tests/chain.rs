@@ -82,7 +82,8 @@ impl Chain {
             &pkey(0),
             [1; 32],
             [2; 32],
-            [0xb1; 16],
+            ([0xb1; 16], [0xb2; 16]),
+            [0xb3; 32],
             T0,
         )
         .unwrap();
@@ -186,6 +187,7 @@ impl Chain {
             pw_envelope_hash: [3; 32],
             key_envelope_hash: [4; 32],
             epoch,
+            vault_root_hash: [5; 32],
         }));
         let r = pr_account::sign_entry(
             mid.next_entry(rot, Some(id), T0),
@@ -301,10 +303,7 @@ fn recovery_hash_is_cleared_by_rotation() {
     assert_eq!(c.state.recovery_envelope_hash(), Some(&[8; 32]));
     c.rotate(0, &[0]).unwrap();
     assert!(c.state.recovery_envelope_hash().is_none());
-    // A second rotation needs rotation_end of the first.
-    let e = c.rotate(0, &[0]).unwrap_err();
-    assert_eq!(e.rule_id(), Some("chain-rotation-order"));
-    c.end(0).unwrap();
+    // A second rotation replaces the first one, which was not ended.
     c.rotate(0, &[0]).unwrap();
     assert_eq!(c.state.epoch(), 2);
     // The genesis IK cannot enrol after two rotations.

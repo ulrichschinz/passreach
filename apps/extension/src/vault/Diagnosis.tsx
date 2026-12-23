@@ -25,7 +25,7 @@ function errorText(t: ReturnType<typeof useAppText>, error: ClientError | undefi
     case "serverUntrusted":
       return t("conn-rollback-body");
     case "grantRejected":
-      return t("diag-login-revoked");
+      return t("diag-grant-rejected");
     case "sessionExpired":
       return t("diag-login-expired");
     case "deviceRevoked":

@@ -295,6 +295,9 @@ pub enum SyncError {
     },
     /// A response did not decode.
     Decode(String),
+    /// The pinned genesis entry was made by a test version before SCR-22
+    /// (`spec/protocol.md` §5.2, ADR 0804).
+    AccountFormatOld,
     /// A request did not encode.
     Encode(String),
     /// The server broke a rule (chain or commit verification).
@@ -828,6 +831,32 @@ impl Api {
         self.call_with("GET", &target, None, None).await
     }
 
+    /// [`Api::bootstrap`] from the start. An account of the format before
+    /// SCR-22 is told apart only if its genesis is the pinned one: otherwise
+    /// a server could claim it of any account (ADR 0804).
+    async fn first_bootstrap(
+        &self,
+        account_id: &Id16,
+        genesis_hash: &Hash32,
+    ) -> Result<BootstrapResponse, SyncError> {
+        let target = format!("/v1/account/bootstrap?account_id={}", hex(account_id));
+        let body = self
+            .call_raw(Call {
+                method: "GET",
+                target: &target,
+                body: None,
+                token: None,
+                blob_range: None,
+                max_answer: max_answer::<BootstrapResponse>(),
+            })
+            .await?;
+        match pr_format::genesis_before_scr22(&body) {
+            Some(g) if pr_crypto::h(g) == *genesis_hash => Err(SyncError::AccountFormatOld),
+            Some(_) => Err(SyncError::Untrusted("GenesisMismatch".into())),
+            None => BootstrapResponse::read(&body),
+        }
+    }
+
     /// Device login (`auth/challenge` + `auth/device`); keeps the token.
     pub async fn login_device(
         &self,
@@ -1332,9 +1361,10 @@ pub async fn fetch_bootstrap(
     known: Option<&ChainState>,
 ) -> Result<Bootstrap, SyncError> {
     let sig = &pr_account::Composite;
-    let mut page = api
-        .bootstrap(account_id, known.map(ChainState::head_seq))
-        .await?;
+    let mut page = match known {
+        Some(c) => api.bootstrap(account_id, Some(c.head_seq())).await?,
+        None => api.first_bootstrap(account_id, genesis_hash).await?,
+    };
     let mut chain = match known {
         Some(c) => c.extend(&page.chain, sig).map_err(chain_error)?,
         None => {
@@ -1370,6 +1400,9 @@ pub fn authors(chain: &ChainState, vaults: &[Id16]) -> AuthorTable {
     let account = *chain.account_id();
     let mut t = AuthorTable::new();
     t.set_verified_seq(account, chain.head_seq());
+    for (seq, epoch) in chain.epoch_starts() {
+        t.add_epoch(account, seq, epoch);
+    }
     for d in chain.devices() {
         let Ok(key) = pr_crypto::VerifyingKey::from_bytes(&d.cert.sig_pub) else {
             continue;

@@ -44,6 +44,9 @@ pub const MAX_PAGE: usize = 500;
 pub const MAX_PASSWORD_HISTORY: usize = 20;
 /// `protocol.md` §2.4: the account chain holds at most 10 000 entries (seq ≤ 9999).
 pub const MAX_CHAIN_SEQ: u64 = 9999;
+/// `protocol.md` §4.3: at most 4999 vault roots in a key envelope; a chain has
+/// room for no more rotations (SCR-22).
+pub const MAX_VAULT_ROOTS: usize = 4999;
 /// Spec `sealed-key`: a sealed 32-byte key has a 48-byte ciphertext.
 pub const SEALED_KEY_CT: usize = 48;
 /// Spec `sealed-body`: 512-byte padded minimum plus the 16-byte tag.

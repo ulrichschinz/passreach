@@ -121,13 +121,14 @@ pub enum GrantError {
     UrkMismatch,
     /// The ASK of the grant differs from the ASK inside the key envelope.
     AskMismatch,
+    /// The vault root of the grant's URK is not the one `identity_rotate`
+    /// commits to (SCR-22).
+    VaultRoot,
 }
 
 /// Why a rotation cannot be prepared (`spec/protocol.md` §5.3 rule 5, §8.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RotationError {
-    /// A rotation is already open (no `rotation_end` yet).
-    AlreadyOpen,
     /// No rotation is open, or its `identity_rotate` is missing.
     NotOpen,
     /// The signer is not in `remaining`.
@@ -198,6 +199,9 @@ pub enum AccountError {
     /// A password KDF output derived elsewhere was made for another salt
     /// or other parameters than the envelope needs.
     KdfMismatch,
+    /// The vault root of the URK is not the one the chain commits to
+    /// (SCR-22).
+    VaultRoot,
     /// The recovery envelope is not valid at the chain head (no
     /// `recovery_set` after the latest `identity_rotate`, revoked, or
     /// another envelope; `spec/protocol.md` §4.4).
@@ -321,6 +325,7 @@ impl fmt::Display for AccountError {
             Self::AccountMismatch => f.write_str("belongs to another account"),
             Self::Decrypt => f.write_str("cannot open (wrong secret or tampered)"),
             Self::KdfMismatch => f.write_str("password KDF output for another salt or parameters"),
+            Self::VaultRoot => f.write_str("vault root differs from the one in the account chain"),
             Self::RecoveryNotValid => {
                 f.write_str("recovery envelope is not valid at the chain head")
             }

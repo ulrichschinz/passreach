@@ -1,6 +1,6 @@
 # 0790 — What a member device can write into the account vault
 
-- Status: accepted
+- Status: superseded by 0800 to 0802 (SCR-22), except 3 (what the last readable revision of an item is)
 - Date: 2026-12-23
 - Work package: C-07, R-02 (third review of the same subject); SCR-21
 - Extends ADR 0770, 0785, 0786 and 0788

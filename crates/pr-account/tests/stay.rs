@@ -149,6 +149,7 @@ fn an_open_rotation_matches_only_its_own_list() {
             signer: a.device.signer(),
             current_ik: &a.identity_sig,
             old_ask: &a.ask,
+            roots: &a.roots,
             remaining: ids(remaining),
             vault_heads: VaultHeads::default(),
             password: &password(),

@@ -174,8 +174,8 @@ closed_map! {
 }
 
 /// `create-account-genesis` without the envelope hashes: a genesis entry
-/// whose account is the envelopes' and whose account vault is the one the
-/// account-vault genesis creates; both vault genesis commits are authored by
+/// whose account is the envelopes' and whose vaults are the ones the two
+/// vault geneses create; both vault genesis commits are authored by
 /// the new account's first device at `author_chain_seq` 0, the only chain
 /// position that exists when they are signed (SCR-03 decision 15).
 fn check_create_account(b: &CreateAccountRequest) -> Result<(), DecodeError> {
@@ -186,6 +186,7 @@ fn check_create_account(b: &CreateAccountRequest) -> Result<(), DecodeError> {
     if g.account_id != b.pw_envelope.account_id
         || g.account_id != b.key_envelope.account_id
         || b.account_vault.commit.content.value().vault_id != p.account_vault_id
+        || b.personal_vault.commit.content.value().vault_id != p.personal_vault_id
     {
         return broken(Rule::CreateAccountGenesis);
     }

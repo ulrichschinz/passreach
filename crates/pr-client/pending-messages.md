@@ -31,7 +31,6 @@ from `i18n/terms.toml`); I-01 may reword them.
 | `QuotaExceeded` | `conn-quota-body` | – | Your vault on the server is full. Delete attachments or items you no longer need. | Dein Tresor auf dem Server ist voll. Lösche Anhänge oder Einträge, die du nicht mehr brauchst. |
 | `AttachmentDamaged` | `item-attachment-damaged` | – | This attachment is damaged and cannot be opened. It was damaged on the server or while it was uploaded. | Dieser Anhang ist beschädigt und lässt sich nicht öffnen. Er wurde auf dem Server oder beim Hochladen beschädigt. |
 | `WrongPassword` at kit login (a wrong password and a kit from before a key change look the same) | `lock-kit-password-wrong` | – | The master password does not match, or this emergency kit is older than the last key change. Only the newest kit works. | Das Master-Passwort passt nicht, oder dieses Notfallkit ist älter als der letzte Schlüsselwechsel. Nur das neueste Kit funktioniert. |
-| `GrantRejected` | `conn-grant-rejected-body` | – | New keys from another device could not be checked and were not used. This device keeps working with the previous keys. | Neue Schlüssel von einem anderen Gerät ließen sich nicht prüfen und wurden nicht übernommen. Dieses Gerät arbeitet mit den bisherigen Schlüsseln weiter. |
 
 ## Server not trusted, by sub-code (SCR-03)
 

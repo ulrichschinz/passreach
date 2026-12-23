@@ -422,7 +422,7 @@ pub fn key_envelope() -> Ty {
         lit("key-envelope"),
         id16(),
         u32t(),
-        tuple(vec![hash32(), bstr(24), bstr(182)]),
+        tuple(vec![hash32(), bstr(24), Ty::Bytes(183, 170_151)]),
     ])
 }
 /// `RecoveryEnvelope`.
@@ -470,6 +470,8 @@ fn chain_genesis() -> Ty {
         (4, hash32()),
         (5, hash32()),
         (6, id16()),
+        (7, id16()),
+        (8, hash32()),
     ]);
     entry("genesis", payload, lit_uint(0), id16())
 }
@@ -480,6 +482,7 @@ fn chain_identity_rotate() -> Ty {
         (3, hash32()),
         (4, hash32()),
         (5, u32t()),
+        (6, hash32()),
     ]);
     entry("identity_rotate", payload, seq_pos(), id16())
 }

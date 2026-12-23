@@ -338,17 +338,22 @@ fn k_identity(urk: &Urk) -> Result<SymmetricKey, AccountError> {
     Ok(SymmetricKey::from_zeroizing(k))
 }
 
-/// Seal the identity keys and the ASK under the URK (`spec/protocol.md`
-/// §4.3).
+/// Seal the identity keys, the ASK and the vault roots of the earlier epochs
+/// under the URK (`spec/protocol.md` §4.3).
 ///
 /// # Errors
-/// [`AccountError::Crypto`], [`AccountError::Encode`].
+/// [`AccountError::Crypto`], [`AccountError::Encode`];
+/// [`AccountError::VaultRoot`] if there is not exactly one root per earlier
+/// epoch.
 pub fn seal_key_envelope(
     account_id: &Id16,
     epoch: u32,
     urk: &Urk,
     keys: &IdentityKeys,
 ) -> Result<KeyEnvelope, AccountError> {
+    if keys.vault_roots.len() != epoch as usize {
+        return Err(AccountError::VaultRoot);
+    }
     let hdr = KeyEnvelopeHeader {
         account_id: *account_id,
         epoch,

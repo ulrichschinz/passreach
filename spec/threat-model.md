@@ -246,3 +246,10 @@ signed against a pinned key (protocol §10.2, Z6).
     victim's own operations on the same core with sub-nanosecond resolution and many
     repetitions on a key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
     v1. Native clients may set DIT around unlock and decryption (C-07 decides).
+20. **(new, SCR-22) An active device of the account that turns hostile:** it can damage records
+    (named, and repaired from the last readable revision) but reaches no vault key through any
+    record: keys come from the URK and the anchored key envelope (`protocol.md` §4.3). By
+    rotating the keys itself it can shut the other devices out of the account, by listing only
+    itself or by making envelopes and grants nobody can open (`protocol.md` §5.6). The others
+    keep, read and export their data and need a new account; the client says so. Old roots it
+    leaves out or falsifies are noticed and never handed on.

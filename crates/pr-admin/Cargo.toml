@@ -23,3 +23,9 @@ pr-mock-server = { path = "../../tools/mock-server", default-features = false }
 pr-server = { path = "../pr-server" }
 rusqlite.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+# An account to work on.
+pr-account = { path = "../pr-account" }
+pr-format = { path = "../pr-format" }
+pr-vault = { path = "../pr-vault" }

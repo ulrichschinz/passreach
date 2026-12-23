@@ -61,7 +61,7 @@ export class StateFollower {
   #heard: Status | undefined;
   #live = true;
 
-  constructor(load: () => Promise<AppState>, show: (state: AppState) => void, failed: () => void) {
+  constructor(load: () => Promise<AppState>, show: (state: AppState) => void, failed: (e: unknown) => void) {
     this.#show = show;
     this.#runs = new Runs(async () => {
       this.#heard = undefined;
@@ -69,8 +69,8 @@ export class StateFollower {
         const state = await load();
         if (!this.#live) return;
         this.#set(state);
-      } catch {
-        if (this.#live) failed();
+      } catch (e) {
+        if (this.#live) failed(e);
         return;
       }
       // Something changed while the answer was under way: which of the two is

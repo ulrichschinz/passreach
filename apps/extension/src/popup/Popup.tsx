@@ -150,7 +150,7 @@ export function Popup() {
       <div class="pr-popup">
         <div class="pr-popup__body">
           <p class="pr-empty" role="status">
-            {failed ? t("common-error") : t("common-loading")}
+            {failed ?? t("common-loading")}
           </p>
         </div>
       </div>

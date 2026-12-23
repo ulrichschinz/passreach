@@ -434,36 +434,6 @@ fn check_item_body(b: &ItemBody) -> Result<(), DecodeError> {
 // ------------------------------------------------ account-vault bodies --
 
 text_enum! {
-    /// Type of a [`VaultKeysBody`].
-    pub enum VaultKeysType {
-        /// `"vault-keys"`
-        VaultKeys = "vault-keys",
-    }
-}
-
-open_map! {
-    /// Account-vault item holding the keys of one vault.
-    pub struct VaultKeysBody {
-        /// Schema version.
-        req 1 => pub schema_version: u64,
-        /// Always `"vault-keys"`.
-        req 2 => pub item_type: VaultKeysType,
-        /// Display name of the vault.
-        req 3 => pub name: SecretString,
-        /// Creation time.
-        req 10 => pub created_at: u64,
-        /// Modification time.
-        req 11 => pub modified_at: u64,
-        /// The vault.
-        req 20 => pub vault_id: Id16,
-        /// `"personal"` or `"shared"`.
-        req 21 => pub vault_kind: String,
-        /// Epoch → `VK[epoch]`, at least one.
-        req 22 => pub keys: BTreeMap<u64, Key32> as UintMap<Key32, 1, { usize::MAX }>,
-    }
-}
-
-text_enum! {
     /// Type of an [`AccountSettingsBody`].
     pub enum AccountSettingsType {
         /// `"account-settings"`

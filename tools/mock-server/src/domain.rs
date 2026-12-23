@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, HashMap};
 #[path = "persist.rs"]
 mod persist;
 pub use persist::{
-    SNAPSHOT_VERSION, begin_restoring_in, convert_snapshot, restored, snapshot_version,
+    SNAPSHOT_VERSION, begin_restoring_in, convert_snapshot, has_account_before_scr22, restored,
+    snapshot_version,
 };
 #[path = "restoring.rs"]
 mod restoring;
@@ -1383,6 +1384,11 @@ impl Domain {
                 "account vault id differs from the genesis payload",
             ));
         }
+        if fixed::<16>(field(&g.payload, 7)?)? != pc.vault {
+            return Err(ApiError::bad(
+                "personal vault id differs from the genesis payload",
+            ));
+        }
         if self.vaults.contains_key(&ac.vault) || self.vaults.contains_key(&pc.vault) {
             return Err(ApiError::bad("vault id exists"));
         }
@@ -1690,8 +1696,10 @@ impl Domain {
             }
             "rotation_begin" => {
                 let epoch = uint(field(&e.payload, 1)?)?;
-                if acc.rotation_open || epoch != acc.epoch + 1 {
-                    return rule("rotation_begin needs no open rotation and the next epoch");
+                // An open rotation is replaced (protocol.md §5.3 rule 5,
+                // SCR-22).
+                if epoch != acc.epoch + 1 {
+                    return rule("rotation_begin needs the next epoch");
                 }
                 let remaining = array(field(&e.payload, 2)?)?
                     .iter()

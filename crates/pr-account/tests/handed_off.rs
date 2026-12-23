@@ -175,7 +175,7 @@ fn every_handed_off_vector_is_rejected_with_its_rule() {
         "ChainListResponse/signature-in-hash-link",
         "ChainListResponse/head-hash-over-signed",
         "ChainListResponse/begin-skips-epoch",
-        "ChainListResponse/begin-while-open",
+        "ChainListResponse/end-of-replaced-rotation",
         "ChainListResponse/end-before-rotate",
         "ChainListResponse/end-wrong-epoch",
         "ChainListResponse/remaining-unknown-device",

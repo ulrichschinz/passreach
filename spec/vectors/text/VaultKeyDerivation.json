@@ -1,0 +1,66 @@
+{
+ "structure": "VaultKeyDerivation",
+ "format": "vault-key-derivation",
+ "crypto": "none",
+ "provisional": [],
+ "vectors": [
+  {
+   "id": "personal-epoch-0",
+   "valid": true,
+   "description": "personal vault, epoch 0",
+   "text": "53b81a7798c7968afbff455e82ad5ad876bef02e6e26813368a16bf56e497b99e925e19216b213b4c2e8e88780af1379000000006d8b4dc56cfb441f8323d89e55117488:187638194446b49ebb1b745562b30505a07e9f8c82c9cc77e901c6d2c871ec5a49788586d83e571707c24eb2766155eceef4b5935a47f32534b1c89f6e0371383acb3fb2e37064651041934cba58b89b0c71ef07dc387bc442dfe4eeb8ffed26"
+  },
+  {
+   "id": "account-epoch-0",
+   "valid": true,
+   "description": "account vault of the same account: same root, other key",
+   "text": "53b81a7798c7968afbff455e82ad5ad876bef02e6e26813368a16bf56e497b99e925e19216b213b4c2e8e88780af13790000000062fef24580cdf0f002661c9e13ee02aa:187638194446b49ebb1b745562b30505a07e9f8c82c9cc77e901c6d2c871ec5a329f9baa54ece929c3631f81dd54ea22dd3b941655e37ddbef4fcc16f2d042773acb3fb2e37064651041934cba58b89b0c71ef07dc387bc442dfe4eeb8ffed26"
+  },
+  {
+   "id": "same-urk-epoch-1",
+   "valid": true,
+   "description": "the same URK in another epoch gives another root",
+   "text": "53b81a7798c7968afbff455e82ad5ad876bef02e6e26813368a16bf56e497b99e925e19216b213b4c2e8e88780af1379000000016d8b4dc56cfb441f8323d89e55117488:431c029c9d18d7324290ee6b6e1e8386cba4599682b137696f4a2304bbd9b2b27cdd8d138d08557bd9109c2c2f015a4793e0fec19b9de3a0458bc4c0e9d62187a3fc33e5a4f34556fbe490005304cee432147081aed0560e4b5879dea97d4b25"
+  },
+  {
+   "id": "other-account",
+   "valid": true,
+   "description": "the same URK in another account gives another root",
+   "text": "53b81a7798c7968afbff455e82ad5ad876bef02e6e26813368a16bf56e497b997925fde58f16eef72f5633696c08c8c3000000006d8b4dc56cfb441f8323d89e55117488:d393d9cf228e8df394ce93513d7057b204646ea39d01641ff730f5dacb316896d60534b91919fb6129d861aa905765d4a4769fc128abdc63a51acb48cfe36baa866e38583ca8d5789b280924465f618a0ab4d62ae9f312ba00d3398f08e6b167"
+  },
+  {
+   "id": "largest-epoch",
+   "valid": true,
+   "description": "epoch 4999, the last one a chain has room for",
+   "text": "7a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db9116e925e19216b213b4c2e8e88780af1379000013876d8b4dc56cfb441f8323d89e55117488:8c49efeb0ed16117c3490a6dfed4fadd2ca280c6781d02b6d578a1e4ba1b3cb959656e82e20f3fe16156b936a3fd00afde8dc975fd657e508b7f31790719630e1ae6a7057e48635db67573589e15bd31cabd2d6a65d7c3e38c964b04c579982e"
+  },
+  {
+   "id": "epoch-not-bound",
+   "valid": false,
+   "fails": "format",
+   "reason": "the result belongs to epoch 0",
+   "text": "53b81a7798c7968afbff455e82ad5ad876bef02e6e26813368a16bf56e497b99e925e19216b213b4c2e8e88780af1379000000016d8b4dc56cfb441f8323d89e55117488:187638194446b49ebb1b745562b30505a07e9f8c82c9cc77e901c6d2c871ec5a49788586d83e571707c24eb2766155eceef4b5935a47f32534b1c89f6e0371383acb3fb2e37064651041934cba58b89b0c71ef07dc387bc442dfe4eeb8ffed26"
+  },
+  {
+   "id": "vault-not-bound",
+   "valid": false,
+   "fails": "format",
+   "reason": "the result belongs to the other vault",
+   "text": "53b81a7798c7968afbff455e82ad5ad876bef02e6e26813368a16bf56e497b99e925e19216b213b4c2e8e88780af13790000000062fef24580cdf0f002661c9e13ee02aa:187638194446b49ebb1b745562b30505a07e9f8c82c9cc77e901c6d2c871ec5a49788586d83e571707c24eb2766155eceef4b5935a47f32534b1c89f6e0371383acb3fb2e37064651041934cba58b89b0c71ef07dc387bc442dfe4eeb8ffed26"
+  },
+  {
+   "id": "root-as-key",
+   "valid": false,
+   "fails": "format",
+   "reason": "the root itself is used as the vault key",
+   "text": "53b81a7798c7968afbff455e82ad5ad876bef02e6e26813368a16bf56e497b99e925e19216b213b4c2e8e88780af1379000000006d8b4dc56cfb441f8323d89e55117488:187638194446b49ebb1b745562b30505a07e9f8c82c9cc77e901c6d2c871ec5a187638194446b49ebb1b745562b30505a07e9f8c82c9cc77e901c6d2c871ec5a3acb3fb2e37064651041934cba58b89b0c71ef07dc387bc442dfe4eeb8ffed26"
+  },
+  {
+   "id": "plain-hash-commitment",
+   "valid": false,
+   "fails": "format",
+   "reason": "the commitment lacks its label",
+   "text": "53b81a7798c7968afbff455e82ad5ad876bef02e6e26813368a16bf56e497b99e925e19216b213b4c2e8e88780af1379000000006d8b4dc56cfb441f8323d89e55117488:187638194446b49ebb1b745562b30505a07e9f8c82c9cc77e901c6d2c871ec5a49788586d83e571707c24eb2766155eceef4b5935a47f32534b1c89f6e037138ba8783f22eca436dd034d9fa9ad73d30d04ebe9adff26de49a41935362a1cd47"
+  }
+ ]
+}

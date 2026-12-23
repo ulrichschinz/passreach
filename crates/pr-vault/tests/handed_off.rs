@@ -214,9 +214,22 @@ fn push_records_match_ops_in_create_vault_and_create_account() {
         .iter()
         .find(|v| v["valid"] == true)
         .unwrap();
-    let base = CreateAccountRequest::decode(&unhex(v["cbor"].as_str().unwrap())).unwrap();
+    let mut base = CreateAccountRequest::decode(&unhex(v["cbor"].as_str().unwrap())).unwrap();
     assert_eq!(check_create_account(&base), Ok(()));
-    let mut tested = 0;
+    // Both vaults start empty (SCR-22): put a record into each.
+    for vault in [&mut base.account_vault, &mut base.personal_vault] {
+        assert!(vault.records.is_empty());
+        let id = vault.commit.content.value().vault_id;
+        let r = record_in(id, item(1), 1, None, 0, &content(login("One", "pw", T0)));
+        let op = pr_format::CommitOp {
+            item_id: r.item_id,
+            revision: r.revision,
+            record_hash: pr_vault::record_hash(&r).unwrap(),
+        };
+        vault.commit = resign(&vault.commit, &signing_key(0), |c| c.ops = vec![op]);
+        vault.records = vec![r];
+    }
+    assert_eq!(check_create_account(&base), Ok(()));
     for which in [0, 1] {
         let mut req = base.clone();
         let vault = if which == 0 {
@@ -224,9 +237,6 @@ fn push_records_match_ops_in_create_vault_and_create_account() {
         } else {
             &mut req.personal_vault
         };
-        if vault.records.is_empty() {
-            continue;
-        }
         swap(&mut vault.records[0]);
         let req = CreateAccountRequest::decode(&req.encode().unwrap()).unwrap();
         assert_eq!(
@@ -234,12 +244,7 @@ fn push_records_match_ops_in_create_vault_and_create_account() {
             Err(Untrusted::RecordHashMismatch.into()),
             "vault {which}"
         );
-        tested += 1;
     }
-    assert!(
-        tested >= 1,
-        "no vault genesis of CreateAccountRequest carries a record"
-    );
 }
 
 #[test]

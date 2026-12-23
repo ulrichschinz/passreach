@@ -65,7 +65,7 @@ fn kit_link_spec_vectors() {
                 "F2KZ-4TJU-E4D5-TTBS-XVVI-VHPX-2X3Y-UMVN-HVLE-LU6O-DKYY-FAXL-PNLA"
             );
             assert_eq!(kit.account_id_text(), "5ES6DEQWWIJ3JQXI5CDYBLYTPE");
-            assert!(kit.genesis_hash_text().starts_with("5DIDOVRW"));
+            assert!(kit.genesis_hash_text().starts_with("XPV63L4E"));
             assert!(kit.server_id_text().starts_with("74IYKO6K"));
             assert!(!format!("{kit:?}").contains("F2KZ"));
         }

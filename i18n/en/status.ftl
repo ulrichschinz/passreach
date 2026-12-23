@@ -50,6 +50,8 @@ diag-vault-behind = The server is missing changes that this device already has, 
 diag-vault-restoring = Your server was restored from a backup and waits for your devices. Unlock each of them once, then confirm on one of them that none is missing. What you change until then is kept on this device and sent later.
 diag-login-expired = Your sign-in has expired. Unlock your vault, and this device signs in again.
 diag-login-revoked = This device no longer has access to your vault. To keep using it, add it again from another device.
+diag-grant-rejected = The keys of your account were changed, and this device did not get the new ones. What is on it stays readable, but it no longer syncs. Export your vault here first, because changes that were not sent are only on this device. Then sign in again with the newest emergency kit and import the file. If nobody has such a kit, create a new account and import the file there.
+account-format-old = This account was made by an old test version and cannot be used any more. Nothing was changed. Export the vault with that version. Then remove the { -brand-name } data from this device, create a new account and import the file.
 diag-more = For a detailed diagnosis, run “passreach doctor” in a terminal.
 diag-vault-pending = { $count } changes are waiting for the server.
 

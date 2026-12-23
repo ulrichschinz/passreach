@@ -96,18 +96,6 @@ Conflict = {
 ; Items of the (invisible) account vault are ItemBody-shaped maps whose type
 ; selects extra keys >= 20. A client that does not know a type preserves it.
 
-VaultKeysBody = {
-  1: uint,
-  2: "vault-keys",
-  3: tstr,                         ; display name of the vault
-  10: timestamp,
-  11: timestamp,
-  20: vault-id,
-  21: tstr,                        ; "personal" / "shared"
-  22: { + uint => key32 },         ; epoch => VK[epoch]
-  * uint => any,
-}
-
 AccountSettingsBody = {
   1: uint,
   2: "account-settings",

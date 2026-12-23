@@ -589,41 +589,6 @@ fn item_body() -> impl Strategy<Value = ItemBody> {
     )
 }
 
-fn vault_keys_body() -> impl Strategy<Value = VaultKeysBody> {
-    (
-        any::<u64>(),
-        text(),
-        any::<u64>(),
-        any::<u64>(),
-        id(),
-        text(),
-        btree_map(any::<u64>(), key32(), 1..4),
-        unknown(&[1, 2, 3, 10, 11, 20, 21, 22]),
-    )
-        .prop_map(
-            |(
-                schema_version,
-                name,
-                created_at,
-                modified_at,
-                vault_id,
-                vault_kind,
-                keys,
-                unknown,
-            )| VaultKeysBody {
-                schema_version,
-                item_type: VaultKeysType::VaultKeys,
-                name: name.into(),
-                created_at,
-                modified_at,
-                vault_id,
-                vault_kind,
-                keys,
-                unknown,
-            },
-        )
-}
-
 fn account_settings_body() -> impl Strategy<Value = AccountSettingsBody> {
     (
         any::<u64>(),
@@ -688,6 +653,8 @@ fn chain_payload() -> impl Strategy<Value = ChainPayload> {
     prop_oneof![
         (sig_pub(), kem_pub(), device_cert(), hash(), hash(), id()).prop_map(
             |(ik_sig_pub, ik_kem_pub, device, pw, key, vault)| {
+                let mut personal = vault;
+                personal[0] ^= 1;
                 ChainPayload::Genesis(Box::new(GenesisPayload {
                     ik_sig_pub,
                     ik_kem_pub,
@@ -695,6 +662,8 @@ fn chain_payload() -> impl Strategy<Value = ChainPayload> {
                     pw_envelope_hash: pw,
                     key_envelope_hash: key,
                     account_vault_id: vault,
+                    personal_vault_id: personal,
+                    vault_root_hash: pw,
                 }))
             }
         ),
@@ -722,6 +691,7 @@ fn chain_payload() -> impl Strategy<Value = ChainPayload> {
                 pw_envelope_hash: c,
                 key_envelope_hash: d,
                 epoch: e,
+                vault_root_hash: c,
             }))
         }),
         hash().prop_map(|h| ChainPayload::RecoverySet(RecoverySetPayload {
@@ -1101,9 +1071,8 @@ proptest! {
     }
 
     #[test]
-    fn item_values(x in item_body(), vk in vault_keys_body(), st in account_settings_body()) {
+    fn item_values(x in item_body(), st in account_settings_body()) {
         value_roundtrip(&x)?;
-        value_roundtrip(&vk)?;
         value_roundtrip(&st)?;
     }
 

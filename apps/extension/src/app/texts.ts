@@ -115,6 +115,7 @@ export const APP_IDS = [
   "devices-revoked",
   "devices-this",
   "devices-title",
+  "diag-grant-rejected",
   "diag-login-expired",
   "diag-login-revoked",
   "diag-more",

@@ -204,6 +204,9 @@ pub enum Damage {
     Padding,
     /// The plaintext is not a valid `ItemBody`.
     Content,
+    /// The record is under an epoch its author's account did not have yet
+    /// when it was written (ADR 0802).
+    Epoch,
 }
 
 /// A record could not be opened.

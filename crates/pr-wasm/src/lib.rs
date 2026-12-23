@@ -307,7 +307,8 @@ impl WasmClient {
     /// client in state `locked` if an account was stored, else `noAccount`.
     /// `slots` is `{ get(name): Promise<Uint8Array | null>,
     /// put(name, bytes): Promise<void>, delete(name): Promise<void> }`.
-    /// Fails closed: a store that cannot be opened or read rejects.
+    /// Fails closed: a store that cannot be opened or read rejects, and what
+    /// the client says to it is a `PassReachError`.
     #[wasm_bindgen(js_name = realPersistent)]
     #[expect(
         clippy::arc_with_non_send_sync,
@@ -322,10 +323,7 @@ impl WasmClient {
         let kdf_host: std::sync::Arc<dyn pr_client::platform::Platform> = platform.clone();
         let client =
             pr_client::real::RealClient::with_storage(http, std::sync::Arc::new(store), platform);
-        client
-            .load()
-            .await
-            .map_err(|e| JsValue::from_str(&format!("load: {e:?}")))?;
+        client.load().await.map_err(|e| error_to_js(&e))?;
         let live = Rc::new(client);
         let inner: Rc<dyn Client> = live.clone();
         Ok(WasmClient {

@@ -43,6 +43,21 @@ pub fn convert_snapshot(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(loaded(bytes)?.to_snapshot())
 }
 
+/// Whether a snapshot holds an account that was made before SCR-22: a genesis
+/// payload with exactly the keys 1 to 6. No client can use it any more, and
+/// nothing converts it (ADR 0804).
+pub fn has_account_before_scr22(bytes: &[u8]) -> bool {
+    let old = |a: &Value| {
+        let genesis = a.at(1).and_then(|c| c.at(0));
+        genesis.and_then(|g| Entry::parse(g).ok()).is_some_and(
+            |g| matches!(&g.payload, Value::Map(m) if m.len() == 6 && g.payload.get(7).is_none()),
+        )
+    };
+    let root = decode(bytes).ok();
+    let accounts = root.as_ref().and_then(|r| r.at(2)?.as_array());
+    accounts.is_some_and(|a| a.iter().any(old))
+}
+
 fn loaded(bytes: &[u8]) -> Option<Domain> {
     let c = crate::Config::default();
     let settings = super::Settings {

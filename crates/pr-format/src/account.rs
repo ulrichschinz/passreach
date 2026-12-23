@@ -7,14 +7,14 @@
 use crate::api::EmptyBody;
 use crate::cbor::{Reader, Writer};
 use crate::codec::{
-    DeviceNameText, Embedded, List, Schema, Signature, TextLen, U32, UintIn, head_len, largest,
-    string_max, sum,
+    DeviceNameText, Embedded, KeyList, List, Schema, Signature, TextLen, U32, UintIn, head_len,
+    largest, string_max, sum,
 };
 use crate::common::{
     Hash32, Id16, KemPriv, KemPub, Key32, SealedIdentity, SealedKey, SigPriv, SigPub, VaultHeads,
 };
 use crate::error::{DecodeError, Rule};
-use crate::limits::MAX_CHAIN_SEQ;
+use crate::limits::{MAX_CHAIN_SEQ, MAX_VAULT_ROOTS};
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -126,6 +126,23 @@ closed_array! {
         pub ik_kem_priv: KemPriv,
         /// The Account Secret Key.
         pub ask: Key32,
+        /// The vault roots of the earlier epochs, by position (SCR-22); 32
+        /// zero bytes where the sealing device did not have one. The writer
+        /// puts in exactly `epoch` of them; a reader checks each one against
+        /// the chain (`pr-account`).
+        pub vault_roots: Vec<Key32> as KeyList<MAX_VAULT_ROOTS>,
+    }
+}
+
+closed_array! {
+    /// Input of the commitment to a vault root (SCR-22, `protocol.md` §4.3).
+    pub struct VaultRootInput: "vault-root" {
+        /// Account.
+        pub account_id: Id16,
+        /// The epoch of the root.
+        pub epoch: u32 as U32,
+        /// `VR[epoch]`.
+        pub root: Key32,
     }
 }
 
@@ -198,7 +215,20 @@ closed_map! {
         req 5 => pub key_envelope_hash: Hash32,
         /// `account_vault_id`.
         req 6 => pub account_vault_id: Id16,
+        /// `personal_vault_id`, another one (SCR-22).
+        req 7 => pub personal_vault_id: Id16,
+        /// Commitment to the vault root of epoch 0 (SCR-22).
+        req 8 => pub vault_root_hash: Hash32,
     }
+    check check_genesis_payload;
+}
+
+/// `genesis-vault-ids`.
+fn check_genesis_payload(p: &GenesisPayload) -> Result<(), DecodeError> {
+    if p.account_vault_id == p.personal_vault_id {
+        return Err(DecodeError::Rule(Rule::GenesisVaultIds));
+    }
+    Ok(())
 }
 
 closed_map! {
@@ -252,6 +282,8 @@ closed_map! {
         req 4 => pub key_envelope_hash: Hash32,
         /// Account epoch that starts with this entry.
         req 5 => pub epoch: u32 as U32,
+        /// Commitment to the vault root of that epoch (SCR-22).
+        req 6 => pub vault_root_hash: Hash32,
     }
 }
 
@@ -650,6 +682,44 @@ impl Schema for SignedChainEntry {
             s.write(w);
         }
     }
+}
+
+/// The embedded bytes of the genesis entry in a `BootstrapResponse` whose
+/// genesis payload has exactly the keys 1 to 6: an account made by a test
+/// version before SCR-22. `None` for anything else.
+///
+/// A caller must compare the hash of these bytes with the pinned Genesis hash
+/// before it believes that *its* account is one; nothing here is verified.
+#[must_use]
+pub fn genesis_before_scr22(bootstrap: &[u8]) -> Option<&[u8]> {
+    fn find(bytes: &[u8]) -> Result<Option<&[u8]>, DecodeError> {
+        crate::cbor::validate(bytes)?;
+        let mut r = Reader::new(bytes);
+        if r.map()? == 0 || r.ukey()? != 1 || r.array()? == 0 {
+            return Ok(None);
+        }
+        r.array_exact(2)?;
+        let entry = r.embedded()?;
+        let mut e = Reader::new(entry);
+        e.array_exact(9)?;
+        e.header("chain")?;
+        e.raw()?; // account_id
+        if e.uint()? != 0 {
+            return Ok(None);
+        }
+        e.raw()?; // prev_hash
+        if e.text()? != "genesis" || e.map()? != 6 {
+            return Ok(None);
+        }
+        for key in 1..=6 {
+            if e.ukey()? != key {
+                return Ok(None);
+            }
+            e.raw()?;
+        }
+        Ok(Some(entry))
+    }
+    find(bootstrap).ok().flatten()
 }
 
 // ------------------------------------------------------------ chain pages --

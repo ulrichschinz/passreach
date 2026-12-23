@@ -9,11 +9,11 @@
 
 use std::sync::Arc;
 
-use pr_account::{DeviceKeys, Urk};
+use pr_account::{ChainState, DeviceKeys, Urk};
 use pr_crypto::{KemPrivateKey, SigningKey, SymmetricKey};
 use pr_format::{
-    BootstrapResponse, Id16, LocalPurpose, LocalSealed, LocalSealedHeader, PwEnvelope, Sealed,
-    Secret, Wire,
+    BootstrapResponse, Hash32, Id16, LocalPurpose, LocalSealed, LocalSealedHeader, PwEnvelope,
+    RekeyRequest, Sealed, Secret, StoredGrant, Wire,
 };
 use pr_store::{Guard, Store, StoreOp, Table};
 
@@ -32,7 +32,6 @@ pub(super) struct Storage {
 pub(super) struct Saved {
     pub account_id: Id16,
     pub device_id: Id16,
-    pub personal_vault_id: Id16,
     pub server_id: [u8; 32],
     pub genesis_hash: [u8; 32],
     pub head_seq: u64,
@@ -47,12 +46,13 @@ const META_DEVICE_KEYS: &[u8] = b"device-keys";
 const META_KEY_SET: &[u8] = b"key-set/";
 /// Rounds of losing against another process before giving up.
 const MAX_ROUNDS: usize = 5;
-/// The account vault keys of a key rotation that is not complete yet
-/// (`local_seal`, ADR 0722).
-pub(super) const META_EPOCH_KEYS: &[u8] = b"epoch-keys";
-/// Personal vault keys this device read on a branch of the account it has
-/// left since, sealed like the row above (ADR 0795).
-pub(super) const META_KEPT_KEYS: &[u8] = b"kept-keys";
+/// The vault roots of all epochs ([`super::keys`], `local_seal`, ADR 0800).
+/// Written with the chain and the key set of a new epoch, never deleted.
+pub(super) const META_VAULT_ROOTS: &[u8] = b"vault-roots";
+/// This device's own grant for the newest rotation of the stored chain,
+/// written with that chain: a server that came back from a backup may have
+/// lost it (ADR 0803). Sealed to this device by the one that rotated.
+const META_GRANT: &[u8] = b"rekey-grant";
 const META_BOOT: &[u8] = b"boot/";
 /// A random id that changes when the device joins another branch of the
 /// account (`spec/protocol.md` §6.9, ADR 0777). Nothing until then.
@@ -67,14 +67,99 @@ const META_LAST_SYNC: &[u8] = b"last-sync";
 /// Not secret (sealed under the password and the ASK), and never trusted
 /// beyond that.
 const META_LOCAL_PW_ENV: &[u8] = b"local-pw-envelope";
-/// The write-ahead record of a key rotation (`LocalSealed`, purpose
-/// `rekey-pending`, ADR 0121).
-pub(super) const META_REKEY_PENDING: &[u8] = b"rekey-pending";
+/// `rekey-pending/‖H(request)`: the write-ahead record of a key rotation
+/// ([`PendingRekey`], ADR 0121). One per request, never overwritten (ADR
+/// 0803).
+const META_REKEY_PENDING: &[u8] = b"rekey-pending/";
 /// Present (one version byte) while the server's emergency-kit verifier
 /// must be set again after a restore upload of this device (ADR 0122,
 /// ADR 0725).
 const META_K_AUTH_DUE: &[u8] = b"k-auth-due";
 const VERSION: u8 = 1;
+/// The row `account`. 1 was the format before SCR-22, whose accounts nothing
+/// can use any more (ADR 0804).
+const ACCOUNT_VERSION: u8 = 2;
+
+/// A write-ahead record as it is stored. What is outside the sealed part
+/// tells from the chain alone what became of the request.
+pub(super) struct PendingRekey {
+    key: Vec<u8>,
+    /// The entry the request continues.
+    base_seq: u64,
+    /// `H(embedded content)` of its two entries.
+    begin: Hash32,
+    rotate: Hash32,
+    /// `LocalSealed`, purpose `rekey-pending`, under the URK before.
+    pub sealed: Vec<u8>,
+}
+
+impl PendingRekey {
+    pub fn new(request: &RekeyRequest, sealed: Vec<u8>) -> ClientResult<Self> {
+        let bytes = zeroize::Zeroizing::new(request.encode().map_err(internal)?);
+        let begin = &request.rotation_begin;
+        Ok(Self {
+            key: [META_REKEY_PENDING, &pr_crypto::h(&bytes)].concat(),
+            base_seq: begin.entry().seq.saturating_sub(1),
+            begin: pr_crypto::h(begin.hash_input()),
+            rotate: pr_crypto::h(request.identity_rotate.hash_input()),
+            sealed,
+        })
+    }
+
+    fn row(&self) -> StoreOp {
+        let seq = self.base_seq.to_be_bytes();
+        StoreOp::Put {
+            table: Table::Meta,
+            key: self.key.clone(),
+            value: [
+                &[VERSION][..],
+                &seq,
+                &self.begin,
+                &self.rotate,
+                &self.sealed,
+            ]
+            .concat(),
+        }
+    }
+
+    fn from_row(key: Vec<u8>, value: &[u8]) -> Option<Self> {
+        let (seq, rest) = value.strip_prefix(&[VERSION])?.split_first_chunk::<8>()?;
+        let (begin, rest) = rest.split_first_chunk::<32>()?;
+        let (rotate, sealed) = rest.split_first_chunk::<32>()?;
+        Some(Self {
+            key,
+            base_seq: u64::from_be_bytes(*seq),
+            begin: *begin,
+            rotate: *rotate,
+            sealed: sealed.to_vec(),
+        })
+    }
+
+    fn at(&self, chain: &ChainState, offset: u64) -> Option<Hash32> {
+        let seq = self.base_seq.checked_add(offset)?;
+        chain.entry_hash(seq).copied()
+    }
+
+    /// The epoch the request began, if `chain` has it.
+    pub fn epoch_in(&self, chain: &ChainState) -> Option<u32> {
+        (self.at(chain, 2) == Some(self.rotate))
+            .then(|| chain.epoch_at(self.base_seq.saturating_add(2)))
+    }
+
+    /// Nothing can need the record any more: its rotation is finished or
+    /// replaced, or another entry follows the one the request continues.
+    fn settled(&self, chain: &ChainState) -> bool {
+        match self.epoch_in(chain) {
+            Some(epoch) => chain.epoch() > epoch || chain.rotation().is_none(),
+            None => self.at(chain, 1).is_some_and(|h| h != self.begin),
+        }
+    }
+}
+
+/// The entry that began `chain`'s epoch; `None` in epoch 0.
+fn epoch_entry(chain: &ChainState) -> Option<Hash32> {
+    chain.entry_hash(chain.last_identity_rotate()?).copied()
+}
 
 /// What turns one ASK and the master password into this device's keys.
 pub(super) struct KeySet {
@@ -111,10 +196,9 @@ impl KeySet {
 
 impl Saved {
     fn encode(&self) -> Vec<u8> {
-        let mut out = vec![VERSION];
+        let mut out = vec![ACCOUNT_VERSION];
         out.extend_from_slice(&self.account_id);
         out.extend_from_slice(&self.device_id);
-        out.extend_from_slice(&self.personal_vault_id);
         out.extend_from_slice(&self.server_id);
         out.extend_from_slice(&self.genesis_hash);
         out.extend_from_slice(&self.head_seq.to_be_bytes());
@@ -134,12 +218,11 @@ impl Saved {
             Some(h)
         }
         let mut b = b;
-        if take(&mut b, 1)? != [VERSION] {
+        if take(&mut b, 1)? != [ACCOUNT_VERSION] {
             return None;
         }
         let account_id = take(&mut b, 16)?.try_into().ok()?;
         let device_id = take(&mut b, 16)?.try_into().ok()?;
-        let personal_vault_id = take(&mut b, 16)?.try_into().ok()?;
         let server_id = take(&mut b, 32)?.try_into().ok()?;
         let genesis_hash = take(&mut b, 32)?.try_into().ok()?;
         let head_seq = u64::from_be_bytes(take(&mut b, 8)?.try_into().ok()?);
@@ -153,7 +236,6 @@ impl Saved {
         Some(Self {
             account_id,
             device_id,
-            personal_vault_id,
             server_id,
             genesis_hash,
             head_seq,
@@ -419,13 +501,15 @@ impl Storage {
     /// many switches in a row were cut off. The chain `boot` that names the
     /// new epoch is on disk with the new set already (ADR 0725); the local
     /// envelope of the old epoch stays with the old keys. Empty `boot`: a
-    /// cut-off switch is finished, the stored chain stays.
+    /// cut-off switch is finished, the stored chain stays. `more` goes with
+    /// the new chain and the new set in one transaction.
     pub async fn switch_keys(
         &self,
         saved: &Saved,
         set: &KeySet,
         ask: &[u8; 32],
         boot: &[Vec<u8>],
+        more: Vec<StoreOp>,
     ) -> ClientResult<()> {
         for _ in 0..MAX_ROUNDS {
             let current = self.meta(META_DEVICE_KEYS).await?;
@@ -435,6 +519,7 @@ impl Storage {
                 ops = self.chain_ops(account.as_deref(), saved, boot).await?;
             }
             ops.push(set.row()?);
+            ops.extend(more.iter().cloned());
             if !self.commit_meta(META_ACCOUNT, account, ops).await? {
                 continue;
             }
@@ -602,40 +687,67 @@ impl Storage {
         }))
     }
 
-    /// Stores (`Some`) or deletes (`None`) the rekey-pending record.
-    pub async fn put_rekey_pending(&self, bytes: Option<Vec<u8>>) -> ClientResult<()> {
-        let op = match bytes {
-            Some(value) => StoreOp::Put {
+    /// Stores the write-ahead record of a request, next to those of others.
+    pub async fn put_rekey_pending(&self, pending: &PendingRekey) -> ClientResult<()> {
+        self.store
+            .commit(vec![pending.row()])
+            .await
+            .map_err(internal)
+    }
+
+    /// Every write-ahead record on the disk.
+    pub async fn load_rekey_pending(&self) -> ClientResult<Vec<PendingRekey>> {
+        let rows = self.store.scan(Table::Meta, META_REKEY_PENDING).await;
+        Ok(rows
+            .map_err(internal)?
+            .into_iter()
+            .filter_map(|(k, v)| PendingRekey::from_row(k, &v))
+            .collect())
+    }
+
+    /// Deletes the write-ahead records whose outcome `chain` tells. Only for
+    /// a device that holds the keys of its epoch (ADR 0803).
+    pub async fn drop_settled(&self, chain: &ChainState) -> ClientResult<()> {
+        let rows = self.load_rekey_pending().await?;
+        let gone = rows.into_iter().filter(|p| p.settled(chain));
+        let ops: Vec<_> = gone
+            .map(|p| StoreOp::Delete {
                 table: Table::Meta,
-                key: META_REKEY_PENDING.to_vec(),
-                value,
-            },
-            None => StoreOp::Delete {
-                table: Table::Meta,
-                key: META_REKEY_PENDING.to_vec(),
-            },
+                key: p.key,
+            })
+            .collect();
+        if ops.is_empty() {
+            return Ok(());
+        }
+        self.store.commit(ops).await.map_err(internal)
+    }
+
+    /// The write that keeps `grant`, for the epoch of `chain`.
+    pub fn grant_op(chain: &ChainState, grant: &StoredGrant) -> ClientResult<Option<StoreOp>> {
+        let Some(entry) = epoch_entry(chain).filter(|_| grant.epoch == chain.epoch()) else {
+            return Ok(None);
         };
-        self.store.commit(vec![op]).await.map_err(internal)
+        let grant = grant.encode().map_err(internal)?;
+        Ok(Some(StoreOp::Put {
+            table: Table::Meta,
+            key: META_GRANT.to_vec(),
+            value: [&[VERSION][..], &entry, &grant].concat(),
+        }))
     }
 
-    /// The stored rekey-pending record, if any.
-    pub async fn load_rekey_pending(&self) -> ClientResult<Option<Vec<u8>>> {
-        self.store
-            .get(Table::Meta, META_REKEY_PENDING)
-            .await
-            .map_err(internal)
+    /// The kept grant, if it is one for the epoch of `chain`.
+    pub async fn load_grant(&self, chain: &ChainState) -> ClientResult<Option<StoredGrant>> {
+        let row = self.meta(META_GRANT).await?;
+        Ok(row.and_then(|b| {
+            let (entry, grant) = b.strip_prefix(&[VERSION])?.split_first_chunk::<32>()?;
+            (Some(*entry) == epoch_entry(chain)).then(|| StoredGrant::decode(grant).ok())?
+        }))
     }
 
-    /// Updates the metadata (pinned chain head).
-    pub async fn save_meta(&self, saved: &Saved) -> ClientResult<()> {
-        self.store
-            .commit(vec![StoreOp::Put {
-                table: Table::Meta,
-                key: META_ACCOUNT.to_vec(),
-                value: saved.encode(),
-            }])
-            .await
-            .map_err(internal)
+    /// The newest epoch whose keys this device has taken over.
+    pub async fn held_epoch(&self) -> ClientResult<u32> {
+        let sets = self.key_sets().await?;
+        Ok(sets.iter().map(|s| s.epoch).max().unwrap_or(0))
     }
 
     /// The stored commit pages of a vault, oldest first.
@@ -657,10 +769,19 @@ impl Storage {
     /// pin never runs ahead of what an offline start can verify. The local
     /// password envelope moves on with it ([`next_local_envelope`]). If
     /// another process has stored a longer chain, that one stays (ADR 0721).
-    pub async fn save_chain(&self, saved: &Saved, pages: &[Vec<u8>]) -> ClientResult<()> {
+    /// `more` is written with it.
+    pub async fn save_chain(
+        &self,
+        saved: &Saved,
+        pages: &[Vec<u8>],
+        more: Vec<StoreOp>,
+    ) -> ClientResult<()> {
         for _ in 0..MAX_ROUNDS {
             let account = self.meta(META_ACCOUNT).await?;
-            let ops = self.chain_ops(account.as_deref(), saved, pages).await?;
+            let mut ops = self.chain_ops(account.as_deref(), saved, pages).await?;
+            if !ops.is_empty() {
+                ops.extend(more.iter().cloned());
+            }
             if self.commit_meta(META_ACCOUNT, account, ops).await? {
                 return Ok(());
             }
@@ -783,6 +904,9 @@ impl Storage {
         else {
             return Ok(None);
         };
+        if meta.first() == Some(&VERSION) {
+            return Err(ClientError::AccountFormatOld);
+        }
         let saved = Saved::decode(&meta).ok_or_else(|| internal("stored account unreadable"))?;
         let sealed = self
             .store
@@ -815,7 +939,6 @@ mod tests {
         let s = Saved {
             account_id: [1; 16],
             device_id: [2; 16],
-            personal_vault_id: [3; 16],
             server_id: [4; 32],
             genesis_hash: [5; 32],
             head_seq: 7,
@@ -823,6 +946,33 @@ mod tests {
             urls: vec!["http://127.0.0.1:8787".to_owned()],
         };
         assert_eq!(Saved::decode(&s.encode()), Some(s));
+    }
+
+    /// ADR 0804: a store of an older test version is told apart from a
+    /// damaged one, and stays as it is.
+    #[tokio::test]
+    async fn an_account_of_the_old_format_is_refused_untouched() {
+        let store: Arc<dyn Store> = Arc::new(pr_store::MemoryStore::new());
+        let mut old = vec![1];
+        old.extend_from_slice(&[7; 153]);
+        let ops = [(META_ACCOUNT, old), (META_DEVICE_KEYS, vec![1, 2])].map(|(key, value)| {
+            StoreOp::Put {
+                table: Table::Meta,
+                key: key.to_vec(),
+                value,
+            }
+        });
+        store.commit(ops.to_vec()).await.unwrap();
+        let before = store.scan(Table::Meta, &[]).await.unwrap();
+        let client = super::super::RealClient::with_storage(
+            Arc::new(pr_sync::native::HyperHttp::new()),
+            store.clone(),
+            Arc::new(crate::platform::FixedPlatform::new(1_000, 1)),
+        );
+        let r = client.load().await;
+        assert_eq!(r.err(), Some(ClientError::AccountFormatOld));
+        assert!(client.require_unused().await.is_err());
+        assert_eq!(store.scan(Table::Meta, &[]).await.unwrap(), before);
     }
 
     /// The last-sync time survives a restart: a second `Storage` over the
@@ -925,7 +1075,6 @@ mod tests {
         let saved = |head_seq: u64| Saved {
             account_id: *a.state.account_id(),
             device_id: [2; 16],
-            personal_vault_id: [3; 16],
             server_id: [4; 32],
             genesis_hash: [5; 32],
             head_seq,
@@ -955,9 +1104,15 @@ mod tests {
             let of = |s: &KeySet| (s.epoch, s.envelope.envelope_version, s.device.clone());
             sets.iter().map(of).collect::<Vec<_>>()
         };
-        storage.save_chain(&saved(3), &page(1, 3)).await.unwrap();
+        storage
+            .save_chain(&saved(3), &page(1, 3), Vec::new())
+            .await
+            .unwrap();
         assert_eq!(versions().await, [(0, 1, vec![0]), (1, 3, vec![1])]);
-        storage.save_chain(&saved(2), &page(1, 9)).await.unwrap();
+        storage
+            .save_chain(&saved(2), &page(1, 9), Vec::new())
+            .await
+            .unwrap();
         assert_eq!(versions().await, [(0, 1, vec![0]), (1, 3, vec![1])]);
         assert_eq!(storage.load_boot().await.unwrap(), page(1, 3));
         let (stored, ..) = storage.load().await.unwrap().unwrap();

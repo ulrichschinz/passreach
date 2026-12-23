@@ -43,6 +43,8 @@ fn genesis_payload(device: [u8; 16]) -> Vec<u8> {
         (u(4), b(&[5; 32])),
         (u(5), b(&[6; 32])),
         (u(6), b(&[7; 16])),
+        (u(7), b(&[8; 16])),
+        (u(8), b(&[9; 32])),
     ])
 }
 
@@ -71,6 +73,43 @@ fn genesis_items() -> Vec<Vec<u8>> {
     entry_items(0, [0; 32], "genesis", genesis_payload([8; 16]), b(&[8; 16]))
 }
 
+/// An account made before SCR-22 (genesis payload with keys 1–6) is told
+/// apart from anything else that does not decode, and only that.
+#[test]
+fn an_account_from_before_scr22_is_recognised() {
+    let entry = |payload: Vec<u8>| arr(&entry_items(0, [0; 32], "genesis", payload, b(&[8; 16])));
+    let payload = |keys: &[u64]| {
+        let all = [
+            (1, b(&[3; 2689])),
+            (2, b(&[4; 1665])),
+            (3, cert([8; 16])),
+            (4, b(&[5; 32])),
+            (5, b(&[6; 32])),
+            (6, b(&[7; 16])),
+            (7, b(&[8; 16])),
+            (8, b(&[9; 32])),
+        ];
+        let kept = all.into_iter().filter(|(k, _)| keys.contains(k));
+        map(&kept.map(|(k, v)| (u(k), v)).collect::<Vec<_>>())
+    };
+    let old = entry(payload(&[1, 2, 3, 4, 5, 6]));
+    let chain = |e: &[u8]| arr(&[signed(e.to_vec(), 2)]);
+    let bootstrap = |e: &[u8]| map(&[(u(1), chain(e)), (u(2), b(&[1; 32]))]);
+    assert_eq!(genesis_before_scr22(&bootstrap(&old)), Some(&old[..]));
+    for keys in [
+        &[1, 2, 3, 4, 5][..],
+        &[1, 2, 3, 4, 5, 6, 7],
+        &[1, 2, 3, 4, 5, 6, 7, 8],
+    ] {
+        let e = entry(payload(keys));
+        assert_eq!(genesis_before_scr22(&bootstrap(&e)), None, "{keys:?}");
+    }
+    let whole = bootstrap(&old);
+    for n in 0..whole.len() {
+        assert_eq!(genesis_before_scr22(&whole[..n]), None, "cut at {n}");
+    }
+}
+
 fn rotate_payload() -> Vec<u8> {
     map(&[
         (u(1), b(&[3; 2689])),
@@ -78,6 +117,7 @@ fn rotate_payload() -> Vec<u8> {
         (u(3), b(&[5; 32])),
         (u(4), b(&[6; 32])),
         (u(5), u(2)),
+        (u(6), b(&[7; 32])),
     ])
 }
 
@@ -473,16 +513,18 @@ fn envelopes_and_kdf() {
         b(&[1; 80]),
         b(&[2; 32]),
         b(&[3; 32]),
+        arr(&[b(&[5; 32]), b(&[0; 32])]),
     ]);
     let ik: IdentityKeys = roundtrips(&keys);
     assert_eq!(ik.ask.expose(), &[3; 32]);
     let dbg = format!("{ik:?}");
     assert!(
-        dbg.contains("Secret<80>(..)") && !dbg.contains("3, 3"),
+        dbg.contains("Secret<80>(..)") && !dbg.contains("3, 3") && !dbg.contains("5, 5"),
         "{dbg}"
     );
     assert_ne!(ik.ask, Secret::new([4; 32]));
     assert_eq!(ik.ask, Secret::new([3; 32]));
+    assert_eq!(ik.vault_roots.len(), 2);
 }
 
 #[test]
@@ -597,27 +639,6 @@ fn account_vault_bodies() {
             (u(11), u(0)),
         ]
     };
-    let mut vk = base("vault-keys");
-    vk.extend([
-        (u(20), b(&[1; 16])),
-        (u(21), t("personal")),
-        (u(22), map(&[(u(0), b(&[2; 32])), (u(1), b(&[3; 32]))])),
-        (u(23), t("künftig")),
-    ]);
-    let v: VaultKeysBody = roundtrips(&map(&vk));
-    assert_eq!(v.keys.len(), 2);
-    assert_eq!(v.unknown.len(), 1);
-    // the type is fixed; at least one key; keys are epochs (uint)
-    let mut wrong = vk.clone();
-    wrong[1].1 = t("login");
-    rejects::<VaultKeysBody>(&map(&wrong), DecodeError::InvalidValue);
-    let mut empty = vk.clone();
-    empty[7].1 = map(&[]);
-    rejects::<VaultKeysBody>(&map(&empty), DecodeError::CountRange);
-    let mut idkey = vk;
-    idkey[7].1 = map(&[(b(&[1; 16]), b(&[2; 32]))]);
-    rejects::<VaultKeysBody>(&map(&idkey), DecodeError::WrongKeyType);
-
     let mut st = base("account-settings");
     st.extend([
         (u(30), arr(&[arr(&[t("a.de"), t("a.com")])])),

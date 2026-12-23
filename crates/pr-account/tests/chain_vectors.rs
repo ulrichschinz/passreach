@@ -40,9 +40,9 @@ use std::collections::BTreeMap;
 use common::*;
 use pr_account::{
     AccountError, AccountSecretKey, ChainRule, ChainState, EntrySigner, HeadStatus, Password,
-    RecoveryCode, RekeyInput, change_password, check_pw_envelope, device_add, device_add_recovery,
-    device_revoke, genesis_entry, prepare_rekey, rotation_end, seal_key_envelope, seal_pw_envelope,
-    security_state, set_recovery, sign_entry,
+    RecoveryCode, RekeyInput, VaultRoots, change_password, check_pw_envelope, device_add,
+    device_add_recovery, device_revoke, genesis_entry, prepare_rekey, rotation_end,
+    seal_key_envelope, seal_pw_envelope, security_state, set_recovery, sign_entry,
 };
 use pr_crypto::{KdfParams, SigningKey, SymmetricKey, h};
 use pr_format::{
@@ -116,6 +116,7 @@ fn build_base() -> Base {
         ik_sig_priv: Secret::new(*ik0.to_seed_bytes()),
         ik_kem_priv: Secret::new(*ik0_kem.to_seed()),
         ask: Secret::new(*ask.expose()),
+        vault_roots: Vec::new(),
     };
     let key0 = seal_key_envelope(&account, 0, &urk, &ik_keys).unwrap();
     let d: Vec<_> = (0..5).map(device_keys).collect();
@@ -127,7 +128,8 @@ fn build_base() -> Base {
         &d[0].sig,
         h(&pw0.encode().unwrap()),
         h(&key0.encode().unwrap()),
-        [0xb1; 16],
+        ([0xb1; 16], [0xb2; 16]),
+        [0xb3; 32],
         T0,
     )
     .unwrap();
@@ -188,6 +190,7 @@ fn build_base() -> Base {
             signer: d[0].signer(),
             current_ik: &ik0,
             old_ask: &ask,
+            roots: &VaultRoots::default(),
             remaining: vec![device_id(0), device_id(1)],
             vault_heads: heads(),
             password: &password(),

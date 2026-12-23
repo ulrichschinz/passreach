@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use pr_mock_server::domain::{convert_snapshot, restored};
+use pr_mock_server::domain::{convert_snapshot, has_account_before_scr22, restored};
 use pr_mock_server::util::log_line;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -105,6 +105,35 @@ fn version_of(tx: &Connection) -> Result<usize, String> {
     Ok(from)
 }
 
+/// Why a database with an account of the old format is refused (ADR 0804).
+const OLD_ACCOUNT: &str = "the database holds an account made by a test version of PassReach \
+    before SCR-22. This version cannot use such an account and has changed nothing. Start the \
+    version that made it, export the items on a device, then set up this version with an empty \
+    data directory, create a new account and import the items";
+
+/// Refuses a database that holds an account of the old format. Changes
+/// nothing.
+pub fn refuse_old_accounts(conn: &Connection) -> Result<(), String> {
+    let tables: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'state'",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(e)?;
+    if tables == 0 {
+        return Ok(());
+    }
+    let snap: Option<Vec<u8>> = conn
+        .query_row("SELECT snapshot FROM state WHERE id = 1", [], |r| r.get(0))
+        .optional()
+        .map_err(e)?;
+    if snap.as_deref().is_some_and(has_account_before_scr22) {
+        return Err(OLD_ACCOUNT.to_owned());
+    }
+    Ok(())
+}
+
 /// Refuses foreign and newer databases without changing them, then runs
 /// every pending migration and the new version in ONE immediate
 /// transaction: a failure leaves the file at its old version (fail closed).
@@ -162,8 +191,12 @@ pub fn backup_time(conn: &Connection) -> Result<Option<u64>, String> {
 /// Marks a database file as restored from a backup: the next
 /// [`Store::open`] puts its accounts into the restore phase. Not done here,
 /// because the file may still be of an older release.
+///
+/// Refuses one with an account of the old format, so that a restore names the
+/// reason and not only the next start.
 pub fn mark_restored(file: &Path) -> Result<(), String> {
     let conn = Connection::open(file).map_err(e)?;
+    refuse_old_accounts(&conn)?;
     conn.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, X'01')",
         params![RESTORED],
@@ -325,6 +358,7 @@ impl Store {
         conn.execute_batch("PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;")
             .map_err(e)?;
         let migrating = version_of(&conn)? < MIGRATIONS.len();
+        refuse_old_accounts(&conn)?;
         if migrating {
             copy_before_migration(&conn, dir)?;
             migrate(&mut conn)?;

@@ -66,8 +66,12 @@ pub const PW_ROOT: HkdfLabel = HkdfLabel::registered("passreach/v1/pw-root");
 pub const UNLOCK: HkdfLabel = HkdfLabel::registered("passreach/v1/unlock");
 /// HKDF-Expand info: `K_auth`, emergency-kit login (protocol §4.1).
 pub const SERVER_AUTH: HkdfLabel = HkdfLabel::registered("passreach/v1/server-auth");
-/// HKDF info: `VK_account` from URK (protocol §6.6).
-pub const ACCOUNT_VAULT: HkdfLabel = HkdfLabel::registered("passreach/v1/account-vault");
+/// HKDF info (followed by `account_id` and the epoch): vault root of an epoch
+/// from its URK (protocol §4.3, SCR-22).
+pub const VAULT_ROOT: HkdfLabel = HkdfLabel::registered("passreach/v1/vault-root");
+/// HKDF info (followed by `vault_id`): key of the account or personal vault
+/// from the vault root (protocol §6.6, SCR-22).
+pub const VAULT_KEY: HkdfLabel = HkdfLabel::registered("passreach/v1/vault-key");
 /// HKDF info: HMAC key for `PairingMacInput` (protocol §9.1).
 pub const PAIRING_MAC: HkdfLabel = HkdfLabel::registered("passreach/v1/pairing/mac");
 /// HKDF info: key of the key envelope, from URK (protocol §4.3).
@@ -108,6 +112,9 @@ pub const HOME_SEAL: HashLabel = HashLabel::registered("passreach/v1/home-seal")
 pub const KIT_CHECK: HashLabel = HashLabel::registered("passreach/v1/kit-check");
 /// Labelled hash: hashed "never for this site" origins (protocol §13, ADR 0123).
 pub const NEVER_ORIGIN: HashLabel = HashLabel::registered("passreach/v1/never-origin");
+/// Labelled hash: commitment to a vault root in the chain (`VaultRootInput`,
+/// protocol §4.3, SCR-22).
+pub const VAULT_COMMITMENT: HashLabel = HashLabel::registered("passreach/v1/vault-commitment");
 
 // --- seal_to labels (SealInfo) ------------------------------------------------
 
@@ -146,7 +153,8 @@ pub const HKDF_LABELS: &[HkdfLabel] = &[
     PW_ROOT,
     UNLOCK,
     SERVER_AUTH,
-    ACCOUNT_VAULT,
+    VAULT_ROOT,
+    VAULT_KEY,
     PAIRING_MAC,
     IDENTITY,
     SEAL_PAIRING,
@@ -161,7 +169,15 @@ pub const HKDF_LABELS: &[HkdfLabel] = &[
     HOLD_CHECK,
 ];
 /// Every labelled-hash label above.
-pub const HASH_LABELS: &[HashLabel] = &[SAS, PAIRING_ID, SIGIL, HOME_SEAL, KIT_CHECK, NEVER_ORIGIN];
+pub const HASH_LABELS: &[HashLabel] = &[
+    SAS,
+    PAIRING_ID,
+    SIGIL,
+    HOME_SEAL,
+    KIT_CHECK,
+    NEVER_ORIGIN,
+    VAULT_COMMITMENT,
+];
 /// Every `seal_to` label above.
 pub const SEAL_LABELS: &[&str] = &[SEAL_REKEY, SEAL_VAULT_KEY];
 /// Every signature label above.

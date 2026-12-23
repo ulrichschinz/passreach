@@ -1,6 +1,6 @@
 # 0788 — Items nobody can read can go, and deleted ones do not come back
 
-- Status: accepted; which records can still become readable: 0790
+- Status: accepted; which records can still become readable: 0802
 - Date: 2026-12-23
 - Work package: C-07, CLI, extension (review of the client fixes, findings 3, 5)
 

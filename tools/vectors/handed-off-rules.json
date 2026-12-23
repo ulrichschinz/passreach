@@ -58,15 +58,15 @@
     {
       "rule_id": "chain-rotation-order",
       "owner": "C-03",
-      "part": "the history part (chain state): rotation_begin announces the account epoch + 1 while no rotation is open, its remaining devices are known and active and include the signer; an identity_rotate first in a page pairs with the rotation_begin of the previous page; rotation_end follows the identity_rotate of its epoch. Since SCR-08 each history-only vector breaks only this part (ADR 0528 item 4)",
+      "part": "the history part (chain state): rotation_begin announces the account epoch + 1 (an open rotation is replaced, SCR-22), its remaining devices are known and active and include the signer; an identity_rotate first in a page pairs with the rotation_begin of the previous page; rotation_end follows the identity_rotate of its epoch. Since SCR-08 each history-only vector breaks only this part (ADR 0528 item 4)",
       "pr_format_part": "the page rule (protocol 5.3 rule 5, SCR-08): inside a page rotation_begin is directly followed by identity_rotate with the same signer and epoch, identity_rotate directly follows rotation_begin, and the head is never an unpaired rotation_begin (vectors ChainListResponse/rotate-without-begin, rotate-other-signer, begin-is-head, entry-between-begin-and-rotate, recovery-during-rotation, unpaired-begin-later-page; test split_rules::rotation_pair_epoch)",
-      "vectors": ["ChainListResponse/begin-skips-epoch", "ChainListResponse/begin-while-open", "ChainListResponse/end-before-rotate", "ChainListResponse/end-wrong-epoch", "ChainListResponse/remaining-unknown-device", "ChainListResponse/signer-not-remaining"]
+      "vectors": ["ChainListResponse/begin-skips-epoch", "ChainListResponse/end-of-replaced-rotation", "ChainListResponse/end-before-rotate", "ChainListResponse/end-wrong-epoch", "ChainListResponse/remaining-unknown-device", "ChainListResponse/signer-not-remaining"]
     },
     {
       "rule_id": "create-account-genesis",
       "owner": "C-03",
       "part": "pw_envelope_hash and key_envelope_hash of the genesis payload are H(enc(envelope)) (hash)",
-      "pr_format_part": "the entry is a genesis entry (vector CreateAccountRequest/not-a-genesis-entry), its account_id is the envelopes' and account_vault_id is the vault of the account-vault genesis (tests split_rules::create_account_ids), and both vault genesis commits name the genesis account, the genesis signer and author_chain_seq 0 (vectors CreateAccountRequest/vault-genesis-chain-seq-1, vault-genesis-other-device; test split_rules::create_account_vault_authors)",
+      "pr_format_part": "the entry is a genesis entry (vector CreateAccountRequest/not-a-genesis-entry), its account_id is the envelopes' and account_vault_id and personal_vault_id are the vaults of the two vault geneses (tests split_rules::create_account_ids), and both vault genesis commits name the genesis account, the genesis signer and author_chain_seq 0 (vectors CreateAccountRequest/other-personal-vault, vault-genesis-chain-seq-1, vault-genesis-other-device; test split_rules::create_account_vault_authors)",
       "vectors": []
     },
     {

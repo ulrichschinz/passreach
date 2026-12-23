@@ -324,7 +324,6 @@ async fn stored_epochs(d: &Dev) -> BTreeMap<[u8; 16], u32> {
 /// Ends an open rotation on `by`, syncs everyone and compares: running,
 /// restarted, and a new device with the kit of now.
 async fn all_have(devs: &[&Dev], clients: Vec<Arc<RealClient>>, by: usize, want: &Content) {
-    // Whoever missed a rotation can only follow once the next one has its key.
     for c in &clients {
         let _ = c.sync().now().await;
     }
@@ -583,22 +582,11 @@ async fn a_cut_sync_never_makes_items_unreadable() {
     assert_eq!(failed, 0);
 }
 
-/// The sync says that the device cannot follow, and the status says so too.
-async fn cannot_follow(c: &RealClient) {
-    let r = c.sync().now().await;
-    let Err(ClientError::InvalidState { reason }) = r else {
-        panic!("{r:?}")
-    };
-    assert!(reason.contains("export your vault"), "{reason}");
-    assert_eq!(c.status().trust, TrustState::GrantRejected);
-    assert_eq!(c.status().connection, Connection::Online);
-}
-
 /// A device was away during a whole rotation, and the next one has only just
-/// begun: it gets the newest account key, but the item with the vault keys is
-/// still under the one it missed. Until that changes it keeps what it has.
+/// begun: the newest envelope has the roots of all epochs, so it reads and
+/// writes at once (SCR-22).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_device_that_missed_a_rotation_keeps_its_items_during_the_next() {
+async fn a_device_that_missed_a_rotation_follows_during_the_next() {
     let (mock, link) = server().await;
     let (da, db) = (Dev::new("a"), Dev::new("b"));
     let (a, kit) = da.create(&link).await;
@@ -615,19 +603,20 @@ async fn a_device_that_missed_a_rotation_keeps_its_items_during_the_next() {
     let rotation = tokio::spawn(async move { rotate(&a2).await });
     da.settled(&rotation).await;
     for _ in 0..2 {
-        cannot_follow(&b).await;
-        assert_eq!(content(&b).await, items(&["one"]));
+        b.sync().now().await.unwrap();
+        assert_eq!(content(&b).await, items(&["one", "two"]));
     }
     set_password(&b, &id, "new").await;
     drop(b);
     let b = db.reopen().await;
-    let changed = Content::from([("one".to_owned(), "new".to_owned())]);
-    assert_eq!(content(&b).await, changed);
+    let mut want = items(&["one", "two"]);
+    want.insert("one".to_owned(), "new".to_owned());
+    assert_eq!(content(&b).await, want);
+    b.sync().now().await.unwrap();
+    assert_eq!(b.status().pending_writes, 0);
     da.net.hold(Hold::None);
     da.net.release(Fate::Arrives);
     soon(rotation).await.unwrap().unwrap();
-    let mut want = items(&["one", "two"]);
-    want.extend(changed);
     all_have(&[&da, &db], vec![a, b], 0, &want).await;
     mock.stop().await;
 }
@@ -635,7 +624,7 @@ async fn a_device_that_missed_a_rotation_keeps_its_items_during_the_next() {
 // ------------------------------------------------- the device is lost --
 
 /// The rotating device is lost right after the server took the rotation,
-/// before the new personal vault key was uploaded.
+/// before its first upload.
 async fn lost_right_after_the_rotation() -> (MockServer, Dev, Arc<RealClient>, Dev, Arc<RealClient>)
 {
     let (mock, link) = server().await;
@@ -650,8 +639,8 @@ async fn lost_right_after_the_rotation() -> (MockServer, Dev, Arc<RealClient>, D
     assert!(a.account().rotate_keys(stay, proof()).await.is_err());
     add(&b, "two").await;
     b.sync().now().await.unwrap();
-    // Not under a key that a removed device may know.
-    assert_eq!(b.status().pending_writes, 1);
+    // There is no key to wait for.
+    assert_eq!(b.status().pending_writes, 0);
     assert!(b.account().rotation_state().await.unwrap().is_some());
     (mock, db, b, dc, c)
 }
@@ -677,29 +666,34 @@ async fn another_device_finishes_the_rotation_of_a_lost_one() {
     all_have(&[&db, &dc], vec![b, c], 0, &items(&["one", "two"])).await;
 }
 
-/// The lost device is removed first ("revoke only"): the next sync of any
-/// other device makes the key, and the changes that waited are sent.
+/// The lost device is removed first ("revoke only"); any other one ends its
+/// rotation.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_device_does_not_keep_the_rotation_open() {
     let (_mock, db, b, dc, c) = lost_right_after_the_rotation().await;
     let r = revoke(&b, "a", WasUnlocked::No).await.unwrap();
     assert!(!r.rotation_started);
-    // C is first, both at once.
-    dc.net.hold(Hold::Push);
-    let c2 = c.clone();
-    let t = tokio::spawn(async move { c2.sync().now().await });
-    dc.settled(&t).await;
-    b.sync().now().await.unwrap();
-    assert_eq!(b.status().pending_writes, 0);
-    dc.net.release(Fate::Arrives);
-    soon(t).await.unwrap().unwrap();
+    c.sync().now().await.unwrap();
+    assert_eq!(content(&c).await, items(&["one", "two"]));
     all_have(&[&db, &dc], vec![b, c], 1, &items(&["one", "two"])).await;
 }
 
-/// The lost device was only away: it comes back while another device has
-/// made the key, with one of its own.
+/// The lost device is removed with new keys at once, over its own open
+/// rotation (ADR 0803).
 #[tokio::test(flavor = "multi_thread")]
-async fn the_rotating_device_comes_back_after_another_made_the_key() {
+async fn a_lost_device_is_removed_with_new_keys_over_its_own_rotation() {
+    let (_mock, db, b, dc, c) = lost_right_after_the_rotation().await;
+    let r = revoke(&b, "a", WasUnlocked::Yes).await.unwrap();
+    assert!(r.rotation_started);
+    let list = b.devices().list().await.unwrap();
+    assert!(list.iter().any(|d| d.name == "a" && d.revoked));
+    all_have(&[&db, &dc], vec![b, c], 0, &items(&["one", "two"])).await;
+}
+
+/// The lost device was only away: it comes back after another device has
+/// re-encrypted everything in its place.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_rotating_device_comes_back_after_another_went_on() {
     let (_mock, link) = server().await;
     let (da, db) = (Dev::new("a"), Dev::new("b"));
     let (a, kit) = da.create(&link).await;
@@ -708,7 +702,7 @@ async fn the_rotating_device_comes_back_after_another_made_the_key() {
     let b = db.join(&kit).await;
     b.sync().now().await.unwrap();
     let stay = everyone(&a).await.unwrap();
-    // A's key is made and waits right before its upload.
+    // A waits right before its first upload.
     da.net.hold(Hold::Push);
     let a2 = a.clone();
     let t = tokio::spawn(async move { a2.account().rotate_keys(stay, proof()).await });
@@ -723,44 +717,23 @@ async fn the_rotating_device_comes_back_after_another_made_the_key() {
     all_have(&[&da, &db], vec![a, b], 0, &items(&["one", "two", "three"])).await;
 }
 
-/// The newest account key alone opens nothing until the rotation has its
-/// personal key: a sign-in with the new kit says so, and works later.
+/// A sign-in with the new kit works as soon as the server has the rotation.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sign_in_before_the_new_key_works_once_the_rotation_is_finished() {
+async fn a_sign_in_with_the_new_kit_works_right_after_the_request() {
     let (_mock, db, b, dc, c) = lost_right_after_the_rotation().await;
     let kit = b.account().emergency_kit(proof()).await.unwrap();
     let dd = Dev::new("d");
-    let d = dd.client();
-    let r = d
-        .onboarding()
-        .login_with_emergency_kit(kit.link.clone(), PW.into(), dd.info())
-        .await;
-    let Err(ClientError::InvalidState { reason }) = r else {
-        panic!("{r:?}")
-    };
-    assert!(reason.contains("not finished"), "{reason}");
-    b.account().confirm_rotation_kit().await.unwrap();
-    b.sync().now().await.unwrap();
-    d.unlock_with_password(PW.into()).await.unwrap();
-    assert_eq!(content(&d).await, items(&["one", "two"]));
+    let d = dd.join(&kit).await;
     let all = items(&["one", "two"]);
+    assert_eq!(content(&d).await, all);
     all_have(&[&db, &dc, &dd], vec![b, c, d], 0, &all).await;
 }
 
-/// Pairing waits for the same: no device is added that could not open the
-/// vaults. A pairing begun before the rotation can be confirmed after it.
+/// So does pairing, also one begun before the rotation and confirmed after
+/// it.
 #[tokio::test(flavor = "multi_thread")]
-async fn no_device_is_paired_before_the_new_key() {
+async fn a_device_is_paired_during_an_open_rotation() {
     let (_mock, db, b, dc, c) = lost_right_after_the_rotation().await;
-    let refused = |r: ClientError| {
-        assert!(
-            matches!(&r, ClientError::InvalidState { reason } if reason.contains("finish the open")),
-            "{r:?}"
-        );
-    };
-    refused(b.devices().start_pairing().await.unwrap_err());
-    b.account().confirm_rotation_kit().await.unwrap();
-
     let dd = Dev::new("d");
     let d = dd.client();
     let offer = b.devices().start_pairing().await.unwrap();
@@ -769,132 +742,58 @@ async fn no_device_is_paired_before_the_new_key() {
         .pair_as_new_device(offer.link.clone(), dd.info())
         .await
         .unwrap();
-    // C rotates, and its new key does not get out.
+    // C rotates, and nothing else of it gets out.
     c.sync().now().await.unwrap();
     dc.net.no_push.store(true, SeqCst);
-    assert!(rotate(&c).await.is_err());
-    b.sync().now().await.unwrap();
+    assert!(revoke(&c, "a", WasUnlocked::Yes).await.is_err());
     let d2 = d.clone();
     let joining = tokio::spawn(async move { d2.onboarding().confirm_pairing(s.id, true).await });
-    let confirm = || b.devices().confirm_pairing(offer.id.clone(), true, proof());
-    refused(soon(confirm()).await.unwrap_err());
-    assert!(
-        b.devices()
-            .list()
-            .await
-            .unwrap()
-            .iter()
-            .all(|d| d.name != "d")
-    );
-    b.account().confirm_rotation_kit().await.unwrap();
-    soon(confirm()).await.unwrap();
+    soon(b.devices().confirm_pairing(offer.id.clone(), true, proof()))
+        .await
+        .unwrap();
     soon(joining).await.unwrap().unwrap();
-    dc.net.no_push.store(false, SeqCst);
     let all = items(&["one", "two"]);
+    assert_eq!(content(&d).await, all);
+    dc.net.no_push.store(false, SeqCst);
     all_have(&[&db, &dc, &dd], vec![b, c, d], 0, &all).await;
 }
 
-/// B missed a whole rotation, and A is lost after the next rekey and before
-/// its first upload (ADR 0770, limit): nobody can read the vault keys.
-async fn out_of_reach() -> (MockServer, Dev, Arc<RealClient>) {
-    let (mock, link) = server().await;
-    let (da, db) = (Dev::new("a"), Dev::new("b"));
-    let (a, kit) = da.create(&link).await;
-    add(&a, "one").await;
-    a.sync().now().await.unwrap();
-    let b = db.join(&kit).await;
-    b.sync().now().await.unwrap();
-    rotate(&a).await.unwrap();
-    a.account().confirm_rotation_kit().await.unwrap();
-    add(&a, "two").await;
-    a.sync().now().await.unwrap();
-    da.net.no_push.store(true, SeqCst);
-    assert!(rotate(&a).await.is_err());
-    drop(a);
-    add(&b, "three").await;
-    (mock, db, b)
-}
-
-/// Such a device says so, at every sync and after a restart, never claims to
-/// be up to date, and the way out it names works.
+/// B missed a whole rotation, and A is lost after the next request and
+/// before its first upload. That was out of reach for ever once (ADR 0770);
+/// now B follows, with what it had not sent, and removes A.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_device_that_cannot_follow_says_so() {
-    let (mock, db, b) = out_of_reach().await;
-    let last = b.sync().state().await.unwrap().last_ok;
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    cannot_follow(&b).await;
-    assert_eq!(b.sync().state().await.unwrap().last_ok, last);
-    drop(b);
-    let b = db.reopen().await;
-    assert_eq!(b.status().trust, TrustState::GrantRejected);
-    cannot_follow(&b).await;
-    assert_eq!(b.status().pending_writes, 1);
-    for r in [
-        rotate(&b).await.map(drop),
-        b.account().confirm_rotation_kit().await.map(drop),
-        b.devices().start_pairing().await.map(drop),
-        revoke(&b, "a", WasUnlocked::Yes).await.map(drop),
-    ] {
-        assert!(
-            matches!(&r, Err(ClientError::InvalidState { reason }) if reason.contains("export your vault")),
-            "{r:?}"
-        );
-    }
-    let file = b
-        .transfer()
-        .export(ExportRequest {
-            format: ExportFormat::PassReachEncrypted,
-            proof: proof(),
-            export_password: Some("export password 1".into()),
-        })
-        .await
-        .unwrap();
-    let link = invite_link(&mock.base_url(), &mock.server_id(), &mock.add_invite(None));
-    let (n, _) = Dev::new("n").create(&link).await;
-    let request = ImportRequest {
-        content: SecretBytes::from(file.content.expose().to_vec()),
-        format: None,
-        password: Some("export password 1".into()),
-    };
-    let plan = n.transfer().plan_import(request).await.unwrap();
-    let choice = ImportChoice::default();
-    n.transfer().apply_import(plan.id, choice).await.unwrap();
-    assert_eq!(content(&n).await, items(&["one", "three"]));
-}
-
-/// The lost device can be removed there: this device names the server's head
-/// although it cannot take it over. Nobody can bring the missed key any more
-/// after that, so what needs it counts as damaged (ADR 0790), and the
-/// account works again with what this device has.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_device_that_cannot_follow_removes_the_lost_one() {
-    for restart in [false, true] {
-        let (_mock, db, mut b) = out_of_reach().await;
+async fn a_device_that_missed_two_rotations_goes_on_without_the_lost_one() {
+    for (restart, was) in [(false, WasUnlocked::No), (true, WasUnlocked::Yes)] {
+        let (_mock, link) = server().await;
+        let (da, db) = (Dev::new("a"), Dev::new("b"));
+        let (a, kit) = da.create(&link).await;
+        add(&a, "one").await;
+        a.sync().now().await.unwrap();
+        let mut b = db.join(&kit).await;
+        b.sync().now().await.unwrap();
+        rotate(&a).await.unwrap();
+        a.account().confirm_rotation_kit().await.unwrap();
+        add(&a, "two").await;
+        a.sync().now().await.unwrap();
+        da.net.no_push.store(true, SeqCst);
+        assert!(rotate(&a).await.is_err());
+        drop(a);
+        add(&b, "three").await;
         if restart {
             drop(b);
             b = db.reopen().await;
         }
-        revoke(&b, "a", WasUnlocked::No).await.unwrap();
-        let list = b.devices().list().await.unwrap();
-        assert!(list.iter().any(|d| d.name == "a" && d.revoked));
+        revoke(&b, "a", was).await.unwrap();
         b.sync().now().await.unwrap();
         assert_eq!(b.status().trust, TrustState::Ok);
         assert_eq!(b.status().pending_writes, 0);
-        b.account().confirm_rotation_kit().await.unwrap();
-        // What came after the missed rotation is named, not left out.
-        let list = b.vault().list(ListFilter::default()).await.unwrap();
-        let lost: Vec<_> = list.iter().filter(|i| i.damaged_by.is_some()).collect();
-        assert_eq!(lost.len(), 1, "{list:?}");
-        let lost = lost[0].id.clone();
-        b.vault().delete_forever(lost).await.unwrap();
-        rotate(&b).await.unwrap();
-        all_have(&[&db], vec![b], 0, &items(&["one", "three"])).await;
+        let all = items(&["one", "two", "three"]);
+        all_have(&[&db], vec![b], 0, &all).await;
     }
 }
 
 /// A client without a store is locked after the server took the rotation and
-/// before the first upload: afterwards it has only the new account key, and
-/// the vault keys are readable only as the base of its waiting change.
+/// before the first upload: the envelope gives it everything back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_without_a_store_is_locked_before_the_first_upload() {
     for second in [false, true] {
@@ -904,7 +803,6 @@ async fn a_client_without_a_store_is_locked_before_the_first_upload() {
         let created = a.onboarding();
         let created = created.create_account(&link, PW.into(), da.info());
         let kit = created.await.unwrap();
-        // Another device may have the old key: the record waits for it.
         let db = Dev::new("b");
         if second {
             db.join(&kit).await;

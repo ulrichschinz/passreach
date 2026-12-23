@@ -17,6 +17,7 @@ fn every_error() -> Vec<ClientError> {
     let mut errors = vec![
         ClientError::NoAccount,
         ClientError::AccountExists,
+        ClientError::AccountFormatOld,
         ClientError::Locked,
         ClientError::WrongPassword { attempts: 2 },
         ClientError::WrongPin { remaining: 3 },

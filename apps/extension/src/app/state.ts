@@ -10,20 +10,21 @@ import type { ClientError, Status } from "../shared/core";
 import { RequestFailed, request, subscribe } from "../shared/channel";
 import type { AppState } from "../shared/protocol";
 import type { SyncState as ThreadState } from "../ui";
+import { l10n } from "./boot";
 import type { Localizer } from "../i18n";
 import { StateFollower } from "./follow";
 
 /** The app state, kept current by the background's pushes (follow.ts). */
-export function useAppState(): { state: AppState | undefined; failed: boolean; refresh: () => void } {
+export function useAppState(): { state: AppState | undefined; failed: string | undefined; refresh: () => void } {
   const [state, setState] = useState<AppState | undefined>(undefined);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
   const follower = useRef<StateFollower | undefined>(undefined);
   useEffect(() => {
     const f = new StateFollower(
       () => request("app.state", {}),
       setState,
-      () => {
-        setFailed(true);
+      (e) => {
+        setFailed(failureText(l10n, e));
       },
     );
     follower.current = f;

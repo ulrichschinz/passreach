@@ -19,14 +19,6 @@ use super::enrol::append;
 use super::{RealClient, internal, now_secs, sync_err};
 use crate::*;
 
-/// A revocation has to wait for the open rotation: `rotate_in_gate` would only
-/// resume it and leave the device in its fixed `remaining`.
-pub(super) fn rotation_open() -> ClientError {
-    ClientError::InvalidState {
-        reason: "finish the open key rotation (confirm its new emergency kit) first".to_owned(),
-    }
-}
-
 /// Checks that `target` is another, active device.
 fn check_target(chain: &ChainState, own: &Id16, target: &Id16) -> ClientResult<()> {
     if target == own {
@@ -193,16 +185,11 @@ impl RealClient {
             let mut heads = BTreeMap::new();
             for (vid, r) in [
                 (*a.chain.account_vault_id(), &v.account),
-                (a.personal_vault_id, &v.personal),
+                (*a.chain.personal_vault_id(), &v.personal),
             ] {
                 if let Some(h) = r.state().head() {
                     heads.insert(vid, h.clone());
                 }
-            }
-            // The pull had to stop before the server's head, but has
-            // verified the way there.
-            if let Some(h) = &v.personal_beyond {
-                heads.insert(a.personal_vault_id, h.clone());
             }
             Ok((
                 a.chain.clone(),
@@ -212,15 +199,6 @@ impl RealClient {
             ))
         })?;
         if was_unlocked != WasUnlocked::No {
-            if chain.rotation().is_some() {
-                self.with_vaults(|v, a| {
-                    if Self::keys_out_of_reach(v, &a.personal_vault_id) {
-                        return Err(super::rotation::cannot_follow());
-                    }
-                    Ok(())
-                })?;
-                return Err(rotation_open());
-            }
             drop((chain, device, heads));
             self.rotate_in_gate(&password, &old, Some(target), &stay)
                 .await?;

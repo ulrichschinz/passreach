@@ -940,9 +940,11 @@ wire! {
         /// [`crate::Onboarding::create_account`]; `spec/protocol.md` §9.4,
         /// ADR 0126).
         EmergencyKitShown,
-        /// A record of the account's own data (such as the vault keys) could
-        /// not be read; this device wrote the last readable version back.
-        /// The entry's device is the one that wrote the record (SCR-21).
+        /// The entry's device wrote faulty account data (SCR-21, SCR-22): a
+        /// record of the account's own data that could not be read, of which
+        /// this device wrote the last readable version back; false old keys
+        /// at a key rotation, which this device left out; or, with an item,
+        /// a last possible version nobody can change any more.
         AccountDataRepaired,
     }
 }

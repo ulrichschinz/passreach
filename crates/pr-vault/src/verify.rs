@@ -43,6 +43,10 @@ pub struct AuthorKey<'a> {
     pub key: &'a VerifyingKey,
     /// Where its signing power ends for this vault.
     pub cutoff: Cutoff,
+    /// The epoch of the account at that position, for a vault whose keys
+    /// belong to the account's epochs (the account vault and the personal
+    /// vault, `spec/protocol.md` §6.6); `None` for any other vault.
+    pub epoch: Option<u32>,
 }
 
 /// Why an author lookup failed.
@@ -88,6 +92,7 @@ struct DeviceEntry {
 struct AccountEntry {
     verified_seq: u64,
     devices: BTreeMap<Id16, DeviceEntry>,
+    epochs: BTreeMap<u64, u32>,
 }
 
 /// A table of author devices built from verified account chains.
@@ -107,6 +112,17 @@ impl AuthorTable {
     /// The chain of `account_id` is verified up to `seq`.
     pub fn set_verified_seq(&mut self, account_id: Id16, seq: u64) {
         self.accounts.entry(account_id).or_default().verified_seq = seq;
+    }
+
+    /// The account has `epoch` from chain entry `seq` on (`genesis`,
+    /// `identity_rotate`). The keys of every vault of this table belong to
+    /// these epochs.
+    pub fn add_epoch(&mut self, account_id: Id16, seq: u64, epoch: u32) {
+        self.accounts
+            .entry(account_id)
+            .or_default()
+            .epochs
+            .insert(seq, epoch);
     }
 
     /// A device enters the chain at `seq` (`genesis`, `device_add`,
@@ -198,6 +214,11 @@ impl Authors for AuthorTable {
         Ok(AuthorKey {
             key: &device.key,
             cutoff,
+            epoch: account
+                .epochs
+                .range(..=chain_seq)
+                .next_back()
+                .map(|(_, e)| *e),
         })
     }
 }
@@ -211,6 +232,11 @@ pub struct CommitInfo {
     pub commit_hash: Hash32,
     /// Vault epoch.
     pub epoch: u32,
+    /// The epoch of the author's account at `author_chain_seq`
+    /// ([`AuthorKey::epoch`]): no honest record of this commit is above it.
+    /// For the head commit of a snapshot, which may be older than the
+    /// records' authors, the epoch at the verified chain head.
+    pub account_epoch: Option<u32>,
     /// Author account.
     pub author_account_id: Id16,
     /// Author device ("damaged (by device X)" names it).
@@ -370,12 +396,13 @@ fn author_error(e: AuthorError, account_id: Id16, seq: u64) -> VerifyError {
 }
 
 /// Author lookup and signature of one commit (`spec/protocol.md` §6.4
-/// steps 2–3); returns the device's cut-off for this vault.
+/// steps 2–3); returns the device's cut-off for this vault and the epoch of
+/// its account.
 fn check_author(
     vault_id: &Id16,
     commit: &SignedCommit,
     authors: &impl Authors,
-) -> Result<Cutoff, VerifyError> {
+) -> Result<(Cutoff, Option<u32>), VerifyError> {
     let c = commit.content.value();
     let author = authors
         .author(
@@ -392,7 +419,7 @@ fn check_author(
         &commit.signature.0,
     )
     .map_err(|_| Untrusted::CommitSignature)?;
-    Ok(author.cutoff)
+    Ok((author.cutoff, author.epoch))
 }
 
 /// Apply a device's cut-off to the commit at `head`: beyond it is an error;
@@ -503,7 +530,7 @@ pub fn verify_page(
             counter: c.counter,
             commit_hash: commit_hash(sc),
         };
-        let cutoff = check_author(&state.vault_id, sc, authors)?;
+        let (cutoff, account_epoch) = check_author(&state.vault_id, sc, authors)?;
         apply_cutoff(&mut next.pins, cutoff, &head, Untrusted::CommitAfterRevoke)?;
         pass_pin(&mut next.pins, &head)?;
         next.apply(&c.ops, &c.purged, head.clone())?;
@@ -514,6 +541,7 @@ pub fn verify_page(
             counter: c.counter,
             commit_hash: head.commit_hash,
             epoch: c.epoch,
+            account_epoch,
             author_account_id: c.author_account_id,
             author_device_id: c.author_device_id,
             time: c.time,
@@ -670,7 +698,7 @@ pub fn verify_snapshot(
         Err(VerifyError::Untrusted(Untrusted::CommitAuthor | Untrusted::CommitAfterRevoke)) => {
             return Err(Untrusted::SnapshotAuthor.into());
         }
-        other => other?,
+        other => other?.0,
     };
     // Pins below the new head can no longer be checked (the commits in
     // between are not delivered); the one at the head can.

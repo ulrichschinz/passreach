@@ -23,6 +23,11 @@ wire! {
         NoAccount,
         /// The call needs a device without account, but one exists.
         AccountExists,
+        /// The account was made by a test version whose format nothing can
+        /// use any more (`spec/errors.md` `AccountFormatOld`, SCR-22).
+        /// Nothing was changed. The way on is to export with that version,
+        /// remove this device's local data, create a new account and import.
+        AccountFormatOld,
         /// The vault is locked; unlock first.
         Locked,
         /// The master password does not match.
@@ -130,9 +135,11 @@ wire! {
         /// The server does not know this device (`UnknownDevice`): it must be
         /// paired again.
         UnknownDevice,
-        /// A key-rotation grant failed its checks (`spec/errors.md` §2
-        /// `GrantRejected`). The grant is discarded; the old keys stay in use
-        /// until a valid grant arrives.
+        /// This device has neither the account's newest keys nor a grant for
+        /// them that passes its checks (`spec/errors.md` §2 `GrantRejected`).
+        /// The old keys stay in use, and what is on the device stays readable
+        /// and can be exported. The way back is a new sign-in with the newest
+        /// emergency kit; without one, a new account and an import.
         GrantRejected,
         /// The server answered with an API error the client does not handle
         /// itself (`spec/errors.md` §1), also a code the client does not
@@ -452,6 +459,8 @@ impl ClientError {
             Self::PairingMismatch => m("pair-rejected"),
             Self::PairingAlreadyAnswered => m("pair-taken"),
             Self::DevicesChanged => m("stay-changed"),
+            Self::AccountFormatOld => m("account-format-old"),
+            Self::GrantRejected => m("diag-grant-rejected"),
             Self::NoAccount
             | Self::AccountExists
             | Self::PlatformKeyUnavailable
@@ -466,7 +475,6 @@ impl ClientError {
             | Self::WrongFilePassword
             | Self::BadCredentials
             | Self::QuotaExceeded
-            | Self::GrantRejected
             | Self::AttachmentDamaged
             | Self::Unsupported { .. }
             | Self::Internal { .. } => return None,
@@ -478,6 +486,7 @@ impl ClientError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::NoAccount => "NoAccount",
+            Self::AccountFormatOld => "AccountFormatOld",
             Self::AccountExists => "AccountExists",
             Self::Locked => "Locked",
             Self::WrongPassword { .. } => "WrongPassword",

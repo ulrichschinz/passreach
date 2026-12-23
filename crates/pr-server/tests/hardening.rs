@@ -178,7 +178,7 @@ struct Acct {
 }
 
 fn account_request(invite: [u8; 32], server_id: [u8; 32]) -> (Acct, Vec<u8>) {
-    use pr_account::{DeviceKeys, NewAccountInput, Password, new_account, random_id};
+    use pr_account::{DeviceKeys, NewAccountInput, Password, new_account};
     use pr_crypto::KdfParams;
     use pr_format::{CreateAccountRequest, Secret, VaultGenesis};
     use pr_vault::{Author, Changes, VaultState, build_commit};
@@ -211,7 +211,7 @@ fn account_request(invite: [u8; 32], server_id: [u8; 32]) -> (Acct, Vec<u8>) {
         )
         .unwrap()
     };
-    let personal_id = random_id().unwrap();
+    let personal_id = a.personal_vault_id;
     let av = genesis(a.account_vault_id);
     let pv = genesis(personal_id);
     let req = CreateAccountRequest {
@@ -629,50 +629,72 @@ fn a_restored_account_waits_for_its_devices() {
 
 /// `fixtures/backup-v1.prdbak`: made by 0.2.0-alpha.1 (backup format 1,
 /// schema 2, state snapshot 1) of a server with one account, whose keys were
-/// rotated, and one unused invitation. It restores, the database migrates,
-/// and no file but the copy from before the migration still holds the
-/// invitation token or the rotation request with its `k_auth`.
+/// rotated, and one unused invitation. The account is of the format before
+/// SCR-22: the restore refuses it, names the reason and leaves nothing
+/// behind, and a server refuses to start on such a database and leaves it
+/// byte for byte as it is (ADR 0804).
 #[test]
-fn a_version_1_backup_restores_and_its_database_migrates() {
+fn an_account_of_the_old_format_is_refused_untouched() {
+    let dir = tmp("old-account");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (key, fixture) = fixture_v1(&dir);
+    let data = dir.join("data");
+    let err = pr_server::backup::restore(&fixture, &key, &data, None).unwrap_err();
+    assert!(err.contains("changed nothing"), "{err}");
+    assert!(err.contains("export"), "{err}");
+    assert!(!data.exists());
+
+    std::fs::create_dir_all(&data).unwrap();
+    let db = data.join("passreachd.sqlite3");
+    std::fs::write(&db, database_in(&fixture, &key)).unwrap();
+    let before = std::fs::read(&db).unwrap();
+    let err = pr_server::store::Store::open(&data).err().unwrap();
+    assert!(err.contains("before SCR-22"), "{err}");
+    let out = Command::new(BIN)
+        .args(["--port", &free_port().to_string(), "--data"])
+        .arg(&data)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let told = String::from_utf8_lossy(&out.stderr);
+    assert!(told.contains("before SCR-22"), "{told}");
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    assert!(!data.join(pr_server::store::copy_name()).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The same database without its account migrates: the invitation still
+/// works, and no file but the copy from before the migration still holds its
+/// token.
+#[test]
+fn a_version_1_database_migrates() {
     let dir = tmp("v1");
     std::fs::create_dir_all(&dir).unwrap();
-    let key_file = dir.join("key");
-    std::fs::write(
-        &key_file,
-        "dead6b53d7f4a8140abbe53870bdd6ae93c67b189d3837d034e99906a92de4e9",
-    )
-    .unwrap();
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/backup-v1.prdbak");
+    let (key, fixture) = fixture_v1(&dir);
     let data = dir.join("data");
-    let key = pr_server::backup::read_key(&key_file).unwrap();
-    let id = pr_server::backup::restore(&fixture, &key, &data, None).unwrap();
-    assert_eq!(
-        hex(&id),
-        "fe1a38dbb48c00821d9f96ee34859220afd64e2a4a1b90f5cd08f7a695b458d4"
-    );
+    std::fs::create_dir_all(&data).unwrap();
+    let db = data.join("passreachd.sqlite3");
+    std::fs::write(&db, database_in(&fixture, &key)).unwrap();
     let token = pr_mock_server::util::unhex(
         "c29374757eeb8eba38b4e72d4f34fc1f8c943bb744083a79c00d049a797a5d30",
     )
     .unwrap();
     let token: [u8; 32] = token.try_into().unwrap();
-    let old = snapshot(&data);
-    assert!(old.windows(32).any(|w| w == token), "fixture as described");
-    let last_rekey = |snap: &[u8]| -> Vec<u8> {
-        let root = decode(snap).unwrap();
-        let mut accounts = root.at(2).and_then(|v| v.as_array()).unwrap().iter();
-        accounts
-            .find_map(|a| a.at(11).and_then(|v| v.as_bytes()))
-            .unwrap()
-            .to_vec()
+    let Value::Array(mut root) = decode(&snapshot(&data)).unwrap() else {
+        panic!("no snapshot");
     };
-    let request_was = last_rekey(&old);
-    assert!(request_was.len() > 1000, "fixture as described");
+    for i in [2, 3] {
+        root[i] = Value::Array(Vec::new());
+    }
+    let old = encode(&Value::Array(root));
+    assert!(old.windows(32).any(|w| w == token), "fixture as described");
+    let c = rusqlite::Connection::open(&db).unwrap();
+    c.execute("UPDATE state SET snapshot = ?1", [&old]).unwrap();
+    c.close().unwrap();
 
     let port = free_port();
     let d = start(&data, port);
-    assert_eq!(server_id(port), id);
-    // The account is there, and the invitation still works.
-    let (x, body) = account_request(token, id);
+    let (x, body) = account_request(token, server_id(port));
     assert_eq!(
         request(port, "POST", "/v1/accounts", Some(&body), None).0,
         200
@@ -689,10 +711,37 @@ fn a_version_1_backup_restores_and_its_database_migrates() {
     assert_eq!(kept, old, "the copy is the database before the migration");
     std::fs::remove_file(&copy).unwrap();
     assert_nowhere(&data, &token, "the invitation token");
-    assert_eq!(last_rekey(&new), pr_crypto::h(&request_was));
-    let end = &request_was[request_was.len() - 64..];
-    assert_nowhere(&data, end, "the rotation request");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The database inside a version 1 backup.
+fn database_in(backup: &Path, key: &pr_crypto::SymmetricKey) -> Vec<u8> {
+    let bytes = std::fs::read(backup).unwrap();
+    let (server_id, sealed) = bytes[8..].split_at(32);
+    let (commit, sealed) = sealed.split_at(32);
+    let (nonce, ct) = sealed.split_at(24);
+    let aad = pr_format::ServerSealHeader {
+        scope: server_id.try_into().unwrap(),
+        purpose: pr_format::ServerSealPurpose::ServerBackup,
+    };
+    let aad = pr_format::Wire::encode(&aad).unwrap();
+    pr_crypto::aead_open(key, &aad, commit, nonce, ct)
+        .unwrap()
+        .expose()
+        .to_vec()
+}
+
+/// The key and the path of the version 1 backup.
+fn fixture_v1(dir: &Path) -> (pr_crypto::SymmetricKey, PathBuf) {
+    let key_file = dir.join("key");
+    std::fs::write(
+        &key_file,
+        "dead6b53d7f4a8140abbe53870bdd6ae93c67b189d3837d034e99906a92de4e9",
+    )
+    .unwrap();
+    let key = pr_server::backup::read_key(&key_file).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/backup-v1.prdbak");
+    (key, fixture)
 }
 
 /// Restore wants a missing or empty directory, and one that is refused, or

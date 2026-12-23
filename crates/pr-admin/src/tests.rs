@@ -18,6 +18,60 @@ fn server_dir(tag: &str) -> PathBuf {
     d
 }
 
+/// [`server_dir`] with one account.
+fn dir_with_account(tag: &str) -> PathBuf {
+    let d = server_dir(tag);
+    let kdf = pr_crypto::KdfParams::new(
+        pr_crypto::KdfParams::MIN_M_KIB,
+        pr_crypto::KdfParams::MIN_T,
+        pr_crypto::KdfParams::P,
+    );
+    let time = 1_700_000_000;
+    let a = pr_account::new_account(pr_account::NewAccountInput {
+        device: pr_account::DeviceKeys::generate().unwrap(),
+        device_name: "test".to_owned(),
+        platform: "test".to_owned(),
+        password: &pr_account::Password::new("correct horse battery staple"),
+        kdf: kdf.unwrap(),
+        time,
+    })
+    .unwrap();
+    let genesis = |vault| {
+        let author = pr_vault::Author {
+            account_id: a.account_id,
+            device_id: a.device.device_id,
+            chain_seq: 0,
+            key: &a.device.sig,
+        };
+        let changes = pr_vault::Changes {
+            records: Vec::new(),
+            purged: Vec::new(),
+            epoch: 0,
+            time,
+            author: &author,
+        };
+        let c = pr_vault::build_commit(&pr_vault::VaultState::empty(vault), changes).unwrap();
+        pr_format::VaultGenesis {
+            commit: c.commit,
+            records: c.records,
+        }
+    };
+    let mut state = domain(None).unwrap();
+    let token = state.add_invite(None, None);
+    let (vault, personal) = (genesis(a.account_vault_id), genesis(a.personal_vault_id));
+    let req = a.create_request(token, vault, personal).unwrap();
+    let raw = pr_format::Wire::encode(&req).unwrap();
+    let ctx = pr_mock_server::domain::Ctx {
+        now: time,
+        source: None,
+    };
+    let body = pr_mock_server::cbor::decode(&raw).unwrap();
+    state.create_account(&body, &raw, &ctx).unwrap();
+    let db = store::Store::open(&d).unwrap();
+    db.save_snapshot(&state.to_snapshot()).unwrap();
+    d
+}
+
 fn cmd(data: &Path, words: &[&str]) -> Result<String, String> {
     let mut v = vec!["--data".to_owned(), data.display().to_string()];
     v.extend(words.iter().map(|s| (*s).to_owned()));
@@ -396,24 +450,11 @@ fn doctor_does_not_take_an_unfinished_backup_for_one() {
 /// not even in pages that were freed before.
 #[test]
 fn a_deleted_account_is_nowhere_in_the_files() {
-    let d = dir("delete");
-    std::fs::create_dir_all(&d).unwrap();
-    // A server with one account, see `hardening.rs` of pr-server.
-    let key_file = d.with_extension("key");
-    std::fs::write(
-        &key_file,
-        "dead6b53d7f4a8140abbe53870bdd6ae93c67b189d3837d034e99906a92de4e9",
-    )
-    .unwrap();
-    let key = backup::read_key(&key_file).unwrap();
-    let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../pr-server/tests/fixtures/backup-v1.prdbak");
-    backup::restore(&fixture, &key, &d, None).unwrap();
+    let d = dir_with_account("delete");
     let snap = {
         let db = store::Store::open(&d).unwrap();
         db.load_snapshot().unwrap().unwrap()
     };
-    std::fs::remove_file(d.join(store::copy_name())).unwrap();
     let id = domain(Some(&snap)).unwrap().account_infos()[0].id;
     // Earlier copies of the state in free pages, as a server before
     // ADR 0737 left them.
@@ -439,21 +480,13 @@ fn a_deleted_account_is_nowhere_in_the_files() {
     assert!(!out.contains("warning"), "{out}");
     assert_eq!(hits(), 0);
     let _ = std::fs::remove_dir_all(&d);
-    let _ = std::fs::remove_file(&key_file);
 }
 
 /// An account of a restored server can be let go without its devices.
 #[test]
 fn a_restored_account_is_reopened() {
-    let d = dir("reopen");
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pr-server/tests/fixtures");
-    let key_file = dir("reopen-key");
-    let hex_key = "dead6b53d7f4a8140abbe53870bdd6ae93c67b189d3837d034e99906a92de4e9";
-    std::fs::write(&key_file, hex_key).unwrap();
-    let key = backup::read_key(&key_file).unwrap();
-    std::fs::remove_file(&key_file).unwrap();
-    backup::restore(&fixtures.join("backup-v1.prdbak"), &key, &d, None).unwrap();
-    // The state was made by an older release; the first change migrates it.
+    let d = dir_with_account("reopen");
+    store::mark_restored(&d.join(backup::DB_NAME)).unwrap();
     let state = |d: &Path| cmd(d, &["accounts", "list"]).unwrap();
     assert!(state(&d).contains("restoring 20"), "{}", state(&d));
     let shown = cmd(&d, &["accounts", "reopen", "all"]).unwrap();

@@ -88,6 +88,8 @@ rules! {
     /// A device name has no control, line-separator or bidirectional
     /// formatting characters (SCR-10).
     DeviceNameText = "device-name-text",
+    /// Account vault and personal vault of a genesis entry differ (SCR-22).
+    GenesisVaultIds = "genesis-vault-ids",
     /// `StateList` sorted by `item_id`, unique.
     StateListSortedUnique = "state-list-sorted-unique",
     /// The remaining devices of `rotation_begin` are sorted and unique.
@@ -112,8 +114,8 @@ rules! {
     /// never an unpaired `rotation_begin` (epoch and device state:
     /// `pr-account`).
     ChainRotationOrder = "chain-rotation-order",
-    /// Part: the entry is a genesis entry, its account and account-vault
-    /// ids match the envelopes and the account-vault genesis, and both vault
+    /// Part: the entry is a genesis entry, its account and vault ids match
+    /// the envelopes and the two vault geneses, and both vault
     /// genesis commits are authored by the genesis account and signer at
     /// `author_chain_seq` 0 (envelope hashes: `pr-account`).
     CreateAccountGenesis = "create-account-genesis",

@@ -209,7 +209,6 @@ pub(super) fn saved_of(a: &AccountState) -> persist::Saved {
     persist::Saved {
         account_id: *a.chain.account_id(),
         device_id: a.device_id,
-        personal_vault_id: a.personal_vault_id,
         server_id: a.server_id,
         genesis_hash: *a.chain.genesis_hash(),
         head_seq: head.seq,
@@ -228,17 +227,8 @@ impl RealClient {
         let mut g = self.lock_inner();
         match r {
             Ok(_) => {
-                let out_of_reach = g.account.as_ref().is_some_and(|a| {
-                    let v = a.vaults.as_ref();
-                    v.is_some_and(|v| Self::keys_out_of_reach(v, &a.personal_vault_id))
-                });
                 g.connection = Connection::Online;
-                // The new keys are of no use here yet (ADR 0770, limit).
-                g.trust = if out_of_reach {
-                    TrustState::GrantRejected
-                } else {
-                    TrustState::Ok
-                };
+                g.trust = TrustState::Ok;
             }
             Err(e) => {
                 if let Some(t) = trust_after(e) {
@@ -491,17 +481,29 @@ impl RealClient {
             let _ = self.flush(false).await;
             let _ = self.flush(true).await;
         }
-        let (local, own, personal) =
-            self.with_account(|a| Ok((a.chain.clone(), a.device_id, a.personal_vault_id)))?;
-        if self.cuts_off(&local, &chain, &own, &personal).await? {
+        let (local, own) = self.with_account(|a| Ok((a.chain.clone(), a.device_id)))?;
+        if self.cuts_off(&local, &chain, &own).await? {
             return Err(untrusted(UntrustedReason::CommitAfterRevoke));
         }
         let head = chain.head();
+        let mut stored = true;
         if let Some(storage) = &self.storage {
-            let mut saved = self.saved_now()?;
-            saved.head_seq = head.seq;
-            saved.head_hash = head.entry_hash;
-            storage.save_chain(&saved, &pages).await?;
+            let mut more = Vec::new();
+            if !Self::can_follow(storage, &chain, self.held_epoch().await?).await? {
+                // The own grant goes to the disk with the chain that needs
+                // it (ADR 0803). Without a session nobody gives it out: then
+                // the disk keeps the chain it has.
+                stored = api.has_token();
+                if stored && let Some(g) = api.grants().await.map_err(sync_err)?.grant {
+                    more.extend(persist::Storage::grant_op(&chain, &g)?);
+                }
+            }
+            if stored {
+                let mut saved = self.saved_now()?;
+                saved.head_seq = head.seq;
+                saved.head_hash = head.entry_hash;
+                storage.save_chain(&saved, &pages, more).await?;
+            }
         }
         self.with_account(|a| {
             a.chain = chain;
@@ -509,8 +511,36 @@ impl RealClient {
             a.key_envelope = key;
             Ok(())
         })?;
-        self.set_stored_head(Some(head));
+        if stored {
+            self.set_stored_head(Some(head));
+        }
         Ok(())
+    }
+
+    /// The epoch of the keys this device has taken over.
+    async fn held_epoch(&self) -> ClientResult<u32> {
+        match (self.with_vaults(|v, _| Ok(v.urk_epoch)), &self.storage) {
+            (Ok(epoch), _) => Ok(epoch),
+            (_, Some(storage)) => storage.held_epoch().await,
+            (_, None) => self.with_account(|a| Ok(a.chain.epoch())),
+        }
+    }
+
+    /// Whether a device with the keys of `held` has what it takes to follow
+    /// `chain` to its epoch, whatever the server answers: the keys, its grant
+    /// or the record of its own rotation.
+    pub(super) async fn can_follow(
+        storage: &persist::Storage,
+        chain: &ChainState,
+        held: u32,
+    ) -> ClientResult<bool> {
+        Ok(chain.epoch() <= held
+            || storage.load_grant(chain).await?.is_some()
+            || storage
+                .load_rekey_pending()
+                .await?
+                .iter()
+                .any(|p| p.epoch_in(chain) == Some(chain.epoch())))
     }
 
     /// Before this device extends the chain: no sync runs until the pass is
@@ -573,7 +603,9 @@ impl RealClient {
             Ok(())
         })?;
         if let Some(storage) = &self.storage {
-            storage.save_chain(&self.saved_now()?, pages).await?;
+            storage
+                .save_chain(&self.saved_now()?, pages, Vec::new())
+                .await?;
             self.set_stored_head(Some(head));
         }
         Ok(())
@@ -605,6 +637,13 @@ impl RealClient {
         }
         let storage = self.storage.as_ref().ok_or_else(restoring)?;
         let chain = self.with_account(|a| Ok(a.chain.clone()))?;
+        let rotates = chain.last_identity_rotate() > Some(server_seq);
+        if rotates && !Self::can_follow(storage, &chain, self.held_epoch().await?).await? {
+            // The server would forget the grant with which this device
+            // could still follow, and take nothing from it any more. One
+            // that has the keys brings the rotation back (ADR 0803).
+            return Err(restoring());
+        }
         let mut entries = Vec::new();
         let mut last = None;
         for bytes in storage.load_boot().await? {
@@ -931,7 +970,6 @@ mod tests {
             ask: pr_account::AccountSecretKey::from_bytes(a.ask.expose()),
             pw_envelope: a.pw_envelope.clone(),
             key_envelope: a.key_envelope.clone(),
-            personal_vault_id: [0; 16],
             vaults: None,
             last_sync: None,
             branch: None,

@@ -279,10 +279,6 @@ impl RealClient {
                 *a.chain.genesis_hash(),
             ))
         })?;
-        {
-            let _pass = self.sync_gate.enter().await;
-            self.ready_for_devices().await?;
-        }
         let api = self.ensure_session().await?;
         let mut ps = Zeroizing::new([0u8; 20]);
         pr_crypto::random_bytes(&mut ps[..]).map_err(internal)?;
@@ -429,15 +425,15 @@ impl RealClient {
         // Hand-over (§9.1 step 4). No sync in between: `device_add` below
         // continues the chain read here.
         let (_pass, api) = self.begin_own().await?;
-        // A rotation may have begun since the start. The pairing stays, and
-        // can be confirmed once the rotation is finished.
-        self.ready_for_devices().await?;
+        // A rotation may have begun since the start: the URK handed over is
+        // the one of the chain's epoch.
+        self.require_current_keys().await?;
         let (account_id, genesis_hash, chain, existing, device, urk, ask, heads) = self
             .with_vaults(|v, a| {
                 let mut heads = std::collections::BTreeMap::new();
                 for (vid, r) in [
                     (*a.chain.account_vault_id(), &v.account),
-                    (a.personal_vault_id, &v.personal),
+                    (*a.chain.personal_vault_id(), &v.personal),
                 ] {
                     if let Some(h) = r.state().head() {
                         heads.insert(
@@ -624,26 +620,17 @@ impl RealClient {
             pause().await;
         };
         Self::require_heads(&chain, &payload.chain_head, &payload.existing_device_id)?;
-        let urk = SymmetricKey::from_bytes(payload.urk.expose());
-        let ask = AccountSecretKey::from_bytes(payload.ask.expose());
         j.api
             .login_device(&j.server_id, &j.device)
             .await
             .map_err(sync_err)?;
+        let (urk, ask) =
+            Self::keys_handed_over(&j.api, &j.device, &chain, &key_env, &payload).await?;
         // Nothing is stored before the heads are checked (ADR 0742): on a
         // refusal this device knows nothing of the account.
         let stage = self.staging();
         let sealed_device = stage
-            .persist_new(
-                &chain,
-                &j.device,
-                [0; 16],
-                j.server_id,
-                &j.urls,
-                &urk,
-                &ask,
-                &boot,
-            )
+            .persist_new(&chain, &j.device, j.server_id, &j.urls, &urk, &ask, &boot)
             .await?;
         stage.lock_inner().account = Some(AccountState {
             api: j.api.clone(),
@@ -656,7 +643,6 @@ impl RealClient {
             ask,
             pw_envelope: pw_env,
             key_envelope: key_env,
-            personal_vault_id: [0; 16],
             vaults: None,
             last_sync: None,
             branch: None,
@@ -665,6 +651,38 @@ impl RealClient {
         stage.check_vault_heads(&payload.vault_heads)?;
         self.take_stage(&stage, generation).await?;
         Ok(self.status_now())
+    }
+
+    /// The keys of `chain`'s epoch for a device that has just joined. The URK
+    /// of a hand-over belongs to the epoch the chain had at the head it
+    /// names, and must give the root that epoch committed to. If the keys
+    /// were rotated since, the new device has a grant like every other
+    /// (`spec/protocol.md` §9.1 step 5).
+    async fn keys_handed_over(
+        api: &Api,
+        device: &DeviceKeys,
+        chain: &ChainState,
+        envelope: &pr_format::KeyEnvelope,
+        payload: &PairingPayload,
+    ) -> ClientResult<(SymmetricKey, AccountSecretKey)> {
+        let urk = SymmetricKey::from_bytes(payload.urk.expose());
+        let epoch = chain.epoch_at(payload.chain_head.seq);
+        let root = pr_account::vault_root(chain.account_id(), epoch, &urk).map_err(internal)?;
+        let fits = pr_account::VaultRoots::default()
+            .add(chain, epoch, &root)
+            .map_err(internal)?;
+        if !fits {
+            return Err(ClientError::PairingMismatch);
+        }
+        if epoch == chain.epoch() {
+            return Ok((urk, AccountSecretKey::from_bytes(payload.ask.expose())));
+        }
+        let grant = api.grants().await.map_err(sync_err)?.grant;
+        let grant = grant.ok_or(ClientError::GrantRejected)?;
+        let (id, kem) = (&device.device_id, &device.kem);
+        pr_account::accept_rekey_grant(chain, id, kem, epoch, &grant, envelope)
+            .map(|g| (g.urk, g.ask))
+            .map_err(|_| ClientError::GrantRejected)
     }
 
     /// Opens the vaults of a device that has just joined.
@@ -698,7 +716,7 @@ impl RealClient {
         self.with_vaults(|v, a| {
             let mine = [
                 (*a.chain.account_vault_id(), &v.account),
-                (a.personal_vault_id, &v.personal),
+                (*a.chain.personal_vault_id(), &v.personal),
             ];
             for (vid, head) in &heads.0 {
                 let refuse = |reason| Err(ClientError::ServerUntrusted { reason });

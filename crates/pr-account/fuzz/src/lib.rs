@@ -99,6 +99,7 @@ fn rotate(epoch: u32, g: u8) -> ChainPayload {
         pw_envelope_hash: [g; 32],
         key_envelope_hash: [g + 1; 32],
         epoch,
+        vault_root_hash: [g + 2; 32],
     }))
 }
 
@@ -122,6 +123,8 @@ pub fn fixture() -> &'static Fixture {
                     pw_envelope_hash: [1; 32],
                     key_envelope_hash: [2; 32],
                     account_vault_id: [0xb1; 16],
+                    personal_vault_id: [0xb2; 16],
+                    vault_root_hash: [3; 32],
                 })),
                 time: 1,
                 signer: Some(device_id(0)),

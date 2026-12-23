@@ -33,6 +33,7 @@ Usage: python3 spec/tools/validate.py [-v] [--cddl-bin PATH]
 import argparse
 import glob
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -141,6 +142,11 @@ def rule_device_name(name):
          "device-name-text: a device name contains a control, line-separator or bidirectional character")
 
 
+def rule_genesis_payload(p):
+    rule_device_name(p[3][4])
+    need(p[6] != p[7], "genesis-vault-ids: account vault and personal vault have the same id")
+
+
 def rule_chain(e):
     need((e[3] == 0) == (e[4] == ZERO32), "chain-prev-hash: zero prev_hash if and only if seq is 0")
     if e[5] == "rotation_begin":
@@ -149,7 +155,7 @@ def rule_chain(e):
         need(e[6][1] == e[8], "chain-rename-self: a device renames only itself (device_id must equal the signer)")
         rule_device_name(e[6][2])
     elif e[5] == "genesis":
-        rule_device_name(e[6][3][4])
+        rule_genesis_payload(e[6])
     elif e[5] in ("device_add", "device_add_recovery"):
         rule_device_name(e[6][4])
 
@@ -221,7 +227,8 @@ def rule_chain_history(entries, head_seq=None):
             if p[1] in devices:
                 devices[p[1]][1] = False
         elif typ == "rotation_begin":
-            need(rot is None, "chain-rotation-order: rotation_begin while another rotation is open")
+            need(rot is None or rot[1], "chain-rotation-order: rotation_begin before the identity_rotate of an earlier "
+                 "one")      # a complete pair replaces an open rotation (SCR-22)
             need(p[1] == epoch + 1, "chain-rotation-order: rotation_begin epoch must be the account epoch + 1")
             need(all(x in devices and devices[x][1] for x in p[2]),
                  "chain-rotation-order: remaining lists an unknown or revoked device")
@@ -336,6 +343,7 @@ def rule_create_account(b):
     rule_genesis_bundle(b[7][1], b[7][2])
     if genesis:
         need(inner(b[6][1])[2] == g[6][6], "create-account-genesis: account vault id differs from the genesis entry")
+        need(inner(b[7][1])[2] == g[6][7], "create-account-genesis: personal vault id differs from the genesis entry")
     for vg in (b[6], b[7]):
         c = inner(vg[1])
         need(c[6] == g[2] and c[7] == g[8],
@@ -519,7 +527,7 @@ RULES = {
     "StateList": rule_state_list,
     "RotationBeginPayload": rule_rotation_begin_payload,
     "DeviceCert": lambda b: rule_device_name(b[4]),
-    "GenesisPayload": lambda b: rule_device_name(b[3][4]),
+    "GenesisPayload": rule_genesis_payload,
     "DeviceRenamePayload": lambda b: rule_device_name(b[2]),
     "PairingMacInput": lambda b: rule_device_name(b[5]),
     "PairingTranscript": lambda b: rule_device_name(b[8]),
@@ -683,6 +691,22 @@ def check_password_nfkc(text):
         raise FormatError("not the NFKC form")
 
 
+def check_vault_key_derivation(text):
+    """URK || account_id || u32be(epoch) || vault_id : VR || VK || VC (protocol.md 4.3, 6.6, SCR-22)."""
+    given, result = (bytes.fromhex(p) for p in text.split(":"))
+    urk, account, epoch, vault = given[:32], given[32:48], given[48:52], given[52:]
+
+    def derive(ikm, info):
+        extracted = hmac.digest(b"\x00" * 64, ikm, "sha512")
+        return hmac.digest(extracted, info + b"\x01", "sha512")[:32]
+
+    root = derive(urk, b"passreach/v1/vault-root" + account + epoch)
+    commitment = H(b"passreach/v1/vault-commitment\x00" + strict_cbor.encode(
+        [0, "vault-root", account, int.from_bytes(epoch, "big"), root]))
+    if result != root + derive(root, b"passreach/v1/vault-key" + vault) + commitment:
+        raise FormatError("not the root, vault key and commitment of this input")
+
+
 def check_padded_plaintext(hex_text):
     data = bytes.fromhex(hex_text)
     if len(data) < 4:
@@ -712,6 +736,7 @@ FORMATS = {
     "padded-plaintext": ("hex", check_padded_plaintext),
     "safety-number": ("text", check_safety_number),
     "password-nfkc": ("text", check_password_nfkc),
+    "vault-key-derivation": ("text", check_vault_key_derivation),
 }
 
 

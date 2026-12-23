@@ -119,7 +119,8 @@ impl DeviceRecord {
     }
 }
 
-/// A rotation between its `rotation_begin` and its `rotation_end`.
+/// A rotation between its `rotation_begin` and its `rotation_end`. The next
+/// rotation may begin before the end; it takes the place of this one (SCR-22).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenRotation {
     /// The new account epoch.
@@ -192,6 +193,10 @@ pub struct ChainState {
     account_id: Id16,
     genesis_hash: Hash32,
     account_vault_id: Id16,
+    personal_vault_id: Id16,
+    /// `(seq of the entry that starts it, vault_root_hash)` of every account
+    /// epoch, indexed by epoch (SCR-22).
+    epochs: Vec<(u64, Hash32)>,
     /// `H(embedded bytes)` of every entry, indexed by `seq`.
     hashes: Vec<Hash32>,
     ik_sig_pub: Box<SigPub>,
@@ -256,7 +261,11 @@ impl ChainState {
         // pr-format guarantees seq 0, a zero prev_hash and signer = the
         // first device; checked again because a SignedChainEntry can also
         // be built in memory.
-        if e.seq != 0 || e.prev_hash != [0; 32] || e.signer != Some(g.device.device_id) {
+        if e.seq != 0
+            || e.prev_hash != [0; 32]
+            || e.signer != Some(g.device.device_id)
+            || g.account_vault_id == g.personal_vault_id
+        {
             return Err(ChainError::new(ChainRule::NotGenesis, e.seq));
         }
         if se.signatures.len() != 2
@@ -285,6 +294,8 @@ impl ChainState {
             account_id: e.account_id,
             genesis_hash: hash,
             account_vault_id: g.account_vault_id,
+            personal_vault_id: g.personal_vault_id,
+            epochs: alloc::vec![(0, g.vault_root_hash)],
             hashes: alloc::vec![hash],
             ik_sig_pub: Box::new(g.ik_sig_pub),
             ik_kem_pub: Box::new(g.ik_kem_pub),
@@ -606,7 +617,9 @@ impl ChainState {
                 *self.ik_kem_pub = p.ik_kem_pub;
                 self.pw_envelope_hash = p.pw_envelope_hash;
                 self.key_envelope_hash = p.key_envelope_hash;
+                // rotation_begin made sure that the epochs have no gap.
                 self.epoch = p.epoch;
+                self.epochs.push((seq, p.vault_root_hash));
                 // A rotation invalidates the recovery code (§4.4).
                 self.recovery_envelope_hash = None;
                 self.last_identity_rotate = Some(seq);
@@ -618,8 +631,9 @@ impl ChainState {
             ChainPayload::RecoveryRevoke => self.recovery_envelope_hash = None,
             ChainPayload::RotationBegin(p) => {
                 let signer = e.signer.unwrap_or_default();
-                if self.rotation.is_some()
-                    || Some(p.epoch) != self.epoch.checked_add(1)
+                // An open rotation with its identity_rotate is replaced
+                // (SCR-22); one without was refused above.
+                if Some(p.epoch) != self.epoch.checked_add(1)
                     || !p.remaining.iter().all(|d| self.is_active(d))
                     || !p.remaining.contains(&signer)
                 {
@@ -672,6 +686,39 @@ impl ChainState {
     #[must_use]
     pub fn account_vault_id(&self) -> &Id16 {
         &self.account_vault_id
+    }
+
+    /// The personal vault named in the genesis entry (SCR-22).
+    #[must_use]
+    pub fn personal_vault_id(&self) -> &Id16 {
+        &self.personal_vault_id
+    }
+
+    /// The commitment to the vault root of `epoch` (SCR-22); `None` for an
+    /// epoch this chain has not reached.
+    #[must_use]
+    pub fn vault_root_hash(&self, epoch: u32) -> Option<&Hash32> {
+        self.epochs.get(epoch as usize).map(|(_, h)| h)
+    }
+
+    /// The account epoch after the entry at `seq`.
+    #[must_use]
+    pub fn epoch_at(&self, seq: u64) -> u32 {
+        let begun = self.epochs.partition_point(|(s, _)| *s <= seq);
+        u32::try_from(begun.saturating_sub(1)).unwrap_or(u32::MAX)
+    }
+
+    /// Every epoch with the `seq` of the entry it began with.
+    pub fn epoch_starts(&self) -> impl Iterator<Item = (u64, u32)> {
+        self.epochs.iter().map(|(seq, _)| *seq).zip(0..)
+    }
+
+    /// The device that started `epoch`: the first device, or the signer of
+    /// its `identity_rotate`.
+    #[must_use]
+    pub fn epoch_signer(&self, epoch: u32) -> Option<Id16> {
+        let (seq, _) = self.epochs.get(epoch as usize)?;
+        self.events.get(usize::try_from(*seq).ok()?)?.signer
     }
 
     /// `seq` of the last verified entry.

@@ -35,6 +35,7 @@ use crate::envelope::{
     PasswordKey, Urk, open_key_envelope_unanchored, seal_key_envelope, seal_pw_envelope,
 };
 use crate::error::{AccountError, GrantError, RotationError};
+use crate::roots::{VaultRoots, vault_root, vault_root_hash};
 use crate::sig::{EntrySigner, SignatureCheck};
 
 /// At most 64 devices per rotation (`spec/protocol.md` §2.4).
@@ -59,6 +60,9 @@ pub struct RekeyInput<'a> {
     pub current_ik: &'a dyn EntrySigner,
     /// The current ASK; the new one must differ.
     pub old_ask: &'a AccountSecretKey,
+    /// The vault roots this device holds; the new key envelope hands them on
+    /// (SCR-22). Only those that match the chain count.
+    pub roots: &'a VaultRoots,
     /// The devices that stay; every other device counts as revoked from
     /// `rotation_begin` on.
     pub remaining: Vec<Id16>,
@@ -103,15 +107,13 @@ impl core::fmt::Debug for PreparedRekey {
     }
 }
 
-/// The checks of `spec/protocol.md` §5.3 rule 5 before anything is signed.
+/// The checks of `spec/protocol.md` §5.3 rule 5 before anything is signed. An
+/// open rotation is no obstacle: the new one replaces it (SCR-22).
 fn plan(
     state: &ChainState,
     signer: &Id16,
     remaining: &mut Vec<Id16>,
 ) -> Result<u32, RotationError> {
-    if state.rotation().is_some() {
-        return Err(RotationError::AlreadyOpen);
-    }
     remaining.sort_unstable();
     remaining.dedup();
     if remaining.is_empty() || remaining.len() > MAX_REMAINING {
@@ -137,8 +139,7 @@ fn grant_info(kem_pub: &KemPublicKey, account_id: &Id16, epoch: u32) -> SealInfo
 /// Prepare the atomic rekey step (`spec/protocol.md` §8.1 step 1).
 ///
 /// # Errors
-/// [`AccountError::Rotation`] (a rotation is open, signer not remaining,
-/// inactive device, size), [`AccountError::DeviceNotActive`],
+/// [`AccountError::Rotation`] (signer not remaining, inactive device, size), [`AccountError::DeviceNotActive`],
 /// [`AccountError::Chain`] (`current_ik` is not the current `IK_sig`),
 /// crypto errors.
 pub fn prepare_rekey(
@@ -150,6 +151,7 @@ pub fn prepare_rekey(
         signer,
         current_ik,
         old_ask,
+        roots,
         mut remaining,
         vault_heads,
         password,
@@ -181,6 +183,7 @@ pub fn prepare_rekey(
         ik_sig_priv: Secret::new(*identity_sig.to_seed_bytes()),
         ik_kem_priv: Secret::new(*identity_kem.to_seed()),
         ask: Secret::new(*ask.expose()),
+        vault_roots: roots.matching(state)?.for_envelope(epoch),
     };
     let key_envelope = seal_key_envelope(&account_id, epoch, &urk, &keys)?;
 
@@ -207,6 +210,11 @@ pub fn prepare_rekey(
         pw_envelope_hash: hash_of(&pw_envelope)?,
         key_envelope_hash: hash_of(&key_envelope)?,
         epoch,
+        vault_root_hash: vault_root_hash(
+            &account_id,
+            epoch,
+            &vault_root(&account_id, epoch, &urk)?,
+        )?,
     };
     let rotate = sign_entry(
         pr_format::ChainEntry {
@@ -296,6 +304,10 @@ pub struct AcceptedGrant {
     pub ask: AccountSecretKey,
     /// The identity keys from the new key envelope.
     pub identity: IdentityKeys,
+    /// The vault roots: that of the new URK and those the envelope hands on.
+    pub roots: VaultRoots,
+    /// The epochs for which the envelope has no matching root.
+    pub wrong_roots: Vec<u32>,
 }
 
 impl core::fmt::Debug for AcceptedGrant {
@@ -314,7 +326,9 @@ impl core::fmt::Debug for AcceptedGrant {
 /// 2. the URK in the grant opens the key envelope that `identity_rotate`
 ///    anchors;
 /// 3. the ASK in the grant equals the ASK in that envelope; account and
-///    epoch match.
+///    epoch match;
+/// 4. the vault root of that URK is the one `identity_rotate` commits to
+///    (SCR-22).
 ///
 /// The grant is opened with the `REKEY_GRANT` bound, so an oversized
 /// ciphertext is refused before decapsulation.
@@ -365,11 +379,15 @@ pub fn accept_rekey_grant(
     if !ask.ct_eq(&AccountSecretKey::from_bytes(identity.ask.expose())) {
         return Err(GrantError::AskMismatch.into());
     }
+    let (roots, wrong_roots) =
+        VaultRoots::from_envelope(state, &urk, &identity).map_err(|_| GrantError::VaultRoot)?;
     Ok(AcceptedGrant {
         epoch,
         urk,
         ask,
         identity,
+        roots,
+        wrong_roots,
     })
 }
 

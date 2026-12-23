@@ -591,8 +591,8 @@ async fn an_interrupted_revoke_only_can_be_repeated() {
 }
 
 /// Another device started a rotation that keeps every device, and this one
-/// has not seen it. Removing a device here, by its tick or by a revocation,
-/// must not report success while that device gets the new keys.
+/// has not seen it. Removing a device here replaces that rotation: success is
+/// reported, and the device gets no new keys (ADR 0803).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_open_rotation_does_not_swallow_a_removed_device() {
     let (mock, link, _) = server().await;
@@ -601,28 +601,52 @@ async fn an_open_rotation_does_not_swallow_a_removed_device() {
     let desk = pair(&a, memory_client(), "desk").await;
     let lost = pair(&a, memory_client(), "lost").await;
     let id = id_of(&a, "lost").await;
-    let all = a.devices().stay_preview(None).await.unwrap().suggested();
-    let mut without = all.clone();
-    without.remaining.retain(|d| *d != id);
+    let without = a.devices().stay_preview(Some(id.clone())).await.unwrap();
     let theirs = desk.devices().stay_preview(None).await.unwrap().suggested();
     desk.account().rotate_keys(theirs, pw()).await.unwrap();
 
     // `a` learns of the rotation only inside the call.
     let r = a
         .devices()
-        .revoke(id.clone(), WasUnlocked::Yes, without.clone(), pw())
-        .await;
-    assert!(matches!(r, Err(ClientError::InvalidState { .. })), "{r:?}");
-    let r = a.account().rotate_keys(without, pw()).await;
-    assert!(matches!(r, Err(ClientError::InvalidState { .. })), "{r:?}");
-    lost.sync().now().await.expect("still in, as reported");
+        .revoke(id, WasUnlocked::Yes, without.suggested(), pw())
+        .await
+        .unwrap();
+    assert!(r.rotation_started);
+    a.vault().create(item("After")).await.unwrap();
+    a.sync().now().await.unwrap();
+    assert!(lost.sync().now().await.is_err());
+    assert_eq!(names(&lost).await, Vec::<String>::new());
 
-    // The same devices: the open rotation is resumed and finished.
-    let p = a.account().rotate_keys(all, pw()).await.unwrap();
+    // The device whose rotation was replaced follows, and the same choice
+    // again goes on with the open one instead of beginning a third.
+    desk.sync().now().await.unwrap();
+    assert_eq!(names(&desk).await, ["After"]);
+    let same = desk.devices().stay_preview(None).await.unwrap().suggested();
+    let p = desk.account().rotate_keys(same, pw()).await.unwrap();
     assert!(p.done == p.total && !p.kit_confirmed, "{p:?}");
-    a.account().emergency_kit(pw()).await.unwrap();
-    a.account().confirm_rotation_kit().await.unwrap();
-    // Now the device can go, with new keys.
+    let p = desk.account().confirm_rotation_kit().await.unwrap();
+    assert!(p.kit_confirmed);
+    a.sync().now().await.unwrap();
+    assert_eq!(a.account().rotation_state().await.unwrap(), None);
+    let log = a.account().security_log().await.unwrap();
+    let rotated = log
+        .iter()
+        .filter(|e| e.kind == pr_client::SecurityEventKind::KeysRotated);
+    assert_eq!(rotated.count(), 1, "one rotation was finished");
+    mock.stop().await;
+}
+
+/// The device to remove has itself begun a rotation and never ends it. That
+/// keeps nobody from removing it (ADR 0803).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_cannot_stay_by_leaving_its_rotation_open() {
+    let (mock, link, _) = server().await;
+    let a = memory_client();
+    create(&a, &link).await;
+    let bad = pair(&a, memory_client(), "bad").await;
+    let theirs = bad.devices().stay_preview(None).await.unwrap().suggested();
+    bad.account().rotate_keys(theirs, pw()).await.unwrap();
+    let id = id_of(&a, "bad").await;
     let stay = a.devices().stay_preview(Some(id.clone())).await.unwrap();
     a.devices()
         .revoke(id, WasUnlocked::Yes, stay.suggested(), pw())
@@ -630,8 +654,9 @@ async fn an_open_rotation_does_not_swallow_a_removed_device() {
         .unwrap();
     a.vault().create(item("After")).await.unwrap();
     a.sync().now().await.unwrap();
-    assert!(lost.sync().now().await.is_err());
-    assert_eq!(names(&lost).await, Vec::<String>::new());
+    assert!(bad.sync().now().await.is_err());
+    assert_eq!(names(&bad).await, Vec::<String>::new());
+    a.account().confirm_rotation_kit().await.unwrap();
     mock.stop().await;
 }
 
@@ -649,12 +674,12 @@ async fn a_dropped_device_never_reads_items_after_a_reported_success() {
     without.remaining.retain(|d| *d != id);
     let theirs = desk.devices().stay_preview(None).await.unwrap().suggested();
     desk.account().rotate_keys(theirs, pw()).await.unwrap();
-    let r = a.account().rotate_keys(without, pw()).await;
+    a.account().rotate_keys(without, pw()).await.unwrap();
     a.vault().create(item("After")).await.unwrap();
     a.sync().now().await.unwrap();
-    lost.sync().now().await.unwrap();
-    assert_eq!(names(&lost).await, ["After"], "the other rotation kept it");
-    assert!(matches!(r, Err(ClientError::InvalidState { .. })), "{r:?}");
+    let r = lost.sync().now().await;
+    assert!(matches!(r, Err(ClientError::DeviceRevoked)), "{r:?}");
+    assert_eq!(names(&lost).await, Vec::<String>::new());
     mock.stop().await;
 }
 

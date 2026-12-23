@@ -78,6 +78,7 @@ mod envelope;
 mod error;
 mod kit;
 mod recovery;
+mod roots;
 mod rotation;
 mod sas;
 mod sig;
@@ -106,6 +107,7 @@ pub use error::{
 };
 pub use kit::{EmergencyKit, MAX_SERVER_URLS, check_server_urls};
 pub use recovery::{RecoveryPath, recovery_path};
+pub use roots::{VaultRoots, vault_key, vault_root, vault_root_hash};
 pub use rotation::{
     AcceptedGrant, MAX_REMAINING, PreparedRekey, RekeyInput, accept_rekey_grant, apply_rekey,
     prepare_rekey, rotation_end,

@@ -153,6 +153,7 @@ pub fn fixture() -> &'static Fixture {
             );
         }
         table.set_verified_seq(ACCOUNT, 10);
+        table.add_epoch(ACCOUNT, 0, 0);
         table.allow_writer(VAULT, ACCOUNT);
         let mut ring = Keyring::new();
         ring.insert(0, SymmetricKey::from_bytes(&[0x5a; 32]));

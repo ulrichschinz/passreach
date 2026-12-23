@@ -65,7 +65,7 @@ fn create_unlock_devices_kit() {
         chain_seq: 0,
         key: &acc.device.sig,
     };
-    let personal_vault_id = pr_account::random_id().unwrap();
+    let personal_vault_id = acc.personal_vault_id;
     let req = acc
         .create_request(
             [7; 32],

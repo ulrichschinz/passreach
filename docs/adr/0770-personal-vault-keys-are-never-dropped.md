@@ -1,6 +1,6 @@
 # 0770 — Personal vault keys are never dropped
 
-- Status: accepted; the rules for a hostile device are in 0790, the display of unreadable records in 0788
+- Status: superseded by 0800 to 0803 (SCR-22), except 3 (nothing new under an older key) and 5 (unreadable items are shown); 8 as in 0802 and 0803
 - Date: 2026-12-23
 - Work package: R-02, C-07 (final review, data loss); SCR-19
 

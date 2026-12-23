@@ -15,9 +15,9 @@
 
 use pr_account::{ChainState, DeviceRecord};
 use pr_format::{CommitsResponse, Id16, Wire};
-use pr_vault::{Keyring, OutboxEntry, Replica, commit_hash};
+use pr_vault::{OutboxEntry, Replica, commit_hash};
 
-use super::{RealClient, Vaults, chainstate, internal, mend, outbox, personal_replica};
+use super::{RealClient, Vaults, chainstate, internal, keys, mend, outbox};
 use crate::*;
 
 /// Rounds of losing against another process before giving up.
@@ -32,12 +32,9 @@ pub(super) fn lay_on(new: &mut Replica, old: &Replica, has: impl Fn(&Id16, u64) 
         let Some(e) = old.outbox_entry(id) else {
             continue;
         };
-        let keys = e
-            .content
-            .body()
-            .is_some_and(|b| b.item_type == "vault-keys");
-        if keys || e.base.as_ref() == Some(&e.content) {
-            // The keys are those of the branch.
+        if e.base.as_ref() == Some(&e.content) {
+            // At most a repair or a re-encryption, which the branch has of
+            // its own.
             continue;
         }
         let waiting = new.outbox_entry(id);
@@ -74,7 +71,6 @@ impl RealClient {
         local: &ChainState,
         next: &ChainState,
         own: &Id16,
-        personal: &Id16,
     ) -> ClientResult<bool> {
         let Some(storage) = &self.storage else {
             return Ok(false);
@@ -86,7 +82,7 @@ impl RealClient {
         if ended.is_empty() {
             return Ok(false);
         }
-        for vault in [local.account_vault_id(), personal] {
+        for vault in [local.account_vault_id(), local.personal_vault_id()] {
             for bytes in storage.load_pages(vault).await? {
                 let Ok(page) = CommitsResponse::decode(&bytes) else {
                     continue;
@@ -116,12 +112,11 @@ impl RealClient {
     /// The server says that this device was removed: whether it has
     /// something the server does not, or cannot tell.
     pub(super) async fn holds_more(&self) -> bool {
-        let Ok((api, own, id, personal, pending)) = self.with_vaults(|v, a| {
+        let Ok((api, own, id, pending)) = self.with_vaults(|v, a| {
             Ok((
                 a.api.clone(),
                 a.chain.clone(),
                 a.device_id,
-                a.personal_vault_id,
                 v.account.pending_count() + v.personal.pending_count(),
             ))
         }) else {
@@ -133,10 +128,7 @@ impl RealClient {
         match self.server_chain(&api).await {
             Ok((server, ..)) => {
                 server.require_at_least(&own.head()).is_err()
-                    || self
-                        .cuts_off(&own, &server, &id, &personal)
-                        .await
-                        .unwrap_or(true)
+                    || self.cuts_off(&own, &server, &id).await.unwrap_or(true)
             }
             Err(_) => true,
         }
@@ -177,7 +169,7 @@ impl RealClient {
                     a.branch.clone(),
                     *a.chain.genesis_hash(),
                     *a.chain.account_vault_id(),
-                    a.personal_vault_id,
+                    *a.chain.personal_vault_id(),
                     a.vaults.is_some(),
                 ))
             })?;
@@ -191,8 +183,9 @@ impl RealClient {
             }
             let mut disk = None;
             if open {
+                let device = self.with_account(|a| a.device.clone().ok_or(ClientError::Locked))?;
                 disk = Some((
-                    self.kept_keys().await?,
+                    self.stored_roots(&device, &chain).await?,
                     self.read_disk(&account_vault, None).await?,
                     self.read_disk(&personal_vault, None).await?,
                 ));
@@ -207,16 +200,20 @@ impl RealClient {
                 continue;
             }
             let head = chain.head();
-            if let (Some(mut old), Some((kept, account, personal)), Some(device)) =
+            if let (Some(old), Some((stored, account, personal)), Some(device)) =
                 (a.vaults.take(), disk, &a.device)
             {
+                let mut roots = old.roots.matching(&chain).map_err(internal)?;
+                roots.fill_from(&stored.unwrap_or_default());
+                let (account_keys, personal_keys) = keys::rings(&roots, &chain)?;
                 let mut v = Vaults {
                     urk: old.urk,
+                    urk_epoch: old.urk_epoch,
+                    roots,
                     account: Replica::account_vault(a.device_id, account_vault),
-                    account_keys: old.account_keys,
-                    personal: personal_replica(a.device_id, personal_vault),
-                    personal_keys: Keyring::new(),
-                    personal_beyond: None,
+                    account_keys,
+                    personal: Replica::new(a.device_id, personal_vault),
+                    personal_keys,
                     account_disk: outbox::VaultDisk::new(),
                     personal_disk: outbox::VaultDisk::new(),
                     told: mend::Told::new(),
@@ -225,22 +222,13 @@ impl RealClient {
                 };
                 let authors = pr_sync::authors(&chain, &[account_vault, personal_vault]);
                 let id = *chain.account_id();
-                let (r, k, d) = v.side(false);
-                outbox::take_over(r, d, k, &authors, device, &id, account);
-                // The first process repairs the item with the keys and tells
-                // the user; what this one has read stays known here as well.
-                v.told = mend::told_before(&v.account);
-                let own = mend::kept(&mut old.account, &old.personal, None);
-                mend::keep(&mut v.account, &personal_vault, &own);
-                mend::keep(&mut v.account, &personal_vault, &kept);
-                if Self::load_personal_keys(&mut v, &personal_vault).is_err() {
-                    v.personal_keys = old.personal_keys;
+                for (personal, snapshot) in [(false, account), (true, personal)] {
+                    let (r, k, d) = v.side(personal);
+                    outbox::take_over(r, d, k, &authors, device, &id, snapshot);
                 }
-                let (r, k, d) = v.side(true);
-                outbox::take_over(r, d, k, &authors, device, &id, personal);
-                // The items tell which key of an epoch is the right one.
-                let _ = Self::load_personal_keys(&mut v, &personal_vault);
-                let _ = v.personal.reopen(&v.personal_keys);
+                // The first process repairs what is damaged and tells the
+                // user.
+                v.told = mend::told_before(&v);
                 for (new, old, disk) in [
                     (&mut v.account, &old.account, &old.account_disk),
                     (&mut v.personal, &old.personal, &old.personal_disk),

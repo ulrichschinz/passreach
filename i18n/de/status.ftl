@@ -50,6 +50,8 @@ diag-vault-behind = Dem Server fehlen Änderungen, die dieses Gerät schon hat, 
 diag-vault-restoring = Dein Server wurde aus einer Sicherung wiederhergestellt und wartet auf deine Geräte. Entsperre jedes einmal und bestätige dann auf einem davon, dass keines fehlt. Was du bis dahin änderst, bleibt auf diesem Gerät gespeichert und wird später gesendet.
 diag-login-expired = Die Anmeldung ist abgelaufen. Entsperre deinen Tresor, dann meldet sich dieses Gerät neu an.
 diag-login-revoked = Dieses Gerät hat keinen Zugang mehr zu deinem Tresor. Wenn du es weiter nutzen willst, füge es von einem anderen Gerät aus neu hinzu.
+diag-grant-rejected = Die Schlüssel deines Kontos wurden gewechselt, und dieses Gerät hat die neuen nicht bekommen. Was darauf ist, bleibt lesbar, aber es synchronisiert nicht mehr. Exportiere hier zuerst deinen Tresor, denn nicht gesendete Änderungen gibt es nur auf diesem Gerät. Melde dich dann mit dem neuesten Notfallkit neu an und importiere die Datei. Wenn niemand ein solches Notfallkit hat, lege ein neues Konto an und importiere die Datei dort.
+account-format-old = Dieses Konto stammt aus einer alten Testversion und lässt sich nicht mehr verwenden. Es wurde nichts verändert. Exportiere den Tresor mit jener Version. Entferne dann die Daten von { -brand-name } von diesem Gerät, lege ein neues Konto an und importiere die Datei.
 diag-more = Eine ausführliche Diagnose zeigt der Befehl „passreach doctor“ im Terminal.
 diag-vault-pending = { $count } Änderungen warten auf den Server.
 

@@ -727,13 +727,18 @@
    "format": "cbor"
   },
   {
+   "structure": "VaultKeyDerivation",
+   "file": "text/VaultKeyDerivation.json",
+   "format": "vault-key-derivation"
+  },
+  {
    "structure": "VaultKeyGrant",
    "file": "sharing/VaultKeyGrant.json",
    "format": "cbor"
   },
   {
-   "structure": "VaultKeysBody",
-   "file": "item/VaultKeysBody.json",
+   "structure": "VaultRootInput",
+   "file": "account/VaultRootInput.json",
    "format": "cbor"
   },
   {

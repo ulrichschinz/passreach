@@ -61,10 +61,11 @@ Suite 0 consists of:
 |---|---|---|
 | Master password | user | with the ASK: opens the password envelope |
 | ASK (Account Secret Key, 32 B) | every device of the account, emergency kit | second factor of the password KDF; never on the server |
-| URK (User Root Key, 32 B) | every device of the account (unlocked) | wraps account-level keys |
+| URK (User Root Key, 32 B) | every device of the account (unlocked) | wraps account-level keys; origin of the vault root of its epoch |
+| `VR[epoch]` (vault root, 32 B) | every device of the account | origin of the keys of the account vault and the personal vault in that epoch (§6.6) |
 | `IK_sig`, `IK_kem` (identity keys) | in the key envelope, under the URK | anchor of the account chain; sharing |
 | `DK_sig`, `DK_kem` (device keys) | one device | signs chain entries, commits and logins; receives grants |
-| `VK[epoch]` (vault key, 32 B) | members of a vault | wraps item keys |
+| `VK[vault, epoch]` (vault key, 32 B) | members of a vault | wraps item keys |
 | item key (32 B) | — | one per record revision, seals the item body |
 | `SRV_sig` | server | signs API responses; pinned by clients |
 
@@ -130,6 +131,7 @@ bound cryptographically (§3.3), the full `H(pub)` is used. `server_id = H(srv_s
 | Account chain | ≤ 10 000 entries |
 | Page size (chain, commits, snapshot, audit) | ≤ 500 entries |
 | Devices per rotation | ≤ 64 |
+| Vault roots in a key envelope | ≤ 4999, one per earlier epoch: a chain of 10 000 entries holds no more rotations, so no rotation is ever refused for this (SCR-22) |
 | Password history per item | ≤ 20 entries |
 | Records in one `CommitsResponse` | ≤ 500 (the server ends the page early) |
 | `CommitsResponse`, `SnapshotResponse` (encoded page) | ≤ 16 MiB; the server ends a page early before it would exceed this (one signed commit and one record of 279 KiB always fit) (ADR 0528 item 1, SCR-08) |
@@ -146,7 +148,7 @@ receivers open with it (`pr-crypto` `aead_open_bounded` / `open_from_bounded` wi
 |---|---|---|---|
 | `wrapped_item_key`, every `sealed_urk` | 32-byte key | 48 | `sealed-key` |
 | `sealed_body` | `pad(enc(ItemBody))`, ≤ 272 KiB | 528 … 278 544 | `sealed-body` |
-| `KeyEnvelope.sealed_identity` | `enc(IdentityKeys)`, 166 B | 182 | `KeyEnvelope` |
+| `KeyEnvelope.sealed_identity` | `enc(IdentityKeys)`, 167 … 170 135 B (34 B more per earlier epoch) | 183 … 170 151 | `KeyEnvelope` |
 | Pairing hand-over (`PairingHandover` key 3) | `enc(PairingPayload)`, 157 … 62 625 B | 173 … 62 641 | `sealed-pairing-payload` |
 | `LocalSealed.sealed` | ≤ 64 MiB (local index) | 16 … 67 108 880 | `LocalSealed` |
 | Attachment chunk (§6.8) | 64 KiB chunk of `pad(file)` | 16 … 65 552 | — (blob bytes) |
@@ -374,12 +376,39 @@ from the Genesis hash in the kit, then the envelope hash, and only then runs Arg
 ```
 K_identity      = HKDF(ikm = URK, info = "passreach/v1/identity", L = 32)
 sealed_identity = aead_seal(K_identity, aad = enc(KeyEnvelopeHeader), enc(IdentityKeys))
-IdentityKeys    = [suite, "identity-keys", ik_sig_priv (80), ik_kem_priv (32), ask (32)]
+IdentityKeys    = [suite, "identity-keys", ik_sig_priv (80), ik_kem_priv (32), ask (32),
+                   vault_roots: [VR[0], …, VR[epoch − 1]]]
 ```
 Its hash is in the genesis entry and in every `identity_rotate` entry. A device that has
 only the kit and the password obtains the identity keys from it without loading a vault.
 The ASK inside lets a device authenticate a rotation grant (§8.2, ADR 0111).
 (Key sizes: ADR 0302/0303; ASK field: ADR 0111.)
+
+**Vault roots (SCR-22, ADR 0800, ADR 0801).** Every account epoch `e` has one root, and the
+chain carries a commitment to it:
+```
+VR[e] = HKDF(ikm = URK of epoch e, info = "passreach/v1/vault-root" ‖ account_id ‖ u32be(e), L = 32)
+VC[e] = H("passreach/v1/vault-commitment" ‖ 0x00 ‖ enc(VaultRootInput))
+VaultRootInput = [suite, "vault-root", account_id, e, VR[e]]
+```
+`VC[0]` is in the genesis entry, `VC[e]` in the `identity_rotate` entry of epoch `e` (§5.2).
+The envelope of epoch `e` carries the roots of all earlier epochs, so whoever opens the
+newest envelope can read everything, however many rotations it missed. `VR[e]` itself is not
+in it: it follows from the URK that opens the envelope.
+- **Writing:** exactly one element per earlier epoch, in order. A device that has no root
+  for an epoch writes 32 zero bytes there.
+- **A root counts only if it matches `VC` of its epoch** in the verified chain the device
+  uses at that moment, wherever it comes from (envelope, local storage, own derivation).
+  Clients check it whenever they load or use one. A root that does not match is a missing
+  root: it is never used, stored or written on. If the anchored envelope held it, the client
+  names the signer of that `identity_rotate` to the user, except for the zero bytes of a root
+  this device lacks as well.
+- **Opening:** a wrong number of elements does not make the envelope invalid, because the
+  user would then be locked out of keys that work. Elements count by position; surplus ones
+  are ignored, absent ones are missing roots.
+- If `VR[e]` derived from the URK of the current epoch does not match `VC[e]`, the client
+  does not take that URK over (§8.2).
+- A missing root is filled from any later envelope that has a matching one.
 
 ### 4.4 Recovery envelope (R-01, ADR 0111, ADR 0116)
 Optional (D-05). The recovery code is 32 random bytes, shown to the user once.
@@ -473,14 +502,14 @@ SignedChainEntry = [#6.24(enc(ChainEntry)), [signature, …]]
 ### 5.2 Types and payloads
 | `type` | Payload | Meaning |
 |---|---|---|
-| `genesis` | `GenesisPayload {1: IK_sig_pub, 2: IK_kem_pub, 3: DeviceCert, 4: pw_envelope_hash, 5: key_envelope_hash, 6: account_vault_id}` | Account creation, first device |
+| `genesis` | `GenesisPayload {1: IK_sig_pub, 2: IK_kem_pub, 3: DeviceCert, 4: pw_envelope_hash, 5: key_envelope_hash, 6: account_vault_id, 7: personal_vault_id, 8: VC[0]}` | Account creation, first device |
 | `device_add` | `DeviceCert {1: device_id, 2: DK_sig_pub, 3: DK_kem_pub, 4: name, 5: platform}` | Device paired |
 | `device_add_recovery` | `DeviceCert` | Device enrolled via emergency kit |
 | `device_revoke` | `{1: device_id, 2: vault_heads {vault_id: [counter, commit_hash]}}` | Device revoked |
 | `device_rename` | `DeviceRenamePayload {1: device_id, 2: name (1–64 bytes)}` | The signing device's new display name (SCR-10) |
 | `pw_envelope_hash` | `{1: H(PwEnvelope)}` | Password or KDF change |
 | `security_state` | `{1: min_suite, 2: flags}` | Signed security level; no flags in suite 0 |
-| `identity_rotate` | `{1: IK_sig_pub new, 2: IK_kem_pub new, 3: H(PwEnvelope new), 4: H(KeyEnvelope new), 5: epoch}` | Key rotation step 2 |
+| `identity_rotate` | `{1: IK_sig_pub new, 2: IK_kem_pub new, 3: H(PwEnvelope new), 4: H(KeyEnvelope new), 5: epoch, 6: VC[epoch]}` | Key rotation step 2 |
 | `recovery_set` | `{1: H(RecoveryEnvelope)}` | Recovery code set |
 | `recovery_revoke` | `{}` | Recovery code revoked |
 | `rotation_begin` | `{1: new epoch, 2: [remaining device_id …] (sorted, unique, 1–64), 3: vault_heads}` | Rotation started; devices not in `remaining` are revoked from here on |
@@ -507,6 +536,18 @@ that is why `device_id` decides. Clients trim surrounding white space and refuse
 rest before they sign a name; a client that prints names to a terminal also escapes these
 characters itself.
 
+**Vault ids and root commitments (SCR-22, ADR 0800).** `personal_vault_id` differs from
+`account_vault_id` (rule `genesis-vault-ids`). The genesis entry is the only source for which
+vault is which; no vault record and no server answer says it. `VC` is defined in §4.3.
+
+**Accounts of older test versions (SCR-22, ADR 0804).** A genesis payload with exactly the
+keys 1 to 6 was made before vault roots existed. Such an account cannot be used any more, and
+nothing converts it. A client that pinned the hash of exactly these genesis bytes reports
+`AccountFormatOld` (`spec/errors.md`) and changes nothing, neither on the server nor locally.
+With any other hash it is `GenesisMismatch` as always, so that a server cannot make a client
+say it of a current account. `passreachd` refuses to start on a database that holds such an
+account and leaves the file as it is.
+
 An entry type outside this table is a schema violation, never ignored. A client that does
 not know `device_rename` therefore refuses the chain that contains one: update every device
 of an account before renaming one.
@@ -529,17 +570,21 @@ Rules (ADR 0113):
 2. **Current IK_sig** at a position is the `IK_sig_pub` of the latest earlier
    `identity_rotate`, or of genesis if there is none. It makes the signature of
    `device_add_recovery` and the "old IK" signature of `identity_rotate`.
-3. **Genesis:** `signer` equals the `device_id` of the first `DeviceCert`.
+3. **Genesis:** `signer` equals the `device_id` of the first `DeviceCert`; the two vault ids
+   differ.
 4. **Device ids** are unique in a chain; a revoked or excluded id is never added again.
    `device_revoke` names an active device.
-5. **Rotation order (ADR 0118).** `rotation_begin(e)` requires that no rotation is open and
+5. **Rotation order (ADR 0118, ADR 0803).** `rotation_begin(e)` requires
    `e = account epoch + 1`; its signer is in `remaining`; every listed device is active.
    **`identity_rotate` with epoch `e` and the same signer is the very next entry**: both are
    appended together by `PUT /v1/account/rekey`, or neither. A chain whose head is a
-   `rotation_begin` is invalid. `rotation_end(e)` follows later, after re-encryption;
-   devices may be added in between. The **account epoch** is the epoch of the latest `identity_rotate` (0 before
-   the first); it numbers URK/IK generations. **Vault epochs** (`VK[epoch]`, `Record.epoch`,
-   `Commit.epoch`) count per vault, independently.
+   `rotation_begin` is invalid. `rotation_end(e)` follows later, after re-encryption, and
+   names the open rotation; devices may be added in between. A `rotation_begin` while a
+   rotation is open **replaces** it: the older one is never ended. So a device that does not
+   finish its rotation cannot keep itself from being removed (SCR-22). The **account epoch** is the epoch of the latest `identity_rotate` (0 before
+   the first); it numbers URK/IK generations. For the account vault and the personal vault
+   `Record.epoch` and `Commit.epoch` are account epochs (§6.6). The epochs of shared vaults
+   (§12) count per vault, independently.
 6. **A device renames only itself (SCR-10).** The `device_id` in `device_rename` equals
    `signer`, so no other device can relabel a device, for example to mislead the owner
    before a revocation. One entry decides this rule, so it is a request rule
@@ -616,7 +661,8 @@ user's hand and is not suspect, however it joined. By default the list leaves ou
   only `IK_sig` signs that entry, and the suspect device holds it.
 
 The signing device always stays. The list of an open rotation is fixed: a client resumes it
-for a new choice only if it keeps exactly the confirmed devices, and refuses otherwise. It
+for a new choice only if it keeps exactly the confirmed devices, and otherwise begins a new
+rotation, which replaces the open one (§5.3 rule 5). It
 never reports success while a device the user removed holds the new keys. The choice is valid
 only while the set of active devices is the one the user saw; otherwise nothing is written and
 the client shows the new list.
@@ -630,6 +676,17 @@ it can log in with the kit, and if it knows `recovery_auth` (because the user en
 recovery code on it) it can enrol a helper through the identity login even of an honest
 server. The UI says so before it offers “revoke only”, and offers `recovery_revoke` plus a
 new recovery code together with it.
+
+**What no revocation cures (ADR 0801).** An active device can rotate the keys itself. Two such
+rotations leave the other devices without a way back into the account:
+1. It lists only itself as remaining. Then it is the only active device, and nobody can
+   revoke it.
+2. It lists the others but anchors a key envelope or deposits grants they cannot open. A
+   `device_revoke` is still possible but no cure: that device chose the `k_auth`, ASK and
+   `IK_sig` in force and comes back with a kit login.
+In both cases the others keep, read and export everything they have. The way out is export, a
+new account and import, and the client **MUST** say so. False old roots in the envelope are not
+such a case: they are noticed and left out (§4.3).
 
 ---
 
@@ -664,8 +721,8 @@ sealed_body      = aead_seal(item_key,  aad = enc(RecordBodyAad), pad(enc(ItemBo
   - Attachments keep their `blob_id`s: the re-created item references the same blobs
     (§6.8: a purge never deletes a blob).
   - **Singletons of the account vault** never get a second copy: the
-    `AccountSettingsBody` (one per account vault), a `VaultKeysBody` (one per `vault_id`,
-    key 20) and a `ContactBody` (one per `account_id`, key 40). Clients never delete a
+    `AccountSettingsBody` (one per account vault) and a `ContactBody` (one per
+    `account_id`, key 40). Clients never delete a
     singleton (except the second copy below), so a purged singleton and two copies of one
     only follow a faulty author (SCR-03 round 4). An outbox change to such
     an item that was purged is merged (§7.2; three-way if the base is kept, else without
@@ -736,6 +793,17 @@ record of a validly signed commit does not open or is not a valid `ItemBody`, on
 is marked “damaged (by device X)”; the previous revision remains usable locally and can be
 written back as a new revision; the chain continues.
 
+**A record that does not open (SCR-22, ADR 0802),** in the account vault and the personal
+vault:
+1. Its epoch is above the epoch the author's account had at `author_chain_seq` (in a snapshot:
+   at the verified chain head): the record is **damaged**, for good. No honest device could
+   have sealed it, and it stays damaged when the account reaches that epoch later.
+2. Otherwise, if the device has no root for that epoch (§4.3), the record **waits**. It is
+   shown as not readable, with the device that wrote it. No client repairs, replaces or
+   re-encrypts it by itself; it opens once a later envelope brings the root.
+3. Any other record that does not open is **damaged**.
+What other devices wrote or hold plays no part in this.
+
 ### 6.5 New device (snapshot)
 A new device loads the head commit and all current records page by page (≤ 500 records per
 page, every page signed by the server) and checks the signature, the **author checks of
@@ -748,9 +816,16 @@ emergency-kit login the device trusts the server on first use and says so.
 ### 6.6 Vault kinds
 | Kind | Content | Key |
 |---|---|---|
-| Account vault (exactly one, invisible) | `VaultKeysBody`, `ContactBody`, `AccountSettingsBody` (equivalent domains, match confirmations, account-wide settings) | `VK_account = HKDF(ikm = URK, info = "passreach/v1/account-vault", L = 32)` |
-| Personal vault (one in v1) | items | random `VK`, stored in a `VaultKeysBody` item of the account vault |
-| Shared vault (Phase 4) | items | `VK_shared` per epoch, via `seal_to` to members and in each member's account vault |
+| Account vault (exactly one, invisible) | `ContactBody`, `AccountSettingsBody` (equivalent domains, match confirmations, account-wide settings) | `VK[vault, e]` as below |
+| Personal vault (one in v1) | items | `VK[vault, e]` as below |
+| Shared vault (Phase 4) | items | `VK_shared` per epoch, via `seal_to` to members (§12) |
+
+```
+VK[vault, e] = HKDF(ikm = VR[e], info = "passreach/v1/vault-key" ‖ vault_id, L = 32)
+```
+The epochs of both vaults are the account's epochs (SCR-22, ADR 0800). No vault record holds
+a key of either, so no record a device writes can add, exchange or take away one. The two
+genesis commits of `POST /v1/accounts` have no records.
 
 Device-specific settings (timeout, theme) are local only.
 
@@ -902,9 +977,9 @@ Clients keep their verified commits (without old records) and chain entries for 
   keys with the kit login (§9.2). The old branch is replaced in one storage transaction,
   which also stores a new random **branch id**: another process of the same device that
   finds another id than the one it loaded drops its chain and vaults, loads the new ones
-  and merges what it had not stored yet onto them. The same transaction **MUST** keep every
-  personal vault key the client has read on the old branch, and an item that is not
-  readable on the server's branch but was on the old one is written again (ADR 0795).
+  and merges what it had not stored yet onto them. An item that is not
+  readable on the server's branch but was on the old one is written again (ADR 0795). The
+  vault roots stay as they are: both branches have the same account keys, so the same roots.
   It refuses if the account keys of the two branches differ, or if either chain has
   revoked the device itself. It **MUST refuse** a server branch that
   contains a chain entry or a commit signed by a device that the local verified chain has
@@ -929,8 +1004,8 @@ Clients keep their verified commits (without old records) and chain entries for 
     phase (also `NotFound`, from a server without this endpoint). With `restoring: true` it
     pulls, re-uploads as above whatever the server lacks, and sends the request again. It
     keeps its outbox and treats `503 Restoring` as “wait and try again later”, never as
-    `ServerUntrusted`. During the phase it neither repairs records nor calls any damaged
-    (SCR-21): what they lack may still come back. An `event: chain` announces the end.
+    `ServerUntrusted`. During the phase it repairs no record and calls none damaged
+    (SCR-21): a better revision may still come back. An `event: chain` announces the end.
   - **What the server takes.** `POST /v1/account/restore`; commits and vaults of a device
     up to the head this device has stated for that vault, with exactly the stated hash at
     that counter. Every other commit, new vault, new chain entry and new pairing gets
@@ -1033,36 +1108,34 @@ survive.
    the new ASK), the new `k_auth`, and one grant per remaining device except the signer
    (§8.2). The server appends both entries together or nothing, so no rotation can be left
    half-open with all listed devices lost.
-2. Per vault: new `VK[epoch+1]` in the account vault; all items re-encrypted with new item
-   keys as their next revision, in commits of at most 500 records. Records of both epochs
-   may coexist meanwhile; clients hold both epoch keys.
-3. Chain entry `rotation_end`. Devices may be added between steps 1 and 3, but by pairing
-   only once the `vault-keys` item on the server is under the new epoch (SCR-19): a new
-   device gets no older account key.
+   The new key envelope carries the roots of all earlier epochs, the `identity_rotate` entry
+   the commitment to the new one (§4.3).
+2. In both vaults, in any order: all items re-encrypted under the key of the new epoch, with
+   new item keys, as their next revision, in commits of at most 500 records. Records of
+   several epochs may coexist at any time; clients keep the roots of all epochs.
+3. Chain entry `rotation_end`, once one full pass of step 2 was accepted. Devices may be added
+   between steps 1 and 3, by pairing as well: the new device gets the current URK and with the
+   envelope every older root.
 Other devices fetch their grant on next sync. If the flow stops, any unlocked device of the
-account resumes it (the state is in the chain and the account vault).
+account resumes it: the state is in the chain, and there is no key left to make.
 
-**Vault keys during and after a rotation (SCR-19, ADR 0770).**
-- The `keys` map of a `VaultKeysBody` only grows. No client removes an epoch or replaces the
-  key of one, also not after `rotation_end`: an upload sealed under an older key may arrive at
-  any later time. A client that finds an epoch missing that it has read before puts it back.
-- A client uses a key only once the account vault **as the server has it** contains it. If two
-  devices add a key for the same epoch, the first commit wins (§7.2: R wins).
+**During and after a rotation (SCR-22, ADR 0802, ADR 0803).**
 - A client that knows an `identity_rotate` with a newer epoch seals nothing new under an older
-  vault key; its changes wait until the key of that epoch is there.
-- The account vault's old key (derived from the old URK) is deleted on a device after
-  `rotation_end`, once every record of the account vault it has verified up to the server's
-  head is of the new epoch.
-- Records found below the account epoch after `rotation_end` are re-encrypted by any device.
-- Any active device may add the key of the open epoch: on its own if the signer of
-  `rotation_begin` is no longer active, else when the user resumes or confirms the rotation
-  there.
-- An item whose record needs a key the device does not have is shown as damaged, never left
-  out, also in a search.
-- A device that cannot open the `vault-keys` item because it missed an account epoch takes
-  over no record it has no key for, and reports that it cannot follow (state
-  `GrantRejected`). It still verifies the commits up to the server's head and may name that
-  head in `vault_heads`.
+  vault key; its changes wait until it has the new URK.
+- `rotation_end` waits for no particular record. A record that arrives later under an older
+  key stays readable for every device, and any device re-encrypts it at a later sync.
+- An item whose revision cannot grow any more stays under its old key; the client names it to
+  the user and goes on with all others.
+- A record that waits for a root (§6.4) is not re-encrypted.
+- Roots are never deleted, also not after `rotation_end`.
+- An item that does not open is shown as such, never left out, also in a search.
+- A device that has neither the URK nor a usable grant of the newest epoch takes over no
+  record it has no key for, and reports that it cannot follow (state `GrantRejected`). It
+  still verifies the commits up to the server's head and may name that head in `vault_heads`.
+- A client stores the chain that contains an `identity_rotate`, its own grant for it and the
+  new roots in **one** storage transaction, so that a server that later loses the grant cannot
+  lock the device out. A client that has neither the keys nor its grant for a rotation does
+  not re-upload it (§6.9).
 
 **Write-ahead and idempotent retry (ADR 0121).** Before sending `PUT /v1/account/rekey` the
 client durably stores `URK_new`, `ASK_new`, the new identity keys and the exact request
@@ -1071,14 +1144,20 @@ bytes as `RekeyPending` in a `LocalSealed` with purpose `rekey-pending`, sealed 
 restarting after a crash opens it with the keys it unlocks with, and keeps the old keys
 too. After a crash it loads the chain: if the `identity_rotate` with the hash of its
 pending entry is there, the rekey was applied and it continues with step 2; otherwise it
-re-sends the identical request. **Replay rule:** the server compares the **whole** request
+re-sends the identical request, or begins a new rotation with a record of its own if the user
+asks for one. **Replay rule:** the server compares the **whole** request
 byte for byte with the applied one, including `k_auth` and the grants; identical → `200 {}`
 and no state change; any difference → `ChainConflict`, also no state change. The old ASK and the pending record are discarded only after
 the user has confirmed that the **new kit is printed**; until then the device can still
 unlock with either generation. The UI flow comes from R-02. This matters most when the
 signer is the only remaining device: without the write-ahead record a crash after the
-server applied the request would lose the only copy of the new keys. **Lifetime:** the
-record is deleted at `rotation_end` after the kit confirmation; if it still exists 7 days
+server applied the request would lose the only copy of the new keys. **One record per request
+(SCR-22, ADR 0803):** a record is never overwritten, because a request that seemed lost may
+still arrive; a client that looks for its keys tries all of them. **Lifetime:** a record is
+deleted only when the verified chain shows that its rotation is finished (`rotation_end` after
+the kit confirmation, or a later epoch), or that its request can no longer be accepted because
+another entry follows the one it links to; and only when the device holds the keys of the
+chain's current epoch. If it still exists 7 days
 after `identity_rotate`, the client reminds the user at every unlock until the rotation is
 finished.
 
@@ -1102,8 +1181,10 @@ device MUST accept a grant only if:
    `DK_sig` and by the old and new `IK_sig`), **`epoch` is the epoch of the latest
    `identity_rotate` of that chain, and it is higher than the device's current account
    epoch** (replay protection);
-2. `urk` opens the key envelope whose hash that entry carries; and
-3. `ask` equals the ASK inside that key envelope, and `account_id` matches.
+2. `urk` opens the key envelope whose hash that entry carries;
+3. `ask` equals the ASK inside that key envelope, and `account_id` matches; and
+4. the vault root derived from `urk` matches the commitment in that entry (§4.3, SCR-22):
+   otherwise nobody could read what this device writes.
 
 The device fetches the grant with `GET /v1/account/grants` and the new key envelope (and
 password envelope) with `GET /v1/account/bootstrap?account_id=…`; both are checked against
@@ -1173,7 +1254,10 @@ Otherwise the grant is discarded and the event is shown. (Alternative rejected: 
    Genesis hash in the link, finds itself in it, and requires chain and vault heads at
    least as new as in the payload: for every vault in `vault_heads` it holds the vault, its
    head counter is not lower, and its commit at that counter, if it knows it, has the same
-   hash. It stores the account only after these checks (ADR 0742).
+   hash. It stores the account only after these checks (ADR 0742). The URK of the payload
+   belongs to the epoch the chain had at `payload.chain_head`; the new device checks its root
+   against the commitment of that epoch (§4.3). If a rotation has landed since, that URK does
+   not open the newest envelope, and the device takes its grant (§8.2).
 The link is a secret for 10 minutes; the UI says so and hides it after copying.
 
 ### 9.2 Emergency-kit login (no other device)
@@ -1481,6 +1565,9 @@ spec change request before Phase 4.
   `passreach/v1/vault-grant`. Recipients accept grants only from pinned contacts whose
   signature verifies; the signature covers every field of `info`.
 - Removing a member: new epoch, new `VK_shared`, re-encryption as in §8.
+- **Where a member keeps `VK_shared` is open** and decided in Phase 4 (SCR-22): a grant that
+  carries a signature, or a further field of the key envelope. Never an item of the account
+  vault, because every device of the account can write one.
 
 ---
 

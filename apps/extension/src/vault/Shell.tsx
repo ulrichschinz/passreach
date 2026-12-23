@@ -112,7 +112,7 @@ export function VaultApp() {
       <div class="pr-shell">
         <span />
         <p class="pr-vault__empty" role="status">
-          {failed ? t("common-error") : t("common-loading")}
+          {failed ?? t("common-loading")}
         </p>
       </div>
     );

@@ -17,11 +17,13 @@ mod common;
 use common::*;
 use pr_account::{
     AccountError, ChainRule, ChainState, GrantError, NewAccount, PreparedRekey, RekeyInput,
-    RotationError, accept_rekey_grant, apply_rekey, device_add, device_add_recovery, device_revoke,
-    open_pw_envelope, prepare_rekey, rotation_end,
+    RotationError, VaultRoots, accept_rekey_grant, apply_rekey, device_add, device_add_recovery,
+    device_revoke, open_pw_envelope, prepare_rekey, rotation_end, vault_root,
 };
 use pr_crypto::{KemPublicKey, SealInfo, SealLabel, SigningKey, limits};
-use pr_format::{RekeyGrant, SealedRekeyGrant, Secret, StoredGrant, VaultHeads, Wire};
+use pr_format::{
+    ChainPayload, RekeyGrant, SealedRekeyGrant, Secret, StoredGrant, VaultHeads, Wire,
+};
 
 /// Account with devices 0–3; device 2 revoked ("revoke only").
 fn setup() -> (NewAccount, ChainState) {
@@ -46,6 +48,7 @@ fn rekey(
             signer: a.device.signer(),
             current_ik: &a.identity_sig,
             old_ask: &a.ask,
+            roots: &a.roots,
             remaining,
             vault_heads: VaultHeads::default(),
             password: &password(),
@@ -294,12 +297,7 @@ fn rotation_preconditions() {
         r(rekey(&a, &st, many)),
         AccountError::Rotation(RotationError::RemainingSize)
     );
-    // A rotation is open until rotation_end.
     let p = rekey(&a, &st, vec![device_id(0), device_id(1)]).unwrap();
-    assert_eq!(
-        r(rekey(&a, &p.state, vec![device_id(0)])),
-        AccountError::Rotation(RotationError::AlreadyOpen)
-    );
     // The wrong identity key: the receiver's check fails, so nothing leaves.
     let wrong = SigningKey::from_seed_bytes(&[0x21; 80]).unwrap();
     let err = prepare_rekey(
@@ -308,6 +306,7 @@ fn rotation_preconditions() {
             signer: a.device.signer(),
             current_ik: &wrong,
             old_ask: &a.ask,
+            roots: &a.roots,
             remaining: vec![device_id(0)],
             vault_heads: VaultHeads::default(),
             password: &password(),
@@ -333,6 +332,7 @@ fn rotation_preconditions() {
             signer: d2.signer(),
             current_ik: &a.identity_sig,
             old_ask: &a.ask,
+            roots: &a.roots,
             remaining: vec![device_id(2)],
             vault_heads: VaultHeads::default(),
             password: &password(),
@@ -350,6 +350,231 @@ fn rotation_preconditions() {
         rotation_end(&p.state, d3.signer(), T0, &REAL).unwrap_err(),
         AccountError::DeviceNotActive
     );
+}
+
+/// The rotation of `by` on top of `p`, keeping `remaining` (SCR-22).
+fn rekey_after(p: &PreparedRekey, by: u8, roots: &VaultRoots, remaining: &[u8]) -> PreparedRekey {
+    let by = device_keys(by);
+    prepare_rekey(
+        RekeyInput {
+            state: &p.state,
+            signer: by.signer(),
+            current_ik: &p.identity_sig,
+            old_ask: &p.ask,
+            roots,
+            remaining: remaining.iter().map(|d| device_id(*d)).collect(),
+            vault_heads: VaultHeads::default(),
+            password: &password(),
+            kdf: fast_kdf(),
+            envelope_version: 3,
+            time: T0 + 20,
+        },
+        &REAL,
+    )
+    .unwrap()
+}
+
+/// The device that never ends its rotation can still be removed: the next
+/// rotation takes the place of the open one (SCR-22, ADR 0803).
+#[test]
+fn a_new_rotation_replaces_an_open_one() {
+    let (a, st) = setup();
+    let p = rekey(&a, &st, vec![device_id(0), device_id(1)]).unwrap();
+    let kem = kem_key(1);
+    let ke = &p.request.key_envelope;
+    let g = accept_rekey_grant(&p.state, &device_id(1), &kem, 0, &stored(&p, 0), ke).unwrap();
+    let q = rekey_after(&p, 1, &g.roots, &[1]);
+    let open = q.state.rotation().unwrap();
+    assert_eq!((open.epoch, open.signer), (2, device_id(1)));
+    assert!(!q.state.is_active(&device_id(0)));
+    // Only the newer one is ended.
+    let d1 = device_keys(1);
+    let old_end = pr_account::append(
+        &q.state,
+        ChainPayload::RotationEnd(pr_format::RotationEndPayload { epoch: 1 }),
+        Some(device_id(1)),
+        &[&d1.sig],
+        T0 + 21,
+        &REAL,
+    );
+    assert_eq!(old_end.unwrap_err().rule_id(), Some("chain-rotation-order"));
+    let (_, ended) = rotation_end(&q.state, d1.signer(), T0 + 21, &REAL).unwrap();
+    assert!(ended.rotation().is_none());
+    // Which epoch an entry belongs to, and who began it.
+    let begun = p.state.head_seq();
+    assert_eq!(ended.epoch_at(begun - 1), 0);
+    assert_eq!(ended.epoch_at(begun), 1);
+    assert_eq!(ended.epoch_at(ended.head_seq()), 2);
+    assert_eq!(ended.epoch_signer(1), Some(device_id(0)));
+    assert_eq!(ended.epoch_signer(2), Some(device_id(1)));
+    assert_eq!(ended.epoch_signer(3), None);
+}
+
+/// Whoever opens the newest envelope has the root of every epoch, also if it
+/// missed the rotations in between (SCR-22, ADR 0800).
+#[test]
+fn the_newest_envelope_brings_every_root() {
+    let (a, st) = setup();
+    let p = rekey(&a, &st, vec![device_id(0), device_id(1)]).unwrap();
+    let mut held = p_roots(&p);
+    let q = rekey_after(&p, 0, &held, &[0, 1]);
+    assert_eq!(
+        q.request.key_envelope.sealed_identity.ct.len(),
+        167 + 68 + 16
+    );
+    let ke = &q.request.key_envelope;
+    let g =
+        accept_rekey_grant(&q.state, &device_id(1), &kem_key(1), 0, &stored(&q, 0), ke).unwrap();
+    assert_eq!(g.wrong_roots, Vec::<u32>::new());
+    held.fill_from(&g.roots);
+    for (epoch, urk) in [(0, &a.urk), (1, &p.urk), (2, &q.urk)] {
+        let want = vault_root(q.state.account_id(), epoch, urk).unwrap();
+        assert!(g.roots.get(epoch).unwrap().ct_eq(&want), "epoch {epoch}");
+        assert!(held.get(epoch).unwrap().ct_eq(&want), "epoch {epoch}");
+    }
+    assert!(g.roots.get(3).is_none());
+}
+
+fn p_roots(p: &PreparedRekey) -> VaultRoots {
+    let ke = &p.request.key_envelope;
+    pr_account::unlock_identity(
+        &p.state,
+        ke,
+        pr_crypto::SymmetricKey::from_bytes(p.urk.as_bytes()),
+    )
+    .unwrap()
+    .roots
+}
+
+/// A request like `p`, but with these roots in the envelope and this
+/// commitment: what a hostile device could sign.
+fn forged(
+    a: &NewAccount,
+    st: &ChainState,
+    roots: Vec<[u8; 32]>,
+    commit_right: bool,
+) -> PreparedRekey {
+    let mut p = rekey(a, st, vec![device_id(0), device_id(1)]).unwrap();
+    let keys = pr_format::IdentityKeys {
+        ik_sig_priv: Secret::new(*p.identity_sig.to_seed_bytes()),
+        ik_kem_priv: Secret::new(*p.identity_kem.to_seed()),
+        ask: Secret::new(*p.ask.expose()),
+        vault_roots: roots.iter().map(|r| Secret::new(*r)).collect(),
+    };
+    p.request.key_envelope = common::seal_any_key_envelope(st.account_id(), 1, &p.urk, &keys);
+    let begin = p.request.rotation_begin.clone();
+    let mut e = p.request.identity_rotate.entry().clone();
+    let ChainPayload::IdentityRotate(r) = &mut e.payload else {
+        unreachable!()
+    };
+    r.key_envelope_hash = pr_crypto::h(&p.request.key_envelope.encode().unwrap());
+    if !commit_right {
+        r.vault_root_hash[0] ^= 1;
+    }
+    let signers: [&dyn pr_account::EntrySigner; 3] =
+        [&a.device.sig, &a.identity_sig, &p.identity_sig];
+    p.request.identity_rotate = pr_account::sign_entry(e, &signers).unwrap();
+    p.state = st
+        .extend(&[begin, p.request.identity_rotate.clone()], &REAL)
+        .unwrap();
+    p
+}
+
+/// A false, missing or surplus old root never counts and never locks a
+/// device out; a root counts only if the chain commits to it (SCR-22, ADR
+/// 0801).
+#[test]
+fn a_false_old_root_counts_as_missing() {
+    let (a, st) = setup();
+    let right = *a.roots.get(0).unwrap().as_bytes();
+    for (roots, wrong) in [
+        (vec![[7; 32]], vec![0]),
+        (vec![[0; 32]], vec![0]),
+        (vec![], vec![0]),
+        (vec![right, [7; 32]], vec![]),
+    ] {
+        let p = forged(&a, &st, roots, true);
+        let ke = &p.request.key_envelope;
+        let me = device_id(1);
+        let g = accept_rekey_grant(&p.state, &me, &kem_key(1), 0, &stored(&p, 0), ke).unwrap();
+        assert_eq!(g.wrong_roots, wrong);
+        assert_eq!(g.roots.get(0).is_some(), wrong.is_empty());
+        assert!(g.roots.get(1).is_some());
+        // Whoever has the right one keeps it, and the next envelope of that
+        // device hands it on again.
+        let mut held = a.roots.clone();
+        held.fill_from(&g.roots);
+        let next = rekey_after(&p, 1, &held, &[1]);
+        assert!(
+            p_roots(&next)
+                .get(0)
+                .unwrap()
+                .ct_eq(a.roots.get(0).unwrap())
+        );
+        // Whoever lacks it does not write a wrong one on.
+        let next = rekey_after(&p, 1, &g.roots, &[1]);
+        assert_eq!(p_roots(&next).get(0).is_some(), wrong.is_empty());
+    }
+}
+
+/// Keys whose own root is not the committed one are not taken over: nobody
+/// could read what is written under it.
+#[test]
+fn a_urk_without_the_committed_root_is_refused() {
+    let (a, st) = setup();
+    let right = *a.roots.get(0).unwrap().as_bytes();
+    let p = forged(&a, &st, vec![right], false);
+    let ke = &p.request.key_envelope;
+    let me = device_id(1);
+    assert_eq!(
+        accept_rekey_grant(&p.state, &me, &kem_key(1), 0, &stored(&p, 0), ke).unwrap_err(),
+        AccountError::Grant(GrantError::VaultRoot)
+    );
+    let urk = pr_crypto::SymmetricKey::from_bytes(p.urk.as_bytes());
+    assert_eq!(
+        pr_account::unlock_identity(&p.state, ke, urk).unwrap_err(),
+        AccountError::VaultRoot
+    );
+}
+
+/// A root of a rotation that this chain does not contain (the server lost
+/// it) is sorted out.
+#[test]
+fn a_root_of_another_chain_does_not_count() {
+    let (a, st) = setup();
+    let lost = rekey(&a, &st, vec![device_id(0), device_id(1)]).unwrap();
+    let other = rekey(&a, &st, vec![device_id(0), device_id(1)]).unwrap();
+    let held = p_roots(&lost);
+    let left = held.matching(&other.state).unwrap();
+    assert!(left.get(0).is_some() && left.get(1).is_none());
+    assert!(held.matching(&lost.state).unwrap().get(1).is_some());
+    assert!(held.matching(&st).unwrap().get(1).is_none());
+}
+
+/// A writer never seals an envelope with another number of roots.
+#[test]
+fn an_envelope_is_sealed_with_one_root_per_earlier_epoch() {
+    let (a, st) = setup();
+    let p = rekey(&a, &st, vec![device_id(0)]).unwrap();
+    let keys = |n: usize| pr_format::IdentityKeys {
+        ik_sig_priv: Secret::new(*p.identity_sig.to_seed_bytes()),
+        ik_kem_priv: Secret::new(*p.identity_kem.to_seed()),
+        ask: Secret::new(*p.ask.expose()),
+        vault_roots: (0..n).map(|_| Secret::new([1; 32])).collect(),
+    };
+    for (epoch, n, ok) in [
+        (0, 0, true),
+        (0, 1, false),
+        (2, 2, true),
+        (2, 1, false),
+        (4999, 4999, true),
+    ] {
+        let r = pr_account::seal_key_envelope(st.account_id(), epoch, &p.urk, &keys(n));
+        assert_eq!(r.is_ok(), ok, "epoch {epoch}, {n} roots");
+        if let Ok(env) = r {
+            assert!(env.encode().is_ok());
+        }
+    }
 }
 
 /// A tampered rekey request is refused by `rekey-atomic` / `rekey-entry`.

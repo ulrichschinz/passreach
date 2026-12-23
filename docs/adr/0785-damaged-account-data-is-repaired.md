@@ -1,6 +1,6 @@
 # 0785 — Damaged account data is repaired at once, and checked before a rotation
 
-- Status: accepted; extended by 0790, which replaces decision 5 and widens 1 and 6
+- Status: accepted for settings and contacts (1, 2, 4, 6); 3 and all about vault keys superseded by 0800, 5 by 0802 (SCR-22)
 - Date: 2026-12-23
 - Work package: C-07, R-02 (review of the client fixes, finding 1); SCR-21
 

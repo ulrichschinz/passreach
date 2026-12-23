@@ -70,7 +70,7 @@ async fn pair_with(
             let mut heads = std::collections::BTreeMap::new();
             for (id, r) in [
                 (*a.chain.account_vault_id(), &v.account),
-                (a.personal_vault_id, &v.personal),
+                (*a.chain.personal_vault_id(), &v.personal),
             ] {
                 let h = r.state().head().unwrap();
                 heads.insert(

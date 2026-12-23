@@ -21,7 +21,7 @@
 //! `ServerUntrusted`); an [`OpenError::Damaged`] is an author error that
 //! marks one item damaged while the chain continues (ADR 0620).
 //!
-//! Decisions: ADRs 0620–0627, 0731.
+//! Decisions: ADRs 0620–0627, 0731, 0802.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -39,7 +39,6 @@ pub mod passkey;
 mod raw;
 mod record;
 mod replica;
-mod seen_keys;
 mod state;
 mod template;
 mod verify;
@@ -53,7 +52,6 @@ pub use record::{Keyring, RecordContent, RecordMeta, VaultKeys, open_record, sea
 pub use replica::{
     ItemStatus, LocalItem, PURGE_AFTER_SECS, PullReport, Replica, ReplicaError, RescuedItem, Undo,
 };
-pub use seen_keys::SeenKey;
 pub use state::{ItemState, VaultState, commit_hash, record_hash};
 pub use template::{Language, Template, TemplateField, Text, new_field_id, template, templates};
 pub use verify::{

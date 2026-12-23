@@ -426,8 +426,8 @@ whose kept request hash equals `H(request body)` → the repeat rule below; then
 signatures (both); the genesis payload's
 envelope hashes match fields 3 and 4; `account_id` equal everywhere; vault genesis commits
 valid with matching records, each authored by the first device of the genesis entry for
-this account with `author_chain_seq = 0` (`protocol.md` §6.2, SCR-03); account vault id
-equals the genesis payload. Of `k_auth` it stores only the verifier
+this account with `author_chain_seq = 0` (`protocol.md` §6.2, SCR-03); the ids of
+the account vault and the personal vault equal the genesis payload (keys 6 and 7). Of `k_auth` it stores only the verifier
 `HMAC-SHA-512(pepper, k_auth)`; with the consumed invitation it also keeps `H(request
 body)` for repeats (§1.9), never the body itself. `08`'s `first_device_entry` is inside the genesis
 entry; `auth_verifier` is `k_auth` (ADR 0105).

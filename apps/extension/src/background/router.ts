@@ -29,6 +29,14 @@ function isClientRejection(e: unknown): e is ClientRejection {
   return r["name"] === "PassReachError" && typeof r["errorCode"] === "string" && typeof r["error"] === "object";
 }
 
+/** What a page gets for `e`: the client's own words, else nothing in particular. */
+export function failureOf(e: unknown): Failure {
+  if (!isClientRejection(e)) return { code: "internal" };
+  const failure: Failure = { code: e.errorCode, error: e.error };
+  if (e.userMessage !== undefined) failure.message = e.userMessage;
+  return failure;
+}
+
 const refuse = (code: "forbidden" | "invalid"): Reply<never> => ({ ok: false, failure: { code } });
 
 export function createRouter(handlers: Handlers, self: Self): Route {
@@ -47,16 +55,11 @@ export function createRouter(handlers: Handlers, self: Self): Route {
       const value = await handler(request.params, sender);
       return { ok: true, value };
     } catch (e) {
-      if (isClientRejection(e)) {
-        const failure: Failure = { code: e.errorCode, error: e.error };
-        if (e.userMessage !== undefined) failure.message = e.userMessage;
-        return { ok: false, failure };
-      }
       // A handler's own parameter check (handlers.ts `invalid`).
       if (e instanceof Error && (e as Error & { code?: unknown }).code === "invalid") return refuse("invalid");
       // The tab went to another page since the popup named it (page.ts).
       if (e instanceof PageChanged) return { ok: false, failure: { code: "pageChanged" } };
-      return { ok: false, failure: { code: "internal" } };
+      return { ok: false, failure: failureOf(e) };
     }
   };
 }

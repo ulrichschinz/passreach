@@ -44,6 +44,7 @@ mod enrol;
 mod extras;
 mod gate;
 mod items;
+mod keys;
 mod local_seal;
 mod mend;
 mod outbox;
@@ -64,21 +65,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use pr_account::{
     AccountSecretKey, ChainState, Composite, DeviceKeys, NewAccountInput, Password, Urk,
-    base32_decode, base32_encode,
+    VaultRoots, base32_decode, base32_encode,
 };
 use pr_crypto::SymmetricKey;
-use pr_format::{
-    Id16, ItemBody, KeyEnvelope, PwEnvelope, Secret, VaultGenesis, VaultHead, VaultKeysBody,
-    VaultKeysType, VaultKind, Wire,
-};
+use pr_format::{Id16, KeyEnvelope, PwEnvelope, Secret, VaultGenesis, Wire};
 use pr_sync::{Api, Http, SyncError};
-use pr_vault::{Author, Changes, Keyring, Replica, VaultKeys as _, VaultState};
+use pr_vault::{Author, Changes, Keyring, Replica, VaultState};
 
 use crate::api::*;
 use crate::*;
-
-/// The vault keys epoch this sprint version writes in (no rotation yet).
-const EPOCH: u32 = 0;
 
 /// `Unsupported` for a namespace function the sprint version leaves out.
 pub(crate) fn unsup<'a, T: 'a>(feature: &str) -> ApiFuture<'a, T> {
@@ -179,6 +174,7 @@ fn sync_err(e: SyncError) -> ClientError {
             chainstate::restoring()
         }
         SyncError::NoSession => ClientError::SessionExpired,
+        SyncError::AccountFormatOld => ClientError::AccountFormatOld,
         // A reverse proxy whose backend is down: discarded as well, but no
         // sign of another server (ADR 0726).
         SyncError::ServerIdentityMismatch { detail, .. } if detail == pr_sync::UNSIGNED_GATEWAY => {
@@ -207,6 +203,8 @@ fn account_err(e: pr_account::AccountError) -> ClientError {
             chainstate::untrusted(UntrustedReason::EnvelopeNotAnchored)
         }
         E::WeakKdf => ClientError::KdfTooWeak,
+        // Whoever rotated the keys committed to others (ADR 0801).
+        E::VaultRoot => ClientError::GrantRejected,
         other => internal(other),
     }
 }
@@ -272,45 +270,6 @@ fn now_secs() -> u64 {
     {
         (js_sys::Date::now() / 1000.0) as u64
     }
-}
-
-fn vk_account(urk: &Urk) -> Result<SymmetricKey, ClientError> {
-    let mut out = [0u8; 32];
-    pr_crypto::hkdf(
-        urk.as_bytes(),
-        &[],
-        pr_crypto::labels::ACCOUNT_VAULT,
-        &[],
-        &mut out,
-    )
-    .map_err(internal)?;
-    let k = SymmetricKey::from_bytes(&out);
-    zeroize::Zeroize::zeroize(&mut out);
-    Ok(k)
-}
-
-/// The `vault-keys` item `body` if it is the one of the vault `vault_id`.
-fn vault_keys_of(body: &ItemBody, vault_id: &Id16) -> Option<VaultKeysBody> {
-    if body.item_type != "vault-keys" {
-        return None;
-    }
-    let bytes = zeroize::Zeroizing::new(body.encode().ok()?);
-    let vk = VaultKeysBody::decode(&bytes).ok()?;
-    (vk.vault_id == *vault_id).then_some(vk)
-}
-
-/// An empty replica of the personal vault. Its keys come from an item that
-/// other devices write.
-fn personal_replica(device_id: Id16, vault_id: Id16) -> Replica {
-    let mut r = Replica::new(device_id, vault_id);
-    r.doubt_unused_keys();
-    r
-}
-
-fn keyring(epoch: u32, key: &SymmetricKey) -> Keyring {
-    let mut k = Keyring::new();
-    k.insert(epoch, SymmetricKey::from_bytes(key.as_bytes()));
-    k
 }
 
 // ------------------------------------------------------------- links --
@@ -465,13 +424,15 @@ fn platform_name(p: DevicePlatform) -> &'static str {
 /// The decrypted vaults while unlocked.
 struct Vaults {
     urk: Urk,
+    /// The epoch `urk` belongs to: never concluded from the roots, which may
+    /// hold one it does not go with (ADR 0803).
+    urk_epoch: u32,
+    /// The vault roots that match the chain in use ([`keys`]).
+    roots: VaultRoots,
     account: Replica,
     account_keys: Keyring,
     personal: Replica,
     personal_keys: Keyring,
-    /// The server's verified head of the personal vault, if the last pull
-    /// had to stop before it ([`RealClient::head_beyond`]).
-    personal_beyond: Option<VaultHead>,
     account_disk: outbox::VaultDisk,
     personal_disk: outbox::VaultDisk,
     /// Faulty records of the account vault the security log has named.
@@ -514,7 +475,6 @@ struct AccountState {
     ask: AccountSecretKey,
     pw_envelope: PwEnvelope,
     key_envelope: KeyEnvelope,
-    personal_vault_id: Id16,
     vaults: Option<Vaults>,
     last_sync: Option<u64>,
     /// The branch on disk that the chain and the vaults here belong to
@@ -694,9 +654,7 @@ impl RealClient {
             (Some(l), Ok(s))
                 if s.0.require_at_least(&l.0.head()).is_ok()
                     && l.0.require_at_least(&pin).is_ok()
-                    && self
-                        .cuts_off(&l.0, &s.0, &saved.device_id, &saved.personal_vault_id)
-                        .await? =>
+                    && self.cuts_off(&l.0, &s.0, &saved.device_id).await? =>
             {
                 Err(chainstate::untrusted(UntrustedReason::CommitAfterRevoke))
             }
@@ -709,9 +667,17 @@ impl RealClient {
             let head = chain.head();
             saved.head_seq = head.seq;
             saved.head_hash = head.entry_hash;
-            // If this fails, the older copy stays, and the next sync
-            // stores the chain before it takes over anything else.
-            if storage.save_chain(&saved, &pages).await.is_err() {
+            // A chain with a rotation is stored together with this device's
+            // grant, which it gets once it has a session. If this fails, the
+            // older copy stays. Either way the next sync stores the chain
+            // before it takes over anything else.
+            let ready = Self::can_follow(storage, &chain, storage.held_epoch().await?).await?;
+            if !ready
+                || storage
+                    .save_chain(&saved, &pages, Vec::new())
+                    .await
+                    .is_err()
+            {
                 stored_head = None;
             }
         }
@@ -733,7 +699,6 @@ impl RealClient {
             ask: AccountSecretKey::from_bytes(&ask),
             pw_envelope: pw_env,
             key_envelope: key_env,
-            personal_vault_id: saved.personal_vault_id,
             vaults: None,
             last_sync,
             branch,
@@ -789,7 +754,6 @@ impl RealClient {
         &self,
         chain: &ChainState,
         device: &DeviceKeys,
-        personal_vault_id: Id16,
         server_id: [u8; 32],
         urls: &[String],
         urk: &Urk,
@@ -805,7 +769,6 @@ impl RealClient {
         let saved = persist::Saved {
             account_id,
             device_id: device.device_id,
-            personal_vault_id,
             server_id,
             genesis_hash: *chain.genesis_hash(),
             head_seq: head.seq,
@@ -908,9 +871,6 @@ impl RealClient {
         let (mut cuts, mut chain_loads) = (reupload::Cuts::new(), 0u32);
         // Rounds of a re-upload in which the server's head did not move.
         let (mut server_at, mut stuck) = (None, 0u32);
-        // Epochs whose personal key was looked for. One pull may see several
-        // rotations; a key that nobody has is looked for once.
-        let mut asked_for = std::collections::BTreeSet::new();
         loop {
             let (api, vault_id, after, authors) = self.with_account(|a| {
                 let v = a.vaults.as_ref().ok_or(ClientError::Locked)?;
@@ -923,61 +883,6 @@ impl RealClient {
                 .await
                 .map_err(sync_err)?;
             let empty = page.commits.is_empty();
-            // A key was uploaded after this device had read the account
-            // vault: first the key, then what needs it, so that no item is
-            // unreadable in between, even if the connection ends here.
-            if personal {
-                let missing = self.with_vaults(|v, a| {
-                    // For an epoch the account does not have there is none.
-                    let epochs = page.records.iter().map(|r| r.epoch);
-                    let epochs = epochs.filter(|e| *e <= a.chain.epoch());
-                    let mut new = false;
-                    for e in epochs.filter(|e| v.personal_keys.key(*e).is_none()) {
-                        new |= asked_for.insert(e);
-                    }
-                    Ok(new)
-                })?;
-                if missing {
-                    Box::pin(self.pull_vault(false)).await?;
-                    self.with_vaults(|v, a| {
-                        Self::judge_account(v, &a.chain, &a.device_id);
-                        Self::load_personal_keys(v, &a.personal_vault_id)
-                    })?;
-                }
-                // The keys are out of reach: what is here stays readable, and
-                // the status says so (`note_outcome`). The rest is only
-                // verified, so that this device can still name the server's
-                // head, as the removal of a lost device needs it. A record
-                // under an epoch the account does not have stops nothing.
-                let too_early = self.with_vaults(|v, a| {
-                    v.personal_beyond = None;
-                    let epoch = a.chain.epoch();
-                    let mut records = page.records.iter().filter(|r| r.epoch <= epoch);
-                    let stop = pr_sync::pull_after(&v.personal) == after
-                        && records.any(|r| v.personal_keys.key(r.epoch).is_none())
-                        && Self::keys_out_of_reach(v, &a.personal_vault_id);
-                    Ok(stop.then(|| v.personal.state().clone()))
-                })?;
-                if let Some(state) = too_early {
-                    match Self::head_beyond(&api, state, page, &authors).await {
-                        Ok(head) => {
-                            self.with_vaults(|v, _| {
-                                v.personal_beyond = head;
-                                Ok(())
-                            })?;
-                            return Ok((pulled, split));
-                        }
-                        // As below.
-                        Err(SyncError::AuthorChainBehind) if chain_loads < 3 => {
-                            chain_loads += 1;
-                            self.refresh_account_chain().await?;
-                            Box::pin(self.adopt_rotation()).await?;
-                            continue;
-                        }
-                        Err(e) => return Err(sync_err(e)),
-                    }
-                }
-            }
             // Another process may have sent a commit since the last look.
             // It was on disk before it was sent, so whatever this page holds
             // of it is known now.
@@ -1041,38 +946,12 @@ impl RealClient {
         }
     }
 
-    /// The server's head of a vault, from `state` on, whose next page is
-    /// `page`: every commit is verified, nothing is taken over.
-    async fn head_beyond(
-        api: &Api,
-        mut state: VaultState,
-        mut page: pr_format::CommitsResponse,
-        authors: &pr_vault::AuthorTable,
-    ) -> Result<Option<VaultHead>, SyncError> {
-        loop {
-            let out = pr_sync::verify_commits(&state, &page, authors)?;
-            state = out.state;
-            if out.at_head {
-                return Ok(state.head().cloned());
-            }
-            let after = state.head().map(|h| h.counter);
-            page = api.commits(state.vault_id(), after).await?;
-        }
-    }
-
     /// Pushes the local changes of one vault, one commit after the other.
     /// Each commit is on disk before it leaves (ADR 0720) and is sent again
     /// unchanged until its fate is known.
     async fn push_vault(&self, personal: bool) -> ClientResult<u32> {
         let mut pushed = 0u32;
         let mut retries = 0;
-        if personal {
-            // The push of the account vault before may have brought a key.
-            self.with_vaults(|v, a| {
-                let _ = Self::load_personal_keys(v, &a.personal_vault_id);
-                v.personal.reopen(&v.personal_keys).map_err(internal)
-            })?;
-        }
         loop {
             if !self.next_commit(personal)? {
                 return Ok(pushed);
@@ -1126,7 +1005,9 @@ impl RealClient {
     /// Makes sure a commit is in flight if there is something to send.
     fn next_commit(&self, personal: bool) -> ClientResult<bool> {
         self.with_vaults(|v, a| {
-            if personal && !Self::personal_key_is_shared(v, &a.personal_vault_id) {
+            if !v.follows(&a.chain) {
+                // The account has newer keys, and a removed device may know
+                // those here. The changes wait for the new ones (ADR 0770).
                 return Ok(false);
             }
             let dev = a.device.as_ref().ok_or(ClientError::Locked)?;
@@ -1137,12 +1018,7 @@ impl RealClient {
                 key: &dev.sig,
             };
             let (r, k, _) = v.side(personal);
-            let epoch = k.current_epoch().unwrap_or(EPOCH);
-            if epoch < a.chain.epoch() {
-                // The account has newer keys, and a removed device may know
-                // this one. The changes wait for the new key (ADR 0770).
-                return Ok(false);
-            }
+            let epoch = a.chain.epoch();
             if let Some(f) = r.in_flight() {
                 if f.epoch() == epoch {
                     return Ok(true);
@@ -1195,60 +1071,6 @@ impl RealClient {
         })
     }
 
-    /// Whether the account vault as the server has it holds the personal
-    /// vault key this device seals with. Nothing may be sealed under a key
-    /// that only this device knows.
-    fn personal_key_is_shared(v: &Vaults, personal_id: &Id16) -> bool {
-        let ring = &v.personal_keys;
-        let newest = ring.current_epoch().and_then(|e| Some((e, ring.key(e)?)));
-        newest.is_some_and(|(e, key)| mend::is_shared(&v.account, personal_id, e, key))
-    }
-
-    /// Whether the item with the personal vault's keys is sealed under an
-    /// account key this device never got: it missed a rotation (or joined
-    /// during one), and the next has not re-encrypted the item yet. Another
-    /// device that can read it has to do that. A change of this device to
-    /// that very revision replaces it, so then nothing is out of reach.
-    fn keys_out_of_reach(v: &Vaults, personal_id: &Id16) -> bool {
-        use pr_vault::ItemStatus as S;
-        let mut sealed = false;
-        for (id, i) in v.account.items() {
-            match i.status() {
-                S::Open(c)
-                    if c.body()
-                        .is_some_and(|b| vault_keys_of(b, personal_id).is_some()) =>
-                {
-                    return false;
-                }
-                S::Locked { .. } => {
-                    let own = v.account.outbox_entry(id);
-                    sealed |= own.is_none_or(|e| e.base_revision != Some(i.record().revision));
-                }
-                _ => {}
-            }
-        }
-        sealed
-    }
-
-    /// Reads the personal vault keys from the account vault: from what the
-    /// server has, never from a change that waits here, so nothing is opened
-    /// or sealed with a key another device may yet replace (ADR 0770). A key
-    /// this device has read once stays, whatever was written over it (ADR
-    /// 0790). The server's content that a waiting change was based on counts
-    /// as well: after a lock, a client without storage has no other copy it
-    /// can open.
-    fn load_personal_keys(v: &mut Vaults, personal_id: &Id16) -> ClientResult<()> {
-        v.account.learn_from_bases();
-        if let Some(ring) = mend::known_keys(&v.account, &v.personal, personal_id) {
-            v.personal_keys = ring;
-            Ok(())
-        } else if Self::keys_out_of_reach(v, personal_id) {
-            Err(rotation::unfinished())
-        } else {
-            Err(internal("no vault-keys item for the personal vault"))
-        }
-    }
-
     /// After the URK is known: opens the vaults and brings them up to date.
     async fn open_vaults(&self, urk: Urk) -> ClientResult<()> {
         let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
@@ -1271,11 +1093,23 @@ impl RealClient {
         // The live sync starts as soon as the vaults are there: not before
         // the stored pages and the outbox are back in them.
         let _pass = self.sync_gate.enter().await;
-        if self.with_account(|a| Ok(a.personal_vault_id == [0; 16]))? {
-            self.learn_personal_vault().await?;
-        }
-        let vk = vk_account(&urk)?;
         let forms = edits::Forms::new()?;
+        let (chain, envelope) =
+            self.with_account(|a| Ok((a.chain.clone(), a.key_envelope.clone())))?;
+        // A row that cannot be read is no reason to stay locked: the key
+        // envelope has the roots as well.
+        let stored = self.stored_roots(&device, &chain).await.unwrap_or_default();
+        let first = stored.is_none();
+        let known = stored.unwrap_or_default();
+        let (roots, faulty) = keys::gather(&chain, &envelope, &urk, epoch, &known)?;
+        let (account_keys, personal_keys) = keys::rings(&roots, &chain)?;
+        if let Some(storage) = &self.storage
+            && roots.iter().count() > known.iter().count()
+        {
+            // If this fails, the next unlock finds them the same way.
+            let row = keys::row(&device, chain.account_id(), &roots)?;
+            let _ = storage.store.commit(vec![row]).await;
+        }
         let opened = self.with_account(|a| {
             if self.cut.generation() != generation {
                 return Err(ClientError::Locked);
@@ -1288,21 +1122,25 @@ impl RealClient {
             a.device = Some(device);
             a.vaults = Some(Vaults {
                 account: Replica::account_vault(a.device_id, *a.chain.account_vault_id()),
-                account_keys: keyring(epoch, &vk),
-                personal: personal_replica(a.device_id, a.personal_vault_id),
-                personal_keys: Keyring::new(),
-                personal_beyond: None,
+                account_keys,
+                personal: Replica::new(a.device_id, *a.chain.personal_vault_id()),
+                personal_keys,
                 account_disk: outbox::VaultDisk::new(),
                 personal_disk: outbox::VaultDisk::new(),
                 told: mend::Told::new(),
                 imports: Vec::new(),
                 urk,
+                urk_epoch: epoch,
+                roots,
                 forms,
             });
             Ok(true)
         })?;
         if !opened {
             return Ok(());
+        }
+        if faulty && first {
+            self.tell_false_roots(&chain).await;
         }
         let mut r = self.fill_vaults().await;
         if self.cut.generation() != generation {
@@ -1319,19 +1157,17 @@ impl RealClient {
 
     /// The two steps of [`Self::open_vaults_at`], in the gate.
     async fn fill_vaults(&self) -> ClientResult<()> {
-        let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
         // The disk first: it holds what no one else has. A disk that cannot
         // be read is no reason to stay locked either, the server may still
         // give the vaults; the next save or sync reads it again.
-        let _ = self.load_epoch_keys().await;
-        let account_disk = self.refresh(false).await;
-        let kept = self.kept_keys().await.unwrap_or_default();
-        let keys = self.with_vaults(|v, _| {
-            mend::keep(&mut v.account, &pid, &kept);
-            v.told = mend::told_before(&v.account);
-            Self::load_personal_keys(v, &pid)
-        });
-        let disk = account_disk.and(self.refresh(true).await);
+        let disk = self.refresh(false).await.and(self.refresh(true).await);
+        // A device that has never read a vault has nothing to show: it needs
+        // the server once.
+        let begun = self.with_vaults(|v, _| {
+            v.told = mend::told_before(v);
+            let head = |r: &Replica| r.state().head().is_some();
+            Ok(head(&v.account) && head(&v.personal))
+        })?;
         let online = async {
             self.login().await?;
             self.refresh_account_chain().await?;
@@ -1340,13 +1176,6 @@ impl RealClient {
             // Rotated elsewhere: the new keys before the new records.
             self.adopt_rotation().await?;
             self.pull_vault(false).await?;
-            self.with_vaults(|v, _| {
-                Self::load_personal_keys(v, &pid)?;
-                v.personal
-                    .reopen(&v.personal_keys)
-                    .map(|_| ())
-                    .map_err(internal)
-            })?;
             self.pull_vault(true).await?;
             let waits = self.state_heads().await?;
             if !waits {
@@ -1360,20 +1189,16 @@ impl RealClient {
             self.set_trust(TrustState::Restoring);
         }
         let online = online.map(drop);
-        if online == Err(ClientError::DeviceRevoked)
-            && disk.is_ok()
-            && keys.is_ok()
-            && self.holds_more().await
-        {
+        if online == Err(ClientError::DeviceRevoked) && disk.is_ok() && self.holds_more().await {
             // Nobody else has it: it can still be read and exported here.
             self.set_trust(TrustState::ServerUntrusted {
                 reason: UntrustedReason::CommitAfterRevoke,
             });
             return Ok(());
         }
-        match (online, disk, keys) {
-            (Err(e @ (ClientError::DeviceRevoked | ClientError::Locked)), ..) => Err(e),
-            (Err(e), Ok(()), Ok(())) => {
+        match (online, disk) {
+            (Err(e @ (ClientError::DeviceRevoked | ClientError::Locked)), _) => Err(e),
+            (Err(e), Ok(())) if begun => {
                 if chainstate::trust_after(&e).is_none() {
                     self.lock_inner().connection = Connection::Offline;
                 }
@@ -1381,31 +1206,9 @@ impl RealClient {
             }
             // Neither the server nor the disk: the disk is the fault the
             // user can do something about.
-            (Err(ClientError::Offline | ClientError::Connection { .. }), Err(e), _) => Err(e),
+            (Err(ClientError::Offline | ClientError::Connection { .. }), Err(e)) => Err(e),
             (r, ..) => r,
         }
-    }
-
-    /// The first login of a new device: which vault is the personal one.
-    async fn learn_personal_vault(&self) -> ClientResult<()> {
-        self.login().await?;
-        let api = self.with_account(|a| Ok(a.api.clone()))?;
-        let acct = api.account().await.map_err(sync_err)?;
-        let id = acct
-            .vaults
-            .iter()
-            .find(|v| v.kind == VaultKind::Personal)
-            .map(|v| v.vault_id)
-            .ok_or_else(|| internal("no personal vault"))?;
-        self.with_account(|a| {
-            a.personal_vault_id = id;
-            Ok(())
-        })?;
-        // Kept for a start without the server.
-        if let Some(storage) = &self.storage {
-            storage.save_meta(&self.saved_now()?).await?;
-        }
-        Ok(())
     }
 
     async fn create_account_impl(
@@ -1450,50 +1253,26 @@ impl RealClient {
         })?;
         let device_id = na.device.device_id;
         let account_id = na.account_id;
-        // Vault keys: VK_account from the URK, a random VK for the personal
-        // vault stored in the account vault (`spec/protocol.md` §6.6).
-        let vk_acct = vk_account(&na.urk)?;
-        let vk_personal = SymmetricKey::generate().map_err(internal)?;
-        let personal_id = pr_account::random_id().map_err(internal)?;
-        let mut keys_map = std::collections::BTreeMap::new();
-        keys_map.insert(u64::from(EPOCH), Secret::new(*vk_personal.as_bytes()));
-        let vkb = VaultKeysBody {
-            schema_version: 1,
-            item_type: VaultKeysType::VaultKeys,
-            name: pr_format::SecretString::from("Personal"),
-            created_at: now,
-            modified_at: now,
-            vault_id: personal_id,
-            vault_kind: "personal".to_owned(),
-            keys: keys_map,
-            unknown: Default::default(),
-        };
-        let body = ItemBody::decode(&vkb.encode().map_err(internal)?).map_err(internal)?;
-        let mut acct_replica = Replica::account_vault(device_id, na.account_vault_id);
-        acct_replica.create(body).map_err(internal)?;
-        let acct_keys = keyring(EPOCH, &vk_acct);
-        let pers_keys = keyring(EPOCH, &vk_personal);
+        // Both vaults begin empty; their keys follow from the URK
+        // (`spec/protocol.md` §6.6).
+        let (account_vault, personal_vault) = (na.account_vault_id, na.personal_vault_id);
         let author = Author {
             account_id,
             device_id,
             chain_seq: 0,
             key: &na.device.sig,
         };
-        let acct_genesis = acct_replica
-            .prepare_commit(&author, &acct_keys, EPOCH, now)
-            .map_err(internal)?
-            .ok_or_else(|| internal("empty account vault genesis"))?;
-        let pers_genesis = pr_vault::build_commit(
-            &VaultState::empty(personal_id),
-            Changes {
+        let empty = |vault: Id16| {
+            let changes = Changes {
                 records: Vec::new(),
                 purged: Vec::new(),
-                epoch: EPOCH,
+                epoch: 0,
                 time: now,
                 author: &author,
-            },
-        )
-        .map_err(internal)?;
+            };
+            pr_vault::build_commit(&VaultState::empty(vault), changes).map_err(internal)
+        };
+        let (acct_genesis, pers_genesis) = (empty(account_vault)?, empty(personal_vault)?);
         let req = pr_format::CreateAccountRequest {
             invite_token: Secret::new(invite.token),
             genesis_entry: na.genesis.clone(),
@@ -1521,10 +1300,12 @@ impl RealClient {
             created = api.create_account(&req).await;
         }
         created.map_err(sync_err)?;
+        let (acct_keys, pers_keys) = keys::rings(&na.roots, &na.state)?;
+        let mut acct_replica = Replica::account_vault(device_id, account_vault);
         acct_replica
             .commit_accepted(&acct_genesis, &acct_keys)
             .map_err(internal)?;
-        let mut pers_replica = personal_replica(device_id, personal_id);
+        let mut pers_replica = Replica::new(device_id, personal_vault);
         pers_replica
             .commit_accepted(&pers_genesis, &pers_keys)
             .map_err(internal)?;
@@ -1544,7 +1325,6 @@ impl RealClient {
             .persist_new(
                 &na.state,
                 &device,
-                personal_id,
                 invite.server_id,
                 &invite.urls,
                 &na.urk,
@@ -1555,7 +1335,9 @@ impl RealClient {
         // ADR 0680: the genesis commits are the first stored pages, so the
         // next unlock replays from the start instead of refetching.
         if let Some(storage) = &self.storage {
-            // Best effort: the next unlock can fetch them.
+            // Best effort: the next unlock can fetch or derive them.
+            let row = keys::row(&device, &account_id, &na.roots)?;
+            let _ = storage.store.commit(vec![row]).await;
             for (r, genesis) in [
                 (&acct_replica, &acct_genesis),
                 (&pers_replica, &pers_genesis),
@@ -1601,14 +1383,14 @@ impl RealClient {
                 ask: na.ask,
                 pw_envelope: na.pw_envelope,
                 key_envelope: na.key_envelope,
-                personal_vault_id: personal_id,
                 vaults: Some(Vaults {
                     urk: na.urk,
+                    urk_epoch: 0,
+                    roots: na.roots,
                     account: acct_replica,
                     account_keys: acct_keys,
                     personal: pers_replica,
                     personal_keys: pers_keys,
-                    personal_beyond: None,
                     account_disk: outbox::VaultDisk::new(),
                     personal_disk: outbox::VaultDisk::new(),
                     told: mend::Told::new(),
@@ -1678,7 +1460,6 @@ impl RealClient {
             .persist_new(
                 &chain,
                 &device,
-                [0; 16],
                 kit.server_id,
                 &kit.urls,
                 &keys.urk,
@@ -1702,7 +1483,6 @@ impl RealClient {
                 ask: keys.ask,
                 pw_envelope: pw_env,
                 key_envelope: key_env,
-                personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
                 branch: None,
@@ -1858,11 +1638,7 @@ impl RealClient {
     /// again (`spec/api.md` §1.6), not reported.
     async fn sync_impl(&self) -> ClientResult<SyncReport> {
         let _pass = self.sync_gate.enter().await;
-        let report = self.sync_in_gate().await?;
-        if self.with_vaults(|v, a| Ok(Self::keys_out_of_reach(v, &a.personal_vault_id)))? {
-            return Err(rotation::cannot_follow());
-        }
-        Ok(report)
+        self.sync_in_gate().await
     }
 
     /// [`Self::sync_impl`] for the user: "synced" is never the answer while
@@ -1873,9 +1649,7 @@ impl RealClient {
         Ok(report)
     }
 
-    /// The sync for a caller that already holds the gate. It succeeds also
-    /// if this device cannot read the vault keys, because such a device must
-    /// still be able to remove a lost one; the trust state says so.
+    /// The sync for a caller that already holds the gate.
     async fn sync_in_gate(&self) -> ClientResult<SyncReport> {
         let r = self.sync_retry().await;
         self.note_outcome(&r);
@@ -1947,25 +1721,8 @@ impl RealClient {
             // is missing: the records are judged after it.
             self.mend_account_vault().await?;
         }
-        let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
-        self.with_vaults(|v, _| {
-            Self::load_personal_keys(v, &pid)?;
-            v.personal
-                .reopen(&v.personal_keys)
-                .map(|_| ())
-                .map_err(internal)
-        })?;
         let (p, split) = self.pull_vault(true).await?;
         pulled += p;
-        self.with_vaults(|v, a| {
-            // A record that opened now may tell which key is the right one.
-            let _ = Self::load_personal_keys(v, &a.personal_vault_id);
-            v.personal.reopen(&v.personal_keys).map_err(internal)?;
-            if !restoring {
-                Self::judge_personal(v, &a.chain, &a.device_id);
-            }
-            Ok(())
-        })?;
         let new_conflicts = self.with_vaults(|v, _| {
             let now = edits::open_conflicts(&v.personal);
             let new = now
@@ -1991,16 +1748,12 @@ impl RealClient {
         // Whatever a write above could not store: now, or the user hears.
         self.flush(false).await?;
         self.flush(true).await?;
-        self.drop_epoch_keys().await?;
+        self.drop_settled_requests().await?;
         let report = SyncReport {
             pulled,
             pushed,
             new_conflicts,
         };
-        if self.with_vaults(|v, a| Ok(Self::keys_out_of_reach(v, &a.personal_vault_id)))? {
-            // Not up to date.
-            return Ok(report);
-        }
         let synced_at = now_secs();
         if let Some(storage) = &self.storage {
             storage.save_last_sync(synced_at).await?;
@@ -2581,79 +2334,76 @@ mod key_order_tests {
         (mock, net, c)
     }
 
-    /// ADR 0722, decision 4: after a rotation whose account vault upload
-    /// failed, only this device knows the new personal vault key. Nothing
-    /// sealed under it may leave, whoever asks.
+    /// A second device of the account of `c`, joined with the kit.
+    pub(super) async fn second(c: &RealClient) -> RealClient {
+        let kit = c.account().emergency_kit(pw()).await.expect("kit").link;
+        let d = RealClient::new(Arc::new(pr_sync::native::HyperHttp::default()));
+        let info = DeviceInfo {
+            name: "second".to_owned(),
+            platform: DevicePlatform::Cli,
+        };
+        let login = d.onboarding();
+        let login = login.login_with_emergency_kit(kit, SecretString::from(PW), info);
+        login.await.expect("joined");
+        c.sync().now().await.expect("sync");
+        d
+    }
+
+    /// SCR-22: after a rotation whose uploads all failed there is no key that
+    /// only this device knows. Another one follows, reads everything and
+    /// writes, and each vault is re-encrypted without the other.
     #[tokio::test(flavor = "multi_thread")]
-    async fn nothing_leaves_under_a_personal_key_only_this_device_has() {
+    async fn no_key_is_left_to_share_after_the_request() {
         let (_mock, net, c) = client().await;
+        let d = second(&c).await;
         net.allowed.store(0, SeqCst);
-        let rotated = rotate(&c).await;
-        assert!(rotated.is_err());
-        net.uploads.lock().expect("lock").clear();
-        let pending = || c.with_vaults(|v, _| Ok(v.personal.pending_count()));
-        assert_eq!(pending(), Ok(1), "the item waits for the new key");
-        assert_eq!(c.push_vault(true).await, Ok(0));
-        assert_eq!(*net.uploads.lock().expect("lock"), Vec::<String>::new());
+        assert!(rotate(&c).await.is_err());
+        let pending = |c: &RealClient| c.with_vaults(|v, _| Ok(v.personal.pending_count()));
+        assert_eq!(pending(&c), Ok(1), "the item waits for its upload");
+
+        d.sync().now().await.expect("follows");
+        let list = d.vault().list(ListFilter::default()).await.expect("list");
+        assert!(list.len() == 1 && list[0].damaged_by.is_none());
+        let id = list[0].id.clone();
+        d.vault().set_favorite(id, true).await.expect("changed");
+        assert_eq!(d.sync().now().await.expect("sync").pushed, 1);
 
         net.allowed.store(usize::MAX, SeqCst);
-        c.push_vault(false).await.expect("the key is shared");
-        assert_eq!(c.push_vault(true).await, Ok(1));
-        assert_eq!(pending(), Ok(0));
-    }
-    fn epochs(c: &RealClient) -> Vec<u64> {
-        c.with_vaults(|v, a| {
-            let mut bodies = v.account.visible();
-            let keys = bodies.find_map(|(_, b)| vault_keys_of(b, &a.personal_vault_id));
-            Ok(keys.expect("the item").keys.into_keys().collect())
-        })
-        .expect("unlocked")
+        c.sync().now().await.expect("sync");
+        let list = c.vault().list(ListFilter::default()).await.expect("list");
+        assert!(list[0].favorite && list[0].damaged_by.is_none());
     }
 
-    /// ADR 0770: no key leaves the account vault, and one that a program of
-    /// an older version has taken out at the end of its rotation comes back
-    /// with the next sync of a device that has read it.
+    /// ADR 0800: no root ever goes, and a device that starts anew gets all of
+    /// them from the envelope.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_personal_key_never_goes_away() {
+    async fn a_vault_root_never_goes_away() {
         let (_mock, _net, c) = client().await;
         for n in 1..=2 {
             rotate(&c).await.expect("rotated");
             c.account().confirm_rotation_kit().await.expect("confirmed");
-            assert_eq!(epochs(&c), (0..=n).collect::<Vec<_>>());
+            let all: Vec<u32> = (0..=n).collect();
+            let held = |c: &RealClient| {
+                c.with_vaults(|v, _| Ok(v.personal_keys.epochs().collect::<Vec<_>>()))
+            };
+            assert_eq!(held(&c).as_ref(), Ok(&all));
+            c.lock().await.expect("locked");
+            c.unlock_with_password(SecretString::from(PW))
+                .await
+                .expect("unlocked");
+            assert_eq!(held(&c).as_ref(), Ok(&all), "no storage: from the envelope");
         }
-        c.with_vaults(|v, a| {
-            let mut bodies = v.account.visible();
-            let (id, mut keys) = bodies
-                .find_map(|(id, b)| Some((*id, vault_keys_of(b, &a.personal_vault_id)?)))
-                .expect("the item");
-            drop(bodies);
-            keys.keys.retain(|e, _| *e == 2);
-            let body = ItemBody::decode(&keys.encode().expect("encodes")).expect("decodes");
-            v.account.edit(&id, body).map_err(internal)
-        })
-        .expect("changed");
-        c.push_vault(false).await.expect("pushed");
-        assert_eq!(epochs(&c), [2]);
-        // As after a restart: only what the stored revisions tell.
-        c.with_vaults(|v, _| {
-            v.personal_keys = Keyring::new();
-            Ok(())
-        })
-        .expect("unlocked");
-        c.sync().now().await.expect("sync");
-        assert_eq!(epochs(&c), [0, 1, 2]);
     }
 
-    /// ADR 0770: a record under a key nobody has any more is shown as
-    /// damaged, with its last readable content, and does not keep a rotation
-    /// open for good. The old account vault key is not deleted over a record
-    /// of the account vault (ADR 0722, decision 5).
+    /// ADR 0802: a record under an epoch the account does not have is shown as
+    /// damaged, with its last readable content, stays so when the account
+    /// gets there, and does not keep a rotation open.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_record_under_an_unknown_key_is_shown() {
         let (_mock, _net, c) = client().await;
         let list = || async { c.vault().list(ListFilter::default()).await.expect("list") };
         let id = list().await[0].id.clone();
-        c.with_vaults(|v, a| {
+        let built = c.with_vaults(|v, a| {
             // Another program seals under a key it has not shared.
             let mut other = v.personal.clone();
             let body = other.visible().next().expect("item").1.clone();
@@ -2661,7 +2411,8 @@ mod key_order_tests {
             second.name = "New".into();
             other.edit(&id.to_bytes(), body).map_err(internal)?;
             other.create(second).map_err(internal)?;
-            let key = SymmetricKey::generate().map_err(internal)?;
+            let mut keys = Keyring::new();
+            keys.insert(1, SymmetricKey::generate().map_err(internal)?);
             let dev = a.device.clone().expect("device");
             let author = Author {
                 account_id: *a.chain.account_id(),
@@ -2670,14 +2421,18 @@ mod key_order_tests {
                 key: &dev.sig,
             };
             let built = other
-                .prepare_commit(&author, &keyring(7, &key), 7, now_secs())
+                .prepare_commit(&author, &keys, 1, now_secs())
                 .map_err(internal)?
                 .expect("a commit");
-            v.personal
-                .commit_accepted(&built, &v.personal_keys)
-                .map_err(internal)
-        })
-        .expect("unlocked");
+            let req = pr_format::CommitPushRequest {
+                commit: built.commit,
+                records: built.records,
+            };
+            Ok((a.api.clone(), *other.state().vault_id(), req))
+        });
+        let (api, vault, req) = built.expect("unlocked");
+        api.push(&vault, &req).await.expect("push");
+        c.pull_vault(true).await.expect("pulled");
         let mut names: Vec<_> = list().await;
         names.sort_by(|a, b| a.name.cmp(&b.name));
         assert!(names.iter().all(|i| i.damaged_by.is_some()));
@@ -2688,44 +2443,18 @@ mod key_order_tests {
         let found = c.vault().search("mail").await.expect("search");
         assert_eq!(found.len(), 1);
         assert!(found[0].damaged_by.is_some());
-        assert!(c.vault().set_favorite(id, true).await.is_err());
 
-        let left = |c: &RealClient| c.rotation_state_now().expect("state");
-        assert!(left(&c).is_none());
-        c.with_vaults(|v, _| {
-            let epoch_8 = rotation::count_below(v, 8);
-            assert_eq!(epoch_8, 1, "only the item with the vault keys");
-            Ok(())
-        })
-        .expect("unlocked");
-
-        // The same in the account vault does count.
-        c.with_vaults(|v, a| {
-            let mut other = v.account.clone();
-            let body = v.personal.visible().next().map(|(_, b)| b.clone());
-            let body = body.unwrap_or_else(|| {
-                ItemBody::new("login".to_owned(), pr_format::SecretString::from("x"), 1, 1)
-            });
-            other.create(body).map_err(internal)?;
-            let key = SymmetricKey::generate().map_err(internal)?;
-            let dev = a.device.clone().expect("device");
-            let author = Author {
-                account_id: *a.chain.account_id(),
-                device_id: dev.device_id,
-                chain_seq: a.chain.head_seq(),
-                key: &dev.sig,
-            };
-            let built = other
-                .prepare_commit(&author, &keyring(7, &key), 7, now_secs())
-                .map_err(internal)?
-                .expect("a commit");
-            v.account
-                .commit_accepted(&built, &v.account_keys)
-                .map_err(internal)?;
-            assert_eq!(rotation::count_below(v, 8), 2, "and the locked record");
-            assert_eq!(rotation::count_below(v, 7), 1, "not once it is new");
-            Ok(())
-        })
-        .expect("unlocked");
+        // The account gets to that epoch. The item with an earlier version is
+        // repaired, the other one stays damaged, and the rotation ends.
+        rotate(&c).await.expect("rotated");
+        let p = c.account().confirm_rotation_kit().await.expect("confirmed");
+        assert!(p.kit_confirmed);
+        let mut after: Vec<_> = list().await;
+        after.sort_by(|a, b| a.name.cmp(&b.name));
+        let after: Vec<_> = after
+            .into_iter()
+            .map(|i| (i.name, i.damaged_by.is_some()))
+            .collect();
+        assert_eq!(after, [(String::new(), true), ("Mail".to_owned(), false)]);
     }
 }

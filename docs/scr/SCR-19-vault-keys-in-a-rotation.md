@@ -1,6 +1,6 @@
 # SCR-19 — Vault keys during and after a rotation
 
-- Status: **proposed and implemented** 2026-12-23, owner review pending.
+- Status: **replaced by [SCR-22](SCR-22-vault-keys-from-the-urk.md)** 2026-12-23 (was proposed and implemented).
 - Origin: final review, data loss (an item sent during a rotation became
   unreadable; a rotation whose device was lost could never be finished).
 - Decision and proof: ADR 0770.

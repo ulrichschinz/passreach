@@ -14,6 +14,7 @@ Usage: python3 spec/tools/gen_vectors.py
 """
 import copy
 import hashlib
+import hmac
 import json
 import os
 import shutil
@@ -367,6 +368,31 @@ def key(label):
     return P("key", label, 32)
 
 
+def hkdf32(ikm, info):
+    """HKDF-SHA-512 with an empty salt, 32 bytes (protocol.md 1.2)."""
+    prk = hmac.new(bytes(64), ikm, hashlib.sha512).digest()
+    return hmac.new(prk, info + b"\x01", hashlib.sha512).digest()[:32]
+
+
+def vault_root(urk, epoch, account=None):
+    """VR[epoch] (protocol.md 4.3, SCR-22)."""
+    return hkdf32(urk, b"passreach/v1/vault-root" + (account or AID) + struct.pack(">I", epoch))
+
+
+def vault_key(root, vault):
+    """VK[vault, epoch] of an account or personal vault (protocol.md 6.6, SCR-22)."""
+    return hkdf32(root, b"passreach/v1/vault-key" + vault)
+
+
+def root_input(root, epoch, account=None):
+    return [0, "vault-root", account or AID, epoch, root]
+
+
+def root_hash(root, epoch, account=None):
+    """VC[epoch], the commitment in genesis and identity_rotate (protocol.md 4.3, SCR-22)."""
+    return H(b"passreach/v1/vault-commitment\x00" + enc(root_input(root, epoch, account)))
+
+
 def sealed_to(label, n=120):
     return [kemct(label), P("kem", "sealed/" + label, n)]
 
@@ -421,23 +447,46 @@ add("PwEnvelope", "account", [("basic", "URK sealed under K_unlock", PW_ENV)], [
     ("ct-size", "ciphertext is not 48 bytes (32-byte URK + tag)", "cddl", put(PW_ENV, [7, 2], P("aead", "pw49", 49))),
 ])
 KEY_HEADER = [0, "key-envelope", AID, 0]
-KEY_ENV = KEY_HEADER + [aead("ke", 182)]
-IDENTITY_KEYS = [0, "identity-keys", P("key", "ik-sig-priv", 80), P("key", "ik-kem-priv", 32), key("ask")]
-assert len(enc(IDENTITY_KEYS)) == 166
+KEY_ENV = KEY_HEADER + [aead("ke", 183)]
+VR0, VR1 = vault_root(key("urk"), 0), vault_root(key("urk-new"), 1)
+IDENTITY_KEYS = [0, "identity-keys", P("key", "ik-sig-priv", 80), P("key", "ik-kem-priv", 32), key("ask"), []]
+IDENTITY_KEYS1 = IDENTITY_KEYS[:5] + [[VR0]]
+assert [len(enc(IDENTITY_KEYS[:5] + [[VR0] * n])) for n in (0, 1, 23, 24, 255, 256, 4999)] == [
+    167, 201, 949, 984, 8838, 8873, 170135]
+VAULT_ROOT_INPUT = root_input(VR0, 0)
+add("VaultRootInput", "account", [("epoch-0", "input of the commitment to the root of epoch 0 (SCR-22)", VAULT_ROOT_INPUT),
+                                  ("epoch-1", "input of the commitment to the root of epoch 1", root_input(VR1, 1))], [
+    ("short-root", "the root is 16 bytes", "cddl", put(VAULT_ROOT_INPUT, [4], VR0[:16])),
+    ("no-account", "account_id is null: a root would count in every account", "cddl", put(VAULT_ROOT_INPUT, [2], None)),
+    ("epoch-too-large", "epoch does not fit u32", "cddl", put(VAULT_ROOT_INPUT, [3], 1 << 32)),
+])
 add("KeyEnvelopeHeader", "account", [("basic", "AAD of the key envelope", KEY_HEADER)], [
     ("epoch-too-large", "epoch does not fit u32", "cddl", put(KEY_HEADER, [3], 1 << 32)),
 ])
-add("KeyEnvelope", "account", [("basic", "identity keys sealed under HKDF(URK, identity)", KEY_ENV)], [
+add("KeyEnvelope", "account", [("basic", "identity keys sealed under HKDF(URK, identity)", KEY_ENV),
+                               ("ten-rotations", "epoch 10: the roots of epochs 0 to 9 inside (SCR-22)",
+                                [0, "key-envelope", AID, 10, aead("ke10", 523)])], [
     ("ct-size", "ciphertext length does not match IdentityKeys", "cddl", put(KEY_ENV, [4, 2], P("aead", "ke", 100))),
+    ("no-vault-roots", "ciphertext has the length of the IdentityKeys before SCR-22 (182 bytes, no vault_roots)", "cddl",
+     put(KEY_ENV, [4, 2], P("aead", "ke182", 182))),
+    ("ct-over-largest", "ciphertext is one byte longer than that of 4999 vault roots", "cddl",
+     put(KEY_ENV, [4, 2], P("aead", "ke-large", 170152))),
     ("short-account-id", "account_id is 8 bytes", "cddl", put(KEY_ENV, [2], AID[:8])),
 ])
-add("IdentityKeys", "account", [("basic", "seeds of IK_sig and IK_kem", IDENTITY_KEYS)], [
+add("IdentityKeys", "account", [("basic", "seeds of IK_sig and IK_kem, epoch 0: no older vault root", IDENTITY_KEYS),
+                                ("one-root", "epoch 1: the vault root of epoch 0 (SCR-22)", IDENTITY_KEYS1),
+                                ("lost-root", "epoch 2: the sealing device did not have the root of epoch 0 and wrote "
+                                 "32 zero bytes", IDENTITY_KEYS[:5] + [[ZERO32, VR1]])], [
     ("short-sig-seed", "IK_sig seed has the wrong length", "cddl", put(IDENTITY_KEYS, [2], P("key", "s", 32))),
     ("split-kem-seeds", "IK_kem private key is 112 bytes (separate ML-KEM and P-384 seeds) instead of one 32-byte seed",
      "cddl", put(IDENTITY_KEYS, [3], P("key", "k112", 112))),
     ("swapped", "KEM seed and signature seed are swapped", "cddl",
-     [0, "identity-keys", IDENTITY_KEYS[3], IDENTITY_KEYS[2], IDENTITY_KEYS[4]]),
-    ("no-ask", "ASK is missing (a rotation grant could not be checked against it)", "cddl", IDENTITY_KEYS[:4]),
+     [0, "identity-keys", IDENTITY_KEYS[3], IDENTITY_KEYS[2], IDENTITY_KEYS[4], []]),
+    ("no-ask", "ASK is missing (a rotation grant could not be checked against it)", "cddl",
+     IDENTITY_KEYS[:4] + IDENTITY_KEYS[5:]),
+    ("short-root", "a vault root is 16 bytes", "cddl", put(IDENTITY_KEYS1, [5, 0], VR0[:16])),
+    ("too-many-roots", "5000 vault roots: a chain has room for 4999 rotations", "cddl",
+     put(IDENTITY_KEYS, [5], [VR0] * 5000)),
 ])
 REC_HEADER_ENV = [0, "recovery-envelope", AID, T0]
 REC_ENV = REC_HEADER_ENV + [aead("rec", 48)]
@@ -466,14 +515,20 @@ add("DeviceCert", "account", [("basic", "device certificate", CERT)], [
     ("name-newline", "device name contains a line feed: it could forge a second line in a device list",
      "rule:device-name-text", put(CERT, [4], "x\n00000000  Phone")),
 ], rules=["device-name-text"])
-GENESIS_PAYLOAD = {1: sigpub("ik"), 2: kempub("ik"), 3: CERT, 4: H(enc(PW_ENV)), 5: H(enc(KEY_ENV)), 6: AVID}
-add("GenesisPayload", "account", [("basic", "identity keys, first device, envelope hashes, account vault id",
-                                   GENESIS_PAYLOAD)], [
+GENESIS_PAYLOAD = {1: sigpub("ik"), 2: kempub("ik"), 3: CERT, 4: H(enc(PW_ENV)), 5: H(enc(KEY_ENV)), 6: AVID,
+                   7: VID, 8: root_hash(VR0, 0)}
+add("GenesisPayload", "account", [("basic", "identity keys, first device, envelope hashes, both vault ids, commitment to "
+                                   "the first vault root", GENESIS_PAYLOAD)], [
+    ("before-scr-22", "keys 1 to 6 only: an account of a test version before SCR-22", "cddl",
+     {k: v for k, v in GENESIS_PAYLOAD.items() if k <= 6}),
+    ("short-root-hash", "vault_root_hash is 31 bytes", "cddl", put(GENESIS_PAYLOAD, [8], bytes(31))),
+    ("one-vault-twice", "account vault and personal vault have the same id", "rule:genesis-vault-ids",
+     put(GENESIS_PAYLOAD, [7], AVID)),
     ("no-first-device", "first device certificate is missing", "cddl", drop(GENESIS_PAYLOAD, [3])),
     ("short-envelope-hash", "pw_envelope_hash is 31 bytes", "cddl", put(GENESIS_PAYLOAD, [4], bytes(31))),
     ("device-name-escape", "the first device's name contains ESC (U+001B)", "rule:device-name-text",
      put(GENESIS_PAYLOAD, [3, 4], "Laptop\x1b[2K")),
-], rules=["device-name-text"])
+], rules=["device-name-text", "genesis-vault-ids"])
 REVOKE_PAYLOAD = {1: DID2, 2: {VID: [3, R("commit-hash", 32)], AVID: [1, R("commit-hash-a", 32)]}}
 add("DeviceRevokePayload", "account", [("basic", "revoked device and pinned heads of both vaults", REVOKE_PAYLOAD),
                                        ("no-vaults", "empty head map", {1: DID2, 2: {}})], [
@@ -524,9 +579,12 @@ add("SecurityStatePayload", "account", [("basic", "min_suite 0, no flags", SEC_P
     ("min-suite-range", "min_suite 256 is out of range", "cddl", {1: 256, 2: 0}),
     ("negative-flags", "flags is negative", "cddl", {1: 0, 2: -1}),
 ])
-KEY_ENV1 = [0, "key-envelope", AID, 1, aead("ke1", 182)]
-ROT_PAYLOAD = {1: sigpub("ik2"), 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1}
-add("IdentityRotatePayload", "account", [("basic", "new identity keys and envelope hashes, epoch 1", ROT_PAYLOAD)], [
+KEY_ENV1 = [0, "key-envelope", AID, 1, aead("ke1", 217)]
+ROT_PAYLOAD = {1: sigpub("ik2"), 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1,
+               6: root_hash(VR1, 1)}
+add("IdentityRotatePayload", "account", [("basic", "new identity keys, envelope hashes and vault root commitment, epoch 1",
+                                           ROT_PAYLOAD)], [
+    ("no-root-hash", "vault_root_hash is missing", "cddl", drop(ROT_PAYLOAD, [6])),
     ("no-key-envelope-hash", "key_envelope_hash is missing", "cddl", drop(ROT_PAYLOAD, [4])),
     ("short-kem-pub", "IK_kem_pub has the wrong length", "cddl", put(ROT_PAYLOAD, [2], P("kem", "x", 97))),
 ])
@@ -756,7 +814,8 @@ C0 = commit(0, ZERO32, [], [], [])
 C1 = commit(1, H(enc(C0)), [op(REC), op(REC2), op(REC_TOMB)], [], [op(REC), op(REC2), op(REC_TOMB)])
 C2 = commit(2, H(enc(C1)), [op(REC_BIG)], [ITEMS[2]], [op(REC), op(REC2), op(REC_BIG)])
 AREC = record(ITEMS[4], 1, None, vault=AVID)
-AC0 = commit(0, ZERO32, [[AREC[3], 1, H(enc(AREC))]], [], [[AREC[3], 1, H(enc(AREC))]], vault=AVID)
+AC0 = commit(0, ZERO32, [], [], [], vault=AVID)
+AC1 = commit(0, ZERO32, [op(AREC)], [], [op(AREC)], vault=AVID)
 OP = op(REC)
 add("CommitOp", "vault", [("basic", "item, revision, hash of its record", OP)], [
     ("revision-zero", "revision starts at 1", "cddl", put(OP, [1], 0)),
@@ -933,13 +992,6 @@ add("ItemBody", "item", [
     ("depth-33-tags", "nested tag-24 items put the innermost item at depth 33 (one over the limit)", "encoding",
      DEEP_TAGS_BAD),
 ], open_schema=True, auto=(), rules=["item-field-ids-unique"])
-VKB = {1: 1, 2: "vault-keys", 3: "Private", 10: T0, 11: T0, 20: VID, 21: "personal", 22: {0: key("vk0"), 1: key("vk1")}}
-add("VaultKeysBody", "item", [("two-epochs", "vault keys of epochs 0 and 1 during a rotation", VKB)], [
-    ("no-keys", "key map is empty", "cddl", put(VKB, [22], {})),
-    ("short-key", "a vault key is 16 bytes", "cddl", put(VKB, [22], {0: key("vk0")[:16]})),
-    ("no-vault-id", "vault_id is missing", "cddl", drop(VKB, [20])),
-    ("wrong-type", "type is not vault-keys", "cddl", put(VKB, [2], "login")),
-], open_schema=True, auto=())
 MATCHC = {1: VID, 2: ITEMS[0], 3: "login.example.org", 4: T0}
 add("MatchConfirmation", "item", [("basic", "user confirmed filling this item on a related host", MATCHC)], [
     ("host-missing", "host is missing", "cddl", drop(MATCHC, [3])),
@@ -1215,11 +1267,11 @@ add("HealthResponse", "api", [("primary", "healthy primary", HEALTH), ("standby"
     ("unknown-role", "role is not defined", "cddl", {1: "ok", 2: "leader"}),
 ], auto=("unknown", "drop"))
 
-VG_ACCOUNT = {1: SAC0, 2: [AREC]}
+VG_ACCOUNT = {1: SAC0, 2: []}
 VG_PERSONAL = {1: SC0, 2: []}
-add("VaultGenesis", "api", [("with-record", "account vault genesis with its vault-keys item", VG_ACCOUNT),
+add("VaultGenesis", "api", [("with-record", "vault genesis with one record", {1: signed_commit(AC1), 2: [AREC]}),
                             ("empty", "empty personal vault", VG_PERSONAL)], [
-    ("commit-unsigned", "commit is not wrapped with a signature", "cddl", {1: T24(AC0), 2: [AREC]}),
+    ("commit-unsigned", "commit is not wrapped with a signature", "cddl", {1: T24(AC0), 2: []}),
     ("records-null", "records is null", "cddl", {1: SAC0, 2: None}),
     ("not-genesis", "commit has counter 1", "rule:vault-genesis-counter-zero", {1: SC1, 2: [REC, REC2, REC_TOMB]}),
 ], auto=("unknown", "drop"), rules=["vault-genesis-counter-zero", "commit-*", "record-*"])
@@ -1236,7 +1288,10 @@ add("CreateAccountRequest", "api", [("basic", "account creation with genesis ent
      put(CREATE_ACCOUNT, [7], {1: signed_commit(commit(0, ZERO32, [], [], [], chain_seq=1)), 2: []})),
     ("vault-genesis-other-device", "account vault genesis commit is authored by a device other than the first "
      "device of the genesis entry", "rule:create-account-genesis",
-     put(CREATE_ACCOUNT, [6], {1: signed_commit(put(AC0, [7], DID2)), 2: [AREC]})),
+     put(CREATE_ACCOUNT, [6], {1: signed_commit(put(AC0, [7], DID2)), 2: []})),
+    ("other-personal-vault", "the personal vault genesis creates another vault than the genesis entry names (SCR-22)",
+     "rule:create-account-genesis",
+     put(CREATE_ACCOUNT, [7], {1: signed_commit(commit(0, ZERO32, [], [], [], vault=R("vault-other"))), 2: []})),
 ], auto=("unknown",), rules=["create-account-genesis"])
 add("CreateAccountResponse", "api", [("basic", "account id", {1: AID})], [
     ("short-id", "account_id is 15 bytes", "cddl", {1: AID[:15]}),
@@ -1361,13 +1416,17 @@ FULL_LIST = {1: FULL, 2: [E_ADDREC[3], H(enc(E_ADDREC))]}
 G = (lambda: ("genesis", GENESIS_PAYLOAD, DID, [IK0, DEVPUB[DID]]))()
 ADD2 = ("device_add", cert(2, "Browser", "extension-firefox"), DID, [DEVPUB[DID]])
 ROTB1 = ("rotation_begin", {1: 1, 2: [DID], 3: HEADS}, DID, [DEVPUB[DID]])
-ROT1 = ("identity_rotate", {1: IK1, 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1}, DID,
+ROT1 = ("identity_rotate", {1: IK1, 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1,
+                            6: root_hash(VR1, 1)}, DID,
         [DEVPUB[DID], IK0, IK1])
 ROTE1 = ("rotation_end", {1: 1}, DID, [DEVPUB[DID]])
 ROTB_BOTH = ("rotation_begin", {1: 1, 2: sorted([DID, DID2]), 3: HEADS}, DID, [DEVPUB[DID]])
 ROTB2 = ("rotation_begin", {1: 2, 2: [DID], 3: HEADS}, DID, [DEVPUB[DID]])
-ROT2_PAYLOAD = {1: IK2, 2: kempub("ik3"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 2}
-TWO_ROT = build_chain([G, ROTB1, ROT1, ROTE1, ROTB2, ("identity_rotate", ROT2_PAYLOAD, DID, [DEVPUB[DID], IK1, IK2])])
+ROT2_PAYLOAD = {1: IK2, 2: kempub("ik3"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 2,
+                6: root_hash(vault_root(key("urk-new-2"), 2), 2)}
+ROT2 = ("identity_rotate", ROT2_PAYLOAD, DID, [DEVPUB[DID], IK1, IK2])
+TWO_ROT = build_chain([G, ROTB1, ROT1, ROTE1, ROTB2, ROT2])
+REPLACED_ROT = build_chain([G, ROTB1, ROT1, ROTB2, ROT2, ("rotation_end", {1: 2}, DID, [DEVPUB[DID]])])
 
 
 def rename(i, name, signer=None, pub=None):
@@ -1388,6 +1447,8 @@ add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LI
                                   "signed by the new IK_sig", FULL_LIST),
                                  ("two-rotations", "second identity_rotate: old-IK signature by the IK of the first "
                                   "rotation", chain_list(TWO_ROT)),
+                                 ("begin-replaces-open", "a second rotation pair starts before rotation_end of the first "
+                                  "and replaces it (SCR-22)", chain_list(REPLACED_ROT)),
                                  ("revoke-by-rotation", "rotation after a revocation: rotation_begin itself revokes "
                                   "device 2 (no separate device_revoke); a device is added during re-encryption",
                                   chain_list(build_chain([G, ADD2, ROTB1, ROT1,
@@ -1455,10 +1516,9 @@ add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LI
     ("signer-not-remaining", "the signer of rotation_begin leaves itself off remaining (history part only)",
      "rule:chain-rotation-order",
      chain_list(build_chain([G, ADD2, ("rotation_begin", {1: 1, 2: [DID2], 3: HEADS}, DID, [DEVPUB[DID]]), ROT1]))),
-    ("begin-while-open", "a second rotation pair starts before rotation_end of the first (history part only)",
-     "rule:chain-rotation-order",
-     chain_list(build_chain([G, ROTB1, ROT1, ROTB2, ("identity_rotate", ROT2_PAYLOAD, DID,
-                                                      [DEVPUB[DID], IK1, IK2])]))),
+    ("end-of-replaced-rotation", "rotation_end names epoch 1 after a second pair replaced that rotation (history part "
+     "only)", "rule:chain-rotation-order",
+     chain_list(build_chain([G, ROTB1, ROT1, ROTB2, ROT2, ROTE1]))),
     ("unpaired-begin-later-page", "a page after seq 0: rotation_begin is followed by a security_state entry, not "
      "by its identity_rotate (a page rule: checked on every page, ADR 0528 item 7)", "rule:chain-rotation-order",
      chain_list(build_chain([G, ADD2, ROTB1, ("security_state", {1: 0, 2: 0}, DID, [DEVPUB[DID]])])[1:])),
@@ -1868,6 +1928,31 @@ add_text("MasterPasswordNfkc", "text", "password-nfkc", [
     ("nfc-only", "NFC keeps the ligature", nfkc_case("\ufb01", "\ufb01")),
     ("trimmed", "outer spaces were removed", nfkc_case(" a ", "a")),
     ("lower-case", "the case was changed", nfkc_case("Abc", "abc")),
+])
+
+
+def derivation(urk, account, epoch, vault):
+    """"<hex of URK || account_id || u32be(epoch) || vault_id>:<hex of VR || VK || VC>" (protocol.md 4.3, 6.6)."""
+    root = vault_root(urk, epoch, account)
+    return ((urk + account + struct.pack(">I", epoch) + vault).hex() + ":"
+            + (root + vault_key(root, vault) + root_hash(root, epoch, account)).hex())
+
+
+DERIV = derivation(key("urk"), AID, 0, VID)
+DERIV_IN = DERIV.split(":")[0]
+add_text("VaultKeyDerivation", "text", "vault-key-derivation", [
+    ("personal-epoch-0", "personal vault, epoch 0", DERIV),
+    ("account-epoch-0", "account vault of the same account: same root, other key", derivation(key("urk"), AID, 0, AVID)),
+    ("same-urk-epoch-1", "the same URK in another epoch gives another root", derivation(key("urk"), AID, 1, VID)),
+    ("other-account", "the same URK in another account gives another root", derivation(key("urk"), R("account-anna"), 0, VID)),
+    ("largest-epoch", "epoch 4999, the last one a chain has room for", derivation(key("urk-new"), AID, 4999, VID)),
+], [
+    ("epoch-not-bound", "the result belongs to epoch 0", derivation(key("urk"), AID, 1, VID).split(":")[0] + ":" + DERIV.split(":")[1]),
+    ("vault-not-bound", "the result belongs to the other vault",
+     derivation(key("urk"), AID, 0, AVID).split(":")[0] + ":" + DERIV.split(":")[1]),
+    ("root-as-key", "the root itself is used as the vault key",
+     DERIV_IN + ":" + (VR0 + VR0 + root_hash(VR0, 0)).hex()),
+    ("plain-hash-commitment", "the commitment lacks its label", DERIV_IN + ":" + (VR0 + vault_key(VR0, VID) + H(VR0)).hex()),
 ])
 
 

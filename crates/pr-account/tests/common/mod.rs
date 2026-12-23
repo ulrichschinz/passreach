@@ -136,6 +136,44 @@ pub fn reverify(entries: &[pr_format::SignedChainEntry], genesis: &[u8; 32]) -> 
     ChainState::verify_full(entries, genesis, &REAL).unwrap()
 }
 
+/// A key envelope with any content, also one `seal_key_envelope` refuses to
+/// make (the number of vault roots, SCR-22).
+pub fn seal_any_key_envelope(
+    account_id: &Id16,
+    epoch: u32,
+    urk: &pr_crypto::SymmetricKey,
+    keys: &pr_format::IdentityKeys,
+) -> pr_format::KeyEnvelope {
+    let mut k = [0u8; 32];
+    pr_crypto::hkdf(
+        urk.as_bytes(),
+        &[],
+        pr_crypto::labels::IDENTITY,
+        &[],
+        &mut k,
+    )
+    .unwrap();
+    let header = pr_format::KeyEnvelopeHeader {
+        account_id: *account_id,
+        epoch,
+    };
+    let s = pr_crypto::aead_seal(
+        &pr_crypto::SymmetricKey::from_bytes(&k),
+        &pr_format::Wire::encode(&header).unwrap(),
+        &pr_format::Wire::encode(keys).unwrap(),
+    )
+    .unwrap();
+    pr_format::KeyEnvelope {
+        account_id: *account_id,
+        epoch,
+        sealed_identity: pr_format::Sealed {
+            commit: s.commit,
+            nonce: s.nonce,
+            ct: s.ct,
+        },
+    }
+}
+
 pub fn ask_of(a: &NewAccount) -> &AccountSecretKey {
     &a.ask
 }

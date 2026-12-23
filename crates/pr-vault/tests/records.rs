@@ -197,7 +197,7 @@ fn author_errors_are_typed() {
 
 #[test]
 fn mixed_epochs() {
-    let mut keys = keyring(&[0, 1]);
+    let keys = keyring(&[0, 1]);
     assert_eq!(keys.current_epoch(), Some(1));
     assert_eq!(keys.epochs().collect::<Vec<_>>(), vec![0, 1]);
     let old = record_in(VAULT, item(1), 1, None, 0, &content(login("Old", "p", T0)));
@@ -211,10 +211,8 @@ fn mixed_epochs() {
         open_record(&swapped, &old).unwrap_err(),
         OpenError::Damaged(Damage::ItemKey)
     );
-    assert!(keys.remove(0).is_some());
-    assert!(keys.key(0).is_none());
     assert_eq!(
-        open_record(&keys, &old).unwrap_err(),
+        open_record(&keyring(&[1]), &old).unwrap_err(),
         OpenError::MissingKey { epoch: 0 }
     );
     // The keyring never prints key bytes.

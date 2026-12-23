@@ -30,7 +30,8 @@ use std::path::PathBuf;
 /// The value at a path is secret with every string inside it.
 const SECRETS: &[(&str, &[&str])] = &[
     // 10-account: plaintext keys.
-    ("IdentityKeys", &["[2]", "[3]", "[4]"]),
+    ("IdentityKeys", &["[2]", "[3]", "[4]", "[5]"]),
+    ("VaultRootInput", &["[4]"]),
     ("RekeyGrant", &["[4]", "[5]"]),
     // 30-item: everything a user typed.
     (
@@ -48,7 +49,6 @@ const SECRETS: &[(&str, &[&str])] = &[
     ("AppLink", &["1"]),
     ("Passkey", &["1", "2", "3", "4", "5", "7"]),
     ("Conflict", &["2"]),
-    ("VaultKeysBody", &["3", "22"]),
     ("AccountSettingsBody", &["3", "30"]),
     ("MatchConfirmation", &["3"]),
     ("ContactBody", &["3"]),

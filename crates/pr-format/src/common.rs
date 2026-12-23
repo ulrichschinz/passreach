@@ -72,8 +72,9 @@ pub type AeadSealed = Sealed<16, 278_544>;
 pub type SealedKey = Sealed<48, 48>;
 /// `sealed-body`: a sealed padded item body.
 pub type SealedBody = Sealed<528, 278_544>;
-/// The sealed `IdentityKeys` of a `KeyEnvelope` (182-byte ciphertext).
-pub type SealedIdentity = Sealed<182, 182>;
+/// The sealed `IdentityKeys` of a `KeyEnvelope`: 183 bytes of ciphertext
+/// without a vault root, 170 151 with 4999 (SCR-22).
+pub type SealedIdentity = Sealed<183, 170_151>;
 /// The sealed plaintext of `LocalSealed` (up to a 64 MiB local index).
 pub type SealedLocal = Sealed<16, 67_108_880>;
 /// `sealed-pairing-payload`: the sealed `enc(PairingPayload)` of a pairing

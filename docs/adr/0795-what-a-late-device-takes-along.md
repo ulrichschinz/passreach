@@ -1,6 +1,6 @@
 # 0795 — What a late device takes along to the other branch
 
-- Status: accepted
+- Status: 3 and 5 accepted; 1, 2 and 4 superseded by 0800 (no vault key lies in a record any more, SCR-22)
 - Date: 2026-12-23
 - Work package: client, `spec/protocol.md` §6.9 (SCR-20, SCR-21)
 - Extends ADR 0776, 0777 and 0790

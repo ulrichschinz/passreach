@@ -122,12 +122,15 @@ fn create_account_ids() {
     let mut b = base.clone();
     b.key_envelope.account_id[0] ^= 1;
     refused(&b, Rule::CreateAccountGenesis);
-    let mut b = base;
-    b.genesis_entry = edit(&b.genesis_entry, |e| match &mut e.payload {
-        ChainPayload::Genesis(g) => g.account_vault_id[0] ^= 1,
-        _ => unreachable!(),
-    });
-    refused(&b, Rule::CreateAccountGenesis);
+    for personal in [false, true] {
+        let mut b = base.clone();
+        b.genesis_entry = edit(&b.genesis_entry, |e| match &mut e.payload {
+            ChainPayload::Genesis(g) if personal => g.personal_vault_id[0] ^= 1,
+            ChainPayload::Genesis(g) => g.account_vault_id[0] ^= 1,
+            _ => unreachable!(),
+        });
+        refused(&b, Rule::CreateAccountGenesis);
+    }
 }
 
 #[test]

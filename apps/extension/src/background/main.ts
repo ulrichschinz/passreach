@@ -17,7 +17,7 @@ import { Live } from "./live";
 import { Outbox } from "./outbox";
 import { indicate } from "./indicator";
 import { Pushes } from "./pushes";
-import { createRouter, type Route } from "./router";
+import { createRouter, failureOf, type Route } from "./router";
 import { acceptsEventPort, originOf } from "./senders";
 import { fillByCommand } from "./fill";
 import { FillRecords } from "./saving";
@@ -202,8 +202,9 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendChanges();
       return reply;
     })
-    .then(sendResponse, () => {
-      sendResponse({ ok: false, failure: { code: "internal" } });
+    .then(sendResponse, (e: unknown) => {
+      // Also a stored account that could not be loaded.
+      sendResponse({ ok: false, failure: failureOf(e) });
     });
   // Keep the channel open for the asynchronous answer (both browsers).
   return true;

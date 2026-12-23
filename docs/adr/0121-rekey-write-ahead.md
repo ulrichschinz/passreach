@@ -1,6 +1,6 @@
 # 0121 — Rekey write-ahead record and idempotent replay
 
-- Status: accepted (UI flow: R-02)
+- Status: accepted (UI flow: R-02); one record per request and its lifetime: 0803
 - Date: 2026-12-12
 - Work package: F-02 (critique round 3, Major 2)
 

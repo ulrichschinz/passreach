@@ -418,7 +418,6 @@ impl RealClient {
             .persist_new(
                 &chain,
                 &device,
-                [0; 16],
                 kit.server_id,
                 &kit.urls,
                 &keys.urk,
@@ -442,7 +441,6 @@ impl RealClient {
                 ask: AccountSecretKey::from_bytes(keys.ask.expose()),
                 pw_envelope: pw_envelope.clone(),
                 key_envelope: key_envelope.clone(),
-                personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
                 branch: None,

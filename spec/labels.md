@@ -26,7 +26,9 @@ Rules:
 | `passreach/v1/pw-root` | HKDF info (followed by `account_id`) | Root key from Argon2id output and ASK | protocol §4.1 | 08 §9 |
 | `passreach/v1/unlock` | HKDF-Expand info | `K_unlock`, opens the password envelope | protocol §4.1 | 08 §9 |
 | `passreach/v1/server-auth` | HKDF-Expand info | `K_auth`, emergency-kit login | protocol §4.1 | 08 §9 |
-| `passreach/v1/account-vault` | HKDF info | `VK_account` from URK | protocol §6.6 | 08 §9 |
+| `passreach/v1/vault-root` | HKDF info (followed by `account_id` and the epoch as 4 bytes, big-endian) | Vault root `VR[epoch]` from the URK of that epoch | protocol §4.3 | SCR-22 |
+| `passreach/v1/vault-key` | HKDF info (followed by `vault_id`) | Key of the account or personal vault from `VR[epoch]` | protocol §6.6 | SCR-22 |
+| `passreach/v1/vault-commitment` | labelled hash | Commitment to `VR[epoch]` in `genesis` and `identity_rotate` | protocol §4.3 | SCR-22 |
 | `passreach/v1/chain` | signature label | Account chain entries | protocol §5.3 | 08 §9 |
 | `passreach/v1/commit` | signature label | Vault commits | protocol §6.2 | 08 §9 |
 | `passreach/v1/auth` | signature label | Session challenge (`AuthSigInput`) | protocol §10.1 | 08 §9 |

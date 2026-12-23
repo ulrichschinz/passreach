@@ -474,24 +474,114 @@ fn damage_does_not_bring_a_deleted_item_back() {
     assert_eq!(a.replica.usable_body(&id), None);
 }
 
-/// A record under an epoch the account does not have waits for no key.
+/// Device 1 writes `body` into `id` under `epoch` as if the account had it.
+fn write_ahead_of_time(fx: &Fixture, server: &mut Server, b: &mut Device, id: &Id16, epoch: u32) {
+    b.keys.insert(epoch, vault_key(epoch));
+    b.epoch = epoch;
+    b.replica.edit(id, login("Later", "pw", T0 + 1)).unwrap();
+    b.sync(fx, server, T0 + 1);
+}
+
+/// A record under an epoch the account did not have when it was written is
+/// damaged and waits for no key (ADR 0802).
 #[test]
 fn an_impossible_epoch_is_damage() {
-    let (fx, mut server, mut a, mut b) = setup();
+    let (mut fx, mut server, mut a, mut b) = setup();
+    fx.table.add_epoch(ACCOUNT, 0, 0);
     b.sync(&fx, &mut server, T0);
     let id = only_item(&a);
-    b.keys.insert(7, vault_key(7));
-    b.epoch = 7;
-    b.replica.edit(&id, login("Later", "pw", T0 + 1)).unwrap();
-    b.sync(&fx, &mut server, T0 + 1);
+    write_ahead_of_time(&fx, &mut server, &mut b, &id, 7);
     a.replica.edit(&id, login("Mine", "pw", T0 + 1)).unwrap();
-    a.pull(&fx, &server);
-    assert_eq!(a.replica.held_back(), 1, "waits for the key of epoch 7");
-    assert_eq!(a.replica.judge_waiting(Some(0..=7)), 0);
-    assert_eq!(a.replica.judge_waiting(Some(0..=6)), 1);
+    let report = a.pull(&fx, &server);
+    assert_eq!(report.damaged, vec![(id, device(1), Damage::Epoch)]);
     assert_eq!(a.replica.held_back(), 0);
     a.sync(&fx, &mut server, T0 + 2);
     assert_eq!(a.body(&id).unwrap().name.expose(), "Mine");
+}
+
+/// Also when the account reaches that epoch and its key is here: nobody can
+/// plant a record for the time after the next rotation (ADR 0802).
+#[test]
+fn a_record_of_a_later_epoch_stays_damaged_after_the_rotation() {
+    let (mut fx, mut server, mut a, mut b) = setup();
+    fx.table.add_epoch(ACCOUNT, 0, 0);
+    fx.table.add_epoch(ACCOUNT, 5, 1);
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    write_ahead_of_time(&fx, &mut server, &mut b, &id, 1);
+    a.keys.insert(1, vault_key(1));
+    a.pull(&fx, &server);
+    let damaged = ItemStatus::Damaged {
+        by_device: device(1),
+        damage: Damage::Epoch,
+    };
+    assert_eq!(a.replica.item(&id).unwrap().status(), &damaged);
+    a.replica.reopen(&a.keys).unwrap();
+    assert_eq!(a.replica.item(&id).unwrap().status(), &damaged);
+    // The last good revision can be written back.
+    a.epoch = 1;
+    a.replica.restore_damaged(&id).unwrap();
+    a.sync(&fx, &mut server, T0 + 2);
+    assert_eq!(a.body(&id).unwrap().name.expose(), "Mail");
+}
+
+/// A record of an epoch the account had, whose key is not here: it waits,
+/// and nothing of this device replaces it (ADR 0802).
+#[test]
+fn a_record_whose_key_is_missing_waits() {
+    let (mut fx, mut server, mut a, mut b) = setup();
+    fx.table.add_epoch(ACCOUNT, 0, 1);
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    write_ahead_of_time(&fx, &mut server, &mut b, &id, 1);
+    a.replica.edit(&id, login("Mine", "pw", T0 + 1)).unwrap();
+    assert_eq!(a.pull(&fx, &server).locked, vec![id]);
+    assert_eq!(a.replica.held_back(), 1);
+    a.keys.insert(2, vault_key(2));
+    assert_eq!(a.replica.queue_reseal(2), 0);
+    let author = fx.author(0, 0);
+    let commit = a.replica.prepare_commit(&author, &a.keys, 2, T0 + 2);
+    assert!(commit.unwrap().is_none());
+    // The key arrives.
+    a.keys.insert(1, vault_key(1));
+    a.replica.reopen(&a.keys).unwrap();
+    assert_eq!(a.replica.held_back(), 0);
+    a.sync(&fx, &mut server, T0 + 3);
+    b.sync(&fx, &mut server, T0 + 3);
+    assert_eq!(a.replica.state(), b.replica.state());
+}
+
+/// An item whose revision cannot grow any more holds up no other item, and
+/// no change of it is lost (ADR 0803).
+#[test]
+fn an_item_at_the_last_revision_blocks_nothing() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    let other = a.replica.create(login("Bank", "pw", T0)).unwrap();
+    a.sync(&fx, &mut server, T0);
+    b.sync(&fx, &mut server, T0);
+    b.replica.edit(&id, login("Mine", "pw", T0 + 1)).unwrap();
+    let r = record(id, u64::MAX, None, &content(login("Last", "pw", T0 + 1)));
+    faulty(&fx, &mut server, &a, vec![r], vec![], T0 + 1);
+    // The change made meanwhile becomes an item of its own.
+    let report = b.pull(&fx, &server);
+    assert_eq!(report.split.len(), 1);
+    b.sync(&fx, &mut server, T0 + 2);
+    a.sync(&fx, &mut server, T0 + 2);
+    assert_eq!(a.replica.exhausted().collect::<Vec<_>>(), vec![&id]);
+    assert_eq!(a.body(&id).unwrap().name.expose(), "Last");
+    assert_eq!(
+        a.replica.edit(&id, login("No", "pw", T0 + 3)),
+        Err(ReplicaError::NotEditable)
+    );
+    // The rotation takes everything else.
+    a.keys.insert(1, vault_key(1));
+    a.epoch = 1;
+    assert_eq!(a.replica.queue_reseal(1), 2);
+    a.sync(&fx, &mut server, T0 + 4);
+    let epoch = |i: &Id16| a.replica.item(i).unwrap().record().epoch;
+    assert_eq!((epoch(&id), epoch(&other)), (0, 1));
 }
 
 #[test]
@@ -560,10 +650,6 @@ fn locked_items_wait_for_their_key_then_open() {
     a.sync(&fx, &mut server, T0 + 4);
     assert_eq!(a.body(&id).unwrap().notes.unwrap().expose(), "B");
     assert_eq!(a.replica.state(), b.replica.state());
-    // After rotation_end the old key goes; everything still opens.
-    a.keys.remove(0);
-    let report = a.replica.reopen(&a.keys).unwrap();
-    assert!(report.locked.is_empty() && report.damaged.is_empty());
 }
 
 #[test]
@@ -677,6 +763,7 @@ fn snapshot_load_merges_the_outbox() {
     let (head, records) = server.snapshot();
     let (state, records) = verify_snapshot(b.replica.state(), &head, &records, &fx.table).unwrap();
     let info = CommitInfo {
+        account_epoch: None,
         counter: head.content.value().counter,
         commit_hash: commit_hash(&head),
         epoch: 0,
@@ -1513,13 +1600,13 @@ fn account_device(n: u8) -> Device {
     }
 }
 
-/// A `VaultKeysBody` for vault `v` as the replica sees it (key 20 unknown
-/// to `ItemBody`).
-fn vault_keys(name: &str, v: u8, time: u64) -> ItemBody {
-    let mut b = ItemBody::new("vault-keys".into(), text(name), time, time);
+/// A `ContactBody` of account `v` as the replica sees it (key 40 unknown to
+/// `ItemBody`).
+fn contact(name: &str, v: u8, time: u64) -> ItemBody {
+    let mut b = ItemBody::new("contact".into(), text(name), time, time);
     let mut id = vec![0x50];
     id.extend_from_slice(&[v; 16]);
-    b.unknown.insert(20, pr_format::RawCbor::new(&id).unwrap());
+    b.unknown.insert(40, pr_format::RawCbor::new(&id).unwrap());
     b
 }
 
@@ -1560,24 +1647,22 @@ fn a_change_to_a_purged_singleton_merges_into_the_remaining_copy() {
     let mut server = Server::default();
     let mut a = account_device(0);
     let mut b = account_device(1);
-    let k = a.replica.create(vault_keys("Personal", 7, T0)).unwrap();
+    let k = a.replica.create(contact("Ada", 7, T0)).unwrap();
     a.sync(&fx, &mut server, T0);
     b.sync(&fx, &mut server, T0);
-    // B renames the vault offline.
-    b.replica
-        .edit(&k, vault_keys("Private", 7, T0 + 5))
-        .unwrap();
+    // B renames the contact offline.
+    b.replica.edit(&k, contact("Ada L.", 7, T0 + 5)).unwrap();
     // A faulty author writes a second copy and purges the first.
     let k2 = [0xee; 16];
-    let r = record(k2, 1, None, &content(vault_keys("Personal", 7, T0 + 1)));
+    let r = record(k2, 1, None, &content(contact("Ada", 7, T0 + 1)));
     faulty(&fx, &mut server, &a, vec![r], vec![k], T0 + 1);
     let report = b.pull(&fx, &server);
     assert_eq!(report.singleton_merged, vec![(k, k2)]);
     assert!(report.recreated.is_empty());
     b.sync(&fx, &mut server, T0 + 6);
     a.sync(&fx, &mut server, T0 + 6);
-    assert_eq!(kinds(&a, "vault-keys"), vec![k2]);
-    assert_eq!(a.body(&k2).unwrap().name.expose(), "Private");
+    assert_eq!(kinds(&a, "contact"), vec![k2]);
+    assert_eq!(a.body(&k2).unwrap().name.expose(), "Ada L.");
     assert_eq!(a.replica.state(), b.replica.state());
 }
 
@@ -1587,12 +1672,10 @@ fn a_change_to_a_purged_singleton_without_a_copy_is_recreated() {
     let mut server = Server::default();
     let mut a = account_device(0);
     let mut b = account_device(1);
-    let k = a.replica.create(vault_keys("Personal", 7, T0)).unwrap();
+    let k = a.replica.create(contact("Ada", 7, T0)).unwrap();
     a.sync(&fx, &mut server, T0);
     b.sync(&fx, &mut server, T0);
-    b.replica
-        .edit(&k, vault_keys("Private", 7, T0 + 5))
-        .unwrap();
+    b.replica.edit(&k, contact("Ada L.", 7, T0 + 5)).unwrap();
     faulty(&fx, &mut server, &a, vec![], vec![k], T0 + 1);
     let report = b.pull(&fx, &server);
     assert!(report.singleton_merged.is_empty());
@@ -1604,7 +1687,7 @@ fn a_change_to_a_purged_singleton_without_a_copy_is_recreated() {
     assert_eq!(b.replica.restore_rescued(&k).unwrap(), new);
     b.sync(&fx, &mut server, T0 + 7);
     a.sync(&fx, &mut server, T0 + 7);
-    assert_eq!(kinds(&a, "vault-keys"), vec![new]);
+    assert_eq!(kinds(&a, "contact"), vec![new]);
 }
 
 #[test]
@@ -1613,17 +1696,17 @@ fn two_copies_of_a_singleton_merge_into_the_smaller_id() {
     let mut server = Server::default();
     let mut a = account_device(0);
     let mut b = account_device(1);
-    let k = a.replica.create(vault_keys("Personal", 7, T0)).unwrap();
-    let other = a.replica.create(vault_keys("Shared", 8, T0)).unwrap();
+    let k = a.replica.create(contact("Ada", 7, T0)).unwrap();
+    let other = a.replica.create(contact("Bob", 8, T0)).unwrap();
     a.sync(&fx, &mut server, T0);
     b.sync(&fx, &mut server, T0);
-    // A faulty author adds a second copy for vault 7 (and one under an id
+    // A faulty author adds a second copy for account 7 (and one under an id
     // below and above the first, to cover both orders).
     let (low, high) = ([0x00; 16], [0xff; 16]);
-    let mut renamed = vault_keys("Personal", 7, T0 + 1);
+    let mut renamed = contact("Ada", 7, T0 + 1);
     renamed.notes = Some(text("from the copy"));
     let rl = record(low, 1, None, &content(renamed));
-    let rh = record(high, 1, None, &content(vault_keys("Personal", 7, T0 + 1)));
+    let rh = record(high, 1, None, &content(contact("Ada", 7, T0 + 1)));
     faulty(&fx, &mut server, &a, vec![rl, rh], vec![], T0 + 1);
     let report = b.pull(&fx, &server);
     let mut dedup = report.singleton_deduplicated.clone();
@@ -1636,7 +1719,7 @@ fn two_copies_of_a_singleton_merge_into_the_smaller_id() {
     a.sync(&fx, &mut server, T0 + 2);
     b.sync(&fx, &mut server, T0 + 2);
     a.sync(&fx, &mut server, T0 + 2);
-    let mut keys = kinds(&a, "vault-keys");
+    let mut keys = kinds(&a, "contact");
     keys.sort();
     let mut want = vec![low, other];
     want.sort();
@@ -1655,12 +1738,12 @@ fn outside_the_account_vault_singleton_types_are_ordinary_items() {
     let mut server = Server::default();
     let mut a = Device::new(0);
     let mut b = Device::new(1);
-    a.replica.create(vault_keys("One", 7, T0)).unwrap();
-    a.replica.create(vault_keys("Two", 7, T0)).unwrap();
+    a.replica.create(contact("One", 7, T0)).unwrap();
+    a.replica.create(contact("Two", 7, T0)).unwrap();
     a.sync(&fx, &mut server, T0);
     let report = b.pull(&fx, &server);
     assert!(report.singleton_deduplicated.is_empty());
-    assert_eq!(kinds(&b, "vault-keys").len(), 2);
+    assert_eq!(kinds(&b, "contact").len(), 2);
 }
 
 /// A change that could not be stored is taken back, unless something else

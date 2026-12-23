@@ -14,8 +14,7 @@
 use alloc::collections::BTreeMap;
 use pr_crypto::{SymmetricKey, aead_open_bounded, aead_seal_bounded, pad, unpad};
 use pr_format::{
-    Hash32, Id16, ItemBody, Record, RecordBodyAad, RecordKeyAad, RecordKind, SealedBody, SealedKey,
-    Wire,
+    Id16, ItemBody, Record, RecordBodyAad, RecordKeyAad, RecordKind, SealedBody, SealedKey, Wire,
 };
 
 use crate::error::{BuildError, Damage, OpenError};
@@ -53,19 +52,12 @@ impl RecordContent {
 pub trait VaultKeys {
     /// `VK[epoch]`, if held.
     fn key(&self, epoch: u32) -> Option<&SymmetricKey>;
-
-    /// Further keys that may be `VK[epoch]`, tried if [`VaultKeys::key`]
-    /// does not open a record (ADR 0790). Nothing is sealed with them.
-    fn others(&self, _epoch: u32) -> &[SymmetricKey] {
-        &[]
-    }
 }
 
 /// A set of vault keys, one per epoch. Keys are wiped on drop.
 #[derive(Default)]
 pub struct Keyring {
     keys: BTreeMap<u32, SymmetricKey>,
-    others: BTreeMap<u32, alloc::vec::Vec<SymmetricKey>>,
 }
 
 impl Keyring {
@@ -74,23 +66,12 @@ impl Keyring {
     pub const fn new() -> Self {
         Self {
             keys: BTreeMap::new(),
-            others: BTreeMap::new(),
         }
     }
 
     /// Add or replace the key of `epoch`.
     pub fn insert(&mut self, epoch: u32, key: SymmetricKey) {
         self.keys.insert(epoch, key);
-    }
-
-    /// Add a key that may be the one of `epoch` ([`VaultKeys::others`]).
-    pub fn insert_other(&mut self, epoch: u32, key: SymmetricKey) {
-        self.others.entry(epoch).or_default().push(key);
-    }
-
-    /// Remove the key of `epoch` (after `rotation_end`, §8.1 step 3).
-    pub fn remove(&mut self, epoch: u32) -> Option<SymmetricKey> {
-        self.keys.remove(&epoch)
     }
 
     /// The highest epoch held: the epoch new records are sealed under.
@@ -116,10 +97,6 @@ impl core::fmt::Debug for Keyring {
 impl VaultKeys for Keyring {
     fn key(&self, epoch: u32) -> Option<&SymmetricKey> {
         self.keys.get(&epoch)
-    }
-
-    fn others(&self, epoch: u32) -> &[SymmetricKey] {
-        self.others.get(&epoch).map_or(&[], |k| k.as_slice())
     }
 }
 
@@ -245,33 +222,12 @@ fn aads(
 /// [`OpenError::Damaged`] if the record does not open or holds no valid
 /// `ItemBody` (an author error, `spec/protocol.md` §6.4).
 pub fn open_record(keys: &impl VaultKeys, record: &Record) -> Result<RecordContent, OpenError> {
-    open_by(keys, record).map(|(c, _)| c)
-}
-
-/// [`open_record`], and the hash of the vault key that opened the record
-/// (none for a tombstone).
-pub(crate) fn open_by(
-    keys: &impl VaultKeys,
-    record: &Record,
-) -> Result<(RecordContent, Option<Hash32>), OpenError> {
     if record.kind == RecordKind::Tombstone {
-        return Ok((RecordContent::Tombstone, None));
+        return Ok(RecordContent::Tombstone);
     }
-    let first = keys.key(record.epoch).ok_or(OpenError::MissingKey {
+    let vault_key = keys.key(record.epoch).ok_or(OpenError::MissingKey {
         epoch: record.epoch,
     })?;
-    let mut tried = open_with(first, record).map(|c| (c, first));
-    for k in keys.others(record.epoch) {
-        // Another key helps only if this one did not even open the item key.
-        if !matches!(tried, Err(OpenError::Damaged(Damage::ItemKey))) {
-            break;
-        }
-        tried = open_with(k, record).map(|c| (c, k));
-    }
-    tried.map(|(c, k)| (c, Some(pr_crypto::h(k.as_bytes()))))
-}
-
-fn open_with(vault_key: &SymmetricKey, record: &Record) -> Result<RecordContent, OpenError> {
     let meta = RecordMeta {
         vault_id: record.vault_id,
         item_id: record.item_id,

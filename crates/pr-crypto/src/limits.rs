@@ -18,8 +18,9 @@
 pub const SEALED_KEY: usize = 32;
 /// `sealed_body`: `pad(enc(ItemBody))` ≤ 272 KiB (protocol §2.4): ct ≤ 278 544.
 pub const SEALED_BODY: usize = 278_528;
-/// `KeyEnvelope.sealed_identity`: `enc(IdentityKeys)`, 166 bytes: ct 182.
-pub const IDENTITY_KEYS: usize = 166;
+/// `KeyEnvelope.sealed_identity`: `enc(IdentityKeys)` with up to 4999 vault
+/// roots (SCR-22), 167 to 170 135 bytes: ct 183 to 170 151.
+pub const IDENTITY_KEYS: usize = 170_135;
 /// The generic CDDL `AeadSealed` (`ct` ≤ 278 544); no structure carries it
 /// unbounded any more (SCR-08: the pairing payload has its own bound).
 pub const AEAD_SEALED: usize = 278_528;
@@ -72,11 +73,26 @@ mod tests {
         assert_eq!(SEALED_BODY + TAG_LEN, 278_544);
         assert_eq!(padded_len(MAX_PAD_INPUT_LEN), Some(SEALED_BODY));
         assert_eq!(AEAD_SEALED + TAG_LEN, 278_544);
-        // 10-account.cddl: sealed_identity ct .size 182, and enc(IdentityKeys)
-        // = [suite, "identity-keys", sig-priv (80), kem-priv (32), key32].
-        assert_eq!(IDENTITY_KEYS + TAG_LEN, 182);
-        let identity = head(5) + 1 + text("identity-keys") + bstr(80) + bstr(32) + bstr(32);
-        assert_eq!(IDENTITY_KEYS, identity);
+        // 10-account.cddl: sealed_identity ct .size (183..170151), and
+        // enc(IdentityKeys) = [suite, "identity-keys", sig-priv (80),
+        // kem-priv (32), key32, [*4999 key32]].
+        assert_eq!(IDENTITY_KEYS + TAG_LEN, 170_151);
+        let identity = |roots: usize| {
+            head(6)
+                + 1
+                + text("identity-keys")
+                + bstr(80)
+                + bstr(32)
+                + bstr(32)
+                + head(roots)
+                + roots * bstr(32)
+        };
+        assert_eq!(
+            (identity(0) + TAG_LEN, identity(4999)),
+            (183, IDENTITY_KEYS)
+        );
+        // Two entries per rotation after genesis: no chain has more.
+        assert_eq!((10_000 - 1) / 2, 4999);
         // 10-account.cddl: RekeyGrant = [suite, "rekey-grant", account-id,
         // epoch: u32, urk: key32, ask: key32]; the largest epoch head is 5 bytes.
         let grant = |epoch_len: usize| {
