@@ -501,7 +501,10 @@ fn main() {
     for i in 0..n {
         let ended = [4, 1, reconcile, 0, 1, reconcile, 1];
         for (name, start) in [("phase", &ended[..1]), ("ended", &ended[..])] {
-            let seed = [start, &one(i)].concat();
+            // With the request before it: a chain entry needs the token of
+            // the login it was recorded after.
+            let before = i.checked_sub(1).map(one).unwrap_or_default();
+            let seed = [start, &before, &one(i)].concat();
             let name = format!("keep-{name}-{i}");
             std::fs::write(Path::new(corpus).join("auth_api").join(name), seed).unwrap();
         }
