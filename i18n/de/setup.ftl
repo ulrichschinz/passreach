@@ -181,7 +181,7 @@ passwd-renewed-by = Die Schlüssel deines Kontos wurden am { $date } auf dem Ger
 # $name (text) – Name des Geräts.
 passwd-renewed-help = Wenn du das warst, sperre dieses Gerät und entsperre es mit deinem aktuellen Master-Passwort, dann verschwindet dieser Hinweis. Wenn nicht, widerrufe „{ $name }“, gib dabei dein bisheriges Master-Passwort ein und lass die Schlüssel noch einmal erneuern. Speichere danach das neue Notfallkit.
 # $name (text) – Name des Geräts.
-passwd-renewed-help-cli = Wenn du das warst, gib beim nächsten Entsperren dein aktuelles Master-Passwort ein, dann verschwindet dieser Hinweis. Wenn nicht, entferne „{ $name }“ mit „passreach devices revoke“, gib dabei dein bisheriges Master-Passwort ein und lass die Schlüssel noch einmal erneuern. Speichere danach das neue Notfallkit.
+passwd-renewed-help-cli = Wenn du das warst, gib beim nächsten Entsperren dein aktuelles Master-Passwort ein, dann verschwindet dieser Hinweis. Wenn nicht, widerrufe das Gerät „{ $name }“, gib dabei dein bisheriges Master-Passwort ein und lass die Schlüssel noch einmal erneuern. Speichere danach das neue Notfallkit.
 passwd-changed-action = Master-Passwort prüfen
 kit-title = Notfallkit
 kit-intro = Zeige dein Notfallkit erneut, um es zu drucken oder zu speichern. Es enthält deinen Account Secret Key: bewahre es nicht auf diesem Computer auf.

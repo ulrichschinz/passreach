@@ -181,7 +181,7 @@ passwd-renewed-by = The keys of your account were renewed on { $date } on the de
 # $name (text) – name of the device.
 passwd-renewed-help = If that was you, lock this device and unlock it with your current master password; then this notice goes away. If not, revoke “{ $name }”, enter the master password you used until now, and let the keys be renewed again. Then save the new emergency kit.
 # $name (text) – name of the device.
-passwd-renewed-help-cli = If that was you, enter your current master password at the next unlock; then this notice goes away. If not, remove “{ $name }” with “passreach devices revoke”, enter the master password you used until now, and let the keys be renewed again. Then save the new emergency kit.
+passwd-renewed-help-cli = If that was you, enter your current master password at the next unlock; then this notice goes away. If not, revoke the device “{ $name }”, enter the master password you used until now, and let the keys be renewed again. Then save the new emergency kit.
 passwd-changed-action = Check the master password
 kit-title = Emergency kit
 kit-intro = Show your emergency kit again to print it or save it. It holds your Account Secret Key: keep it away from this computer.
