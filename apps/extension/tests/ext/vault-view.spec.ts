@@ -164,7 +164,7 @@ test("a damaged item is marked in the list and in its detail", async ({ driver: 
     await new Promise((r) => setTimeout(r, 300));
     const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((r) => r.innerText);
     return { rows, note: document.querySelector<HTMLElement>(".pr-item .pr-note")?.innerText ?? "" };
-  });
+  }, null);
   const marked = shown.rows.filter((r) => /Damaged|Beschädigt/.test(r));
   expect(marked).toHaveLength(1);
   expect(marked[0]).toContain(name);

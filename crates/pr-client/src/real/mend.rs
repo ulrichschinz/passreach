@@ -179,7 +179,6 @@ impl RealClient {
 #[cfg(test)]
 mod tests {
     use super::super::key_order_tests::{client, pw, rotate};
-    use super::super::sync_err;
     use super::*;
 
     /// Nothing leaves this device if the new epoch could not store its
@@ -210,54 +209,82 @@ mod tests {
         assert_eq!(c.with_account(|a| Ok(a.chain.epoch())), Ok(0));
     }
 
+    /// Another program writes the item once more, under a key of the epoch
+    /// before the rotation that no device has.
+    async fn write_under_a_lost_key(c: &RealClient, id: &ItemId) {
+        let built = c.with_vaults(|v, a| {
+            let mut other = v.personal.clone();
+            let body = other.usable_body(&id.to_bytes()).expect("item").clone();
+            other.edit(&id.to_bytes(), body).map_err(change_err)?;
+            let key = pr_crypto::SymmetricKey::generate().map_err(internal)?;
+            let device = a.device.clone().expect("device");
+            let author = Author {
+                account_id: *a.chain.account_id(),
+                device_id: device.device_id,
+                chain_seq: a.chain.head_seq(),
+                key: &device.sig,
+            };
+            let built = other
+                .prepare_commit(&author, &keyring(0, &key), 0, now_secs())
+                .map_err(internal)?
+                .expect("a commit");
+            let req = pr_format::CommitPushRequest {
+                commit: built.commit,
+                records: built.records,
+            };
+            Ok((a.api.clone(), a.personal_vault_id, req))
+        });
+        let (api, vault, req) = built.expect("unlocked");
+        api.push(&vault, &req).await.expect("push");
+    }
+
+    /// A client after a rotation, and its item.
+    async fn rotated() -> (impl Sized, RealClient, ItemId) {
+        let (mock, _net, c) = client().await;
+        rotate(&c).await.expect("rotated");
+        c.account().confirm_rotation_kit().await.expect("confirmed");
+        let list = c.vault().list(ListFilter::default()).await.expect("list");
+        (mock, c, list[0].id.clone())
+    }
+
     /// A change over a record that waits for a key nobody will bring stays
     /// here for good. The sync says so.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_sync_names_what_it_leaves_behind() {
-        let (_mock, _net, c) = client().await;
-        rotate(&c).await.expect("rotated");
-        c.account().confirm_rotation_kit().await.expect("confirmed");
-        let id = c.vault().list(ListFilter::default()).await.expect("list")[0]
-            .id
-            .clone();
-        // Another program writes under the key that is gone.
-        let (api, vault, req) = c
-            .with_vaults(|v, a| {
-                let mut other = v.personal.clone();
-                let body = other.visible().next().expect("item").1.clone();
-                other.edit(&id.to_bytes(), body).map_err(change_err)?;
-                let key = pr_crypto::SymmetricKey::generate().map_err(internal)?;
-                let device = a.device.clone().expect("device");
-                let author = Author {
-                    account_id: *a.chain.account_id(),
-                    device_id: device.device_id,
-                    chain_seq: a.chain.head_seq(),
-                    key: &device.sig,
-                };
-                let built = other
-                    .prepare_commit(&author, &keyring(0, &key), 0, now_secs())
-                    .map_err(internal)?
-                    .expect("a commit");
-                let req = pr_format::CommitPushRequest {
-                    commit: built.commit,
-                    records: built.records,
-                };
-                Ok((a.api.clone(), a.personal_vault_id, req))
-            })
-            .expect("unlocked");
+        let (_mock, c, id) = rotated().await;
+        write_under_a_lost_key(&c, &id).await;
         c.vault().set_favorite(id, true).await.expect("changed");
-        api.push(&vault, &req)
-            .await
-            .map_err(sync_err)
-            .expect("push");
         for _ in 0..2 {
             let r = c.sync().now().await;
             assert!(
                 matches!(&r, Err(ClientError::InvalidState { reason })
-                if reason.contains("only on this device")),
+                    if reason.contains("only on this device")),
                 "{r:?}"
             );
             assert_eq!(c.status().pending_writes, 1);
         }
+    }
+
+    /// Emptying the trash leaves an item alone whose newest record waits for
+    /// its key, and deletes the others.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_trash_keeps_what_waits_for_its_key() {
+        let (_mock, c, id) = rotated().await;
+        let v = c.vault();
+        let copy = v.duplicate(id.clone()).await.expect("copy").summary.id;
+        for i in [&id, &copy] {
+            v.trash(i.clone()).await.expect("trashed");
+        }
+        c.sync().now().await.expect("sync");
+        write_under_a_lost_key(&c, &id).await;
+        c.sync().now().await.expect("nothing is left behind");
+        assert_eq!(v.empty_trash().await, Ok(1));
+        let trash = ListFilter {
+            view: ListView::Trash,
+            ..ListFilter::default()
+        };
+        let left = v.list(trash).await.expect("list");
+        let left: Vec<_> = left.into_iter().map(|i| i.id).collect();
+        assert_eq!(left, [id]);
     }
 }
