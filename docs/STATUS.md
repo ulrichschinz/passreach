@@ -20,11 +20,14 @@ passwords: the final review, the 24-hour soak (`just soak`) and long fuzzing
 - **Account:** SCR-14, SCR-15, SCR-16, ADR 0740 to 0744.
 - **Server:** durable answers, backups of any size, limits before sign-in (SCR-13, ADR 0735 to 0739). Deleting old history stays off until the client can load a snapshot.
 - **Edge:** SCR-10, SCR-11, SCR-12, SCR-17; import and export (ADR 0745), filling (ADR 0715 to 0719), crash tests (ADR 0750).
-- **T-01** (`just attack-test`): @@T01@@
+- **T-01** (`just attack-test`): 178 tests pass, none is ignored. The reproducers of the reviews are part of it.
 - **T-02** (ADR 0761): the ten scenarios pass, T02-1 to T02-7 are fixed, and the random run has no known exceptions any more.
 - **SEC-01** (ADR 0760): the five product bugs found by fuzzing are fixed, no exemption is left.
 
-@@CHECKED@@
+**Checked on the joined tree (2026-12-23):** all Rust tests and the attack tests, clippy (native and
+wasm32), the vectors (native, Node, Chromium, Firefox), the wasm builds, the extension's unit tests and
+its browser tests in Chromium and Firefox on the demo and on the real client, `cargo deny`, the
+known fuzz findings and the planted bugs. Not run on this tree: the soak test, long fuzzing, coverage.
 
 **For the owner to accept:** SCR-13 to SCR-16, SCR-18 and
 SCR-20 to SCR-22 (SCR-19 is replaced by SCR-22); the status of SCR-08 and SCR-09 still reads "proposed". `unicode-normalization` and `tinyvec`

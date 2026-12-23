@@ -671,10 +671,9 @@ impl RealClient {
         if let (Some(l), Ok(s)) = (&local, &server)
             && s.0.require_at_least(&l.0.head()).is_ok()
             && l.0.require_at_least(&pin).is_ok()
+            && let Some(why) = self.cuts_off(&l.0, &s.0, &saved.device_id).await?
         {
-            if let Some(why) = self.cuts_off(&l.0, &s.0, &saved.device_id).await? {
-                server = Err(chainstate::untrusted(why));
-            }
+            server = Err(chainstate::untrusted(why));
         }
         let start = chainstate::choose(local, server, &pin)?;
         let (chain, pw_env, key_env, pages) = start.boot;

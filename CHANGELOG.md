@@ -64,6 +64,7 @@ Security
 Fixed
 - A device that was removed while it still held changes of its own always stays readable, so they can be exported. A lost device removal comes back only together with the changes it refers to; an interrupted connection can no longer leave an account no new device can sign in to (SCR-20, ADR 0796, 0797).
 - After a restore of the server, a device that was added after the backup waited for ever if the older ones were gone. A paired one now brings everything back by itself; one that signed in with the emergency kit says which password it needs, or how to export (SCR-20, ADR 0798).
+- "Check connection" in the extension reliably shows the way back after a restore; the panel often never appeared.
 - One item that has reached its last possible revision no longer stops sync or a key rotation; the security log names the device that wrote it (ADR 0806).
 - A device that was removed, or that did not get the new keys, says so instead of blaming the server (ADR 0799, 0807).
 - A saved change could be lost by a lost server answer, a key rotation or revocation elsewhere, a second PassReach process, or a slow write (ADR 0720, 0721).
