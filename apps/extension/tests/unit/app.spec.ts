@@ -58,11 +58,10 @@ test("the status thread shows the true state (09 §6.6)", () => {
   expect(threadState(status({ conflicts: 2, pendingWrites: 1 }))).toEqual({ kind: "conflicts", count: 2 });
   expect(threadState(status({ trust: { kind: "serverIdentityMismatch" }, connection: "offline" }))).toEqual({ kind: "untrusted" });
   expect(threadState(status({ trust: { kind: "serverUntrusted", reason: "rollback" } }))).toEqual({ kind: "untrusted" });
-  // Not the server's fault (ADR 0807).
+  // Not the server's fault (ADR 0799, 0807).
   expect(threadState(status({ trust: { kind: "grantRejected" } }))).toEqual({ kind: "noKeys" });
-  const late = status({ trust: { kind: "serverUntrusted", reason: "commitAfterRevoke" } });
-  expect(threadState(late, true)).toEqual({ kind: "removed" });
-  expect(threadState(late)).toEqual({ kind: "untrusted" });
+  expect(threadState(status({ trust: { kind: "serverUntrusted", reason: "deviceRemoved" }, pendingWrites: 1 }))).toEqual({ kind: "removed" });
+  expect(threadState(status({ trust: { kind: "serverUntrusted", reason: "commitAfterRevoke" } }))).toEqual({ kind: "untrusted" });
   expect(threadState(status({ trust: { kind: "restoring" }, pendingWrites: 2, conflicts: 1 }))).toEqual({ kind: "restoring", count: 2 });
   expect(threadState(status({ trust: { kind: "restoring" }, connection: "offline" }))).toEqual({ kind: "offline" });
   expect(threadState(status({ trust: { kind: "serverBehind" }, pendingWrites: 2 }))).toEqual({ kind: "behind" });

@@ -1154,7 +1154,7 @@ function Unlocked({ state }: { state: AppState }) {
     );
   }
 
-  const thread = threadState(status, concerns.removed);
+  const thread = threadState(status);
   // Locked from the menu, a command or elsewhere: the page's app state
   // follows the background's push and shows the lock screen.
   if (status.lock !== "unlocked") return null;

@@ -97,7 +97,11 @@ pub async fn revoke(w: &World, r: &Rogue) {
 
 /// The victim removes the rogue, with new keys unless it was locked.
 pub async fn throw_out(w: &World, r: &Rogue, was: WasUnlocked) -> ClientResult<()> {
-    let id = DeviceId::from_bytes(r.device.device_id);
+    remove(w, DeviceId::from_bytes(r.device.device_id), was).await
+}
+
+/// The victim removes the device `id`.
+pub async fn remove(w: &World, id: DeviceId, was: WasUnlocked) -> ClientResult<()> {
     let devices = w.victim.client.devices();
     let preview = devices.stay_preview(Some(id.clone())).await?;
     let stay = StayChoice {

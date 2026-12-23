@@ -11,18 +11,24 @@
 //! with `Restoring`, and `POST /v1/account/restore` takes entries and commits
 //! over in one step. If the device goes away in between, nothing has changed.
 //!
+//! The device that has them may be one the server lost, and its `device_add`
+//! may be among the entries that cannot go alone. Then the chain it uploaded
+//! is kept as well: a device that proves the key it has there gets an
+//! enrolment token (ADR 0798). Every entry in it is signed by a device that is
+//! active at its position, so whoever is let in there is vouched for by one.
+//!
 //! Kept in memory only and not for long: a commit counts as accepted only once
 //! it is in the vault.
 
 use std::collections::HashMap;
 
 use super::{
-    Account, Ctx, Domain, Done, Event, Vault, apply_ops, check_author, check_revisions,
-    push_commit, real_commit_check,
+    Account, Ctx, Domain, Done, Event, Vault, apply_ops, chain_bytes, check_author,
+    check_revisions, done, push_commit, real_commit_check,
 };
 use crate::cbor::Value;
 use crate::error::{ApiError, ApiResult};
-use crate::parse::{Commit, Id, Record, elem, is_zero_sig, state_root, uint};
+use crate::parse::{Commit, Entry, Id, Record, elem, is_zero_sig, state_root, uint};
 
 /// Seconds after the last one that commits stay kept.
 const KEEP_SECS: u64 = 3600;
@@ -45,11 +51,68 @@ impl Kept {
     }
 }
 
+/// The account as it will be with the entries of a refused upload.
+#[derive(Clone, Debug)]
+pub(super) struct KeptChain {
+    touched: u64,
+    acc: Account,
+}
+
+impl KeptChain {
+    pub(super) const fn expired(&self, now: u64) -> bool {
+        self.touched.saturating_add(KEEP_SECS) < now
+    }
+}
+
 fn bytes(records: &[Record]) -> u64 {
     records.iter().map(|r| r.bytes.len() as u64).sum()
 }
 
 impl Domain {
+    /// Keeps the chain of `acc` with `entries`, a restore upload without a
+    /// token that cannot count yet. It ends before the first entry no device
+    /// has signed (`device_add_recovery`, ADR 0740) or that is not valid.
+    pub(super) fn keep_chain(&mut self, acc: &Account, entries: &[Entry], ctx: &Ctx) {
+        let mut acc = acc.clone();
+        let before = acc.chain.len();
+        for e in entries {
+            if e.typ == "device_add_recovery" || self.apply_entry(&mut acc, e, false).is_err() {
+                break;
+            }
+        }
+        if acc.chain.len() > before {
+            let touched = ctx.now;
+            self.kept_chains.insert(acc.id, KeptChain { touched, acc });
+        }
+    }
+
+    /// An enrolment token for a device that is active at the end of the chain
+    /// kept for `account` and signs with its key there.
+    pub(super) fn auth_kept(
+        &mut self,
+        account: Id,
+        device: Id,
+        nonce: &[u8; 32],
+        sig: &[u8],
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
+        let kept = self.kept_chains.get(&account);
+        let kept = kept.filter(|k| !k.expired(ctx.now) && k.acc.is_active(&device));
+        let real_ok = kept.is_some_and(|k| {
+            self.verifier.as_ref().is_none_or(|v| {
+                v.verify_auth(&chain_bytes(&k.acc.chain, None), &device, nonce, sig)
+            })
+        });
+        if is_zero_sig(sig) || !real_ok {
+            if self.accounts.contains_key(&account) {
+                self.record_audit(account, None, "auth.device.fail", ctx);
+            }
+            return Err(ApiError::bare("BadSignature"));
+        }
+        self.record_audit(account, Some(device), "auth.device.ok", ctx);
+        done(self.issue_enroll(account, true, ctx))
+    }
+
     /// Whether `c` is kept for `vault` already or follows the last one kept.
     pub(super) fn follows_kept(&self, vault: &Id, c: &Commit) -> bool {
         self.kept.get(vault).is_some_and(|k| {

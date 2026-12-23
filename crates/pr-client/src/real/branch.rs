@@ -73,26 +73,29 @@ fn nothing_left_behind(gone: &DeviceRecord, heads: &[(Id16, VaultHead)]) -> bool
 }
 
 impl RealClient {
-    /// Whether `next`, which continues `local`, ends the signing power of a
-    /// device before commits of it that this device has verified and stored.
-    /// Only a server that lost those commits can have such a chain. For the
-    /// removal of this device itself see [`nothing_left_behind`].
+    /// Why `next`, which continues `local`, is not taken over, if so.
+    /// `CommitAfterRevoke`: it ends the signing power of a device before
+    /// commits of it that this device has verified and stored. Only a server
+    /// that lost those commits can have such a chain. `DeviceRemoved`: it
+    /// removes this device, which may hold something of its own
+    /// ([`nothing_left_behind`]).
     pub(super) async fn cuts_off(
         &self,
         local: &ChainState,
         next: &ChainState,
         own: &Id16,
-    ) -> ClientResult<bool> {
+    ) -> ClientResult<Option<UntrustedReason>> {
         let Some(storage) = &self.storage else {
-            return Ok(false);
+            return Ok(None);
         };
         let ended: Vec<&DeviceRecord> = next
             .devices()
             .filter(|d| !d.is_active() && local.is_active(&d.cert.device_id))
             .collect();
         if ended.is_empty() {
-            return Ok(false);
+            return Ok(None);
         }
+        let gone = ended.iter().find(|d| d.cert.device_id == *own);
         let mut heads: Vec<(Id16, VaultHead)> = Vec::new();
         for vault in [local.account_vault_id(), local.personal_vault_id()] {
             let mut last: Option<VaultHead> = None;
@@ -112,7 +115,10 @@ impl RealClient {
                         }
                     });
                     if beyond {
-                        return Ok(true);
+                        return Ok(Some(match gone {
+                            Some(_) => UntrustedReason::DeviceRemoved,
+                            None => UntrustedReason::CommitAfterRevoke,
+                        }));
                     }
                     if last.as_ref().is_none_or(|h| h.counter < c.counter) {
                         last = Some(VaultHead {
@@ -124,8 +130,8 @@ impl RealClient {
             }
             heads.extend(last.map(|h| (*vault, h)));
         }
-        let gone = ended.iter().find(|d| d.cert.device_id == *own);
-        Ok(gone.is_some_and(|d| !nothing_left_behind(d, &heads)))
+        let more = gone.is_some_and(|d| !nothing_left_behind(d, &heads));
+        Ok(more.then_some(UntrustedReason::DeviceRemoved))
     }
 
     /// The server says that this device was removed: whether it may hold

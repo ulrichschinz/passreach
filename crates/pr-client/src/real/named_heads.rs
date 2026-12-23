@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use pr_format::{ChainPayload, Id16, SignedChainEntry, VaultHead, VaultHeads};
+use pr_format::{ChainPayload, CommitPushRequest, Id16, SignedChainEntry, VaultHead, VaultHeads};
 use pr_sync::{Api, SyncError};
 
 use super::{RealClient, chainstate, restored, sync_err};
@@ -30,20 +30,21 @@ pub(super) fn named(e: &SignedChainEntry) -> Option<&VaultHeads> {
 
 impl RealClient {
     /// Sends the server the commits up to the vault heads `entries` name.
-    /// Returns how many of the entries can follow: those before the first
-    /// one with a head this device does not have or cannot send in full.
+    /// `known`: with a session. Returns how many of the entries can follow:
+    /// those before the first one with a head this device does not have or
+    /// cannot send in full.
     pub(super) async fn send_named_commits(
         &self,
         api: &Api,
         entries: &[SignedChainEntry],
+        known: bool,
     ) -> ClientResult<usize> {
         let mut may = entries.len();
         if entries.iter().all(|e| named(e).is_none()) {
             return Ok(may);
         }
-        let main = self.with_account(|a| Ok(std::ptr::eq(api, std::sync::Arc::as_ptr(&a.api))))?;
         let mut heads: BTreeMap<Id16, VaultHead> = BTreeMap::new();
-        if main {
+        if known {
             let account = api.account().await.map_err(sync_err)?;
             heads.extend(account.vaults.into_iter().map(|v| (v.vault_id, v.head)));
         }
@@ -79,10 +80,14 @@ impl RealClient {
         Ok(may)
     }
 
-    /// Sends the commits of a vault after `at` up to `up_to`. `at` is `None`
-    /// with an enrolment token, which cannot ask for the server's head: the
-    /// answer to a commit the server has tells it. Returns the last one that
-    /// is there or kept.
+    /// Sends the commits of a vault after `at`, the server's head, up to
+    /// `up_to`. `at` is `None` for an enrolment token, which cannot ask for
+    /// that head. Returns the last one sent; whether the server has it, its
+    /// answer to the entries tells.
+    ///
+    /// The server may have kept a part of them before the connection broke or
+    /// a limit was reached. It takes what it has and what follows that, so the
+    /// first one to send is found with a few uploads.
     async fn send_up_to(
         &self,
         api: &Api,
@@ -93,38 +98,35 @@ impl RealClient {
         let vault_id = self.with_vaults(|v, _| Ok(*v.side(personal).0.state().vault_id()))?;
         let from = at.map_or(0, |n| n.saturating_add(1));
         let commits = self.stored_commits(personal, from, up_to).await?;
-        let mut at = at;
-        if at.is_none() {
-            for (_, request) in commits.iter().rev() {
-                let Some(request) = request else {
-                    continue;
-                };
-                match api.push(&vault_id, request).await {
-                    Ok(r) => {
-                        at = Some(r.head.counter);
-                        break;
-                    }
-                    Err(SyncError::Api { status: 409, .. }) => {}
-                    Err(e) if kept(&e) => {}
-                    Err(e) => return Err(sync_err(e)),
-                }
-            }
-        }
-        let there = at;
-        for (n, request) in commits.iter().filter(|(n, _)| Some(*n) > there) {
-            let Some(request) = request else {
+        // Without the head: the newest ones that are all here.
+        let skip = commits.iter().rposition(|(_, r)| r.is_none());
+        let skip = skip.filter(|_| at.is_none()).map_or(0, |i| i + 1);
+        let commits: Vec<(u64, CommitPushRequest)> = commits
+            .into_iter()
+            .skip(skip)
+            .map_while(|(n, r)| Some((n, r?)))
+            .collect();
+        let (mut sent, mut refused) = (0, commits.len());
+        while sent < refused {
+            let mid = sent + (refused - sent) / 2;
+            let Some((_, request)) = commits.get(mid) else {
                 break;
             };
-            match api.push(&vault_id, request).await {
-                Ok(_) => {}
-                // Another device has sent it.
-                Err(SyncError::Api { status: 409, .. }) => {}
-                Err(e) if kept(&e) => {}
-                Err(e) => return Err(sync_err(e)),
+            if takes(api, &vault_id, request).await? {
+                sent = mid + 1;
+            } else {
+                refused = mid;
             }
-            at = Some(*n);
         }
-        Ok(at)
+        if sent == 0 && at.is_none() && commits.first().is_none_or(|(n, _)| *n > 0) {
+            // Older ones are missing there, and this device lacks them.
+            return Ok(None);
+        }
+        for (_, request) in commits.iter().skip(sent) {
+            // Refused: another device has sent it, or the vault has forked.
+            takes(api, &vault_id, request).await?;
+        }
+        Ok(commits.last().map(|(n, _)| *n).or(at))
     }
 
     /// `r`, the end of a pull, does not end the sync if the server cannot
@@ -144,7 +146,13 @@ impl RealClient {
     }
 }
 
-/// The server keeps the commit until the entries are there.
-fn kept(e: &SyncError) -> bool {
-    matches!(e, SyncError::Api { code, .. } if code == chainstate::RESTORING)
+/// Sends a commit. `true` if the server has it now, in the vault or kept until
+/// the entries are there; `false` if it does not follow what the server has.
+async fn takes(api: &Api, vault_id: &Id16, request: &CommitPushRequest) -> ClientResult<bool> {
+    match api.push(vault_id, request).await {
+        Ok(_) => Ok(true),
+        Err(SyncError::Api { code, .. }) if code == chainstate::RESTORING => Ok(true),
+        Err(SyncError::Api { status: 409, .. }) => Ok(false),
+        Err(e) => Err(sync_err(e)),
+    }
 }

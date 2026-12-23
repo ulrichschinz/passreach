@@ -4,12 +4,12 @@
 //! Attacks on the account chain.
 
 use pr_account::{DeviceKeys, EntrySigner, sign_entry};
-use pr_client::{Client, ClientError};
-use pr_evil_server::attacks;
-use pr_format::{ChainHead, ChainPayload, SignedChainEntry};
+use pr_client::{Client, ClientError, UntrustedReason, WasUnlocked};
+use pr_evil_server::{Reply, attacks};
+use pr_format::{ChainHead, ChainListResponse, ChainPayload, SignedChainEntry, Wire};
 
-use crate::rogue::NOW;
-use crate::world::{Refusal, World, cases};
+use crate::rogue::{NOW, parse_kit};
+use crate::world::{Refusal, World, cases, login};
 
 fn head_of(e: &SignedChainEntry) -> ChainHead {
     ChainHead {
@@ -233,4 +233,46 @@ async fn entry_by_a_revoked_device() {
     let (entry, _) = rogue.helper(&old_chain, "helper");
     serve(&w, vec![entry]);
     w.sync_is_refused(Refusal::Untrusted).await;
+}
+
+/// The server tells a removed device of its removal, but still gives it the
+/// chain. The device missed the last commit, so it cannot tell whether the
+/// others have all it holds: it does not go on with that chain, stays
+/// readable and says that it was removed (ADR 0799).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_device_that_still_gets_the_chain() {
+    let w = World::new().await;
+    let (b, joined) = w.kit_login().await;
+    joined.unwrap();
+    b.sync().await.unwrap();
+    let mine = b.items().await;
+    let a = &w.victim;
+    a.sync().await.unwrap();
+    a.client.vault().create(login("later")).await.unwrap();
+    a.sync().await.unwrap();
+    let list = a.client.devices().list().await.unwrap();
+    let id = list.into_iter().find(|d| d.name == "new").unwrap().id;
+    crate::commits::remove(&w, id, WasUnlocked::No)
+        .await
+        .unwrap();
+
+    let (_, boot) = w.bootstrap(&parse_kit(w.kit.expose())).await;
+    let entries = boot.chain;
+    w.evil.attack(attacks::before(move |req, _| {
+        if !req.is("GET", "/v1/account/chain", "") {
+            return None;
+        }
+        let after = attacks::after_param(req)?;
+        let rest = entries.iter().filter(|e| e.entry().seq > after);
+        let c = ChainListResponse {
+            entries: rest.cloned().collect(),
+            head: head_of(entries.last()?),
+        };
+        Some(Reply::new(200, c.encode().ok()?))
+    }));
+    let reason = UntrustedReason::DeviceRemoved;
+    let removed = ClientError::ServerUntrusted { reason };
+    assert_eq!(b.sync().await.err(), Some(removed));
+    assert!(w.evil.fired() > 0);
+    assert_eq!(b.items().await, mine);
 }

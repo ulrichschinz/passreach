@@ -492,6 +492,16 @@ remove it from the device list: until you do, it keeps its access. If it could s
 turn up, leave it in the list. A removed device stays readable if it has something the
 others do not, but it can no longer bring its changes over, only export them.
 
+**Your only device was added after the backup** (a new phone that replaced the old
+one)? The restored server does not know it. If the new device was paired, it brings
+everything back by itself when you unlock it; then confirm that the old one is
+missing. If you signed it in with the emergency kit and changed the master password
+since the backup, it asks for the password **from the time of the backup**: **Check
+connection → Bring everything back from this device**, or `passreach after-restore bring-over`. Your
+present password stays the valid one. If the keys were changed as well, this is not
+possible: export on that device and use the file as described below. That needs the
+emergency kit and the password from the time of the backup, or a new account.
+
 Whoever runs the server can end the phase there as well. The command shows the same
 facts and changes nothing without `--yes`:
 

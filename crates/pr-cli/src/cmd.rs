@@ -157,36 +157,31 @@ pub(crate) fn password(prompt: &str) -> R<SecretString> {
     })
 }
 
+/// This device was removed; what it has stays readable (SCR-20).
+fn was_removed(t: &TrustState) -> bool {
+    let reason = pr_client::UntrustedReason::DeviceRemoved;
+    *t == TrustState::ServerUntrusted { reason }
+}
+
 /// The local vault opens whatever the server answers (ADR 0726); say so when
 /// its answers were rejected.
 /// So also if this device was removed or lacks the new keys, which is not
 /// the server's fault, or if another device changed the master password.
 fn warn_untrusted(ctx: &Ctx<'_>, s: &pr_client::Status) {
-    let what = match s.trust {
-        TrustState::ServerUntrusted { .. } if was_removed(ctx, s) => "late-removed-title",
+    let (what, how) = match &s.trust {
+        t if was_removed(t) => ("removed-title", "after-restore"),
         TrustState::ServerUntrusted { .. } | TrustState::ServerIdentityMismatch => {
-            "status-untrusted"
+            ("status-untrusted", "status")
         }
-        TrustState::GrantRejected => "status-grant-rejected-title",
-        _ => "",
+        TrustState::GrantRejected => ("status-grant-rejected-title", "status"),
+        _ => ("", ""),
     };
     if !what.is_empty() {
-        eprintln!("{} (`passreach status`).", tr(what));
+        eprintln!("{} (`passreach {how}`).", tr(what));
     }
     if let Some(text) = password_changed(ctx) {
         eprintln!("{text}");
     }
-}
-
-/// Whether this device was removed from the account and only stays readable
-/// (ADR 0796). The status alone does not say so: a server that shows a
-/// commit of a removed device looks the same.
-fn was_removed(ctx: &Ctx<'_>, s: &pr_client::Status) -> bool {
-    use pr_client::{ReanchorBlock, UntrustedReason};
-    let reason = UntrustedReason::CommitAfterRevoke;
-    s.trust == TrustState::ServerUntrusted { reason }
-        && block_on(ctx.client.sync().reanchor_preview())
-            .is_ok_and(|p| p.block == Some(ReanchorBlock::DeviceRemoved))
 }
 
 /// Another device changed the master password, alone or with new keys, and
@@ -446,7 +441,7 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         TrustState::Restoring => {
             "restoring (waits for your devices: `passreach after-restore`)".to_owned()
         }
-        TrustState::ServerUntrusted { .. } if was_removed(ctx, &s) => tr("status-removed"),
+        t if was_removed(t) => tr("status-removed"),
         TrustState::ServerUntrusted { reason } => format!("SERVER UNTRUSTED ({reason:?})"),
         TrustState::ServerIdentityMismatch => "SERVER IDENTITY MISMATCH".to_owned(),
         TrustState::GrantRejected => tr("status-grant-rejected"),
@@ -465,11 +460,9 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     for line in sync_lines(&s, last_ok, now) {
         say!(ctx, "{line}");
     }
-    match s.trust {
+    match &s.trust {
         TrustState::GrantRejected => say!(ctx, "{}", tr("diag-grant-rejected")),
-        TrustState::ServerUntrusted { .. } if was_removed(ctx, &s) => {
-            say!(ctx, "{}", tr("late-block-removed"));
-        }
+        t if was_removed(t) => say!(ctx, "{}", tr("removed-body")),
         _ => {}
     }
     if s.is_unlocked()

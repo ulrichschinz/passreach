@@ -24,7 +24,7 @@ use pr_format::{
 use pr_sync::{Api, SyncError};
 
 use super::gate::Pass;
-use super::{AccountState, RealClient, internal, persist, sync_err};
+use super::{AccountState, RealClient, internal, persist, restored, sync_err};
 use crate::*;
 
 /// The code of the error a sync gives while the server lacks data that only
@@ -223,8 +223,10 @@ enum Upload {
     /// The entries from the first one on that names vault heads this device
     /// cannot send are still missing (ADR 0797).
     Part,
-    /// `HeadsStale`: the vaults went on without an entry, or the server has
-    /// lost the commits it kept for it.
+    /// The server lacks commits an entry names. It may have dropped those it
+    /// had kept; a device it does not know has to prove itself first.
+    Missing,
+    /// `HeadsStale`: the vaults went on without an entry.
     Stale,
 }
 
@@ -289,7 +291,24 @@ impl RealClient {
             Err(SyncError::Api { code, .. }) if code == "UnknownDevice" => {}
             r => return r.map_err(sync_err),
         }
-        self.upload_missing(&api).await?;
+        if let Err(e) = self.upload_missing(&api).await {
+            if !restored::is_restoring(&e) {
+                return Err(e);
+            }
+            // The entries cannot go alone. The server has kept them, and takes
+            // the commits from the device they let in (ADR 0798).
+            let (base, account) = self.with_account(|a| {
+                let base = a.urls.first().cloned().unwrap_or_default();
+                Ok((base, *a.chain.account_id()))
+            })?;
+            // Of its own, so that nothing else uses the enrolment token.
+            let enroll = Api::new(&base, self.http.clone(), server_id);
+            match enroll.login_kept(&server_id, &account, &device).await {
+                Ok(()) => self.upload_missing(&enroll).await?,
+                Err(SyncError::Api { code, .. }) if code == "BadSignature" => return Err(e),
+                Err(e) => return Err(sync_err(e)),
+            }
+        }
         api.login_device(&server_id, &device)
             .await
             .map_err(sync_err)
@@ -297,23 +316,31 @@ impl RealClient {
 
     /// The upload of [`Self::login`] by a device the server does not know,
     /// with the token `api` holds, if any.
+    ///
+    /// # Errors
+    /// [`FORKED`] if the server went on without the entries; `Restoring` if
+    /// they cannot go there now, or not without a token.
     pub(super) async fn upload_missing(&self, api: &Api) -> ClientResult<()> {
-        let local = self.with_account(|a| Ok(a.chain.clone()))?;
-        let (server, ..) =
-            Self::bootstrap_chain(api, local.account_id(), local.genesis_hash()).await?;
-        if server.require_at_least(&local.head()).is_ok() {
-            return Err(ClientError::UnknownDevice);
-        }
-        if local.require_at_least(&server.head()).is_err() {
-            return Err(untrusted(UntrustedReason::ChainFork));
-        }
-        match self.upload_chain(api, server.head_seq()).await? {
-            Upload::Done => Ok(()),
-            Upload::Part => Err(restoring()),
-            // Without a token this device could not send the commits first:
-            // another one can, or this one with the kit login.
-            Upload::Stale if !api.has_token() => Err(restoring()),
-            Upload::Stale => Err(FORKED),
+        let mut again = false;
+        loop {
+            let (local, id) = self.with_account(|a| Ok((a.chain.clone(), a.device_id)))?;
+            let (server, ..) =
+                Self::bootstrap_chain(api, local.account_id(), local.genesis_hash()).await?;
+            if server.require_at_least(&local.head()).is_ok() {
+                return Err(ClientError::UnknownDevice);
+            }
+            if local.require_at_least(&server.head()).is_err() {
+                return Err(untrusted(UntrustedReason::ChainFork));
+            }
+            let known = server.is_active(&id) && api.has_token();
+            match self.upload_chain(api, server.head_seq(), known).await? {
+                Upload::Done => return Ok(()),
+                Upload::Missing if api.has_token() && !again => again = true,
+                // Sent twice, and not in the history of the server's vaults.
+                Upload::Missing if again => return Err(FORKED),
+                Upload::Part | Upload::Missing => return Err(restoring()),
+                Upload::Stale => return Err(FORKED),
+            }
         }
     }
 
@@ -450,16 +477,16 @@ impl RealClient {
     pub(super) async fn refresh_account_chain(&self) -> ClientResult<()> {
         self.take_stored_chain().await?;
         self.lock_inner().owes_entries = false;
-        let mut stale = false;
+        let mut again = false;
         for _ in 0..4 {
             let (api, chain) = self.with_account(|a| Ok((a.api.clone(), a.chain.clone())))?;
             match pr_sync::refresh_chain(&api, &chain).await {
                 Ok(next) => return self.take_chain(next).await,
                 Err(SyncError::ServerChainBehind { seq }) => {
-                    match self.upload_chain(&api, seq).await? {
+                    match self.upload_chain(&api, seq, true).await? {
                         Upload::Done => {}
-                        Upload::Stale if stale => return Err(FORKED),
-                        Upload::Stale => stale = true,
+                        Upload::Missing if !again => again = true,
+                        Upload::Missing | Upload::Stale => return Err(FORKED),
                         Upload::Part => {
                             self.lock_inner().owes_entries = true;
                             return Ok(());
@@ -510,8 +537,8 @@ impl RealClient {
             let _ = self.flush(true).await;
         }
         let (local, own) = self.with_account(|a| Ok((a.chain.clone(), a.device_id)))?;
-        if self.cuts_off(&local, &chain, &own).await? {
-            return Err(untrusted(UntrustedReason::CommitAfterRevoke));
+        if let Some(why) = self.cuts_off(&local, &chain, &own).await? {
+            return Err(untrusted(why));
         }
         let head = chain.head();
         let mut stored = true;
@@ -645,14 +672,15 @@ impl RealClient {
     /// `ChainConflict` is no error, the caller looks again.
     ///
     /// An entry that ends the signing power of devices goes there only with
-    /// the commits up to the vault heads it names (ADR 0797).
+    /// the commits up to the vault heads it names (ADR 0797). `known`: `api`
+    /// has a session of this device, not an enrolment token or nothing.
     ///
     /// # Errors
     /// [`FORKED`] if the vaults on the server went on differently, or the
     /// server lacks such commits for good.
-    async fn upload_chain(&self, api: &Api, server_seq: u64) -> ClientResult<Upload> {
+    async fn upload_chain(&self, api: &Api, server_seq: u64, known: bool) -> ClientResult<Upload> {
         self.set_trust(TrustState::ServerBehind);
-        let (ends, added, session) = self.with_account(|a| {
+        let (ends, added) = self.with_account(|a| {
             let mut missing = a.chain.events().iter().filter(|e| e.seq > server_seq);
             let ends = missing
                 .clone()
@@ -660,10 +688,9 @@ impl RealClient {
             let added = missing
                 .find(|e| e.subject == Some(a.device_id))
                 .map(|e| e.seq);
-            let main = std::ptr::eq(api, Arc::as_ptr(&a.api));
-            Ok((ends, added, main && api.has_token()))
+            Ok((ends, added))
         })?;
-        if ends && session && self.vaults_forked(api).await? {
+        if ends && known && self.vaults_forked(api).await? {
             return Err(FORKED);
         }
         let storage = self.storage.as_ref().ok_or_else(restoring)?;
@@ -699,7 +726,7 @@ impl RealClient {
         // Without a session nobody can compare the vaults first: the entry
         // that lets this device log in goes alone, the rest follows then.
         if ends
-            && !session
+            && !known
             && let Some(own) = added
         {
             let n = entries.partition_point(|e| e.entry().seq <= own);
@@ -712,19 +739,16 @@ impl RealClient {
             }
         }
         if ends && api.has_token() {
-            let mut waits = false;
-            if session {
+            if known {
                 // In the restore phase the server takes only stated commits.
                 if self.heads()?.is_none() {
                     return Err(restoring());
                 }
-                waits = self.state_heads().await?;
+                self.state_heads().await?;
             }
-            let n = self.send_named_commits(api, &entries).await?;
+            let n = self.send_named_commits(api, &entries, known).await?;
             if n < entries.len() {
-                if session && !waits {
-                    return Err(FORKED);
-                }
+                // Outside the phase this is a fork: `check_owes_nothing`.
                 entries.truncate(n);
                 end = Upload::Part;
             }
@@ -760,6 +784,9 @@ impl RealClient {
                 Ok(_) => {}
                 Err(SyncError::Api { code, .. }) if code == "HeadsStale" => {
                     return Ok(Upload::Stale);
+                }
+                Err(SyncError::Api { code, .. }) if code == RESTORING => {
+                    return Ok(Upload::Missing);
                 }
                 Err(SyncError::Api { status: 409, .. }) => return Ok(Upload::Done),
                 // The entry of a kit or recovery login, without a session.

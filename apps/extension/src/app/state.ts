@@ -45,13 +45,18 @@ export function useAppState(l10n: Localizer): { state: AppState | undefined; fai
   };
 }
 
-/** The status thread's state for a client status (09 §6.6); `removed`: concerns.ts. */
-export function threadState(status: Status, removed = false): ThreadState {
+/** This device was removed from the account and stays readable, because it may have something the others lack. */
+export function wasRemoved(status: Status): boolean {
+  return status.trust.kind === "serverUntrusted" && status.trust.reason === "deviceRemoved";
+}
+
+/** The status thread's state for a client status (09 §6.6). */
+export function threadState(status: Status): ThreadState {
   if (status.lock === "noAccount") return { kind: "noAccount" };
   if (status.lock !== "unlocked") return { kind: "locked" };
   const trust = status.trust.kind;
-  // Neither is the server's fault.
-  if (removed && trust === "serverUntrusted") return { kind: "removed" };
+  // Neither is the server's fault (ADR 0799, 0807).
+  if (wasRemoved(status)) return { kind: "removed" };
   if (trust === "grantRejected") return { kind: "noKeys" };
   if (trust === "serverUntrusted" || trust === "serverIdentityMismatch") return { kind: "untrusted" };
   if (status.connection === "offline") return status.pendingWrites > 0 ? { kind: "offline", count: status.pendingWrites } : { kind: "offline" };

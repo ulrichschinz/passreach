@@ -184,16 +184,24 @@ test("a device the others went on without brings its changes over", async ({ dri
   }
 });
 
-/** The account of `w.cli("first", ...)` with the item "One"; the extension joins it with the kit. */
-async function joinFirst(w: World, d: ExtDriver): Promise<void> {
+/** The account of a CLI device "first" with the item "One"; the kit link. */
+async function firstDevice(w: World): Promise<string> {
   await w.up();
   const out = w.cli("first", ["init", w.invite, "--yes", "--device-name", "first"], "saved\n");
-  const kit = /passreach:kit\?\S+/.exec(out)?.[0] ?? "";
   w.cli("first", ["add", "One", "--username", "u"], "pw\n");
   w.cli("first", ["sync"]);
+  return /passreach:kit\?\S+/.exec(out)?.[0] ?? "";
+}
+
+async function signIn(d: ExtDriver, kit: string, password: string): Promise<void> {
   await d.open("setup.html");
-  const s = await send(d, "account.login", { serverUrl: new URL(decodeURIComponent(/u=([^&]+)/.exec(kit)?.[1] ?? "")).origin, secret: kit, password: PASSWORD });
+  const s = await send(d, "account.login", { serverUrl: new URL(decodeURIComponent(/u=([^&]+)/.exec(kit)?.[1] ?? "")).origin, secret: kit, password });
   expect(s.ok, JSON.stringify(s.failure)).toBe(true);
+}
+
+/** The extension joins the account of {@link firstDevice} with the kit. */
+async function joinFirst(w: World, d: ExtDriver): Promise<void> {
+  await signIn(d, await firstDevice(w), PASSWORD);
   await d.open("vault.html");
   expect((await send(d, "sync.now", {})).ok).toBe(true);
 }
@@ -218,11 +226,11 @@ test("a late device that was removed without any restore opens, says why and exp
     expect(await names(d)).toEqual(["One"]);
     await waitFor(d, () => document.querySelector('.pr-thread--removed') !== null, null, 30_000);
     const vault = await page(d);
-    expect(vault).toContain("This device was removed from the account");
+    expect(vault).toContain("This device was removed from your account");
     expect(vault).toContain("removed from the account");
     await d.open("vault.html#diagnosis");
-    await panel(d, "late");
-    expect(await text(d, "late")).toContain("Export your items here");
+    await panel(d, "removed");
+    expect(await text(d, "removed")).toContain("What it has can still be read here");
     await waitFor(d, () => document.body.dataset["ready"] === "diagnosis", null, 30_000);
     // Nobody restored the server, and it is not at fault.
     const shown = await page(d);
@@ -230,7 +238,7 @@ test("a late device that was removed without any restore opens, says why and exp
 
     await d.open("popup.html");
     await waitFor(d, () => document.querySelector('.pr-thread--removed') !== null, null, 30_000);
-    expect(await page(d)).toContain("This device was removed from the account");
+    expect(await page(d)).toContain("This device was removed from your account");
 
     await d.open("vault.html#settings");
     const PW = ".pr-transfer input[type=password]";
@@ -243,6 +251,43 @@ test("a late device that was removed without any restore opens, says why and exp
     // The others can read it.
     w.cli("first", ["import", "--passreach", join(w.dir, "late.prx"), "--include-duplicates"], `${PASSWORD}\n`, "export password 1");
     expect(w.cli("first", ["ls"]).match(/\bOne\b/g)).toHaveLength(2);
+  } finally {
+    await w.close();
+  }
+});
+
+test("the only device left, which the restored server does not know, brings everything back", async ({ driver: d }) => {
+  test.setTimeout(180_000);
+  const w = new World();
+  const newer = `${PASSWORD} two`;
+  try {
+    const kit = await firstDevice(w);
+    w.backup();
+    w.cli("first", ["passwd"], `${PASSWORD}\n${newer}\n${newer}\n`);
+    await signIn(d, kit, newer);
+    await d.open("vault.html");
+    expect((await send(d, "vault.create", { draft: draft("Only here") })).ok).toBe(true);
+    expect((await send(d, "sync.now", {})).ok).toBe(true);
+    expect((await send(d, "lock.lock", {})).ok).toBe(true);
+    await w.restore();
+
+    await d.open("vault.html");
+    expect((await send(d, "lock.password", { password: newer })).ok).toBe(true);
+    await send(d, "sync.now", {});
+    await d.open("vault.html#diagnosis");
+    await panel(d, "late");
+    expect(await text(d, "late")).toContain("The restored server does not know this device");
+    await click(d, '[data-restored="late"] button');
+    await waitFor(d, () => document.querySelector('dialog[open] input[type="password"]') !== null, null);
+    expect(await d.evaluate(() => document.querySelector<HTMLElement>("dialog[open]")?.innerText ?? "", null)).toContain("valid when the backup was made");
+    await fill(d, 'dialog[open] input[type="password"]', PASSWORD);
+    await click(d, "dialog[open] button", "Bring everything back from this device");
+    await panel(d, "note");
+    expect(await text(d, "note")).toContain("The server has everything from this device again.");
+    // The phase is still to be confirmed, without the old device.
+    await panel(d, "phase");
+    expect(await text(d, "phase")).toContain("first: still missing");
+    expect(await names(d)).toEqual(expect.arrayContaining(["One", "Only here"]));
   } finally {
     await w.close();
   }
@@ -269,7 +314,7 @@ test("a password changed on another device is shown until the new one is entered
     const again = await send(d, "account.changePassword", { old: PASSWORD, new: PASSWORD });
     expect(again.ok, JSON.stringify(again.failure)).toBe(true);
     await d.open("vault.html");
-    expect((await send(d, "app.concerns", {})).value).toEqual({ removed: false, passwordBy: null });
+    expect((await send(d, "app.concerns", {})).value).toEqual({ passwordBy: null });
 
     // The user's doing: the new one ends it. The other side names this device.
     expect(w.cli("first", ["sync"], "", next)).toContain("The master password was changed on");
@@ -277,7 +322,7 @@ test("a password changed on another device is shown until the new one is entered
     expect((await send(d, "sync.now", {})).ok).toBe(true);
     expect((await send(d, "lock.lock", {})).ok).toBe(true);
     expect((await send(d, "lock.password", { password: next })).ok).toBe(true);
-    expect((await send(d, "app.concerns", {})).value).toEqual({ removed: false, passwordBy: null });
+    expect((await send(d, "app.concerns", {})).value).toEqual({ passwordBy: null });
 
     // New keys may bring another password as well (ADR 0808): the next unlock tells.
     w.cli("first", ["rotate", "--yes"], `${next}\n`);
@@ -287,7 +332,7 @@ test("a password changed on another device is shown until the new one is entered
     expect(await d.evaluate(notice, null)).toContain("The keys of your account were renewed on");
     expect((await send(d, "lock.lock", {})).ok).toBe(true);
     expect((await send(d, "lock.password", { password: next })).ok).toBe(true);
-    expect((await send(d, "app.concerns", {})).value).toEqual({ removed: false, passwordBy: null });
+    expect((await send(d, "app.concerns", {})).value).toEqual({ passwordBy: null });
   } finally {
     await w.close();
   }

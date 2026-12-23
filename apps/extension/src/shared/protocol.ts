@@ -121,8 +121,6 @@ export interface PageRelation {
 
 /** What the user must know and the client's status does not say. */
 export interface Concerns {
-  /** This device was removed from the account and only stays readable (ADR 0796); the server is not at fault. */
-  removed: boolean;
   /** Another device changed the master password (Unix seconds), `keys`: by renewing the keys, and nobody has entered the one that counts now here yet. */
   passwordBy: { name: string; time: number; keys: boolean } | null;
 }
@@ -509,7 +507,7 @@ export interface Api {
   "health.report": [Empty, ShownHealth];
   "diag.check": [Empty, DiagResult[]];
   "sync.state": [Empty, SyncState];
-  /** What the status alone does not tell (ADR 0805, 0807). */
+  /** What the status alone does not tell (ADR 0805, 0808). */
   "app.concerns": [Empty, Concerns];
   "sync.now": [Empty, SyncReport];
   /** After the server was restored from a backup (SCR-20): the devices it waits for, or whether this device was left behind. */

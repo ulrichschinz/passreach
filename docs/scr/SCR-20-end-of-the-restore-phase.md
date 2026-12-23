@@ -2,12 +2,12 @@
 
 - Status: **proposed** 2026-12-23, owner review pending.
 - Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776, ADR 0777, ADR 0795,
-  ADR 0796, ADR 0797.
+  ADR 0796, ADR 0797, ADR 0798, ADR 0799.
 - Affected: `spec/protocol.md` §6.9, `spec/api.md` §2.6, §2.7, §3, `spec/errors.md`,
   `spec/cddl/70-api.cddl`, `spec/vectors/api/Reconcile{Request,Response}.json`,
   `spec/vectors/api/RestorePhase.json` (new), `spec/tools/gen_vectors.py`,
   `crates/pr-format`, `tools/vectors` (pinned counts), and the client API
-  (`crates/pr-client/src/{api,lib,model}.rs`).
+  (`crates/pr-client/src/{api,error,lib,model}.rs`).
 
 ## Change
 1. The phase no longer ends by itself. `ReconcileRequest` gets the optional field
@@ -22,8 +22,8 @@
    `Account::recovery_code_lost`, `RestorePhase`, `RestoreDevice`,
    `ReanchorBlock`, new fields in `ReanchorPreview` and `ReanchorOutcome`.
 5. `POST /v1/account/restore` answers `HeadsStale` if the vaults went on without a
-   `device_revoke` or `rotation_begin` in the upload, or if the server does not have the
-   commits up to the heads the entry names. Before, the entry was taken and every client
+   `device_revoke` or `rotation_begin` in the upload, and `Restoring` if the server does not
+   have the commits up to the heads the entry names yet (ADR 0798). Before, the entry was taken and every client
    refused the vault from then on.
 6. Client API: `ReanchorBlock::WrittenByRemoved { names, let_in }`: a device this one
    knows as removed has written on the server's branch, or let others in.
@@ -38,6 +38,13 @@
    does not have yet, and answers `503 Restoring` (before: `BadSignature`). The endpoint
    takes an `enroll_token` as well, for such commits only. `/restore` takes entries and
    kept commits in one step, and clients upload the commits first (ADR 0797).
+10. If `/restore` refuses an upload without a token because commits are missing or because
+    of a `device_add_recovery`, the server keeps the entries before that for an hour. A
+    device active at their end proves its key with `auth/identity-challenge` and
+    `auth/device` and gets an `enroll_token` (`expires_in` 300). Structures and signature
+    input are unchanged (ADR 0798).
+11. Client API: `UntrustedReason::DeviceRemoved`: this device was removed and may hold
+    something the others lack. Before, `CommitAfterRevoke` was reported (ADR 0799).
 
 No error code is new. `HeadsStale` gets a second endpoint, `Restoring` a second meaning, and
 `/restore` can answer `QuotaExceeded`.

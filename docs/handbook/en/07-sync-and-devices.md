@@ -233,9 +233,12 @@ one, import the file there, and change the passwords that matter.
 
 A device that you removed closes the vault as soon as it learns of it, if the other
 devices have everything that is on it. If it was not in step with them, it cannot
-rule out a loss and stays readable. It says **This device was removed from the
-account**, sends and receives nothing any more, and can export its vault. If you
-need nothing from it, delete PassReach's data there.
+rule out a loss and stays readable with the master password of that device. It says
+**This device was removed from your account**, sends and receives nothing any more,
+and can export its vault. If you need nothing from it, delete PassReach's data there.
+
+So do not rely on a stolen device closing: change the keys and the passwords it
+could have read.
 
 ### The master password was changed on another device
 

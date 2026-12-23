@@ -957,7 +957,8 @@ Clients keep their verified commits (without old records) and chain entries for 
   and nothing changes. This holds for every caller, in and outside the restore phase: the
   device that has the commits up to a head may never come back. A client **MUST** compare
   its vaults with the server's before it re-uploads chain entries, and upload none if one
-  of them forked.
+  of them forked. If the vaults have only not reached a head yet, the answer is
+  `503 Restoring` instead (ADR 0798): the commits up to it can still follow.
 - **Commits before such an entry (SCR-20, ADR 0797).** Before it uploads a `device_revoke`
   or `rotation_begin`, a client **MUST** upload the commits up to the `vault_heads` it
   names. If it does not have them all, it does not upload the entry. A commit whose
@@ -968,7 +969,20 @@ Clients keep their verified commits (without old records) and chain entries for 
   entry, the server first adds the kept commits up to its `vault_heads`, each with all
   checks of §6.7 against the chain before that entry; entries and commits take effect
   together or not at all. The server may drop kept commits at any time; the client then
-  gets `HeadsStale`, uploads them once more, and treats a second `HeadsStale` as a fork.
+  gets `Restoring`, uploads commits and entries once more, and with a token treats a second
+  such answer as a fork. `HeadsStale` is a fork at once.
+- **A device only the lost entries know (SCR-20, ADR 0798).** Its `device_add` may be among
+  entries that cannot go alone (they need commits first), and without a login it cannot send
+  commits. So when the server refuses a `/restore` without a token because commits are
+  missing or because a `device_add_recovery` is among the entries, it keeps the valid entries
+  up to the first `device_add_recovery` aside, next to the kept commits and as long. The
+  client then asks for a nonce with `POST /v1/auth/identity-challenge` and signs it like a
+  login (§9.1). If the device is active at the end of the kept entries and the signature
+  holds, it gets an `enroll_token`, which lets it have commits kept and upload the entries.
+  It gives no session. Each kept entry is signed by a device active at its position, so an
+  active device vouches for whoever is let in; the `IK_sig` alone still lets nobody in. The
+  server **MUST** drop the kept entries and end these tokens as soon as the account's chain
+  changes, so that a device removed meanwhile cannot go on.
 - **Authentication of `/restore` (ADR 0122).** The device's own `device_add` may have been
   lost with the backup, so it may be unknown to the restored server and unable to log in.
   `POST /v1/account/restore` therefore needs **no session token** as long as every entry is
@@ -1013,6 +1027,9 @@ Clients keep their verified commits (without old records) and chain entries for 
   and merges what it had not stored yet onto them. An item that is not
   readable on the server's branch but was on the old one is written again (ADR 0795). The
   vault roots stay as they are: both branches have the same account keys, so the same roots.
+  If the server is only behind and the device signed in with the kit after the backup, that
+  password is the one **of the time of the backup**; the client **MUST** say so. The lost
+  entries then come back, and the newest password stays the valid one.
   It refuses if the account keys of the two branches differ, or if either chain has
   revoked the device itself. It **MUST refuse** a server branch that
   contains a chain entry or a commit signed by a device that the local verified chain has
@@ -1023,12 +1040,14 @@ Clients keep their verified commits (without old records) and chain entries for 
 - **A device that holds more than the server's chain leaves it (SCR-20, ADR 0777).** If a
   fetched chain ends a device and thereby cuts off commits the client has verified and
   stored, the client keeps its own chain and state, stays readable and exportable, and
-  reports ServerUntrusted (`CommitAfterRevoke`). It cannot re-anchor after its own removal.
+  reports ServerUntrusted: `CommitAfterRevoke`, or `DeviceRemoved` if the chain ends the
+  device itself (ADR 0799). It cannot re-anchor after its own removal.
 - **A device closes after its own removal only with proof (SCR-20, ADR 0796).** The entry
   that ends the device must name exactly the device's own head (same counter and hash) for
   every vault it holds, and no local change may wait. Then the others have everything it
-  holds. In every other case it stays readable and exportable, takes nothing over and
-  sends nothing. A client **MUST NOT** conclude from a higher counter that the server has
+  holds. In every other case it stays readable and exportable, takes nothing over, sends
+  nothing and reports `DeviceRemoved`. That also happens to a device that was merely behind,
+  so a client **MUST** show it as its removal, not as a fault of the server. A client **MUST NOT** conclude from a higher counter that the server has
   its commits: after a restore the vaults may have gone on without them.
 - **Restore phase (SCR-18, SCR-20, ADR 0765, ADR 0775).** After `passreachd restore` every account of the
   server is in the restore phase: it takes only what brings back lost data. Otherwise a

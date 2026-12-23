@@ -323,7 +323,7 @@ async fn a_lost_removal_comes_back_together_with_the_commits_it_names() {
         } else {
             env.client().with_token(&login(&env, &me).await)
         };
-        env.client().post_v(path, &lost).await.err("HeadsStale");
+        env.client().post_v(path, &lost).await.err("Restoring");
         // Commit 2 follows nothing yet.
         upload(&client, &acc, 2).await.err("HeadMoved");
         if enrolls {
@@ -336,7 +336,7 @@ async fn a_lost_removal_comes_back_together_with_the_commits_it_names() {
         }
         upload(&client, &acc, 2).await.err("Restoring");
         // The entries before the last commit is here, and that one twice.
-        env.client().post_v(path, &lost).await.err("HeadsStale");
+        env.client().post_v(path, &lost).await.err("Restoring");
         upload(&client, &acc, 3).await.err("Restoring");
         upload(&client, &acc, 3).await.err("Restoring");
         let there = if enrolls { 0 } else { 1 };
@@ -345,8 +345,7 @@ async fn a_lost_removal_comes_back_together_with_the_commits_it_names() {
         assert_eq!(head().await, (Some(3), personal_at(&acc, 3)));
     }
 
-    // Kept commits do not outlive a restart or an hour, and none stands in the
-    // way of what another device writes.
+    // No kept commit stands in the way of what another device writes.
     env.restore(backup).await;
     let client = env.client().with_token(&login(&env, &me).await);
     upload(&client, &acc, 1).await.ok("CommitPushResponse");
@@ -358,7 +357,7 @@ async fn a_lost_removal_comes_back_together_with_the_commits_it_names() {
     );
     other.push_new_items(&client, 1, 9).await;
     upload(&client, &acc, 3).await.err("HeadMoved");
-    env.client().post_v(path, &lost).await.err("HeadsStale");
+    env.client().post_v(path, &lost).await.err("Restoring");
 }
 
 /// A kept commit that the entries do not make valid brings nothing back.
@@ -392,7 +391,241 @@ async fn a_kept_commit_is_checked_before_it_counts() {
     client
         .post_v("/v1/account/restore", &lost)
         .await
-        .err("HeadsStale");
+        .err("Restoring");
     assert_eq!(crate::rekey_restore::head_seq(&client).await, 1);
     acc.personal.push_new_items(&client, 1, 2).await;
+}
+
+const RESTORE: &str = "/v1/account/restore";
+
+/// An account after a restore that lost the entry of `d3`, a commit by it and
+/// the removal of `d2`, which names that commit. `acc` has all of it.
+struct Lost {
+    env: Env,
+    acc: Account,
+    d2: [u8; 16],
+    d3: [u8; 16],
+    entries: Vec<Value>,
+}
+
+impl Lost {
+    /// `more` commits after the one the removal names.
+    async fn new(more: usize) -> Option<Lost> {
+        let env = Env::start().await;
+        if !(env.has(Cap::Control) && env.has(Cap::PlaceholderSigs)) {
+            return None;
+        }
+        let (mut acc, first) = Account::create(&env).await;
+        let me = acc.device;
+        let d2 = acc.add_device(&first).await;
+        let backup = env.backup().await;
+        let d3 = acc.add_device(&first).await;
+        (acc.personal.device, acc.personal.chain_seq) = (d3, 2);
+        acc.personal.push_new_items(&first, 1, 1).await;
+        let payload = Value::map([(1, b(&d2)), (2, acc.vault_heads())]);
+        let removal = acc.entry("device_revoke", payload, Some(&me));
+        for n in 0..more {
+            acc.personal.push_new_items(&first, 1, 2 + n as u8).await;
+        }
+        let entries = vec![acc.chain[2].clone(), removal];
+        env.restore(backup).await;
+        Some(Lost {
+            env,
+            acc,
+            d2,
+            d3,
+            entries,
+        })
+    }
+    async fn restore(&self, c: &Client, entries: &[Value]) -> crate::harness::Resp {
+        let body = Value::map([(1, Value::Array(entries.to_vec()))]);
+        c.post_v(RESTORE, &body).await
+    }
+    /// `device` proves its key against the entries the server has kept.
+    async fn prove(&self, device: &[u8; 16]) -> crate::harness::Resp {
+        let c = self.env.client();
+        let ch = c
+            .post_v(
+                "/v1/auth/identity-challenge",
+                &Value::map([(1, b(&self.acc.id))]),
+            )
+            .await
+            .ok("AuthChallengeResponse");
+        let nonce = ch.get(1).cloned().unwrap();
+        let sig = b(&crate::fixtures::sig(device));
+        let req = Value::map([(1, b(device)), (2, nonce), (3, sig)]);
+        c.post_v("/v1/auth/device", &req).await
+    }
+    async fn proven(&self, device: &[u8; 16]) -> Client {
+        let v = self.prove(device).await.ok("AuthDeviceResponse");
+        assert_eq!(v.get(2), Some(&u(300)));
+        let token = v.get(1).and_then(Value::as_bytes).unwrap();
+        self.env.client().with_token(token)
+    }
+    async fn session(&self) -> Client {
+        let token = login(&self.env, &self.acc.device).await;
+        self.env.client().with_token(&token)
+    }
+}
+
+/// The only device that has the commits is one the server lost, and its entry
+/// cannot go alone. It proves its key against the entries it uploaded, gets an
+/// enrolment token and brings all of it back (ADR 0798).
+#[tokio::test]
+async fn a_device_in_kept_entries_brings_its_commits_back() {
+    let Some(l) = Lost::new(0).await else {
+        return crate::harness::skip(Cap::Control);
+    };
+    let nobody = l.env.client();
+    l.prove(&l.d3).await.err("BadSignature");
+    l.restore(&nobody, &l.entries).await.err("Restoring");
+    // Still unknown to every other endpoint.
+    let ask = Value::map([(1, b(&l.d3))]);
+    nobody
+        .post_v("/v1/auth/challenge", &ask)
+        .await
+        .err("UnknownDevice");
+    // Neither the device that is removed there nor a stranger.
+    l.prove(&l.d2).await.err("BadSignature");
+    l.prove(&[7; 16]).await.err("BadSignature");
+    let c = l.proven(&l.d3).await;
+    c.get("/v1/account").await.err("Unauthorized");
+    l.restore(&c, &l.entries).await.err("Restoring");
+    upload(&c, &l.acc, 1).await.err("Restoring");
+    l.restore(&c, &l.entries).await.ok("ChainAppendResponse");
+    // Spent, and the device is one of the account now.
+    l.restore(&c, &l.entries).await.err("Unauthorized");
+    l.prove(&l.d3).await.err("BadSignature");
+    let d3 = l.env.client().with_token(&login(&l.env, &l.d3).await);
+    assert_eq!(crate::rekey_restore::head_seq(&d3).await, 3);
+}
+
+/// The proof counts only as long as the chain is the one the entries follow:
+/// a device removed meanwhile gets nowhere with it.
+#[tokio::test]
+async fn a_proof_ends_when_the_chain_changes() {
+    let Some(l) = Lost::new(0).await else {
+        return crate::harness::skip(Cap::Control);
+    };
+    l.restore(&l.env.client(), &l.entries)
+        .await
+        .err("Restoring");
+    let c = l.proven(&l.d3).await;
+    let first = l.session().await;
+    let mut now = l.acc.clone();
+    now.chain.truncate(2);
+    let payload = Value::map([(1, u(0)), (2, u(0))]);
+    let other = now.entry("security_state", payload, Some(&l.acc.device));
+    first
+        .post_v("/v1/account/chain", &Value::map([(1, other)]))
+        .await
+        .ok("ChainAppendResponse");
+    upload(&c, &l.acc, 1).await.err("Unauthorized");
+    l.prove(&l.d3).await.err("BadSignature");
+}
+
+/// An entry signed by the identity key alone lets nobody in without a token
+/// (ADR 0740), also not here. A device a known one has let in before it can
+/// prove itself and bring it back.
+#[tokio::test]
+async fn a_kept_chain_ends_before_a_recovery_device() {
+    let Some(l) = Lost::new(0).await else {
+        return crate::harness::skip(Cap::Control);
+    };
+    let mut acc = l.acc.clone();
+    acc.chain.truncate(3);
+    let d4 = [4; 16];
+    let cert = crate::fixtures::cert(&d4, "kit");
+    acc.chain.push(acc.entry("device_add_recovery", cert, None));
+    let nobody = l.env.client();
+    l.restore(&nobody, &acc.chain[2..]).await.err("Forbidden");
+    l.prove(&d4).await.err("BadSignature");
+    let c = l.proven(&l.d3).await;
+    l.restore(&c, &acc.chain[2..])
+        .await
+        .ok("ChainAppendResponse");
+    login(&l.env, &d4).await;
+}
+
+/// Commits and entries stay kept for an hour, not longer.
+#[tokio::test]
+async fn what_is_kept_goes_after_an_hour() {
+    let Some(l) = Lost::new(0).await else {
+        return crate::harness::skip(Cap::Control);
+    };
+    l.env.freeze_clock().await;
+    let nobody = l.env.client();
+    l.restore(&nobody, &l.entries).await.err("Restoring");
+    upload(&l.session().await, &l.acc, 1).await.err("Restoring");
+    l.env.advance_clock(3601).await;
+    l.prove(&l.d3).await.err("BadSignature");
+    // The commits are gone as well.
+    l.restore(&nobody, &l.entries).await.err("Restoring");
+    upload(&l.session().await, &l.acc, 1).await.err("Restoring");
+    l.env.advance_clock(3600).await;
+    l.proven(&l.d3).await;
+    l.restore(&nobody, &l.entries)
+        .await
+        .ok("ChainAppendResponse");
+}
+
+/// Kept commits need room like any other, when they are kept and when they
+/// become part of the vault.
+#[tokio::test]
+async fn kept_commits_count_against_the_quota() {
+    let Some(l) = Lost::new(0).await else {
+        return crate::harness::skip(Cap::Control);
+    };
+    let c = l.session().await;
+    l.env.quota(&l.acc.id, 0).await;
+    upload(&c, &l.acc, 1).await.err("QuotaExceeded");
+    l.env.quota(&l.acc.id, 1 << 30).await;
+    // The refused one was not kept.
+    l.restore(&c, &l.entries).await.err("Restoring");
+    upload(&c, &l.acc, 1).await.err("Restoring");
+    l.env.quota(&l.acc.id, 0).await;
+    l.restore(&c, &l.entries).await.err("QuotaExceeded");
+    assert_eq!(crate::rekey_restore::head_seq(&c).await, 1);
+    l.env.quota(&l.acc.id, 1 << 30).await;
+    l.restore(&c, &l.entries).await.ok("ChainAppendResponse");
+}
+
+/// A commit without a signature or of another account is not even kept.
+#[tokio::test]
+async fn only_commits_of_the_account_are_kept() {
+    let Some(l) = Lost::new(0).await else {
+        return crate::harness::skip(Cap::Control);
+    };
+    let c = l.session().await;
+    let path = commits_path(&l.acc);
+    let zero = crate::fixtures::zero_signed(&l.acc.personal.commits[1]);
+    let body = VaultModel::push_body(&zero, &l.acc.personal.records[1]);
+    c.post_v(&path, &body).await.err("BadSignature");
+    let mut other = l.acc.personal.clone();
+    other.commits.truncate(1);
+    other.counter = 0;
+    other.hash = content_hash(&other.commits[0]);
+    other.state.clear();
+    other.account = [6; 16];
+    let r = crate::fixtures::record(&other.id, &[9; 16], 1, None, 0, 1);
+    let foreign = other.next(std::slice::from_ref(&r), &[]);
+    let body = VaultModel::push_body(&foreign, &[r]);
+    c.post_v(&path, &body).await.err("BadSignature");
+}
+
+/// The entries bring in the commits up to the heads they name and no more:
+/// what follows is uploaded again and checked as always.
+#[tokio::test]
+async fn only_the_named_commits_come_with_the_entries() {
+    let Some(l) = Lost::new(1).await else {
+        return crate::harness::skip(Cap::Control);
+    };
+    let c = l.session().await;
+    upload(&c, &l.acc, 1).await.err("Restoring");
+    upload(&c, &l.acc, 2).await.err("Restoring");
+    l.restore(&c, &l.entries).await.ok("ChainAppendResponse");
+    let v = c.get("/v1/account").await.ok("AccountResponse");
+    let vaults = v.get(3).and_then(Value::as_array).unwrap();
+    assert_eq!(vaults[1].get(3), Some(&personal_at(&l.acc, 1)));
+    upload(&c, &l.acc, 2).await.ok("CommitPushResponse");
 }

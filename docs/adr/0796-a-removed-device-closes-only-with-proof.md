@@ -1,6 +1,6 @@
 # 0796 — A removed device closes only if nothing of it can be lost
 
-- Status: accepted
+- Status: accepted; ADR 0799 adds a reason of its own
 - Date: 2026-12-23
 - Work package: client, `spec/protocol.md` §6.9 (SCR-20)
 - Changes decision 1 of ADR 0777 for the removal of the device itself

@@ -126,6 +126,16 @@ impl Event {
     }
 }
 
+/// How the vaults here stand to the `vault_heads` of a re-uploaded entry.
+enum Heads {
+    /// They contain them.
+    Here,
+    /// They have not reached them yet: the commits up to there can follow.
+    Missing,
+    /// They went on without the entry, for good.
+    Stale,
+}
+
 /// Result of an operation: response body plus events to publish.
 pub struct Done {
     /// Response body (CBOR value).
@@ -357,6 +367,9 @@ struct Session {
 struct Enroll {
     account: Id,
     expires: u64,
+    /// For the entries of a kept chain ([`kept`]): void as soon as the chain
+    /// of the account changes, and after a restart.
+    kept: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -438,6 +451,8 @@ pub struct Domain {
     verifier: Option<std::sync::Arc<dyn ClientVerifier>>,
     /// Commits kept aside, by vault ([`kept`]). In memory only.
     kept: HashMap<Id, kept::Kept>,
+    /// Chains that wait for such commits, by account. In memory only.
+    kept_chains: HashMap<Id, kept::KeptChain>,
 }
 
 /// Admin view of one invitation; the token itself is never shown again.
@@ -580,6 +595,7 @@ impl Domain {
             audit_seq: 0,
             verifier: None,
             kept: HashMap::new(),
+            kept_chains: HashMap::new(),
         }
     }
 
@@ -590,6 +606,7 @@ impl Domain {
         *self = backup.clone();
         self.rng = rng;
         self.kept.clear();
+        self.kept_chains.clear();
     }
 
     /// Installs durable blob storage (passreachd).
@@ -797,6 +814,7 @@ impl Domain {
         let before = self.vaults.len();
         self.vaults.retain(|_, v| v.account != *account);
         self.kept.retain(|id, _| self.vaults.contains_key(id));
+        self.kept_chains.remove(account);
         out.vaults = before - self.vaults.len();
         let n0 = self.sessions.len() + self.enrolls.len() + self.pairings.len() + self.blobs.len();
         self.sessions.retain(|_, s| s.account != *account);
@@ -1088,6 +1106,7 @@ impl Domain {
         self.sessions.retain(|_, s| !expired(s.expires, now));
         self.enrolls.retain(|_, e| !expired(e.expires, now));
         self.kept.retain(|_, k| !k.expired(now));
+        self.kept_chains.retain(|_, k| !k.expired(now));
         self.pairings
             .retain(|_, p| !expired(p.expires.saturating_add(PAIRING_SWEEP_GRACE), now));
     }
@@ -1110,12 +1129,20 @@ impl Domain {
         done(Value::map([(1, Value::bytes(&nonce))]))
     }
 
-    /// `POST /v1/auth/device`.
+    /// `POST /v1/auth/device`. With the nonce of an identity challenge a
+    /// device proves itself against a chain that waits for its commits
+    /// ([`kept`]).
     pub fn auth_device(&mut self, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let device: Id = fixed(field(req, 1)?)?;
         let nonce: [u8; 32] = fixed(field(req, 2)?)?;
         let sig = field(req, 3)?.as_bytes().unwrap_or_default();
         let ch = self.challenges.remove(&nonce);
+        if ch.is_none()
+            && let Some(c) = self.identity_challenges.remove(&nonce)
+            && !expired(c.expires, ctx.now)
+        {
+            return self.auth_kept(c.subject, device, &nonce, sig, ctx);
+        }
         let account = self.device_index.get(&device).copied();
         let valid = ch.is_some_and(|c| c.subject == device && !expired(c.expires, ctx.now));
         if !valid {
@@ -1162,13 +1189,14 @@ impl Domain {
         ]))
     }
 
-    fn issue_enroll(&mut self, account: Id, ctx: &Ctx) -> Value {
+    fn issue_enroll(&mut self, account: Id, kept: bool, ctx: &Ctx) -> Value {
         let token: [u8; 32] = self.rng.array();
         self.enrolls.insert(
             h(&token),
             Enroll {
                 account,
                 expires: ctx.now + ENROLL_SECS,
+                kept,
             },
         );
         Value::map([(1, Value::bytes(&token)), (2, Value::Uint(ENROLL_SECS))])
@@ -1189,7 +1217,7 @@ impl Domain {
             return Err(ApiError::bare("BadCredentials"));
         }
         self.record_audit(account, None, "auth.emergency_kit.ok", ctx);
-        done(self.issue_enroll(account, ctx))
+        done(self.issue_enroll(account, false, ctx))
     }
 
     /// `POST /v1/auth/identity-challenge`.
@@ -1247,7 +1275,7 @@ impl Domain {
             return Err(ApiError::bare("BadCredentials"));
         }
         self.record_audit(account, None, "auth.identity.ok", ctx);
-        done(self.issue_enroll(account, ctx))
+        done(self.issue_enroll(account, false, ctx))
     }
 
     /// `POST /v1/auth/logout`.
@@ -1557,10 +1585,11 @@ impl Domain {
         taken: &HashMap<Id, Vault>,
         heads: &Value,
         ended: &[Id],
-    ) -> ApiResult<bool> {
+    ) -> ApiResult<Heads> {
         let Value::Map(entries) = heads else {
-            return Ok(false);
+            return Ok(Heads::Stale);
         };
+        let mut out = Heads::Here;
         for vid in &acc.vaults {
             let Some(v) = taken.get(vid).or_else(|| self.vaults.get(vid)) else {
                 continue;
@@ -1569,18 +1598,21 @@ impl Domain {
             let mut from = 0;
             if let Some((_, head)) = named {
                 let (counter, hash): (u64, Hash) = (uint(elem(head, 0)?)?, fixed(elem(head, 1)?)?);
-                if counter > v.head_pair().0 || v.commit(counter).is_some_and(|c| c.hash != hash) {
-                    return Ok(false);
+                if v.commit(counter).is_some_and(|c| c.hash != hash) {
+                    return Ok(Heads::Stale);
+                }
+                if counter > v.head_pair().0 {
+                    out = Heads::Missing;
                 }
                 from = counter + 1;
             }
             for c in v.commits.iter().filter(|c| c.counter >= from) {
                 if ended.contains(&Commit::parse(&c.signed)?.author_device) {
-                    return Ok(false);
+                    return Ok(Heads::Stale);
                 }
             }
         }
-        Ok(true)
+        Ok(out)
     }
 
     /// Appends one entry to `acc` after checking link and signing rules.
@@ -1759,6 +1791,10 @@ impl Domain {
         for (id, _) in &acc.devices {
             self.device_index.insert(*id, acc.id);
         }
+        // What was kept followed another head. A device removed by now must
+        // not go on with it.
+        self.kept_chains.remove(&acc.id);
+        self.enrolls.retain(|_, e| !e.kept || e.account != acc.id);
         self.accounts.insert(acc.id, acc);
     }
 
@@ -1980,6 +2016,7 @@ impl Domain {
                 }
             }
             None if entries.iter().any(|e| e.typ == "device_add_recovery") => {
+                self.keep_chain(&acc, &entries, ctx);
                 return Err(ApiError::new(
                     "Forbidden",
                     "device_add_recovery in a restore needs a session or an enroll token",
@@ -2013,13 +2050,29 @@ impl Domain {
                 .collect();
             self.apply_entry(&mut acc, e, false)?;
             let ended: Vec<Id> = before.into_iter().filter(|d| !acc.is_active(d)).collect();
-            if let Some(heads) = heads
-                && !self.heads_in_history(&acc, &taken, heads, &ended)?
-            {
-                return Err(ApiError::new(
-                    "HeadsStale",
-                    "the vaults went on without this entry",
-                ));
+            let state = match heads {
+                Some(heads) => self.heads_in_history(&acc, &taken, heads, &ended)?,
+                None => Heads::Here,
+            };
+            match state {
+                Heads::Here => {}
+                Heads::Missing => {
+                    if caller.is_none()
+                        && let Some(acc) = self.accounts.get(&account).cloned()
+                    {
+                        self.keep_chain(&acc, &entries, ctx);
+                    }
+                    return Err(ApiError::new(
+                        "Restoring",
+                        "the commits an entry names are not here yet",
+                    ));
+                }
+                Heads::Stale => {
+                    return Err(ApiError::new(
+                        "HeadsStale",
+                        "the vaults went on without this entry",
+                    ));
+                }
             }
         }
         self.check_taken(&account, &taken, ctx)?;
@@ -3403,6 +3456,7 @@ mod sweep_tests {
             Enroll {
                 account: [1; 16],
                 expires: 100,
+                kept: false,
             },
         );
         d.challenges.insert(

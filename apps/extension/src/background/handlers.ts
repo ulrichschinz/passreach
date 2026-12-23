@@ -565,14 +565,10 @@ export function createHandlers(ctx: Context): Handlers {
     "sync.state": async () => c().syncState(),
     "app.concerns": async () => {
       const s = c().status();
-      if (s.lock !== "unlocked") return { removed: false, passwordBy: null };
-      // The same trust state stands for a server that shows a commit of a removed device.
-      const maybe = s.trust.kind === "serverUntrusted" && s.trust.reason === "commitAfterRevoke";
-      const late = maybe ? await c().syncReanchorPreview().catch(() => undefined) : undefined;
+      if (s.lock !== "unlocked") return { passwordBy: null };
       const by = await c().passwordChangedBy().catch(() => undefined);
       const device = by === undefined ? undefined : (await c().devicesList()).find((d) => d.id === by.deviceId);
       return {
-        removed: late?.block?.kind === "deviceRemoved",
         passwordBy: by === undefined || device === undefined ? null : { name: device.name, time: by.time, keys: by.kind === "keysRotated" },
       };
     },

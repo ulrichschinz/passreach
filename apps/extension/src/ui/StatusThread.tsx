@@ -57,7 +57,7 @@ export function UntrustedBanner({ state = "untrusted", onHelp }: { state?: SyncS
     <div class="pr-thread__banner" role="alert">
       <Icon name="warning-octagon" />
       <span class="pr-thread__banner-text">
-        <strong>{t(state === "removed" ? "late-removed-title" : state === "noKeys" ? "status-grant-rejected-title" : "status-untrusted")}</strong>
+        <strong>{t(state === "removed" ? "removed-title" : state === "noKeys" ? "status-grant-rejected-title" : "status-untrusted")}</strong>
         {state === "untrusted" ? <span>{t("conn-identity-title")}</span> : null}
       </span>
       <button type="button" class="pr-thread__help" onClick={onHelp}>
@@ -164,12 +164,12 @@ export function StatusThread({ state, onOpen, onSync, onHelp, hints, notice = nu
               : t("status-restoring")
           : state.kind === "behind"
             ? t("status-behind")
+          : state.kind === "removed"
+            ? t("status-removed")
           : state.kind === "locked"
             ? t("status-locked")
             : state.kind === "noAccount"
               ? t("status-no-account")
-              : state.kind === "removed"
-                ? t("status-removed")
               : state.kind === "noKeys"
                 ? t("status-grant-rejected")
               : t("status-untrusted-short");

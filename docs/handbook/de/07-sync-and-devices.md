@@ -247,9 +247,13 @@ dort und ändere die Passwörter, auf die es ankommt.
 
 Ein Gerät, das du entfernt hast, schließt den Tresor, sobald es das erfährt, wenn
 die anderen Geräte alles haben, was darauf ist. War es nicht auf demselben Stand,
-kann es das nicht ausschließen und bleibt lesbar. Es sagt **Dieses Gerät wurde aus
-dem Konto entfernt**, sendet und empfängt nichts mehr und kann seinen Tresor
-exportieren. Brauchst du davon nichts, lösche dort die Daten von PassReach.
+kann es nicht ausschließen, dass etwas verloren ginge, und bleibt mit dem
+Master-Passwort dieses Geräts lesbar. Es sagt **Dieses Gerät wurde aus deinem Konto
+entfernt**, sendet und empfängt nichts mehr und kann seinen Tresor exportieren.
+Brauchst du davon nichts, lösche dort die Daten von PassReach.
+
+Verlass dich bei einem gestohlenen Gerät deshalb nicht darauf, dass es schließt:
+Ändere die Schlüssel und die Passwörter, die es lesen konnte.
 
 ### Das Master-Passwort wurde auf einem anderen Gerät geändert
 

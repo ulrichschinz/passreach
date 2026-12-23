@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// What the status alone does not tell: whether this device was removed, and
-// whether another one changed the master password (ADR 0805, 0807).
+// What the status alone does not tell: whether another device changed the
+// master password (ADR 0805, 0808).
 
 import { useEffect, useState } from "preact/hooks";
 import type { Status } from "../shared/core";
 import { request } from "../shared/channel";
 import type { Concerns } from "../shared/protocol";
 
-const NONE: Concerns = { removed: false, passwordBy: null };
+const NONE: Concerns = { passwordBy: null };
 
 /** Asked again with every status the background sends. */
 export function useConcerns(status: Status | undefined): Concerns {

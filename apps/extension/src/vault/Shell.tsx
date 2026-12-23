@@ -122,7 +122,7 @@ export function VaultApp() {
   }
 
   const status: Status = state.status;
-  const thread = threadState(status, concerns.removed);
+  const thread = threadState(status);
   const lock = async () => {
     await request("lock.lock", {});
   };
@@ -169,7 +169,7 @@ export function VaultApp() {
   } else if (section === "health") main = <Health />;
   else if (section === "devices") main = <Devices say={say} />;
   else if (section === "settings") main = <SettingsPage status={status} demo={state.demo} say={say} />;
-  else if (section === "diagnosis") main = <Diagnosis status={status} removed={concerns.removed} />;
+  else if (section === "diagnosis") main = <Diagnosis status={status} />;
   // The generator with its session history (07 §4.4, E-04 "Verlauf des Generators").
   else if (section === "generator") main = <div class="pr-vault__generator"><Generator onCopied={() => { say(t("generator.copied"), "hint"); }} /></div>;
   else main = <Items key={JSON.stringify(route)} say={say} route={route} />;

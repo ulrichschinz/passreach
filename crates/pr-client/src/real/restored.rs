@@ -377,6 +377,7 @@ impl RealClient {
                     | UntrustedReason::HeadHash
                     | UntrustedReason::Rollback
                     | UntrustedReason::CommitAfterRevoke
+                    | UntrustedReason::DeviceRemoved
             }
         );
         let needed = left || forked;
@@ -460,14 +461,19 @@ impl RealClient {
         self.refuse_blocked(&server.0, self.upload_refused())
             .await?;
         // Also the proof that the user wants this (never automatic).
-        let unlocked = self.open_server_envelope(&server, &password).await?;
-        let opened = server.1.clone();
+        let mut unlocked = self.open_server_envelope(&server, &password).await?;
+        let mut opened = server.1.clone();
         server = self.be_known(&api, server, &unlocked).await?;
         let own_chain = self.with_account(|a| Ok(a.chain.clone()))?;
         let carried_over = if server.0.require_at_least(&own_chain.head()).is_ok() {
             // The chain did not fork. Perhaps the vaults did not either.
             match self.sync_in_gate().await {
                 Err(ClientError::ServerUntrusted { .. }) => {
+                    if server.1 != opened {
+                        // The upload brought newer keys back.
+                        unlocked = self.open_server_envelope(&server, &password).await?;
+                        opened = server.1.clone();
+                    }
                     self.join(&api, server, unlocked, &own_chain, generation)
                         .await?
                 }
@@ -536,6 +542,8 @@ impl RealClient {
             refused = own.require_at_least(&server.0.head()).is_err()
                 || self.upload_or_refused(&enroll).await?;
             if refused {
+                // Asked before it is enrolled, not after.
+                self.refuse_blocked(&server.0, true).await?;
                 let cert = own
                     .device(&id)
                     .ok_or_else(|| internal("own device not in the chain"))?

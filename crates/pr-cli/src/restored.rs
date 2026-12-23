@@ -4,7 +4,7 @@
 //! `after-restore`: what a person decides after the server was restored from
 //! a backup (`spec/protocol.md` §6.9, SCR-20).
 
-use pr_client::{ReanchorBlock, RestorePhase};
+use pr_client::{ReanchorBlock, ReanchorPreview, RestorePhase, TrustState};
 
 use crate::args::Args;
 use crate::cmd::{Ctx, R, api, client_err, ensure_unlocked, find_device, io_err, password};
@@ -54,11 +54,17 @@ fn status(ctx: &mut Ctx<'_>) -> R<Option<RestorePhase>> {
         Err(e) => e,
     };
     match block_on(ctx.client.sync().reanchor_preview()) {
-        // Removed: with or without a restore of the server (ADR 0807).
         Ok(p) if p.block == Some(ReanchorBlock::DeviceRemoved) => {
-            say!(ctx, "{}.", tr("late-removed-title"));
-            say!(ctx, "");
-            say!(ctx, "{}", tr("late-block-removed"));
+            say!(ctx, "{}. {}", tr("removed-title"), tr("removed-body"));
+            Ok(None)
+        }
+        Ok(p) if alone(&p, &ctx.client.status().trust) => {
+            if p.block.is_some() {
+                say!(ctx, "{}. {}", tr("late-alone-title"), tr("late-alone-keys"));
+            } else {
+                say!(ctx, "{}. {}", tr("late-alone-title"), tr("late-alone-body"));
+                say!(ctx, "  passreach after-restore bring-over");
+            }
             Ok(None)
         }
         Ok(p) if p.needed => {
@@ -75,6 +81,14 @@ fn status(ctx: &mut Ctx<'_>) -> R<Option<RestorePhase>> {
         }
         _ => Err(client_err(&e)),
     }
+}
+
+/// The restored server does not know this device, and nobody went on without
+/// it: it brings everything back itself, unless the keys were changed.
+fn alone(p: &ReanchorPreview, trust: &TrustState) -> bool {
+    p.needed
+        && matches!(p.block, None | Some(ReanchorBlock::KeysDiffer))
+        && !matches!(trust, TrustState::ServerUntrusted { .. })
 }
 
 fn show(ctx: &mut Ctx<'_>, p: &RestorePhase) {
@@ -182,15 +196,29 @@ fn bring_over(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         );
         return Ok(());
     }
-    if let Some(b) = &p.block {
-        return Err(block_text(b));
+    let alone = alone(&p, &ctx.client.status().trust);
+    match &p.block {
+        Some(_) if alone => return Err(tr("late-alone-keys")),
+        Some(b) => return Err(block_text(b)),
+        None => {}
     }
-    eprintln!("{}", tr("late-password"));
+    eprintln!(
+        "{}",
+        tr(if alone {
+            "late-alone-password"
+        } else {
+            "late-password"
+        })
+    );
     let pw = password("Master password: ")?;
     let r = api(ctx.client.sync().reanchor(pw))?;
     let n = usize::try_from(r.carried_over).unwrap_or(usize::MAX);
-    say!(ctx, "{}", tr_num("late-done", "count", n));
-    if r.status.trust == pr_client::TrustState::Restoring {
+    if alone {
+        say!(ctx, "{}", tr("late-alone-done"));
+    } else {
+        say!(ctx, "{}", tr_num("late-done", "count", n));
+    }
+    if r.status.trust == TrustState::Restoring {
         say!(ctx, "{}", tr("diag-vault-restoring"));
     }
     if r.status.conflicts > 0 {
@@ -209,9 +237,7 @@ fn block_text(b: &ReanchorBlock) -> String {
     };
     match b {
         ReanchorBlock::KeysDiffer => tr("late-block-keys"),
-        ReanchorBlock::DeviceRemoved => {
-            format!("{}. {}", tr("late-removed-title"), tr("late-block-removed"))
-        }
+        ReanchorBlock::DeviceRemoved => tr("removed-body"),
         ReanchorBlock::RemovedDevices { names } => {
             tr_arg("late-block-devices", "names", &list(names))
         }

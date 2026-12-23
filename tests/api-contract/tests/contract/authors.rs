@@ -177,7 +177,7 @@ async fn revoked_author_writes_only_up_to_its_cut_off() {
     client
         .post_v("/v1/account/restore", &body)
         .await
-        .err("HeadsStale");
+        .err("Restoring");
     let recs = acc.personal.records[1].clone();
     client
         .post_v(
@@ -236,8 +236,8 @@ async fn a_lost_removal_is_refused_once_the_vaults_went_on() {
     env.restore(backup).await;
     // The server has not reached the heads: nobody may put the entry back
     // without the commits, a device with a session neither (ADR 0797).
-    env.client().post_v(path, &after).await.err("HeadsStale");
-    client.post_v(path, &after).await.err("HeadsStale");
+    env.client().post_v(path, &after).await.err("Restoring");
+    client.post_v(path, &after).await.err("Restoring");
     // Another commit there.
     let mut pv = acc.personal.clone();
     push_as(&second, &mut pv, d2, 1, 2)

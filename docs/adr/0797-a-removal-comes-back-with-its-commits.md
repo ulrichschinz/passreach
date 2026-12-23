@@ -1,6 +1,6 @@
 # 0797 — A lost removal comes back together with the commits it names
 
-- Status: accepted
+- Status: accepted; decisions 1 and 5 changed by ADR 0798
 - Date: 2026-12-23
 - Work package: server, client, `spec/protocol.md` §6.9, `spec/api.md` §2.6, §2.7 (SCR-20)
 - Changes decision 2 of ADR 0777

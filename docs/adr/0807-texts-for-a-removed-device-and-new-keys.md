@@ -13,9 +13,9 @@ Neither is the server's fault. The rotation also gave reasons as English text on
 
 ## Decision
 1. **A removed device has its own state** in the extension, the CLI and the handbook. The
-   apps recognise it by the re-anchor preview (`deviceRemoved`); the trust state alone is
-   the same for a server that shows a commit of a removed device, and that one keeps its
-   warning. The texts fit with and without a restore, because the device cannot tell.
+   apps recognise it by the reason `DeviceRemoved` of ADR 0799; a server that shows a commit
+   of a removed device keeps its warning. The texts fit with and without a restore, because
+   the device cannot tell.
 2. **Missing keys have their own state** (`GrantRejected`), and the error says the same
    (`ClientError::GrantRejected`), no longer "server not trusted".
 3. **Reasons of the real client have catalogue texts.** `pr_client::real::message_of` maps
@@ -25,6 +25,7 @@ Neither is the server's fault. The rotation also gave reasons as English text on
    not `Send`, that target has one thread, and the native build needs the `Arc`.
 
 ## Consequences
-- The extension asks the background for these facts with each status (`app.concerns`).
+- The extension asks the background with each status who changed the password
+  (`app.concerns`, ADR 0808).
 - A text changed in `real` without its entry in `words.rs` falls back to the general
   message; a unit test lists the entries.

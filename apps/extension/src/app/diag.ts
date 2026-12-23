@@ -6,6 +6,7 @@
 // → sign-in → state of the vault.
 
 import type { ClientError, DiagResult, DiagStep, Status } from "../shared/core";
+import { wasRemoved } from "./state";
 import type { AppTextId } from "./texts";
 
 export type Shown = { step: AppTextId; outcome: "ok" | "failed" | "skipped" | "pending"; error?: ClientError; pending?: number };
@@ -40,13 +41,13 @@ export function groupSteps(results: readonly DiagResult[]): Shown[] {
  * they disagree, the status wins, so the diagnosis never shows a check
  * below the banner that says the server is not ours.
  */
-export function reconcile(steps: readonly Shown[], status: Status, removed = false): Shown[] {
+export function reconcile(steps: readonly Shown[], status: Status): Shown[] {
   const trust = status.trust;
   const fail = (step: AppTextId, error: ClientError) => (s: Shown): Shown => (s.step === step ? { step, outcome: "failed", error } : s);
   let out = [...steps];
   if (status.connection === "offline") out = out.map((s) => (s.step === "diag-step-reachable" && s.outcome === "ok" ? { step: s.step, outcome: "failed", error: { kind: "offline" } } : s));
   if (trust.kind === "serverIdentityMismatch") out = out.map(fail("diag-step-identity", { kind: "serverIdentityMismatch", expected: "", received: "" }));
-  if (removed) out = out.map(fail("diag-step-login", { kind: "deviceRevoked" }));
+  if (wasRemoved(status)) out = out.map(fail("diag-step-login", { kind: "deviceRevoked" }));
   else if (trust.kind === "serverUntrusted") out = out.map(fail("diag-step-vault", { kind: "serverUntrusted", reason: trust.reason }));
   if (trust.kind === "grantRejected") out = out.map(fail("diag-step-login", { kind: "grantRejected" }));
   const failed = out.some((s) => s.outcome === "failed");

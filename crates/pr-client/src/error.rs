@@ -309,6 +309,10 @@ wire! {
         /// An envelope's hash is not the latest chain entry
         /// (`EnvelopeNotAnchored`, "treat as ServerUntrusted").
         EnvelopeNotAnchored,
+        /// `DeviceRemoved`: No fault of the server. This device was removed
+        /// from the account and may hold something the others do not have: it
+        /// stays readable and can export, without a sync (SCR-20, ADR 0799).
+        DeviceRemoved,
     }
 }
 
@@ -551,6 +555,7 @@ fn untrusted_message(reason: UntrustedReason) -> &'static str {
         | R::HeadHash
         | R::CommitRevision
         | R::SnapshotUnexpected => "conn-rollback-body",
+        R::DeviceRemoved => "removed-body",
         R::ChainSignature | R::CommitSignature | R::ChainSigner | R::CommitAuthor => {
             "conn-signature-body"
         }

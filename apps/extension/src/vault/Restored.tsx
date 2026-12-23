@@ -25,7 +25,10 @@ export function Restored({ status }: { status: Status }) {
   const [note, setNote] = useState<string | undefined>(undefined);
   const [tick, setTick] = useState(0);
   const kind = status.trust.kind;
-  const asks = status.lock === "unlocked" && (kind === "restoring" || kind === "serverBehind" || kind === "serverUntrusted");
+  // The look below syncs, and then the server is "behind" for a moment: both
+  // are one state here, or every look would end itself and start the next.
+  const waits = kind === "restoring" || kind === "serverBehind";
+  const asks = status.lock === "unlocked" && (waits || kind === "serverUntrusted");
   useEffect(() => {
     if (!asks) return;
     let live = true;
@@ -46,7 +49,7 @@ export function Restored({ status }: { status: Status }) {
     return () => {
       live = false;
     };
-  }, [asks, kind, tick]);
+  }, [asks, waits, tick]);
   const look = () => {
     setTick((n) => n + 1);
   };
@@ -54,6 +57,8 @@ export function Restored({ status }: { status: Status }) {
     setPhase(null);
     setLate(null);
     setNote(text);
+    // What this device brought back may leave the phase to be confirmed.
+    look();
   };
   return (
     <>
@@ -63,7 +68,7 @@ export function Restored({ status }: { status: Status }) {
         </p>
       )}
       {phase !== null ? <Phase phase={phase} onLook={look} onDone={done} /> : null}
-      {late !== null ? <Late late={late} onDone={done} /> : null}
+      {late !== null ? <Late late={late} behind={waits} onDone={done} /> : null}
     </>
   );
 }
@@ -156,30 +161,45 @@ function Phase({ phase, onLook, onDone }: { phase: RestorePhase; onLook: () => v
   );
 }
 
-function Late({ late, onDone }: { late: ReanchorPreview; onDone: (text: string) => void }) {
+/** `behind`: nobody went on without this device, but the restored server does not know it. */
+function Late({ late, behind, onDone }: { late: ReanchorPreview; behind: boolean; onDone: (text: string) => void }) {
   const t = useAppText();
   const [asking, setAsking] = useState(false);
   const block = late.block;
-  // With or without a restore of the server (ADR 0807).
-  const removed = block?.kind === "deviceRemoved";
+  if (block?.kind === "deviceRemoved") {
+    return (
+      <section class="pr-card" data-restored="removed">
+        <h2 class="pr-device__name">{t("removed-title")}</h2>
+        <p>{t("removed-body")}</p>
+      </section>
+    );
+  }
+  if (behind && block?.kind === "keysDiffer") {
+    return (
+      <section class="pr-card" data-restored="late">
+        <h2 class="pr-device__name">{t("late-alone-title")}</h2>
+        <p>{t("late-alone-keys")}</p>
+      </section>
+    );
+  }
+  const alone = behind && block === undefined;
+  const confirm = t(alone ? "late-alone-confirm" : "late-confirm");
   const why =
     block === undefined
       ? t("late-help")
       : block.kind === "keysDiffer"
         ? t("late-block-keys")
-        : block.kind === "deviceRemoved"
-          ? t("late-block-removed")
-          : block.kind === "removedDevices"
-            ? t("late-block-devices", { names: block.names.join(", ") })
-            : [
-                t("late-block-written", { names: block.names.join(", ") }),
-                ...(block.letIn.length === 0 ? [] : [t("late-block-let-in", { names: block.letIn.join(", ") })]),
-              ].join(" ");
+        : block.kind === "removedDevices"
+          ? t("late-block-devices", { names: block.names.join(", ") })
+          : [
+              t("late-block-written", { names: block.names.join(", ") }),
+              ...(block.letIn.length === 0 ? [] : [t("late-block-let-in", { names: block.letIn.join(", ") })]),
+            ].join(" ");
   return (
     <section class="pr-card" data-restored="late">
-      <h2 class="pr-device__name">{t(removed ? "late-removed-title" : "late-title")}</h2>
-      {removed ? null : <p>{t("late-body")}</p>}
-      <p>{why}</p>
+      <h2 class="pr-device__name">{t(alone ? "late-alone-title" : "late-title")}</h2>
+      <p>{t(alone ? "late-alone-body" : "late-body")}</p>
+      {alone ? null : <p>{why}</p>}
       {block === undefined ? (
         <div>
           <Button
@@ -188,21 +208,21 @@ function Late({ late, onDone }: { late: ReanchorPreview; onDone: (text: string) 
               setAsking(true);
             }}
           >
-            {t("late-confirm")}
+            {confirm}
           </Button>
         </div>
       ) : null}
       {asking ? (
         <PasswordDialog
-          title={t("late-confirm")}
-          note={t("late-password")}
+          title={confirm}
+          note={t(alone ? "late-alone-password" : "late-password")}
           onClose={() => {
             setAsking(false);
           }}
           onPassword={async (password) => {
             const count = await request("restored.bringOver", { password });
             setAsking(false);
-            onDone(t("late-done", { count }));
+            onDone(alone ? t("late-alone-done") : t("late-done", { count }));
           }}
         />
       ) : null}

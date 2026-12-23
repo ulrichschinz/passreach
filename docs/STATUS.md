@@ -13,7 +13,7 @@ passwords: the final review, the 24-hour soak (`just soak`) and long fuzzing
 
 - **Client storage and sync:** an acknowledged change is on disk before it is reported, and survives a lost answer, a key rotation elsewhere, a second process and a cut at any point (ADR 0720 to 0722). The device opens its own copy whatever the server does (ADR 0725, 0726). A new login never replaces a stored device (ADR 0727); password proofs are checked after a sync (ADR 0728).
 - **Restore phase** (spec §6.9, SCR-18, ADR 0765): server and client are done. After `passreachd restore` an account waits until every active device has stated its heads and the server holds them all. The restored server ends the sessions of the backup, so that every device signs in and states its heads.
-- **End of the restore phase** (SCR-20): a person can end it, and a late device brings its changes over (ADR 0776, 0777). A removed device closes only with proof (ADR 0796); a removal comes back with its commits (ADR 0797).
+- **End of the restore phase** (SCR-20): a person can end it, and a late device brings its changes over (ADR 0776, 0777). A removed device closes only with proof (ADR 0796); a removal comes back with its commits (ADR 0797). A paired device that only the lost entries know brings everything back by itself (ADR 0798), and a removed device says so (ADR 0799).
 - **Vault keys** (SCR-22, replaces SCR-19): they come from the URK, earlier roots travel in the key envelope (ADR 0800 to 0804). ADR 0770, 0785, 0790 and 0795 are superseded in the parts their status lines name.
 - **A hostile device of the account** (ADR 0805, 0808, 0809): the password known on a device opens it until the new one was entered there once, also after a rotation by another device, and is enough to remove the device that did it. An open rotation is resumed only if no device has left since it began. What remains is in `spec/protocol.md` §5.6: any active device may rotate the keys, and with useless grants or a list of its own it can shut the others out of the account, not out of their data.
 - **Locking, settings, "ask again", conflicts:** ADR 0710 to 0714, 0730, 0731. Open: the never-save list and the equivalent domains need a sealed place on disk (an SCR).
@@ -34,7 +34,7 @@ are cargo-vet exemptions, not audited. G0 is not declared.
 
 - `restore_revision` has no base: a change that a sync brings between looking at the history and pressing "restore" is replaced without a conflict entry. It stays in the item's history. The API is frozen, so this needs an SCR.
 - A history split by a copied data directory cannot be repaired in the app; the way out is in handbook chapter 3.
-- A device joined with the kit whose password was changed after the backup cannot bring its entries back alone; it waits for another device.
+- A device joined with the kit after the backup asks for the password of the time of the backup if that was changed since. If the keys were changed too, it cannot come back; the way out is an export (ADR 0798).
 - Without the confirmation window, saving a guessed password for an "ask again" item shows whether the guess was right. It needs an unlocked client.
 - A client that keeps its unlocked state offline accepts a password changed elsewhere until its next sync (ADR 0728).
 - Attachments newer than a backup do not come back after a restore.
