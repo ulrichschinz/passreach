@@ -1135,10 +1135,7 @@ pub fn settings(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         _ => return Err(usage.to_owned()),
     }
     api(ctx.client.settings().set(st))?;
-    say!(
-        ctx,
-        "Settings saved (account-wide, synced to your other devices)."
-    );
+    say!(ctx, "Settings saved on this device.");
     Ok(())
 }
 

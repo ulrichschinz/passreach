@@ -139,6 +139,10 @@ fn kit_link_errors_are_typed() {
         LinkError::ServerUrl
     );
     assert_eq!(
+        e(&link.replace("%3A%2F%2Fa", "%3A%2F%2F%+Fa")),
+        LinkError::ServerUrl
+    );
+    assert_eq!(
         e(&link.replace("&a=", "&a=A")),
         LinkError::Value(TextError::Length)
     );

@@ -49,9 +49,8 @@ the history but could not restore it, and the extension could not read it.
 7. **Never a plaintext export.** `Transfer::export` of the real client
    refuses every format but PRX1. The CLI's Bitwarden export is made from a
    PRX1 that exists in memory only, and is written password-protected.
-8. **Items with "ask again" keep it.** As long as the real client has no
-   `Account::confirm_access`, their secrets cannot be opened, so the report
-   names each one. A test ties the line to the state of the client.
+8. **Items with "ask again" keep it.** Their secrets open with the master
+   password (`Account::confirm_access`, ADR 0714).
 9. **The Bitwarden export names each change per item**: another item type,
    sections, own labels, field types, match rules it cannot keep. A test
    compares every item before and after and requires a line per difference.

@@ -295,7 +295,12 @@ fn pct_decode(s: &str) -> Option<String> {
     let mut i = 0;
     while let Some(&c) = b.get(i) {
         if c == b'%' {
-            let h = core::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+            let h = b.get(i + 1..i + 3)?;
+            // `from_str_radix` would take a sign.
+            if !h.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            let h = core::str::from_utf8(h).ok()?;
             out.push(u8::from_str_radix(h, 16).ok()?);
             i += 3;
         } else {

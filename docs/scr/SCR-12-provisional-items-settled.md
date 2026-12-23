@@ -67,11 +67,10 @@ only opened since.
 |---|---|
 | The list of AAD structures in §3.2 lacked `ExportHeader` (SCR-09), which code and CDDL have | added |
 | Purposes `server-backup` and the 32-byte scope of the seed wrap were in the code only | section 4 |
-| §9.1 left the word list and word extraction of the safety number undefined, the code had one | not settled here: SCR-16 does it (below) |
+| §9.1 left the word list and word extraction of the safety number undefined, the code had one | settled by SCR-16 |
 | No layer said which characters a device name may contain | rule `device-name-text`, `protocol.md` §5.2 (SCR-10) |
 | §15 listed the export format as open although §11.6 defines it | removed |
 
 ## Settled elsewhere
 **Words of the safety number (§9.1).** Word list, extraction and vectors are
-the subject of SCR-16. Until it is merged, §9.1 keeps its PROVISIONAL mark, and
-G0 must not be declared.
+the subject of SCR-16, which removed the PROVISIONAL mark of §9.1.
