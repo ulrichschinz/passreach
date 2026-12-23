@@ -144,7 +144,11 @@ test: (test-part "1" "1") test-doc
 # One of `of` disjoint parts of the unit and integration tests (CI runs four
 # machines); all parts together are the whole suite.
 test-part part of:
-    cargo nextest run --workspace --all-features --locked --partition hash:{{ part }}/{{ of }}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p target
+    cargo nextest run --workspace --all-features --locked --no-fail-fast \
+        --partition hash:{{ part }}/{{ of }} 2>&1 | tee target/test-part.log
 
 test-doc:
     cargo test --workspace --all-features --locked --doc

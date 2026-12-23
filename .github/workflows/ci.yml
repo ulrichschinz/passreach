@@ -95,6 +95,10 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just test-part ${{ matrix.part }} 4
+      # Readable without a login; the annotations name the tests.
+      - name: Say what failed
+        if: failure()
+        run: python3 tools/ci/test-failures.py target/test-part.log
       - run: just test-doc
         if: matrix.part == 1
 
