@@ -80,6 +80,15 @@ fn last_token(http: &Direct) -> Vec<u8> {
     unb64url(auth.1.strip_prefix("PassReach ").unwrap()).unwrap()
 }
 
+/// All other devices stay.
+async fn stay(a: &RealClient, removing: pr_client::DeviceId) -> pr_client::StayChoice {
+    let preview = a.devices().stay_preview(Some(removing)).await.unwrap();
+    pr_client::StayChoice {
+        head_seq: preview.head_seq,
+        remaining: preview.devices.into_iter().map(|d| d.device.id).collect(),
+    }
+}
+
 /// The other account: its first device's session and the one of a device it
 /// has revoked.
 async fn other_account(server: &InProcess, http: &Arc<Direct>) -> (Vec<u8>, Vec<u8>) {
@@ -98,7 +107,7 @@ async fn other_account(server: &InProcess, http: &Arc<Direct>) -> (Vec<u8>, Vec<
     let devices = a.devices().list().await.unwrap();
     let id = devices.into_iter().find(|d| d.name == "lost").unwrap().id;
     a.devices()
-        .revoke(id, WasUnlocked::Yes, proof())
+        .revoke(id.clone(), WasUnlocked::Yes, stay(&a, id).await, proof())
         .await
         .unwrap();
     a.account().confirm_rotation_kit().await.unwrap();
@@ -243,7 +252,12 @@ async fn record() -> Fixture {
     let devices = a.devices().list().await.unwrap();
     let lost = devices.into_iter().find(|d| d.name == "lost").unwrap();
     a.devices()
-        .revoke(lost.id, WasUnlocked::Yes, proof())
+        .revoke(
+            lost.id.clone(),
+            WasUnlocked::Yes,
+            stay(&a, lost.id).await,
+            proof(),
+        )
         .await
         .unwrap();
     a.account().confirm_rotation_kit().await.unwrap();

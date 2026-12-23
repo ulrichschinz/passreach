@@ -88,16 +88,16 @@ new = "if self.restoring.is_some() && self.chain.is_empty() {"
 
 [outbox-dropped]
 target = "pr-client/local_state"
-file = "crates/pr-client/src/real/mod.rs"
+file = "crates/pr-client/src/real/outbox.rs"
 old = """
-            let page = pr_format::CommitsResponse::decode(bytes)
-                .map_err(|_| internal("stored outbox entry unreadable"))?;
+        } else {
+            d.unreadable.insert(key.clone());
+        }
 """
 new = """
-            let Ok(page) = pr_format::CommitsResponse::decode(bytes) else {
-                storage.save_outbox(&vault_id, Vec::new(), None).await?;
-                return Ok(0);
-            };
+        } else {
+            d.converted.push(key.clone());
+        }
 """
 
 [regex-without-anchors]

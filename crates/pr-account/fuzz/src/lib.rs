@@ -24,9 +24,9 @@ use pr_account::{
 };
 use pr_crypto::h;
 use pr_format::{
-    ChainEntry, ChainPayload, DeviceCert, DeviceRenamePayload, DeviceRevokePayload, Embedded, GenesisPayload, Hash32,
-    Id16, IdentityRotatePayload, PwEnvelopeHashPayload, RecoverySetPayload, RotationBeginPayload,
-    RotationEndPayload, SecurityStatePayload, SignedChainEntry, VaultHeads,
+    ChainEntry, ChainPayload, DeviceCert, DeviceRenamePayload, DeviceRevokePayload, Embedded,
+    GenesisPayload, Hash32, Id16, IdentityRotatePayload, PwEnvelopeHashPayload, RecoverySetPayload,
+    RotationBeginPayload, RotationEndPayload, SecurityStatePayload, SignedChainEntry, VaultHeads,
 };
 
 pub const ACCOUNT: Id16 = [0xa1; 16];

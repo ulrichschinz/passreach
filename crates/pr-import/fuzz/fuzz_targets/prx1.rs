@@ -70,7 +70,7 @@ fn item(c: &mut Cursor<'_>) -> ExportItem {
                 section: (flags & 8 != 0).then(|| c.text()),
                 sensitive: flags & 16 != 0,
                 value: Zeroizing::new(c.text()),
-                link: (flags & 32 != 0).then(|| usize::from(c.byte())),
+                link: (flags & 32 != 0).then(|| usize::from(c.byte()) % usize::from(n(0))),
                 is_bool: flags & 64 != 0,
             })
             .collect(),

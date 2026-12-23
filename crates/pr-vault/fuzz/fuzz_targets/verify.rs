@@ -11,8 +11,8 @@
 use libfuzzer_sys::fuzz_target;
 use pr_format::{CommitPushRequest, CommitsResponse, Record, SnapshotResponse, VaultGenesis, Wire};
 use pr_vault::{
-    Replica, SnapshotPages, check_page_hashes, check_push, open_record, record_hash, verify_genesis,
-    verify_page, verify_snapshot,
+    Replica, SnapshotPages, check_page_hashes, check_push, open_record, record_hash,
+    verify_genesis, verify_page, verify_snapshot,
 };
 use pr_vault_fuzz::{VAULT, fixture};
 
@@ -36,7 +36,10 @@ fuzz_target!(|data: &[u8]| {
                         // Every delivered record is the state's (no older
                         // or purged revision rides along, ADR 0627).
                         for r in &out.records {
-                            let s = out.state.item(&r.item_id).expect("record of an item not in the state");
+                            let s = out
+                                .state
+                                .item(&r.item_id)
+                                .expect("record of an item not in the state");
                             assert_eq!(s.revision, r.revision, "record of another revision");
                             assert_eq!(s.record_hash, record_hash(r).unwrap());
                         }
@@ -44,13 +47,20 @@ fuzz_target!(|data: &[u8]| {
                         // and holds exactly the state's records.
                         if local.is_none() {
                             let mut replica = Replica::new([0xd0; 16], VAULT);
-                            replica.apply_page(out.clone(), &fx.keys).expect("verified page");
+                            replica
+                                .apply_page(out.clone(), &fx.keys)
+                                .expect("verified page");
                             for (id, s) in out.state.items() {
                                 if let Some(item) = replica.item(id) {
                                     assert_eq!(item.record().revision, s.revision);
                                 }
                             }
-                            assert!(replica.items().keys().all(|id| out.state.item(id).is_some()));
+                            assert!(
+                                replica
+                                    .items()
+                                    .keys()
+                                    .all(|id| out.state.item(id).is_some())
+                            );
                         }
                     }
                 }

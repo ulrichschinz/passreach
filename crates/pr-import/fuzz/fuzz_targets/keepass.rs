@@ -119,7 +119,11 @@ fn generated(data: &[u8]) {
             assert!(f.next().is_none());
             v
         };
-        let shown = if title.is_empty() { "Untitled" } else { title };
+        let shown = if title.trim().is_empty() {
+            "Untitled"
+        } else {
+            title
+        };
         assert_eq!(item.title, shown, "{doc}");
         assert_eq!(field(FieldRole::Username), user, "{doc}");
         assert_eq!(field(FieldRole::Password), pw, "{doc}");

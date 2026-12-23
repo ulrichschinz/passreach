@@ -23,7 +23,8 @@ it, and the server's endpoints.
    the input is committed under `crates/<crate>/fuzz/known/<target>/<bug-id>`.
    `fuzz.py known` (part of `fuzz-short`) fails as soon as such an input no
    longer fails with `PR_FUZZ_STRICT=1`: whoever fixes the bug removes the
-   exemption with it.
+   exemption with it. The first five (importers, matching, one-time codes)
+   are fixed, and there is no exemption at the moment.
 3. The server targets call the real request pipeline without a socket.
    pr-mock-server, which passreachd is built on, has the type `InProcess`
    for this behind the feature `in-process`; no shipped crate enables it.
