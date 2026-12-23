@@ -139,8 +139,14 @@ no-heldback:
 # The API contract tests (tests/api-contract) are part of this run, each test
 # against its own in-process mock, so `ci` and the Rust CI job cover them.
 # Unit and integration tests (nextest) plus doc tests.
-test:
-    cargo nextest run --workspace --all-features --locked
+test: (test-part "1" "1") test-doc
+
+# One of `of` disjoint parts of the unit and integration tests (CI runs four
+# machines); all parts together are the whole suite.
+test-part part of:
+    cargo nextest run --workspace --all-features --locked --partition hash:{{ part }}/{{ of }}
+
+test-doc:
     cargo test --workspace --all-features --locked --doc
 
 # The server as it is released, without the feature `test-control` that
@@ -415,8 +421,21 @@ ext-browsers: ext-install
 # Playwright tests against the built extension, headless Chromium and Firefox:
 # smoke test and pattern book (axe in both themes, keyboard, 200 % text);
 # writes the pattern-book screenshots to target/pattern-book/.
+#
+# The specs that fill pages need a build with access to the test sites
+# (PR_DEV_HOSTS=1); they run on it first. The normal build comes last, so
+# that no build with those rights stays behind.
 ext-test: ext-build ext-browsers
-    cd {{ ext }} && npm test
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ ext }}
+    failed=0
+    PR_DEV_HOSTS=1 npm run build
+    PR_EXPECT_DEV_HOSTS=1 npx playwright test --project ext-chromium --project ext-firefox \
+        tests/ext/fill-safety.spec.ts tests/ext/passkeys.spec.ts tests/ext/passkeys-privacy.spec.ts || failed=1
+    npm run build
+    npm test || failed=1
+    exit "$failed"
 
 # Rebuild on change and run the extension in a browser (firefox or chromium).
 ext-dev browser="firefox": ext-build

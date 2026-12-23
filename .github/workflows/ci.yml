@@ -51,7 +51,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
 
   rust:
-    name: Rust (fmt, clippy, tests, coverage)
+    name: Rust (fmt, clippy, server release tests, store gates)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -62,20 +62,56 @@ jobs:
         run: rustup toolchain install
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: just@1.59.0,cargo-nextest@0.9.152,cargo-llvm-cov@0.9.4
+          tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just lint-config
       - run: just no-heldback
       - run: just i18n
       - run: just fmt-check
       - run: just lint
-      - run: just test
       - run: just test-release-server
       - run: just contract-selfcheck
-      - run: just coverage
       # pr-store (C-05): test-only features stay out of production; 50 000
       # records load in under a second (ADR 0643, 0645).
       - run: just store-feature-gate
       - run: just store-load
+
+  # The kill, restore and two-process tests take long on four cores: every test
+  # runs in exactly one of the parts; the first one also runs the doc tests.
+  rust-test:
+    name: Rust tests (part ${{ matrix.part }} of 4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - run: just test-part ${{ matrix.part }} 4
+      - run: just test-doc
+        if: matrix.part == 1
+
+  rust-coverage:
+    name: Rust coverage (all tests again, instrumented)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152,cargo-llvm-cov@0.9.4
+      - run: just coverage
 
   supply-chain:
     name: Supply chain (deny, audit, vet)
@@ -211,6 +247,10 @@ jobs:
         with:
           tool: just@1.59.0
       - run: just soak-short
+      # Readable without a login; the annotations name seed and finding.
+      - name: Say what failed
+        if: failure()
+        run: python3 tools/ci/soak-findings.py target/soak-short/report.jsonl
       # The report names the seed; the directory of a failed round holds only
       # generated test data.
       - name: Upload the report and the failed rounds
@@ -225,7 +265,7 @@ jobs:
   extension:
     name: Extension (design tokens, build, lint, typecheck, audit, Playwright and axe in Chromium and Firefox)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -276,7 +316,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [rust, supply-chain, wasm, crypto, fuzz, soak, extension, reuse]
+    needs: [rust, rust-test, rust-coverage, supply-chain, wasm, crypto, fuzz, soak, extension, reuse]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

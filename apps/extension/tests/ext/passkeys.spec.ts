@@ -25,7 +25,7 @@ import process from "node:process";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { CHROMIUM_BUILD, FIREFOX_BUILD, send, type ExtDriver } from "./driver";
+import { devHosts, send, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
 
 const SITE = "https://passkey.test";
@@ -102,15 +102,6 @@ async function unlockedVault(d: ExtDriver): Promise<void> {
   expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "unlocked" } } });
 }
 
-function devHosts(build = CHROMIUM_BUILD): boolean {
-  try {
-    const m = JSON.parse(readFileSync(join(build, "manifest.json"), "utf8")) as { host_permissions?: string[] };
-    return m.host_permissions?.includes("https://*/*") === true;
-  } catch {
-    return false;
-  }
-}
-
 /** The dialog window the background opens for the ceremony. */
 async function dialog(page: Page): Promise<Page> {
   const ctx = page.context();
@@ -128,7 +119,7 @@ async function press(p: Page, selector: string): Promise<void> {
 }
 
 test("create and get on a demo page through the PassReach dialog", async ({ driver: d, extBrowser }) => {
-  test.skip(extBrowser !== "chromium" || !devHosts(), "Chromium build with PR_DEV_HOSTS=1 only");
+  test.skip(extBrowser !== "chromium" || !devHosts("chromium"), "Chromium build with PR_DEV_HOSTS=1 only");
   const page = d.page;
   if (page === undefined) throw new Error("no page");
   await unlockedVault(d);
@@ -220,7 +211,7 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
 // Attack pages (E-09; Cure53 BWN-14-003/004/005): none of them reaches the
 // PassReach dialog; each call goes to the browser, which refuses it.
 test("attack pages get the browser, never the PassReach dialog", async ({ driver: d, extBrowser }) => {
-  test.skip(extBrowser !== "chromium" || !devHosts(), "Chromium build with PR_DEV_HOSTS=1 only");
+  test.skip(extBrowser !== "chromium" || !devHosts("chromium"), "Chromium build with PR_DEV_HOSTS=1 only");
   const page = d.page;
   if (page === undefined) throw new Error("no page");
   await unlockedVault(d);
@@ -434,7 +425,7 @@ async function firefoxBench(d: ExtDriver): Promise<Bench> {
 }
 
 test("a second passkey for the same account: warned, kept, saved as new, replaced", async ({ driver: d, extBrowser }) => {
-  test.skip(!devHosts(extBrowser === "chromium" ? CHROMIUM_BUILD : FIREFOX_BUILD), "build with PR_DEV_HOSTS=1 only");
+  test.skip(!devHosts(extBrowser), "build with PR_DEV_HOSTS=1 only");
   // Five ceremonies, each with a new window: about 25 s in Firefox on a busy machine.
   test.setTimeout(90_000);
   await unlockedVault(d);

@@ -99,6 +99,8 @@ function invalid(field: string): Error {
 
 export function createHandlers(ctx: Context): Handlers {
   const c = () => ctx.core.client;
+  /** The fake's sample calls this device "Firefox on this computer" in every browser; the demo names the real one. */
+  const demoName = (name: string): string => (ctx.core.demo && name === "Firefox on this computer" ? (ctx.browser === "firefox" ? "Firefox" : "Chromium") : name);
   const sigils = new Map<string, string>();
   const sigil = (kind: ItemSummary["sigil"]["kind"], key: string): string => {
     const k = `${kind}\u0000${key}`;
@@ -461,13 +463,11 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "totp.code": async ({ id }) => c().totpCode(id),
     "devices.list": async () => {
-      // The fake's sample names this device "Firefox on this computer" in
-      // every browser; a real device is named at setup (ADR 0603) and keeps
-      // that name until the user changes it (`devices.rename`, SCR-10):
-      // listing the devices never writes a chain entry.
-      const list = await c().devicesList();
+      // A real device is named at setup (ADR 0603) and keeps that name
+      // until the user changes it (`devices.rename`, SCR-10): listing the
+      // devices never writes a chain entry.
+      const list = (await c().devicesList()).map((d) => ({ ...d, name: demoName(d.name) }));
       const own = list.find((d) => d.thisDevice);
-      if (ctx.core.demo && own?.name === "Firefox on this computer") own.name = ctx.browser === "firefox" ? "Firefox" : "Chromium";
       if (own !== undefined) own.platform = ctx.browser;
       return list;
     },
@@ -475,7 +475,17 @@ export function createHandlers(ctx: Context): Handlers {
       await c().devicesRenameThisDevice(name);
       return null;
     },
-    "devices.stayPreview": async ({ removing }) => c().devicesStayPreview(removing ?? undefined),
+    "devices.stayPreview": async ({ removing }) => {
+      const p = await c().devicesStayPreview(removing ?? undefined);
+      return {
+        ...p,
+        devices: p.devices.map((d) => ({
+          ...d,
+          device: { ...d.device, name: demoName(d.device.name) },
+          addedBy: d.addedBy.kind === "device" ? { ...d.addedBy, name: demoName(d.addedBy.name) } : d.addedBy,
+        })),
+      };
+    },
     "devices.revoke": async ({ id, wasUnlocked, stay, password }) => {
       const outcome = await c().devicesRevoke(id, wasUnlocked, stay, { kind: "password", value: password });
       return { ...outcome, changePasswords: outcome.changePasswords.map(shown) };

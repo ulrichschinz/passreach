@@ -466,6 +466,11 @@ impl Worker {
                 Err(e) => return Err(e),
             }
         };
+        let trashed = view.summary.trashed_at.is_some();
+        if matches!(kind.as_str(), "restore" | "delete") && !trashed {
+            // A sync took the item out of the trash after the list was read.
+            return Ok(None);
+        }
         let before = shown_json(&view, self.committed(&view).await?, &seen);
         let write: pr_client::ApiFuture<'_, ()> = match kind.as_str() {
             "edit" | "stale" => {
@@ -551,8 +556,25 @@ impl Worker {
                 write
             }
         };
-        write.await?;
+        match write.await {
+            // The client refuses to delete for good what a sync has just
+            // taken out of the trash. The refusal counts only if that is so.
+            Err(ClientError::InvalidState { .. })
+                if kind == "delete" && !self.in_trash(&item).await? =>
+            {
+                return Ok(None);
+            }
+            r => r?,
+        }
         Ok(Some(self.after(id, &item).await))
+    }
+
+    async fn in_trash(&self, item: &ItemId) -> ClientResult<bool> {
+        match self.client.vault().get(item.clone()).await {
+            Ok(v) => Ok(v.summary.trashed_at.is_some()),
+            Err(ClientError::NotFound { .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     /// The `done` line of a change: the item as the device shows it now.

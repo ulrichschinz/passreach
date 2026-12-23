@@ -9,7 +9,7 @@
 // one tab, which it navigates between the extension's pages.
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,19 @@ import { Marionette } from "./marionette";
 const here = dirname(fileURLToPath(import.meta.url));
 export const CHROMIUM_BUILD = resolve(here, "../../../../target/extension-chromium");
 export const FIREFOX_BUILD = resolve(here, "../../dist");
+
+/**
+ * Whether the build may read and fill the test sites (PR_DEV_HOSTS=1).
+ * `just ext-test` runs the specs that need it on such a build first, with
+ * PR_EXPECT_DEV_HOSTS=1, so that they cannot be skipped there unnoticed.
+ */
+export function devHosts(browser: "chromium" | "firefox"): boolean {
+  const manifest = join(browser === "chromium" ? CHROMIUM_BUILD : FIREFOX_BUILD, "manifest.json");
+  const m = JSON.parse(readFileSync(manifest, "utf8")) as { host_permissions?: string[] };
+  const has = m.host_permissions?.includes("https://*/*") === true;
+  if (!has && process.env["PR_EXPECT_DEV_HOSTS"] === "1") throw new Error(`${manifest}: not a build with PR_DEV_HOSTS=1`);
+  return has;
+}
 const MAC_FIREFOX = resolve(here, "../../../../target/playwright-firefox-macos/firefox");
 const GECKO_ID = "passreach@passreach";
 const FIREFOX_UUID = "5e3a1c2b-0d4f-4b6e-9a7c-2f1e8d3c4b5a";

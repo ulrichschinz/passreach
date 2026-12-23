@@ -6,7 +6,7 @@
 // frame, a sandboxed document; and what the popup's questions must say.
 // Needs the build with PR_DEV_HOSTS=1 (host permission for the test sites).
 
-import { click, fill, send, waitFor, waitReady, type ExtDriver } from "./driver";
+import { click, devHosts, fill, send, waitFor, waitReady, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
 import { addLogin, LOGIN, openTab, serve, STORED, valuesIn, type Pages, type Sites } from "./sites";
 
@@ -17,6 +17,8 @@ const frame = (src: string, attrs = "") => `<iframe src="${src}" style="width:40
 
 let sites: Sites;
 const pages: Pages = {};
+// Asked before the browser starts: the fixture would open one for nothing.
+test.skip(({ extBrowser }) => !devHosts(extBrowser), "build with PR_DEV_HOSTS=1 only");
 test.beforeEach(async ({ driver: d }) => {
   for (const h of HOSTS) pages[h] = { body: LOGIN };
   sites = await serve(pages);

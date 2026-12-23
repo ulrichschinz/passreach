@@ -5,7 +5,7 @@
 // browsers: without a click or key press nothing, whatever the vault holds.
 // Needs the build with PR_DEV_HOSTS=1 (host permission for the test site).
 
-import { send } from "./driver";
+import { devHosts, send } from "./driver";
 import { expect, test } from "./fixture";
 import { openTab, serve } from "./sites";
 
@@ -25,6 +25,7 @@ addEventListener("load", () => {
 });
 </script>`;
 
+test.skip(({ extBrowser }) => !devHosts(extBrowser), "build with PR_DEV_HOSTS=1 only");
 test("a page learns nothing about stored passkeys or the lock without a click", async ({ driver: d }) => {
   const sites = await serve({ [HOST]: { body: PAGE } });
   try {

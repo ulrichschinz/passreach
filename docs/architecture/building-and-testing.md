@@ -189,7 +189,7 @@ Recipes with parameters take the next word as their argument.
 |---|---|
 | `fmt` / `fmt-check` | `cargo fmt` / check only |
 | `lint` | Clippy on every target with all features, warnings are errors, unsafe code forbidden (`pr-wasm` and `pr-test-dit` are linted separately) |
-| `test` | `cargo nextest run --workspace --all-features` plus doc tests; includes the API contract tests against in-process mocks |
+| `test` | `test-part 1 1` (`cargo nextest run --workspace --all-features`) plus `test-doc`; CI runs `test-part` 1 to 4 of 4 on four machines; includes the API contract tests against in-process mocks |
 | `contract [url]` | the API contract tests only; with a URL, serially against that server (see below) |
 | `contract-selfcheck` | the contract harness fails when tests are skipped (against a `--no-admin` mock) unless `PASSREACH_CONTRACT_ALLOW_SKIP=1` (ADR 0506) |
 | `coverage` | line coverage with `cargo llvm-cov`, writes `coverage/lcov.info`; thresholds: `pr-crypto/src` and `pr-format` 90 %, `pr-client` 90 % (and its fake 90 %), `pr-store/src` 85 %, `pr-i18n` 85 % |
@@ -243,7 +243,7 @@ Recipes with parameters take the next word as their argument.
 | `ext-audit` | `npm audit` of the extension's dependencies |
 | `webext-audit` | `npm audit` of `tools/web-ext` with the reviewed allow-list (ADR 0007) |
 | `ext-browsers` | Playwright's Chromium and Firefox, and on macOS the Firefox wrapper (ADR 0008) |
-| `ext-test` | Playwright tests in headless Chromium and Firefox: smoke test, pattern book with axe in both themes, keyboard, 200 % text; screenshots to `target/pattern-book/` |
+| `ext-test` | Playwright tests in headless Chromium and Firefox: first the specs that fill pages, on a build with access to the test sites (`PR_DEV_HOSTS=1`), then everything on the normal build: smoke test, pattern book with axe in both themes, keyboard, 200 % text; screenshots to `target/pattern-book/` |
 | `ext-dev [browser]` | rebuild on change and run in a browser (not part of CI) |
 
 `ext-test` serves the built extension on `127.0.0.1:4173`. To run it in
@@ -287,11 +287,14 @@ tools by exact version, permissions are read-only and no job uses secrets.
 
 | Job | Recipes |
 |---|---|
-| Rust | `lint-config`, `no-heldback`, `i18n`, `fmt-check`, `lint`, `test`, `contract-selfcheck`, `coverage`, `store-feature-gate`, `store-load` |
+| Rust | `lint-config`, `no-heldback`, `i18n`, `fmt-check`, `lint`, `test-release-server`, `contract-selfcheck`, `store-feature-gate`, `store-load` |
+| Rust tests (four parts) | `test-part`, `test-doc` |
+| Rust coverage | `coverage` |
 | Supply chain | `deny`, `audit`, `vet` |
 | WASM | `wasm`, `wasm-smoke`, `wasm-example`, `vectors`, `store-browser` |
 | pr-crypto gates | `simd-gate`, `crypto-feature-gate`, `crypto-secret-flow`, `crypto-diff`, `crypto-timing`, `crypto-fuzz 300` |
 | Fuzz | `fuzz-short` (findings are uploaded as an artefact) |
+| Soak | `soak-short` (findings are named in the annotations and uploaded) |
 | Extension | `npm-pins`, `design-check`, `design-lint`, `ext-build`, `ext-lint`, `ext-typecheck`, `ext-audit`, `webext-audit`, `ext-test` |
 | REUSE | `reuse` |
 | CI passed | fails unless every job succeeded; this is the status to require on `main` |
