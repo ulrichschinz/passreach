@@ -52,7 +52,7 @@ export function threadState(status: Status): ThreadState {
   const trust = status.trust.kind;
   if (trust === "serverUntrusted" || trust === "serverIdentityMismatch" || trust === "grantRejected") return { kind: "untrusted" };
   if (status.connection === "offline") return status.pendingWrites > 0 ? { kind: "offline", count: status.pendingWrites } : { kind: "offline" };
-  // After a restore changes wait for the other devices, not for this one (ADR 0765).
+  // After a restore changes wait until the user has confirmed that no device is missing (ADR 0775).
   if (trust === "restoring") return { kind: "restoring", count: status.pendingWrites };
   if (status.conflicts > 0) return { kind: "conflicts", count: status.conflicts };
   if (trust === "serverBehind") return { kind: "behind" };

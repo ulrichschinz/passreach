@@ -22,7 +22,7 @@ use crate::world::{Device, PW, World, login};
 
 /// What the device writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub enum Kind {
     /// Under a key nobody has.
     WrongKey,
     /// The right key, but the content is broken.
@@ -80,7 +80,7 @@ fn with_keys(r: &Rogue, keys: BTreeMap<u64, Secret<32>>) -> RecordContent {
 
 const FALSE_KEY: [u8; 32] = [5; 32];
 
-async fn write(w: &World, r: &mut Rogue, kind: Kind) {
+pub async fn write(w: &World, r: &mut Rogue, kind: Kind) {
     let id = r.vault_keys_id();
     let epoch = r.epoch();
     let all = || (0..=u64::from(epoch)).map(|e| (e, Secret::new(FALSE_KEY)));
@@ -154,7 +154,7 @@ async fn write(w: &World, r: &mut Rogue, kind: Kind) {
 }
 
 /// The devices the security log names for faulty account data.
-async fn told(d: &Device) -> Vec<DeviceId> {
+pub async fn told(d: &Device) -> Vec<DeviceId> {
     let log = d.client.account().security_log().await.unwrap();
     log.into_iter()
         .filter(|e| e.kind == SecurityEventKind::AccountDataRepaired)
@@ -167,12 +167,12 @@ async fn stay(d: &Device) -> StayChoice {
     devices.stay_preview(None).await.unwrap().suggested()
 }
 
-fn proof() -> AccessProof {
+pub fn proof() -> AccessProof {
     AccessProof::Password(PW.into())
 }
 
 /// The victim starts a rotation that every device stays in.
-async fn begin(w: &mut World) {
+pub async fn begin(w: &mut World) {
     let account = w.victim.client.account();
     let stay = stay(&w.victim).await;
     let p = account.rotate_keys(stay, proof()).await.expect("rotated");
@@ -180,12 +180,12 @@ async fn begin(w: &mut World) {
     new_kit(w).await;
 }
 
-async fn new_kit(w: &mut World) {
+pub async fn new_kit(w: &mut World) {
     let account = w.victim.client.account();
     w.kit = account.emergency_kit(proof()).await.expect("kit").link;
 }
 
-async fn end(w: &World) {
+pub async fn end(w: &World) {
     let account = w.victim.client.account();
     account.confirm_rotation_kit().await.expect("rotation ends");
     assert!(account.rotation_state().await.unwrap().is_none());
@@ -194,13 +194,13 @@ async fn end(w: &World) {
 }
 
 /// The names of the items a device can read.
-async fn names(d: &Device) -> Vec<String> {
+pub async fn names(d: &Device) -> Vec<String> {
     let items = d.items().await;
     let names = items.into_iter().map(|i| i.0);
     names.filter(|n| !n.is_empty()).collect()
 }
 
-async fn restart(d: &mut Device) {
+pub async fn restart(d: &mut Device) {
     d.restart();
     d.load().await.unwrap();
     d.unlock().await.expect("unlock");
@@ -365,7 +365,7 @@ async fn a_device_that_joins_with_the_wrong_key() {
     assert_eq!(names(&third).await, ["Bank", "Mail", "New"]);
 }
 
-async fn ids(d: &Device) -> Vec<(String, ItemId)> {
+pub async fn ids(d: &Device) -> Vec<(String, ItemId)> {
     let list = d.client.vault().list(pr_client::ListFilter::default());
     let list = list.await.unwrap();
     list.into_iter().map(|i| (i.name, i.id)).collect()

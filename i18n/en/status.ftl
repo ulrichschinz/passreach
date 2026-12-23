@@ -20,10 +20,10 @@ status-conflicts = { $count ->
     [one] 1 conflict to check
    *[other] { $count } conflicts to check
 }
-# After a restore from a backup (docs/adr/0765): changes wait until all devices have connected.
-status-restoring = Server restored, waiting for your other devices
+# After a restore from a backup (docs/adr/0775): changes wait until a person has confirmed that no device is missing.
+status-restoring = Server restored, waiting for your confirmation
 # $count (number) – changes on this device that wait with it.
-status-restoring-pending = Server restored, waiting for your other devices — { $count ->
+status-restoring-pending = Server restored, waiting for your confirmation — { $count ->
     [one] 1 change waits
    *[other] { $count } changes wait
 } here

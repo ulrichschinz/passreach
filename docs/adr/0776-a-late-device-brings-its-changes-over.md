@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-12-23
 - Work package: client, `spec/protocol.md` §6.9 (SCR-20)
-- Extended by: ADR 0777 (removed devices, lost removals, second process)
+- Extended by: ADR 0777 (removed devices, lost removals, second process), ADR 0795
+  (keys and contents only this device can read)
 
 ## Context
 A device the others went on without holds commits that contradict the server's.

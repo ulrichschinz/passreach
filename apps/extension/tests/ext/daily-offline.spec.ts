@@ -85,11 +85,11 @@ test("the list of an open vault page follows changes made elsewhere, and the sel
   await waitFor(d, () => document.querySelector("[role=option][aria-selected=true]")?.textContent.includes("Zz last") === true, null, 3000);
 });
 
-test("after a restore the status line says that the server waits for the other devices", async ({ driver: d }) => {
+test("after a restore the status line says that the server waits for the user", async ({ driver: d }) => {
   if (w === undefined) {
     // The fake client sets the state directly.
     await send(d, "demo.trust", { trust: { kind: "restoring" } });
-    await expect.poll(() => line(d)).toMatch(/^Server restored, waiting for your other devices/);
+    await expect.poll(() => line(d)).toMatch(/^Server restored, waiting for your confirmation/);
     await send(d, "demo.trust", { trust: { kind: "ok" } });
     return;
   }
@@ -98,11 +98,15 @@ test("after a restore the status line says that the server waits for the other d
   await expect.poll(() => pending(d), { timeout: 15_000 }).toBe(0);
   await restore();
   await create(d, "Waits");
-  await expect.poll(() => line(d), { timeout: 30_000 }).toBe("Server restored, waiting for your other devices — 1 change waits here");
+  await expect.poll(() => line(d), { timeout: 30_000 }).toBe("Server restored, waiting for your confirmation — 1 change waits here");
   // The other device has not connected: both pages open all the same.
   expect([await opened(d, "vault.html"), await opened(d, "popup.html")]).toEqual(["items", "list"]);
   expect(await line(d)).toContain("Server restored");
-  w.cli(["sync"]);
+  // Now every device has connected, and the phase still waits for a person.
+  try { w.cli(["sync"]); } catch { /* it waits as well */ }
+  await send(d, "sync.now", {});
+  expect(await line(d)).toBe("Server restored, waiting for your confirmation — 1 change waits here");
+  w.cli(["after-restore", "confirm", "--yes"]);
   await expect.poll(async () => { await send(d, "sync.now", {}); return pending(d); }, { timeout: 60_000 }).toBe(0);
   await expect.poll(() => line(d)).toBe("connected");
   w.cli(["sync"]);
@@ -168,7 +172,7 @@ test("a change made while the server was down for the restore: the line says res
   // The server answers now, and says that it was restored.
   await expect.poll(async () => JSON.stringify((await send(d, "sync.now", {})).failure), { timeout: 30_000 }).toContain("Restoring");
   expect(await status(d)).toMatchObject({ connection: "online", trust: { kind: "restoring" } });
-  await expect.poll(() => line(d)).toBe("Server restored, waiting for your other devices — 1 change waits here");
+  await expect.poll(() => line(d)).toBe("Server restored, waiting for your confirmation — 1 change waits here");
 });
 
 test("what an automatic send and what \"Sync now\" bring appears in the open list", async ({ driver: d }) => {

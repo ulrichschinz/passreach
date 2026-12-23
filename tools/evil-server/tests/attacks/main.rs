@@ -27,6 +27,7 @@ mod identity;
 mod local_copy;
 mod lost_answers;
 mod pairing;
+mod restored;
 mod rogue;
 mod snapshot;
 mod vault_keys;

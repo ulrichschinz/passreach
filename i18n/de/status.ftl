@@ -20,10 +20,10 @@ status-conflicts = { $count ->
     [one] 1 Konflikt zu prüfen
    *[other] { $count } Konflikte zu prüfen
 }
-# Nach dem Zurückspielen einer Sicherung (docs/adr/0765): Änderungen warten, bis sich alle Geräte gemeldet haben.
-status-restoring = Server wiederhergestellt, wartet auf deine anderen Geräte
+# Nach dem Zurückspielen einer Sicherung (docs/adr/0775): Änderungen warten, bis jemand bestätigt hat, dass kein Gerät fehlt.
+status-restoring = Server wiederhergestellt, wartet auf deine Bestätigung
 # $count (number) – Änderungen auf diesem Gerät, die mitwarten.
-status-restoring-pending = Server wiederhergestellt, wartet auf deine anderen Geräte — { $count ->
+status-restoring-pending = Server wiederhergestellt, wartet auf deine Bestätigung — { $count ->
     [one] 1 Änderung wartet
    *[other] { $count } Änderungen warten
 } hier

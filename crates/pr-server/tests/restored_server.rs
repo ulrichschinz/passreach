@@ -2508,6 +2508,124 @@ async fn a_late_device_after_a_rotation_keeps_its_items() {
     );
 }
 
+/// B rotates the keys and A follows; C is offline since before that. Then the
+/// server comes back from a backup made before the rotation (0), between the
+/// request and the confirmation of the kit (1), or after it (2). `b_back`:
+/// whether the device that rotated turns up again. A brings back what the
+/// server lost, and C follows. Only if the backup is older than the rotation,
+/// what the rotating device had left for C at the server is gone (ADR 0771): C
+/// stays open with all it has and names the way out, which works.
+async fn rotated_and_restored(name: &str, backup: u8, b_back: bool) {
+    let mut s = Server::start(name);
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    let c = join(&dc, &kit, "c").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &b, &c]).await;
+    add(&c, "from-c").await;
+    drop(c);
+    if backup == 0 {
+        s.own_backup();
+    }
+    rotate_keys(&b, pw_proof(PW)).await.unwrap();
+    if backup == 1 {
+        s.own_backup();
+    }
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    b.account().confirm_rotation_kit().await.unwrap();
+    if backup == 2 {
+        s.own_backup();
+    }
+    sync_all(&[&a, &b]).await;
+    add(&a, "from-a").await;
+    sync_all(&[&a, &b]).await;
+    drop((a, b));
+    s.own_restore();
+
+    // The one that missed the rotation comes first.
+    let c = dc.reopen().await;
+    let _ = c.sync().now().await;
+    let own = items(&["one", "from-c"]);
+    assert!(content(&c).await.is_superset(&own));
+    let a = da.reopen().await;
+    waits(&a).await;
+    let b = if b_back {
+        let b = db.reopen().await;
+        waits(&b).await;
+        Some(b)
+    } else {
+        None
+    };
+    let _ = c.sync().now().await;
+    assert!(content(&c).await.is_superset(&own));
+    waits(&a).await;
+    let p = phase(&a).await;
+    finish(&a, &missing(&p)).await.unwrap();
+    let kit = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    let c = if backup == 0 {
+        for c in [c, dc.reopen().await] {
+            let Err(ClientError::InvalidState { reason }) = c.sync().now().await else {
+                panic!("no way out named")
+            };
+            assert!(reason.contains("export your vault first"), "{reason}");
+            assert_eq!(content(&c).await, own);
+        }
+        let c = join(&Dev::new(), &kit, "c again").await;
+        add(&c, "from-c").await;
+        c
+    } else {
+        c
+    };
+    let mut all = vec![&*a];
+    all.extend(b.as_deref());
+    all.push(&c);
+    for d in &all {
+        d.sync().now().await.unwrap();
+    }
+    sync_all(&all).await;
+    let d = join(&Dev::new(), &kit, "d").await;
+    d.sync().now().await.unwrap();
+    all.push(&d);
+    for d in &all {
+        let want = items(&["one", "from-a", "from-b", "from-c"]);
+        assert_eq!(content(d).await, want);
+        assert_eq!(d.status().conflicts, 0);
+        assert!(d.account().rotation_state().await.unwrap().is_none());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_from_before_a_rotation_elsewhere() {
+    rotated_and_restored("rotbef", 0, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_from_before_a_rotation_by_a_lost_device() {
+    rotated_and_restored("rotbefl", 0, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_from_within_a_rotation_elsewhere() {
+    rotated_and_restored("rotmid", 1, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_from_within_a_rotation_by_a_lost_device() {
+    rotated_and_restored("rotmidl", 1, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_from_after_a_rotation_elsewhere() {
+    rotated_and_restored("rotaft", 2, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_from_after_a_rotation_by_a_lost_device() {
+    rotated_and_restored("rotaftl", 2, false).await;
+}
+
 /// The late device itself had begun a rotation, whose kit nobody confirmed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_late_device_with_an_open_rotation_keeps_its_items() {
@@ -2868,4 +2986,37 @@ async fn a_form_of_a_second_process_from_the_old_branch_overwrites_nothing() {
     assert_eq!(content(&a).await, want);
     // The name of the form is kept as the other value.
     assert_eq!(a.status().conflicts, 1);
+}
+
+/// The first process joins the others and then changes the keys, while the
+/// second one still has the old branch and a change that is not sent. That one
+/// stays readable with its change and sends it with the new keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_process_follows_to_a_branch_with_new_keys() {
+    let (_s, da, db, a, mine) = late_device("rotp2").await;
+    set_password(&a, &mine, "b").await;
+    a.sync().now().await.unwrap();
+    let b = db.reopen().await;
+    let p2 = db.reopen().await;
+    db.net.no_push.store(true, SeqCst);
+    add(&p2, "from-p2").await;
+    b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    db.net.no_push.store(false, SeqCst);
+    sync_all(&[&b, &a]).await;
+    rotate_keys(&b, pw_proof(PW)).await.unwrap();
+    b.account().confirm_rotation_kit().await.unwrap();
+
+    let mut want = items(&["from-a", "from-b", "from-p2"]);
+    want.insert(("mine".into(), "b".into()));
+    let first = p2.sync().now().await;
+    assert_eq!(content(&p2).await, want, "{first:?}");
+    p2.lock().await.unwrap();
+    p2.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    sync_all(&[&p2, &b, &a]).await;
+    for c in [&a, &b, &p2, &da.reopen().await, &db.reopen().await] {
+        assert_eq!(content(c).await, want);
+        assert_eq!(c.status().conflicts, 0);
+    }
 }

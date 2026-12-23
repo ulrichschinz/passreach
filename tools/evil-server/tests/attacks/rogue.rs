@@ -36,6 +36,12 @@ pub struct Rogue {
     sample: ItemBody,
 }
 
+fn keyring(epoch: u32, key: &SymmetricKey) -> Keyring {
+    let mut k = Keyring::new();
+    k.insert(epoch, SymmetricKey::from_bytes(key.as_bytes()));
+    k
+}
+
 /// `VK_account` of the epoch `urk` belongs to.
 fn account_key(urk: &SymmetricKey) -> SymmetricKey {
     let mut vk = [0u8; 32];
@@ -422,6 +428,22 @@ impl Rogue {
         purged: Vec<Id16>,
         time: u64,
     ) {
+        self.post(account, records, purged, time).await;
+        if account {
+            self.pull_account().await;
+        } else {
+            self.pull().await;
+        }
+    }
+
+    /// [`Self::send`] without the pull. Returns the commit and its vault.
+    async fn post(
+        &self,
+        account: bool,
+        records: Vec<pr_format::Record>,
+        purged: Vec<Id16>,
+        time: u64,
+    ) -> (BuiltCommit, Id16) {
         let r = if account {
             &self.account
         } else {
@@ -436,15 +458,12 @@ impl Rogue {
         };
         let built = build_commit(r.state(), changes).unwrap();
         let req = CommitPushRequest {
-            commit: built.commit,
-            records: built.records,
+            commit: built.commit.clone(),
+            records: built.records.clone(),
         };
-        self.api.push(r.state().vault_id(), &req).await.unwrap();
-        if account {
-            self.pull_account().await;
-        } else {
-            self.pull().await;
-        }
+        let vault = *r.state().vault_id();
+        self.api.push(&vault, &req).await.unwrap();
+        (built, vault)
     }
 
     /// So many commits to the account vault that a new device does not get
@@ -452,10 +471,44 @@ impl Rogue {
     /// with every record).
     pub async fn bury(&mut self) {
         let content = pr_vault::RecordContent::Item(Box::new(self.sample("Nothing")));
+        self.write_often(true, &content).await;
+    }
+
+    /// The same in the personal vault, with an item that is deleted.
+    pub async fn bury_items(&mut self) {
+        self.write_often(false, &pr_vault::RecordContent::Tombstone)
+            .await;
+    }
+
+    async fn write_often(&mut self, account: bool, content: &pr_vault::RecordContent) {
+        use pr_vault::VaultKeys;
         let epoch = self.epoch();
+        let ring = if account {
+            &self.account_keys
+        } else {
+            &self.keys
+        };
+        let key = SymmetricKey::from_bytes(ring.key(epoch).unwrap().as_bytes());
+        let ring = &keyring(epoch, &key);
         for _ in 0..201 {
-            self.write(true, [6; 16], epoch, None, &content).await;
+            let record = self.sealed(account, [6; 16], epoch, Some(&key), content);
+            let (built, vault) = self.post(account, vec![record], Vec::new(), NOW).await;
+            let r = if vault == self.vault_id() {
+                &mut self.personal
+            } else {
+                &mut self.account
+            };
+            r.commit_accepted(&built, ring).unwrap();
         }
+    }
+
+    /// Signs in again after the server was restored.
+    pub async fn sign_in_again(&mut self, w: &World) {
+        self.api.clear_token();
+        let server = w.evil.server_id();
+        self.api.login_device(&server, &self.device).await.unwrap();
+        self.pull_account().await;
+        self.pull().await;
     }
 
     /// A record under a random key, marked with `epoch`.

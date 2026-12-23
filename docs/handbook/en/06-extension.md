@@ -662,7 +662,7 @@ The status line at the bottom of the popup and the vault view:
 | **offline — N changes wait for the server** | the server cannot be reached and N changes are stored on this device | start the server; they are sent at the next sync |
 | **N conflicts to check** | an item was changed on two devices at once | open the item named above the list and choose **Keep current value** or **Use other value** |
 | **offline — changes will be sent later** | the server cannot be reached | start the server; pending changes stay stored and are sent by themselves once it is back. A restarted browser shows the account locked and unlocks offline from the stored data |
-| **Server restored, waiting for your other devices** | the server was restored from a backup and takes changes only after every device has connected; what you change waits on this device | unlock PassReach once on each of your devices |
+| **Server restored, waiting for your confirmation** | the server was restored from a backup and takes changes only after you have confirmed that no device is missing; what you change waits on this device | unlock PassReach once on each of your devices, then confirm on one of them under **Check connection** |
 | **Sending the restored server what it is missing** | the restored server lacks data that this device has; it is sent again | nothing |
 | **Server not trusted** / "Server responses are being rejected" | data from the server failed a check; PassReach does not take any of it | see [chapter 9](09-troubleshooting.md#server-trust-states); do not change anything, tell the server's operator |
 | **locked** | the vault is locked | unlock in the popup |

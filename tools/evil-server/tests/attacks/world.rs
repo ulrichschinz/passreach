@@ -64,7 +64,9 @@ impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
+        if !self.dir.as_os_str().is_empty() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
 }
 
@@ -77,12 +79,17 @@ impl Server {
             N.fetch_add(1, Ordering::SeqCst)
         ));
         let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self::run(dir, "0")
+    }
+
+    fn run(dir: PathBuf, port: &str) -> Self {
         let mut child = Command::new(passreachd())
             .arg("--data")
-            .arg(&dir)
+            .arg(dir.join("data"))
             .args([
                 "--port",
-                "0",
+                port,
                 "--new-invite",
                 "--no-rate-limits",
                 "--no-request-log",
@@ -114,6 +121,17 @@ impl Server {
             let _ = std::io::copy(&mut out, &mut std::io::sink());
         });
         server
+    }
+
+    /// passreachd's own `backup-key`, `backup` or `restore`.
+    fn tool(&self, cmd: &str, args: &[(&str, &str)]) {
+        let mut c = Command::new(passreachd());
+        c.arg(cmd);
+        for (option, name) in args {
+            c.arg(option).arg(self.dir.join(name));
+        }
+        let o = c.output().unwrap();
+        assert!(o.status.success(), "{cmd}: {o:?}");
     }
 }
 
@@ -180,6 +198,17 @@ impl Device {
             store.clone(),
             slots.clone(),
         ))
+    }
+
+    /// Another process of the program on the same storage.
+    pub fn second_process(&self) -> Self {
+        let (store, slots) = (self.store.clone(), self.slots.clone());
+        let client = Self::open(&store, &slots);
+        Self {
+            client,
+            store,
+            slots,
+        }
     }
 
     /// The program ends and starts again; `load` is up to the caller.
@@ -249,7 +278,7 @@ impl World {
     /// commits.
     pub async fn new() -> Self {
         let server = Server::start();
-        let key = ServerKey::from_data_dir(&server.dir).unwrap();
+        let key = ServerKey::from_data_dir(&server.dir.join("data")).unwrap();
         let evil = EvilServer::start("127.0.0.1:0".parse().unwrap(), &server.base, key)
             .await
             .unwrap();
@@ -276,6 +305,26 @@ impl World {
             victim,
             kit,
         }
+    }
+
+    /// The administrator makes a backup of the genuine server.
+    pub fn backup(&self) {
+        self.server.tool("backup-key", &[("--out", "key")]);
+        let files = [("--data", "data"), ("--key", "key"), ("--out", "backup")];
+        self.server.tool("backup", &files);
+    }
+
+    /// The genuine server comes back from that backup, at the same address.
+    pub fn restore(&mut self) {
+        let _ = self.server.child.kill();
+        let _ = self.server.child.wait();
+        std::fs::remove_dir_all(self.server.dir.join("data")).unwrap();
+        let files = [("--from", "backup"), ("--key", "key"), ("--data", "data")];
+        self.server.tool("restore", &files);
+        let port = self.server.base.rsplit(':').next().unwrap().to_owned();
+        // The old value must not remove the directory when it goes.
+        let dir = std::mem::take(&mut self.server.dir);
+        self.server = Server::run(dir, &port);
     }
 
     /// The genuine server, past the attack server.

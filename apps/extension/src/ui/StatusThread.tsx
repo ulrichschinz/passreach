@@ -12,7 +12,7 @@ export type SyncState =
   | { kind: "pending"; count: number }
   | { kind: "offline"; count?: number }
   | { kind: "conflicts"; count: number }
-  /** The server was restored from a backup and waits for the other devices; `count` changes wait with it. */
+  /** The server was restored from a backup and waits until the user confirms that no device is missing; `count` changes wait with it. */
   | { kind: "restoring"; count: number }
   /** The restored server gets back from this device what it is missing. */
   | { kind: "behind" }

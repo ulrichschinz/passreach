@@ -902,7 +902,9 @@ Clients keep their verified commits (without old records) and chain entries for 
   keys with the kit login (§9.2). The old branch is replaced in one storage transaction,
   which also stores a new random **branch id**: another process of the same device that
   finds another id than the one it loaded drops its chain and vaults, loads the new ones
-  and merges what it had not stored yet onto them.
+  and merges what it had not stored yet onto them. The same transaction **MUST** keep every
+  personal vault key the client has read on the old branch, and an item that is not
+  readable on the server's branch but was on the old one is written again (ADR 0795).
   It refuses if the account keys of the two branches differ, or if either chain has
   revoked the device itself. It **MUST refuse** a server branch that
   contains a chain entry or a commit signed by a device that the local verified chain has
@@ -927,7 +929,8 @@ Clients keep their verified commits (without old records) and chain entries for 
     phase (also `NotFound`, from a server without this endpoint). With `restoring: true` it
     pulls, re-uploads as above whatever the server lacks, and sends the request again. It
     keeps its outbox and treats `503 Restoring` as “wait and try again later”, never as
-    `ServerUntrusted`. An `event: chain` announces the end.
+    `ServerUntrusted`. During the phase it neither repairs records nor calls any damaged
+    (SCR-21): what they lack may still come back. An `event: chain` announces the end.
   - **What the server takes.** `POST /v1/account/restore`; commits and vaults of a device
     up to the head this device has stated for that vault, with exactly the stated hash at
     that counter. Every other commit, new vault, new chain entry and new pairing gets

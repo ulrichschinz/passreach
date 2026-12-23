@@ -4,6 +4,7 @@
 - Date: 2026-12-23
 - Work package: C-07, R-02 (third review of the same subject); SCR-21
 - Extends ADR 0770, 0785, 0786 and 0788
+- Extended by: ADR 0795 (after a restore of the server)
 
 ## Context
 Every active device can write any record into the account vault, also a device

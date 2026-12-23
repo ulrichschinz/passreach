@@ -1,7 +1,7 @@
 # SCR-20 — A person ends the restore phase, and a late device can come back
 
 - Status: **proposed** 2026-12-23, owner review pending.
-- Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776, ADR 0777.
+- Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776, ADR 0777, ADR 0795.
 - Affected: `spec/protocol.md` §6.9, `spec/api.md` §2.6, `spec/errors.md`,
   `spec/cddl/70-api.cddl`, `spec/vectors/api/Reconcile{Request,Response}.json`,
   `spec/vectors/api/RestorePhase.json` (new), `spec/tools/gen_vectors.py`,
@@ -27,6 +27,9 @@
    knows as removed has written on the server's branch, or let others in.
 7. A device keeps its own verified branch if the server's chain cuts off commits it
    holds, also after its own removal.
+8. §6.9: re-anchoring keeps every personal vault key read on the old branch and writes
+   an item again that only this device can still read. During the phase a client neither
+   repairs records nor calls any damaged (ADR 0795, with SCR-21).
 
 No error code is new. `HeadsStale` gets a second endpoint.
 
