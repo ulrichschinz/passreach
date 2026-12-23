@@ -33,9 +33,7 @@ async fn refused_at_login(name: &str, want: Refusal) {
     want.check(r);
     assert!(w.evil.fired() > 0);
     assert!(!new.is_unlocked());
-    w.victim.restart();
-    want.check(w.victim.load().await);
-    assert!(!w.victim.is_unlocked());
+    w.opens_its_own_copy(want).await;
 }
 
 cases! { refused_at_sync;
@@ -44,7 +42,7 @@ cases! { refused_at_sync;
     entries_withheld: "chain-withheld" => Refusal::Untrusted;
     entries_reordered: "chain-reordered" => Refusal::Malformed;
     head_forged: "chain-head-forged" => Refusal::Untrusted;
-    old_head: "chain-rollback" => Refusal::Untrusted;
+    old_head: "chain-rollback" => Refusal::Behind;
 }
 
 cases! { refused_at_login;
@@ -91,17 +89,14 @@ async fn enrolment_stored_but_unanswered() {
     no_second_device("append-unanswered").await;
 }
 
-/// A restarted device remembers its chain head: an older bootstrap, valid in
-/// itself, is a rollback.
+/// A restarted device remembers its chain: an older bootstrap, valid in
+/// itself, is a server that is behind (§6.9) and replaces nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn old_bootstrap_after_a_restart() {
     let mut w = World::new().await;
     w.rogue().await;
-    w.victim.restart();
     w.attack("chain-rollback");
-    Refusal::Untrusted.check(w.victim.load().await);
-    assert!(w.evil.fired() > 0);
-    assert!(!w.victim.is_unlocked());
+    w.opens_its_own_copy(Refusal::Behind).await;
 }
 
 /// Serves `entries` as everything new after the victim's head.

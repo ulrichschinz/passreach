@@ -354,6 +354,11 @@ impl World {
                 "{trust:?}"
             );
         }
+        if want == Refusal::Behind {
+            let trust = self.victim.client.status().trust;
+            let behind = [TrustState::ServerBehind, TrustState::Restoring];
+            assert!(behind.contains(&trust), "{trust:?}");
+        }
         let vault = self.victim.client.vault();
         vault.create(login("Written under attack")).await.unwrap();
         want.check(self.victim.sync().await);
@@ -362,6 +367,32 @@ impl World {
         self.victim.sync().await.expect("honest again");
         let status = self.victim.client.status();
         assert_eq!((status.trust, status.pending_writes), (TrustState::Ok, 0));
+    }
+}
+
+impl World {
+    /// The program ends and starts again under the attack. An attack is no
+    /// reason to stay locked (ADR 0726): the device opens its own copy, takes
+    /// nothing over, and shows after the start what is wrong. An answer that
+    /// does not even decode counts as no answer.
+    pub async fn opens_its_own_copy(&mut self, want: Refusal) {
+        let before = self.victim.items().await;
+        self.victim.restart();
+        self.victim.load().await.expect("starts from its own copy");
+        let trust = self.victim.client.status().trust;
+        let shown = match want {
+            Refusal::Identity => trust == TrustState::ServerIdentityMismatch,
+            Refusal::Malformed => trust == TrustState::Ok,
+            Refusal::Behind => trust == TrustState::ServerBehind,
+            _ => matches!(trust, TrustState::ServerUntrusted { .. }),
+        };
+        assert!(shown, "expected {want:?}, the status shows {trust:?}");
+        self.victim.unlock().await.expect("opens its own copy");
+        assert!(self.victim.is_unlocked());
+        assert_eq!(self.victim.items().await, before, "data was taken over");
+        self.evil.honest();
+        self.victim.sync().await.expect("honest again");
+        assert_eq!(self.victim.client.status().trust, TrustState::Ok);
     }
 }
 
@@ -374,6 +405,11 @@ pub enum Refusal {
     /// The sub-code is not compared here, see `known_failures`; `commits`
     /// checks the reason underneath.
     Untrusted,
+    /// `ServerBehind` (`spec/protocol.md` §6.9): the server shows an older
+    /// state, which can be an honest restore. The client sends what is missing
+    /// again; if the server still shows the old state, the sync fails with
+    /// `ChainConflict` or `Restoring`.
+    Behind,
     /// The envelope is not the one the chain anchors. The client reports
     /// it as `Internal` today (`known_failures`).
     Envelope,
@@ -405,6 +441,9 @@ impl Refusal {
             | (Self::Pairing, ClientError::PairingMismatch)
             | (Self::Answered, ClientError::PairingAlreadyAnswered) => true,
             (Self::Envelope, ClientError::Internal { detail }) => detail == "EnvelopeNotAnchored",
+            (Self::Behind, ClientError::Server { code }) => {
+                code == "ChainConflict" || code == "Restoring"
+            }
             (Self::Malformed, ClientError::Internal { detail }) => detail.starts_with("Decode("),
             _ => false,
         };

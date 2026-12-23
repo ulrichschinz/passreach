@@ -20,13 +20,8 @@ async fn refused_everywhere(name: &str, want: Refusal) {
     assert!(!new.is_unlocked());
     w.sync_is_refused(want).await;
 
-    w.victim.restart();
     w.attack(name);
-    want.check(w.victim.load().await);
-    assert!(!w.victim.is_unlocked());
-    w.evil.honest();
-    w.victim.load().await.unwrap();
-    w.victim.unlock().await.unwrap();
+    w.opens_its_own_copy(want).await;
     assert_eq!(w.victim.items().await.len(), 3);
 }
 

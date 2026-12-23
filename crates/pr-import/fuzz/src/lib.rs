@@ -19,8 +19,7 @@ use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use hmac::{Hmac, Mac};
-use pr_fuzz_support::known;
-use pr_import::{FieldRole, Import, ImportError};
+use pr_import::{FieldRole, Import, ImportError, Records, body};
 use sha2::{Digest, Sha256};
 
 type HmacSha256 = Hmac<Sha256>;
@@ -38,7 +37,7 @@ pub fn check_import(import: &Import) {
     assert_eq!(import.report.imported, import.items.len());
     for item in &import.items {
         assert!(
-            !item.title.trim().is_empty() || known("import-blank-title"),
+            !item.title.trim().is_empty(),
             "an item with a blank title: creating it fails"
         );
         assert!(item.notes.as_ref().is_none_or(|n| !n.is_empty()));
@@ -56,6 +55,35 @@ pub fn check_import(import: &Import) {
 
 /// A value no input and no report line holds by chance.
 pub const CANARY: &str = "zq7-secret-canary-7qz";
+
+/// What holds for the records an importer hands to the client: every entry
+/// has a name, the reason if it cannot be taken over, and turns into a vault
+/// item, or is refused, without a panic.
+pub fn check_records(records: &Records) {
+    for entry in &records.entries {
+        assert!(
+            !entry.item.name.trim().is_empty() || entry.unmappable.is_some(),
+            "an item with a blank name: creating it fails"
+        );
+        if let Ok((made, _)) = body::to_body(&entry.item, 1) {
+            let _ = body::from_body(&made);
+        }
+    }
+}
+
+/// The notes never repeat a secret value (ADR 0745).
+pub fn check_notes(records: &Records) {
+    let reasons = records.entries.iter().filter_map(|e| e.unmappable.as_ref());
+    assert!(
+        !records
+            .notes
+            .iter()
+            .map(|n| &n.text)
+            .chain(reasons)
+            .any(|l| l.contains(CANARY)),
+        "a note repeats a secret value"
+    );
+}
 
 /// The report never repeats a secret value (`ImportReport`).
 pub fn check_no_canary(import: &Import) {

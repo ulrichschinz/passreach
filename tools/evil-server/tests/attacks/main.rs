@@ -27,6 +27,7 @@ mod encoding;
 mod envelopes;
 mod identity;
 mod known_failures;
+mod local_copy;
 mod pairing;
 mod rogue;
 mod snapshot;
@@ -47,6 +48,7 @@ fn the_catalogue_is_covered() {
         include_str!("encoding.rs"),
         include_str!("envelopes.rs"),
         include_str!("identity.rs"),
+        include_str!("local_copy.rs"),
         include_str!("pairing.rs"),
         include_str!("snapshot.rs"),
     ]

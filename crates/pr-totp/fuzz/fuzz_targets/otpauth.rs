@@ -14,7 +14,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pr_fuzz_support::{Cursor, known};
+use pr_fuzz_support::Cursor;
 use pr_totp::{Algorithm, Kind, Otp, base32_decode};
 use pr_totp_fuzz as reference;
 
@@ -66,7 +66,7 @@ fn raw(text: &str) {
         let values = query.split('&').filter_map(|p| p.split_once('='));
         for part in values.map(|(_, v)| v).chain([label]) {
             assert!(
-                reference::escapes_ok(part) || (part.contains("%+") && known("totp-percent-plus")),
+                reference::escapes_ok(part),
                 "accepted a malformed escape in {part:?}"
             );
         }

@@ -13,7 +13,6 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pr_fuzz_support::known;
 use pr_match::{
     SimpleOrigin, is_ip_or_localhost, normalize_host, public_suffix, registrable_domain,
 };
@@ -95,10 +94,6 @@ fuzz_target!(|data: &[u8]| {
     let authority = rest.split(['/', '?', '#']).next().unwrap();
     assert!(!authority.contains(['@', '\\']), "{text:?}");
     if let Some((_, p)) = authority.rsplit_once(':').filter(|(_, p)| !p.contains(']')) {
-        assert!(
-            p.bytes().all(|b| b.is_ascii_digit())
-                || (p.starts_with('+') && known("match-port-plus")),
-            "accepted port {p:?}"
-        );
+        assert!(p.bytes().all(|b| b.is_ascii_digit()), "accepted port {p:?}");
     }
 });

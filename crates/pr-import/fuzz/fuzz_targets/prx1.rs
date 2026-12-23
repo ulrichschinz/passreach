@@ -19,11 +19,13 @@ use libfuzzer_sys::fuzz_target;
 use pr_crypto::KdfParams;
 use pr_format::Wire;
 use pr_fuzz_support::Cursor;
+use pr_import::Records;
 use pr_import::passreach::{
-    ExportAttachment, ExportField, ExportItem, ExportUri, PAD_BLOCK, decode_payload,
-    encode_payload, is_prx1, open_derived, parse_file, seal_derived,
+    Export, ExportAppLink, ExportAttachment, ExportField, ExportHistory, ExportItem, ExportPasskey,
+    ExportSigil, ExportUri, PAD_BLOCK, decode_payload, encode_payload, is_prx1, open_derived,
+    parse_file, seal_derived,
 };
-use pr_import_fuzz::check_error;
+use pr_import_fuzz::{check_error, check_records};
 use zeroize::Zeroizing;
 
 const ARGON: [u8; 32] = [0x5a; 32];
@@ -35,8 +37,8 @@ fn file(data: &[u8]) {
         Ok((f, _)) => {
             assert_eq!(f.encode().unwrap(), data);
             // Nobody knows the key of a file the harness did not write.
-            if let Ok(items) = open_derived(data, &ARGON) {
-                round_trip(&items);
+            if let Ok(export) = open_derived(data, &ARGON) {
+                round_trip(&export);
             }
             assert!(open_derived(data, &ARGON[1..]).is_err());
         }
@@ -47,15 +49,17 @@ fn file(data: &[u8]) {
     }
 }
 
-fn round_trip(items: &[ExportItem]) {
-    let bytes = encode_payload(items).unwrap();
+fn round_trip(export: &Export) {
+    let bytes = encode_payload(export).unwrap();
     assert!(bytes.len().is_multiple_of(PAD_BLOCK));
-    assert_eq!(decode_payload(&bytes).unwrap(), items);
+    assert_eq!(&decode_payload(&bytes).unwrap(), export);
+    check_records(&Records::from(export.clone()));
 }
 
 fn item(c: &mut Cursor<'_>) -> ExportItem {
-    let (counts, flags) = (c.u16(), c.byte());
+    let (counts, flags, more) = (c.u16(), c.byte(), c.byte());
     let n = |shift: u32| (counts >> shift) & 3;
+    let time = |c: &mut Cursor<'_>, bit: u8| (more & bit != 0).then(|| c.u64());
     ExportItem {
         template: c.text(),
         name: c.text(),
@@ -66,6 +70,8 @@ fn item(c: &mut Cursor<'_>) -> ExportItem {
                 section: (flags & 8 != 0).then(|| c.text()),
                 sensitive: flags & 16 != 0,
                 value: Zeroizing::new(c.text()),
+                link: (flags & 32 != 0).then(|| usize::from(c.byte())),
+                is_bool: flags & 64 != 0,
             })
             .collect(),
         uris: (0..n(2))
@@ -85,7 +91,39 @@ fn item(c: &mut Cursor<'_>) -> ExportItem {
                 size: c.u64(),
             })
             .collect(),
-        password_history: (0..n(8)).map(|_| Zeroizing::new(c.text())).collect(),
+        password_history: (0..n(8))
+            .map(|_| ExportHistory {
+                value: Zeroizing::new(c.text()),
+                replaced_at: time(c, 1),
+            })
+            .collect(),
+        created_at: time(c, 2),
+        modified_at: time(c, 4),
+        trashed_at: time(c, 8),
+        passkeys: (0..n(10))
+            .map(|_| ExportPasskey {
+                credential_id: c.text().into_bytes(),
+                rp_id: c.text(),
+                user_handle: c.text().into_bytes(),
+                user_name: c.text(),
+                display_name: (more & 16 != 0).then(|| c.text()),
+                alg: if more & 32 == 0 { -7 } else { -8 },
+                private_key: Zeroizing::new(c.text().into_bytes()),
+                created_at: c.u64(),
+            })
+            .collect(),
+        app_links: (0..n(12))
+            .map(|_| ExportAppLink {
+                package: c.text(),
+                cert_sha256: [c.byte(); 32],
+                verified_by: c.text(),
+            })
+            .collect(),
+        sigil: (more & 64 != 0).then(|| ExportSigil {
+            text: c.text(),
+            color: c.u64(),
+        }),
+        omitted: (0..n(14)).map(|_| c.text()).collect(),
     }
 }
 
@@ -96,9 +134,13 @@ fn script(data: &[u8]) {
     while !c.is_empty() && items.len() < 8 {
         items.push(item(&mut c));
     }
-    round_trip(&items);
-    let mut sealed = seal_derived(&items, &KdfParams::PIN, [7; 32], &ARGON).unwrap();
-    assert_eq!(open_derived(&sealed, &ARGON).unwrap(), items);
+    let export = Export {
+        items,
+        omitted: Vec::new(),
+    };
+    round_trip(&export);
+    let mut sealed = seal_derived(&export, &KdfParams::PIN, [7; 32], &ARGON).unwrap();
+    assert_eq!(open_derived(&sealed, &ARGON).unwrap(), export);
     if xor != 0 {
         // The head of the file (parameters, salt, commitment, nonce) as well
         // as the ciphertext.
@@ -112,7 +154,7 @@ fn script(data: &[u8]) {
 fuzz_target!(|data: &[u8]| {
     match data.split_first() {
         Some((b'J', rest)) => match decode_payload(rest) {
-            Ok(items) => round_trip(&items),
+            Ok(export) => round_trip(&export),
             Err(e) => check_error(&e),
         },
         Some((b'S', rest)) => script(rest),

@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use pr_format::{
     BootstrapResponse, ChainHead, ChainListResponse, CommitPushRequest, CommitPushResponse,
-    CommitsResponse, ErrorBody, Id16, PairingHandover, PairingStatusResponse, Record,
-    RecoveryUpdateRequest, Sealed, SignedChainEntry, SignedCommit, VaultHead, Wire,
+    CommitsResponse, CreateAccountRequest, ErrorBody, Id16, PairingHandover, PairingStatusResponse,
+    Record, RecoveryUpdateRequest, Sealed, SignedChainEntry, SignedCommit, VaultHead, Wire,
 };
 use pr_mock_server::cbor::{self, Value};
 
@@ -247,7 +247,18 @@ fn known_records(history: &History) -> Vec<Record> {
         .collect()
 }
 
+/// What the client created its account with.
+fn created(history: &History) -> Option<CreateAccountRequest> {
+    history
+        .iter()
+        .filter(|r| accepted(r) && r.request.is("POST", "/v1/accounts", ""))
+        .find_map(|r| CreateAccountRequest::decode(&r.request.body).ok())
+}
+
 fn known_entry(history: &History, seq: u64) -> Option<SignedChainEntry> {
+    if seq == 0 {
+        return Some(created(history)?.genesis_entry);
+    }
     history
         .iter()
         .filter(|r| accepted(r) && r.request.method == "GET")
@@ -306,14 +317,10 @@ fn set_kdf(v: &mut Value, m_kib: u64, t: u64) -> Option<()> {
     })
 }
 
-/// The oldest password envelope this server ever delivered.
+/// The password envelope the account was created with.
 fn pw_envelope_old() -> Arc<dyn Attack> {
     on_bootstrap(|b, history| {
-        let old = history
-            .iter()
-            .filter(|r| accepted(r) && r.request.path() == "/v1/account/bootstrap")
-            .find_map(|r| BootstrapResponse::decode(&r.body).ok())?
-            .pw_envelope;
+        let old = created(history)?.pw_envelope;
         if old == b.pw_envelope {
             return None;
         }

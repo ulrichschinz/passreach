@@ -14,7 +14,6 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pr_fuzz_support::known;
 use pr_match::form::{FieldHints, classify_field};
 use pr_match::{Level, Mode, SimpleOrigin, is_ip_or_localhost, level, registrable_domain};
 
@@ -33,10 +32,7 @@ fn www(h: &str) -> &str {
 
 fn check_regex_hit(pattern: &str, url: &str) {
     match regex::Regex::new(pattern) {
-        Err(_) => assert!(
-            known("match-regex-anchor-escape"),
-            "the pattern {pattern:?} hits {url:?} but is no regular expression"
-        ),
+        Err(_) => panic!("the pattern {pattern:?} hits {url:?} but is no regular expression"),
         // The pattern is whole by itself, so the group cannot be closed.
         Ok(_) => assert!(
             regex::Regex::new(&format!(r"\A(?:{pattern})\z"))

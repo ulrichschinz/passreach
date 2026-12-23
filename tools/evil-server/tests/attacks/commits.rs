@@ -34,7 +34,7 @@ cases! { refused_at_sync;
     commits_reordered: "commit-reordered" => Refusal::Malformed;
     commits_withheld: "commit-withheld" => Refusal::Untrusted;
     commit_signature_forged: "commit-signature-forged" => Refusal::Untrusted;
-    old_head: "commit-rollback" => Refusal::Untrusted;
+    old_head: "commit-rollback" => Refusal::Behind;
     behind_with_another_hash: "commit-behind-other-hash" => Refusal::Untrusted;
     head_forged: "commit-head-forged" => Refusal::Untrusted;
     new_head_forged: "commit-new-head-forged" => Refusal::Untrusted;
@@ -46,11 +46,11 @@ cases! { refused_at_sync;
 }
 
 // `old_head` above: `spec/protocol.md` §6.9 calls an ancestor head
-// `ServerBehind` and has the client upload the missing commits again. The
-// client does not do that yet and refuses, which is safe. With `ServerBehind`
-// that case changes; `behind_with_another_hash` does not.
+// `ServerBehind` and has the client upload the missing commits again
+// (ADR 0725). `behind_with_another_hash` is no ancestor.
 
-/// The server says "stored" and forgets the commit: the next sync notices.
+/// The server says "stored" and forgets the commit: the next sync notices and
+/// sends it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn commit_swallowed_after_the_push() {
     let w = World::new().await;
@@ -61,9 +61,12 @@ async fn commit_swallowed_after_the_push() {
     assert!(w.evil.fired() > 0);
     w.evil.honest();
     let before = w.victim.items().await;
-    Refusal::Untrusted.check(w.victim.sync().await);
-    // The item is still on the device.
+    w.victim.sync().await.expect("sends the lost commit again");
     assert_eq!(w.victim.items().await, before);
+    // It is on the server now.
+    let (new, r) = w.kit_login().await;
+    r.unwrap();
+    assert_eq!(new.items().await, before);
 }
 
 /// Serves `built` as the new commits of their vault. The client's error
@@ -281,18 +284,21 @@ async fn unreadable_record_is_an_author_error() {
     assert_eq!(w.victim.items().await.len(), 4);
 }
 
-/// A restarted device remembers its vault heads: an older vault is refused
-/// at unlock.
+/// A restarted device remembers its vault heads: with an older vault on the
+/// server it opens its own copy and says that the server is behind.
 #[tokio::test(flavor = "multi_thread")]
 async fn old_head_at_unlock() {
     let mut w = World::new().await;
     w.victim.restart();
     w.victim.load().await.unwrap();
     w.attack("commit-rollback");
-    Refusal::Untrusted.check(w.victim.unlock().await);
+    w.victim.unlock().await.expect("opens its own copy");
     assert!(w.evil.fired() > 0);
+    assert_eq!(w.victim.client.status().trust, TrustState::Restoring);
+    assert_eq!(w.victim.items().await.len(), 2);
     w.evil.honest();
-    w.victim.unlock().await.unwrap();
+    w.victim.sync().await.unwrap();
+    assert_eq!(w.victim.client.status().trust, TrustState::Ok);
     assert_eq!(w.victim.items().await.len(), 2);
 }
 

@@ -27,15 +27,14 @@ async fn refused_at_login_and_unlock(name: &str, want: Refusal) {
     assert!(!new.is_unlocked());
     nothing_was_sent(&w, seen);
 
-    w.victim.restart();
+    // An enrolled device unlocks with its own envelope. Of its password only
+    // the kit-login verifier could ever travel, and does not.
     let seen = w.evil.history().len();
-    let r = match w.victim.load().await {
-        Ok(()) => w.victim.unlock().await,
-        Err(e) => Err(e),
-    };
-    want.check(r);
-    assert!(!w.victim.is_unlocked());
-    nothing_was_sent(&w, seen);
+    w.opens_its_own_copy(want).await;
+    let seen = w.seen_since(seen);
+    let from_password = ["/v1/auth/emergency-kit", "/verifiers", "/envelope"];
+    let sent = |s: &&String| from_password.iter().any(|p| s.ends_with(p));
+    assert_eq!(seen.iter().find(sent), None);
 }
 
 cases! { refused_at_login_and_unlock;
@@ -138,7 +137,5 @@ async fn bootstrap_of_another_account() {
     Refusal::Untrusted.check(r);
     assert!(w.evil.fired() > 0);
     assert!(!new.is_unlocked());
-    w.victim.restart();
-    Refusal::Untrusted.check(w.victim.load().await);
-    assert!(!w.victim.is_unlocked());
+    w.opens_its_own_copy(Refusal::Untrusted).await;
 }

@@ -29,8 +29,7 @@ use pr_fuzz_support::Cursor;
 use pr_import::ImportError;
 use pr_import::bitwarden::import;
 use pr_import_fuzz::{
-    CANARY, PASSWORD, argon_export, check_error, check_import, check_no_canary, enc_string,
-    protected,
+    CANARY, PASSWORD, argon_export, check_error, check_notes, check_records, enc_string, protected,
 };
 use serde_json::Value;
 
@@ -64,7 +63,7 @@ fn file(json: &[u8]) {
     }
     for pw in [None, Some(PASSWORD)] {
         match import(json, pw) {
-            Ok(i) => check_import(&i),
+            Ok(i) => check_records(&i),
             Err(e) => {
                 check_error(&e);
                 assert!(pw.is_none() || e != ImportError::PasswordRequired);
@@ -87,7 +86,7 @@ fn sealed(plain: &[u8]) {
         }
     }
     if let Ok(i) = &got {
-        check_import(i);
+        check_records(i);
     }
     assert_ne!(got, Err(ImportError::WrongPasswordOrTampered));
 }
@@ -187,7 +186,7 @@ fn canary(plain: &[u8]) {
     };
     mark(&mut v);
     match import(v.to_string().as_bytes(), None) {
-        Ok(i) => check_no_canary(&i),
+        Ok(i) => check_notes(&i),
         Err(e) => assert!(!format!("{e} {e:?}").contains(CANARY)),
     }
 }
@@ -212,7 +211,7 @@ fuzz_target!(|data: &[u8]| {
                 protected(&enc_string(rest, true)).as_bytes(),
                 Some(PASSWORD),
             ) {
-                check_import(&i);
+                check_records(&i);
             }
         }
         b'A' => {
@@ -228,7 +227,7 @@ fuzz_target!(|data: &[u8]| {
                 // Nobody can write a valid MAC by chance, except by
                 // repeating the harness's own strings.
                 if let Ok(i) = r {
-                    check_import(&i);
+                    check_records(&i);
                 }
             }
         }

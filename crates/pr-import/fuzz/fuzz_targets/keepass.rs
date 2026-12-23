@@ -9,7 +9,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pr_fuzz_support::{Cursor, known};
+use pr_fuzz_support::Cursor;
 use pr_import::FieldRole;
 use pr_import::keepass::import;
 use pr_import_fuzz::{CANARY, check_error, check_import, check_no_canary};
@@ -26,11 +26,8 @@ fn xml_text(c: &mut Cursor<'_>) -> String {
 fn escape(value: &str, form: u8, out: &mut String) {
     let form = form % 4;
     if form == 3 && !value.contains("]]>") {
-        // Known: the importer decodes entities inside CDATA.
-        if !(value.contains('&') && known("keepass-cdata-entities")) {
-            out.push_str(&format!("<![CDATA[{value}]]>"));
-            return;
-        }
+        out.push_str(&format!("<![CDATA[{value}]]>"));
+        return;
     }
     for ch in value.chars() {
         match (ch, form) {
