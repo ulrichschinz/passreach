@@ -95,4 +95,4 @@ late-block-devices = Dieses Gerät weiß, dass diese Geräte entfernt wurden, de
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
 late-block-written = Dieses Gerät weiß, dass diese Geräte entfernt wurden, sie haben dein Konto auf dem Server aber seitdem geändert: { $names }. Das übernimmt dieses Gerät nicht, und sie noch einmal zu entfernen macht es nicht rückgängig. Prüfe auf einem anderen Gerät die Einträge, entferne diese Geräte und ändere die Schlüssel des Kontos. Exportiere dann deine Einträge auf diesem Gerät, melde es mit dem neuen Notfallkit neu an und importiere die Datei dort.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
-late-block-let-in = Sie haben auch diese Geräte zugelassen: { $names }. Entferne jedes, das du nicht kennst.
+late-block-let-in = Auch diese Geräte wurden von ihnen zugelassen: { $names }. Entferne jedes, das du nicht kennst.
