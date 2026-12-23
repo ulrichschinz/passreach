@@ -106,23 +106,8 @@ impl Finding {
 pub struct Checked {
     /// What must not happen.
     pub findings: Vec<Finding>,
-    /// Findings of a kind the known bug T02-6 causes, on items for which an
-    /// answer to a push was in fact lost since the last check.
-    pub lost_answer: Vec<Finding>,
     /// Items whose exact state could be checked (rule 3).
     pub exact: u64,
-}
-
-/// The kinds of findings a lost answer to a push may cause (T02-6): the
-/// client's own commit comes back as a foreign change and wins against what
-/// was saved since.
-pub const LOST_ANSWER: [&str; 2] = ["own-edit-reverted", "deletion-undone"];
-
-/// A push of a client whose result it may not know.
-#[derive(Debug)]
-struct Push {
-    items: Vec<String>,
-    answered: bool,
 }
 
 /// The model of one account.
@@ -144,13 +129,9 @@ pub struct Model {
     recent: Vec<u64>,
     /// The items at the last check.
     pub items: BTreeMap<String, AuditItem>,
-    /// Pushes under way or just answered, by client.
-    pushes: BTreeMap<String, Push>,
-    /// Items in a push since the last check whose answer was lost, with the
-    /// client that sent it.
-    lost: BTreeSet<(String, String)>,
-    /// Values a lost answer reverted, reported at an earlier check.
-    reverted: BTreeSet<String>,
+    /// Pushes under way or just answered, by client, and whether they were
+    /// answered.
+    pushes: BTreeMap<String, bool>,
     /// Pushes whose answer was lost.
     pub lost_pushes: u64,
     /// Acknowledged changes by kind.
@@ -257,23 +238,16 @@ impl Model {
         } else if line["push"].is_array() {
             // The next push: the client took in the last answer.
             self.settle(client);
-            let items = line["push"].as_array().into_iter().flatten();
-            let items = items.filter_map(|i| i.as_str().map(str::to_owned));
-            let push = Push {
-                items: items.collect(),
-                answered: false,
-            };
-            self.pushes.insert(client.to_owned(), push);
+            self.pushes.insert(client.to_owned(), false);
         } else if line["push_answered"] == true {
-            if let Some(p) = self.pushes.get_mut(client) {
-                p.answered = true;
+            if let Some(answered) = self.pushes.get_mut(client) {
+                *answered = true;
             }
         } else if line["push_refused"] == true {
             self.pushes.remove(client);
         } else if line["push_lost"] == true || line["killed"] == true {
             // Killed: an answer may have come, but not reached the disk.
-            let push = self.pushes.remove(client);
-            self.lost(client, push);
+            self.lost_pushes += u64::from(self.pushes.remove(client).is_some());
         } else if line["done"]["pushed"].is_u64() {
             self.settle(client);
         }
@@ -281,20 +255,7 @@ impl Model {
 
     /// The client went on after its last push.
     fn settle(&mut self, client: &str) {
-        let push = self.pushes.remove(client).filter(|p| !p.answered);
-        self.lost(client, push);
-    }
-
-    fn answer_lost(&self, item: &str, client: &str) -> bool {
-        self.lost.contains(&(item.to_owned(), client.to_owned()))
-    }
-
-    fn lost(&mut self, client: &str, push: Option<Push>) {
-        if let Some(p) = push {
-            self.lost_pushes += 1;
-            let items = p.items.into_iter().map(|i| (i, client.to_owned()));
-            self.lost.extend(items);
-        }
+        self.lost_pushes += u64::from(self.pushes.remove(client) == Some(false));
     }
 
     fn intent(&mut self, client: &str, i: &Value) {
@@ -425,19 +386,15 @@ impl Model {
         for client in self.pushes.keys().cloned().collect::<Vec<_>>() {
             self.settle(&client);
         }
-        let reverted = self.values(&s, &mut out);
-        self.reverted.extend(reverted);
+        self.values(&s, &mut out);
         self.exact(&s, &mut out);
         self.recent.clear();
-        self.lost.clear();
         self.items.clone_from(s.items);
         out
     }
 
-    /// Rules 1 and 2. Returns the values that are gone because of a lost
-    /// answer (T02-6).
-    fn values(&self, s: &Stores<'_>, out: &mut Checked) -> Vec<String> {
-        let mut reverted = Vec::new();
+    /// Rules 1 and 2.
+    fn values(&self, s: &Stores<'_>, out: &mut Checked) {
         // Values an old revision brought back count as set again.
         let mut again: BTreeMap<&str, Vec<&Op>> = BTreeMap::new();
         for op in self.restores.iter().filter_map(|id| self.ops.get(id)) {
@@ -450,7 +407,7 @@ impl Model {
             // or a device showed it after its restart.
             let saved =
                 k.acknowledged || s.committed.contains_key(t.as_str()) || self.shown.contains(t);
-            if !saved || s.found.contains(t.as_str()) || self.reverted.contains(t) {
+            if !saved || s.found.contains(t.as_str()) {
                 continue;
             }
             let ids = self.replaced_by.get(t).into_iter().flatten();
@@ -489,21 +446,8 @@ impl Model {
             } else {
                 "lost-write"
             };
-            // The client's own commit came back as a foreign change and won
-            // against the old revision, which looked unchanged.
-            let lost = |r: &&&Op| {
-                let item = r.item.as_deref().unwrap_or_default();
-                self.answer_lost(item, &r.client)
-            };
-            if !by.is_empty() && !open.is_empty() && open.iter().all(lost) {
-                out.lost_answer
-                    .push(Finding::new("own-edit-reverted", what));
-                reverted.push(t.clone());
-            } else {
-                out.findings.push(Finding::new(kind, what));
-            }
+            out.findings.push(Finding::new(kind, what));
         }
-        reverted
     }
 
     /// Rule 3.
@@ -523,7 +467,6 @@ impl Model {
         }
         for (id, ops) in by_item {
             let writers: BTreeSet<&str> = ops.iter().map(|op| op.client.as_str()).collect();
-            let mut writer = ops.first().map_or("", |op| op.client.as_str());
             let finding = if writers.len() == 1 {
                 match self.follow(id, &ops, s) {
                     Ok(checked) => {
@@ -539,17 +482,11 @@ impl Model {
                     op.kind == "delete" && op.acknowledged && back && !s.other_since(op)
                 };
                 ops.iter().find(undone).map(|op| {
-                    writer = &op.client;
                     let text = format!("item {id}, deleted by {}", op.client);
                     Finding::new("deletion-undone", text)
                 })
             };
-            let Some(f) = finding else { continue };
-            if LOST_ANSWER.contains(&f.kind) && self.answer_lost(id, writer) {
-                out.lost_answer.push(f);
-            } else {
-                out.findings.push(f);
-            }
+            out.findings.extend(finding);
         }
     }
 
@@ -972,9 +909,9 @@ mod tests {
     }
 
     #[test]
-    fn a_restored_value_may_only_be_reverted_by_a_lost_answer() {
+    fn a_lost_answer_excuses_no_reverted_value() {
         // Edit 1 -> 2, sent; back to 1; then value 2 is there again.
-        let run = |answer: &str| {
+        for answer in ["push_lost", "push_answered"] {
             let mut m = saved("notes");
             edit(&mut m, "a", 2, 1, "notes", 1, 2);
             ack(&mut m, "a", 2);
@@ -988,16 +925,12 @@ mod tests {
             let more = json!({"before": before(2, &notes(&[2])), "to": true});
             intent(&mut m, "b", 4, "favorite", more);
             let now = audit(notes(&[2]), &[("a", notes(&[1])), ("a", notes(&[2]))]);
-            let c = m.check(&[&now]);
-            assert!(kinds(&mut m, &now).len() <= c.findings.len());
-            (c.findings.len(), c.lost_answer.len())
-        };
-        assert_eq!(run("push_lost"), (0, 1));
-        assert_eq!(run("push_answered"), (1, 0));
+            assert_eq!(m.check(&[&now]).findings.len(), 1, "{answer}");
+        }
     }
 
     #[test]
-    fn only_a_lost_answer_explains_the_known_bug() {
+    fn a_lost_answer_excuses_no_undone_deletion() {
         let one = notes(&[1]);
         let still = audit(one.clone(), &[("a", one.clone())]);
         let run = |lines: &[Value]| {
@@ -1007,20 +940,22 @@ mod tests {
             }
             delete(&mut m, "a", 2, 1, &one);
             ack(&mut m, "a", 2);
-            let c = m.check(&[&still]);
-            (c.findings.len(), c.lost_answer.len())
+            (kinds(&mut m, &still), m.lost_pushes)
         };
-        let push = |i: &str| json!({"push": [i]});
+        let undone = || vec!["deletion-undone"];
+        let push = json!({"push": ["i1"]});
         let (answered, killed) = (json!({"push_answered": true}), json!({"killed": true}));
         let synced = json!({"done": {"pulled": 0, "pushed": 1}});
-        assert_eq!(run(&[]), (1, 0));
-        assert_eq!(run(&[push("i1"), json!({"push_lost": true})]), (0, 1));
-        assert_eq!(run(&[push("i1"), killed.clone()]), (0, 1));
-        assert_eq!(run(&[push("i1"), answered.clone(), killed.clone()]), (0, 1));
-        // Another item, a push that was answered, or refused.
-        assert_eq!(run(&[push("i2"), killed.clone()]), (1, 0));
-        assert_eq!(run(&[push("i1"), answered, synced, killed.clone()]), (1, 0));
+        assert_eq!(run(&[]), (undone(), 0));
+        let lost = json!({"push_lost": true});
+        assert_eq!(run(&[push.clone(), lost]), (undone(), 1));
+        assert_eq!(run(&[push.clone(), killed.clone()]), (undone(), 1));
+        // Killed right after the answer: it may not have reached the disk.
+        let lines = [push.clone(), answered.clone(), killed.clone()];
+        assert_eq!(run(&lines), (undone(), 1));
+        let lines = [push.clone(), answered, synced, killed.clone()];
+        assert_eq!(run(&lines), (undone(), 0));
         let refused = json!({"push_refused": true});
-        assert_eq!(run(&[push("i1"), refused, killed]), (1, 0));
+        assert_eq!(run(&[push, refused, killed]), (undone(), 0));
     }
 }

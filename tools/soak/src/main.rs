@@ -36,8 +36,6 @@ run:
   --seed N           seed of the run (default: from the clock)
   --round-seed N     only one round, with this seed (from a report); it has
                      its own report in DIR/seed-N
-  --stale-edits      also edits that started before a sync
-  --strict           known product bugs fail the run too
   --plant-loss       test of the test, a value is missing: the run must fail
   --plant-undone     the same for a deletion and a move to the trash
   --fresh            do not continue an interrupted run
@@ -135,9 +133,7 @@ fn run(mut args: Args) -> Result<bool, String> {
         round_secs: args.number("--round")?.unwrap_or(3600).max(1),
         checkpoint_secs: args.number("--checkpoint")?.unwrap_or(60),
         max_items: args.number("--max-items")?.unwrap_or(40),
-        stale: args.flag("--stale-edits"),
         pauses: true,
-        strict: args.flag("--strict"),
         plant_loss: args.flag("--plant-loss"),
         plant_undone: args.flag("--plant-undone"),
     };

@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use crate::model::Finding;
-use crate::soak::{Config, KNOWN, Outcome};
+use crate::soak::{Config, Outcome};
 
 /// A run's report file and its progress.
 pub struct Report {
@@ -54,8 +54,8 @@ impl Report {
         let path = dir.join("report.jsonl");
         let settings = json!({
             "seconds": seconds, "round": cfg.round_secs, "checkpoint": cfg.checkpoint_secs,
-            "clients": cfg.clients, "max_items": cfg.max_items, "stale_edits": cfg.stale,
-            "strict": cfg.strict, "plant_loss": cfg.plant_loss,
+            "clients": cfg.clients, "max_items": cfg.max_items,
+            "plant_loss": cfg.plant_loss,
             "plant_undone": cfg.plant_undone, "programs": cfg.programs,
         });
         // Bytes, because a line may be cut off anywhere.
@@ -182,7 +182,7 @@ impl Report {
                 .map(|f| json!({"kind": f.kind, "detail": f.detail}))
                 .collect()
         };
-        let (findings, known) = (list(&o.findings), list(&o.known));
+        let findings = list(&o.findings);
         let stats: serde_json::Map<String, Value> = o
             .stats
             .iter()
@@ -194,18 +194,12 @@ impl Report {
             self.rounds,
             Value::Object(stats.clone())
         );
-        for (kind, scenario) in KNOWN {
-            let n = o.known.iter().filter(|f| f.kind == *kind).count();
-            if n > 0 {
-                println!("known bug  {n} x {kind} (scenario {scenario})");
-            }
-        }
         for f in o.findings.iter().take(10) {
             println!("           {}: {}", f.kind, f.detail);
         }
         self.line(
             &json!({"round": {"number": self.rounds, "time": now(), "seed": seed,
-                          "seconds": o.seconds, "stats": stats, "findings": findings, "known_bugs": known}}),
+                          "seconds": o.seconds, "stats": stats, "findings": findings}}),
         )?;
         self.rounds += 1;
         self.done_secs += o.seconds;
@@ -242,9 +236,7 @@ mod tests {
             round_secs: 10,
             checkpoint_secs: 5,
             max_items: 9,
-            stale: false,
             pauses: true,
-            strict: false,
             plant_loss: false,
             plant_undone: false,
         }
@@ -290,7 +282,6 @@ mod tests {
         Outcome {
             stats: Default::default(),
             findings,
-            known: Vec::new(),
             seconds,
         }
     }

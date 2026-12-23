@@ -33,12 +33,8 @@ pub struct Config {
     pub checkpoint_secs: u64,
     /// No new items beyond this number.
     pub max_items: u64,
-    /// Also edits from an editor that was open during a sync.
-    pub stale: bool,
     /// Pauses in the store, as IndexedDB has them.
     pub pauses: bool,
-    /// Known bugs fail the run too.
-    pub strict: bool,
     /// Test of the test: pretend that a value was acknowledged that no
     /// client ever wrote; the round must fail.
     pub plant_loss: bool,
@@ -57,8 +53,6 @@ pub struct Outcome {
     pub stats: Stats,
     /// Everything that must not happen.
     pub findings: Vec<Finding>,
-    /// Findings that a known bug explains (see [`KNOWN`]).
-    pub known: Vec<Finding>,
     /// Seconds the random part ran; less than planned after a finding.
     pub seconds: u64,
 }
@@ -69,16 +63,6 @@ pub fn is_connection_error(kind: &str, detail: &str) -> bool {
     matches!(kind, "Offline" | "Connection" | "SessionExpired")
         || (kind == "Internal" && detail.contains("transport: "))
 }
-
-/// Kinds of findings that the known bug T02-6 causes, with its scenarios:
-/// an answer lost after a push. The model lists a finding as known only if
-/// that happened to a push with this item; it is then counted and reported
-/// by name, but does not fail a run. The same finding without a lost answer
-/// fails it, and `--strict` makes all of them fail.
-pub const KNOWN: &[(&str, &str)] = &[
-    ("own-edit-reverted", "lost-answer"),
-    ("deletion-undone", "lost-answer-delete"),
-];
 
 /// The kinds of changes, with the counter of the acknowledged ones.
 const CHANGES: [(&str, &str); 8] = [
@@ -121,12 +105,6 @@ fn idle(stats: &Stats, secs: u64) -> Vec<Finding> {
     floors.iter().filter_map(missing).collect()
 }
 
-/// A client started without network never learns the server's key and
-/// refuses every answer until it is restarted (scenario `offline-start`).
-fn is_offline_start(detail: &str) -> bool {
-    detail.contains("server key not yet verified")
-}
-
 struct Device {
     name: String,
     dir: PathBuf,
@@ -135,9 +113,6 @@ struct Device {
     net: &'static str,
     rng: Rng,
     alive: bool,
-    /// Started without network: restarted before a checkpoint because of
-    /// the bug `offline-start`.
-    offline_start: bool,
 }
 
 /// One planned command of a device.
@@ -158,7 +133,6 @@ struct Round<'a> {
     journal: std::fs::File,
     stats: Stats,
     findings: Vec<Finding>,
-    known: Vec<Finding>,
     next: u64,
     seconds: u64,
 }
@@ -172,7 +146,6 @@ pub fn round(cfg: &Config, seed: u64, dir: &Path) -> Outcome {
     let mut out = Outcome {
         stats: Stats::new(),
         findings: Vec::new(),
-        known: Vec::new(),
         seconds: 0,
     };
     let mut r = match Round::set_up(cfg, seed, dir) {
@@ -197,7 +170,6 @@ pub fn round(cfg: &Config, seed: u64, dir: &Path) -> Outcome {
         r.findings = idle(&r.stats, r.seconds);
     }
     out.findings = std::mem::take(&mut r.findings);
-    out.known = std::mem::take(&mut r.known);
     out.stats = std::mem::take(&mut r.stats);
     out
 }
@@ -228,12 +200,11 @@ impl<'a> Round<'a> {
                 net: "on",
                 rng,
                 alive: true,
-                offline_start: false,
             });
         }
         let journal = std::fs::File::create(dir.join("journal.jsonl"))
             .map_err(|e| format!("journal: {e}"))?;
-        let mut r = Self {
+        Ok(Self {
             cfg,
             auditor: Auditor::new(&server.url(), &kit)?,
             server,
@@ -243,20 +214,9 @@ impl<'a> Round<'a> {
             journal,
             stats: Stats::new(),
             findings: Vec::new(),
-            known: Vec::new(),
             next: 1,
             seconds: 0,
-        };
-        // Everyone syncs and unlocks once more, so that each device can be
-        // started offline from here on (the scenarios `offline-after-join`
-        // and `offline-unlock` show what happens otherwise).
-        for d in &mut r.devices {
-            d.proc.ok(&json!({"op": "sync"}))?;
-            d.proc.kill()?;
-            d.alive = false;
-        }
-        r.revive()?;
-        Ok(r)
+        })
     }
 
     fn run(&mut self, seed: u64) -> Result<(), String> {
@@ -322,8 +282,8 @@ impl<'a> Round<'a> {
         let kind = match rng.below(100) {
             0..=14 => "create",
             15..=59 => "edit",
-            60..=67 if self.cfg.stale => "stale",
-            60..=67 => "edit",
+            // From an editor that was open during a sync.
+            60..=67 => "stale",
             68..=76 => "trash",
             77..=82 => "restore",
             83..=89 => "delete",
@@ -435,9 +395,7 @@ impl<'a> Round<'a> {
                 self.model.event(&d.name, &e);
                 if let Some(kind) = e["live_err"]["kind"].as_str() {
                     let detail = e["live_err"]["detail"].as_str().unwrap_or_default();
-                    if is_offline_start(detail) {
-                        count(&mut self.stats, "known_offline_start", 1);
-                    } else if !is_connection_error(kind, detail) {
+                    if !is_connection_error(kind, detail) {
                         let text = format!("{} live sync: {detail}", d.name);
                         self.findings.push(Finding::new("client-error", text));
                     }
@@ -455,19 +413,12 @@ impl<'a> Round<'a> {
             let mut tries = 0;
             loop {
                 match d.proc.call(&json!({"op": "open"}))? {
-                    Reply::Done(v) => {
-                        d.offline_start = v["offline"] == true;
-                        break;
-                    }
+                    Reply::Done(_) => break,
                     Reply::Error(kind, detail)
                         if is_connection_error(&kind, &detail) && tries < 50 =>
                     {
                         tries += 1;
                         std::thread::sleep(Duration::from_millis(100));
-                    }
-                    Reply::Error(_, detail) if is_offline_start(&detail) && tries < 50 => {
-                        tries += 1;
-                        count(&mut self.stats, "known_offline_start", 1);
                     }
                     Reply::Error(_, detail) => {
                         return Err(format!("{} does not open after a kill: {detail}", d.name));
@@ -488,12 +439,6 @@ impl<'a> Round<'a> {
             d.net = "on";
             d.proc.ok(&json!({"op": "net", "mode": "on"}))?;
         }
-        for d in self.devices.iter_mut().filter(|d| d.offline_start) {
-            d.proc.kill()?;
-            d.alive = false;
-        }
-        self.collect();
-        self.revive()?;
         let mut procs: Vec<&mut ClientProc> =
             self.devices.iter_mut().map(|d| &mut d.proc).collect();
         let converged = converge(&mut procs);
@@ -513,11 +458,6 @@ impl<'a> Round<'a> {
         if let Some(audit) = audits.first() {
             let checked = self.model.check(&audits);
             self.findings.extend(checked.findings);
-            if self.cfg.strict {
-                self.findings.extend(checked.lost_answer);
-            } else {
-                self.known.extend(checked.lost_answer);
-            }
             count(&mut self.stats, "exact_items", checked.exact);
             let conflicts: usize = audit.items.values().map(|i| i.conflicts).sum();
             self.stats.insert("commits", audit.personal.0);
@@ -599,9 +539,7 @@ fn work(d: &mut Device, steps: Vec<Step>) -> Result<(Stats, Vec<Finding>), Strin
                 // A change is local: it never needs the network, unless a
                 // sync ran next to it.
                 let local = cmd["op"] == "act" && cmd["racing_sync_ms"].is_null();
-                if !local && is_offline_start(&detail) {
-                    count(&mut stats, "known_offline_start", 1);
-                } else if local || !is_connection_error(&kind, &detail) {
+                if local || !is_connection_error(&kind, &detail) {
                     let text = format!("{}: {cmd}: {detail}", d.name);
                     findings.push(Finding::new("client-error", text));
                 } else {
@@ -618,6 +556,19 @@ fn work(d: &mut Device, steps: Vec<Step>) -> Result<(Stats, Vec<Finding>), Strin
 
 /// Lets all clients sync until none has anything to send or fetch.
 pub fn converge(clients: &mut [&mut ClientProc]) -> Result<(), Finding> {
+    converge_with(clients, |_| false)
+}
+
+/// As [`converge`] after a restore: until every device has connected, the
+/// server answers `Restoring` (`spec/protocol.md` §6.9).
+pub fn converge_restored(clients: &mut [&mut ClientProc]) -> Result<(), Finding> {
+    converge_with(clients, |detail| detail.contains("Restoring"))
+}
+
+fn converge_with(
+    clients: &mut [&mut ClientProc],
+    waits: impl Fn(&str) -> bool,
+) -> Result<(), Finding> {
     let mut last = String::new();
     // Two quiet rounds: a client may push something and report `pushed: 0`,
     // and the devices asked before it only see that in the next round.
@@ -630,7 +581,9 @@ pub fn converge(clients: &mut [&mut ClientProc]) -> Result<(), Finding> {
                     quiet &= v["pulled"] == 0 && v["pushed"] == 0 && v["pending"] == 0;
                     last = format!("{}: {v}", c.name);
                 }
-                Ok(Reply::Error(kind, detail)) if is_connection_error(&kind, &detail) => {
+                Ok(Reply::Error(kind, detail))
+                    if is_connection_error(&kind, &detail) || waits(&detail) =>
+                {
                     quiet = false;
                     last = format!("{}: {detail}", c.name);
                     std::thread::sleep(Duration::from_millis(100));

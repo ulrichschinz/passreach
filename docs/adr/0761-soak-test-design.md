@@ -28,10 +28,9 @@ Timing between processes cannot be repeated from a seed.
    not by asking the client.
 5. The store of the clients is SQLite with pauses before each access, served
    in order, so that tasks interleave as they do over IndexedDB.
-6. Known product bugs stay visible: as `known bug` of a scenario or as a
-   counted finding of the run. They do not fail CI; anything else does. A
-   finding of the run is known only if its cause was seen: the client reports
-   each push and whether its answer was lost.
+6. A known product bug stays visible as `known bug` of its scenario and does
+   not fail CI; anything else does. The random run knows no exceptions. (It had
+   some until the bugs T02-1 to T02-6 were fixed.)
 7. A run continues only with the same settings and the same programs (a hash
    of the binaries), and its report counts the interruptions. Rounds in which
    too little happened fail.
@@ -44,7 +43,7 @@ Timing between processes cannot be repeated from a seed.
 
 ## Consequences
 A failure gives a seed and a journal, but a race may not repeat at once.
-`just soak-short` adds a CI job with a release build. The bug lists must be
-emptied by hand as bugs are fixed. Rejected: clients as threads (no real
+`just soak-short` adds a CI job with a release build. The `known` entries
+must be removed by hand as bugs are fixed. Rejected: clients as threads (no real
 kill), one account for 24 hours (measures the server's history growth
 instead), the extension as a fourth client (left to Playwright).

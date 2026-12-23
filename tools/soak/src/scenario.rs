@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::audit::Auditor;
 use crate::model::Model;
 use crate::proc::{Cli, ClientProc, Reply, Server};
-use crate::soak::{compare, converge, is_connection_error};
+use crate::soak::{compare, converge, converge_restored, is_connection_error};
 use crate::token::{token, tokens_in};
 use crate::worker::PASSWORD;
 
@@ -52,49 +52,49 @@ pub const ALL: &[Scenario] = &[
         name: "restore",
         about: "A-02: backup, more changes, restore into an empty server, all converge",
         run: restore,
-        known: Some(("T02-1", "sync: ServerUntrusted { reason: CommitSignature }")),
+        known: None,
     },
     Scenario {
         name: "restore-chain",
         about: "as restore, with a device added after the backup",
         run: restore_chain,
-        known: Some(("T02-1", "sync: ServerUntrusted { reason: CommitSignature }")),
+        known: None,
     },
     Scenario {
         name: "stale-edit",
         about: "an edit started before a sync does not overwrite what the sync brought",
         run: stale_edit,
-        known: Some(("T02-2", "is lost")),
+        known: None,
     },
     Scenario {
         name: "offline-unlock",
         about: "a device unlocks offline after another device joined",
         run: offline_unlock,
-        known: Some(("T02-3", "Rollback")),
+        known: None,
     },
     Scenario {
         name: "offline-after-join",
         about: "a new device that has never synced unlocks offline",
         run: offline_after_join,
-        known: Some(("T02-4", "no vault-keys item")),
+        known: None,
     },
     Scenario {
         name: "offline-start",
         about: "an app started without network syncs once the network is back",
         run: offline_start,
-        known: Some(("T02-5", "server key not yet verified")),
+        known: None,
     },
     Scenario {
         name: "lost-answer",
         about: "an edit after a push whose answer was lost stays the current value",
         run: lost_answer,
-        known: Some(("T02-6", "no longer the current one")),
+        known: None,
     },
     Scenario {
         name: "lost-answer-delete",
         about: "an item deleted after a push whose answer was lost stays deleted",
         run: lost_answer_delete,
-        known: Some(("T02-6", "came back")),
+        known: None,
     },
 ];
 
@@ -188,9 +188,6 @@ fn g1(bin: &Path, dir: &Path) -> R {
             format!("items missing after pairing: {list}")
         })?;
     }
-
-    // Without this sync B cannot unlock offline (`offline-after-join`).
-    b.run(&["sync"], &pw)?;
 
     // Both devices change the same password and different other fields
     // while the server is away.
@@ -351,7 +348,7 @@ fn kill_after_saved(bin: &Path, dir: &Path) -> R {
         p.a.ok(&json!({"op": "open"}))?;
         p.sync()?;
         let checked = model.check(&[&auditor.device(&p.a.dir)?, &auditor.device(&p.b.dir)?]);
-        if let Some(f) = checked.findings.iter().chain(&checked.lost_answer).next() {
+        if let Some(f) = checked.findings.first() {
             return Err(format!("{kind}: {}: {}", f.kind, f.detail));
         }
         ensure(checked.exact == 1, || format!("{kind}: nothing checked"))?;
@@ -449,7 +446,10 @@ fn recover(
     for c in more.iter_mut() {
         notices(c)?;
     }
-    p.sync()?;
+    // The first ones wait until the last one has connected.
+    let mut all = vec![&mut p.a, &mut p.b];
+    all.extend(more.iter_mut().map(|c| &mut **c));
+    converge_restored(&mut all).map_err(|f| format!("{}: {}", f.kind, f.detail))?;
     let tokens = |v: &BTreeMap<String, Value>| tokens_in(json!(v).to_string().as_bytes());
     let (ta, tb, old) = (tokens(&a), tokens(&b), tokens(agreed));
     // Without what one of the two replaced itself since they agreed.
@@ -540,12 +540,9 @@ fn offline_after_join(bin: &Path, dir: &Path) -> R {
 
 fn offline_start(bin: &Path, dir: &Path) -> R {
     let mut p = Pair::new(bin, dir)?;
-    // One more unlock online: see `offline_unlock`.
-    for net in ["on", "off"] {
-        p.a.kill()?;
-        p.a = ClientProc::spawn("a", &dir.join("a"), 0, net)?;
-        p.a.ok(&json!({"op": "open"}))?;
-    }
+    p.a.kill()?;
+    p.a = ClientProc::spawn("a", &dir.join("a"), 0, "off")?;
+    p.a.ok(&json!({"op": "open"}))?;
     let value = p.change('a', "edit", 3)?;
     p.a.ok(&json!({"op": "net", "mode": "on"}))?;
     p.sync()?;
@@ -571,6 +568,8 @@ fn lost_answer(bin: &Path, dir: &Path) -> R {
 
 fn lost_answer_delete(bin: &Path, dir: &Path) -> R {
     let mut p = Pair::new(bin, dir)?;
+    // With fewer than four items left the worker creates one instead.
+    p.change('a', "create", 0)?;
     p.change('a', "trash", 0)?;
     p.a.ok(&json!({"op": "net", "mode": "lose-push"}))?;
     let _ = p.a.call(&json!({"op": "sync"}))?;

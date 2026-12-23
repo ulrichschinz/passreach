@@ -198,7 +198,7 @@ impl Http for FaultyHttp {
                 return Err(SyncError::Offline);
             }
             // The parent has to know which answers were lost, also when it
-            // kills this process in between (T02-6).
+            // kills this process in between.
             if push {
                 emit(&json!({"push": pushed_items(&req.body)}));
             }
@@ -269,10 +269,11 @@ struct Worker {
     trust: Mutex<BTreeSet<String>>,
 }
 
-/// An item as the device shows it.
-fn shown_json(v: &ItemView, seen: &Seen) -> Value {
+/// An item as the device shows it; `committed` is the revision the device
+/// has from a commit (0: none).
+fn shown_json(v: &ItemView, committed: u64, seen: &Seen) -> Value {
     json!({
-        "revision": v.revision, "tokens": seen_json(seen), "trashed": v.summary.trashed_at.is_some(),
+        "revision": committed, "tokens": seen_json(seen), "trashed": v.summary.trashed_at.is_some(),
         "archived": v.summary.archived, "favorite": v.summary.favorite,
     })
 }
@@ -379,6 +380,17 @@ impl Worker {
         Ok(out)
     }
 
+    /// The committed revision behind a view. A view with an unsent change
+    /// has a number of its own from 2^52 on (ADR 0730); the history then has
+    /// that change first and the committed content after it.
+    async fn committed(&self, v: &ItemView) -> ClientResult<u64> {
+        if v.revision < 1 << 52 {
+            return Ok(v.revision);
+        }
+        let history = self.client.vault().history(v.summary.id.clone()).await?;
+        Ok(history.get(1).map_or(0, |r| r.revision))
+    }
+
     /// A change of an item; `None` if there was nothing to change.
     async fn act(&self, cmd: &Value) -> ClientResult<Option<Value>> {
         let vault = self.client.vault();
@@ -441,9 +453,20 @@ impl Worker {
         let Some(item) = (hot > 0).then(|| pool[(pick >> 1) as usize % hot].id.clone()) else {
             return Ok(None);
         };
-        let view = vault.get(item.clone()).await?;
-        let seen = self.seen(&view).await?;
-        let before = shown_json(&view, &seen);
+        // What the change is based on is what was looked at: `reveal` writes
+        // the security log and may wait there, while a sync brings a change.
+        // `get` and `history` never wait.
+        let (view, seen) = loop {
+            let view = vault.get(item.clone()).await?;
+            let seen = self.seen(&view).await?;
+            match vault.get(item.clone()).await {
+                Ok(v) if v.revision == view.revision => break (view, seen),
+                Ok(_) => {}
+                Err(ClientError::NotFound { .. }) => return Ok(None),
+                Err(e) => return Err(e),
+            }
+        };
+        let before = shown_json(&view, self.committed(&view).await?, &seen);
         let write: pr_client::ApiFuture<'_, ()> = match kind.as_str() {
             "edit" | "stale" => {
                 let (steady, now, before) = if kind == "stale" {
@@ -454,7 +477,7 @@ impl Worker {
                     match vault.get(item.clone()).await {
                         Ok(v) => {
                             let now = self.seen(&v).await?;
-                            let before = shown_json(&v, &now);
+                            let before = shown_json(&v, self.committed(&v).await?, &now);
                             (steady, now, before)
                         }
                         Err(ClientError::NotFound { .. }) => return Ok(None),
@@ -536,9 +559,9 @@ impl Worker {
     async fn after(&self, id: u64, item: &ItemId) -> Value {
         let _steady = self.steady();
         let now = match self.client.vault().get(item.clone()).await {
-            Ok(v) => match self.seen(&v).await {
-                Ok(s) => shown_json(&v, &s),
-                Err(_) => Value::Null,
+            Ok(v) => match (self.seen(&v).await, self.committed(&v).await) {
+                (Ok(s), Ok(n)) => shown_json(&v, n, &s),
+                _ => Value::Null,
             },
             Err(_) => Value::Null,
         };

@@ -82,15 +82,6 @@ program.
 
 A scenario that fails because of a known product bug names it in
 `src/scenario.rs` (`known`: number and a part of the failure text) and is
-printed as `known bug`; any other failure of it still fails. In the random run
-the bug `lost-answer` reverts a device's own change (an edit, or a revision it
-brought back) or undoes a deletion. Such
-a finding is counted as known and printed only if the answer to a push of
-that device with this item was in fact lost since the last checkpoint; without that it fails the
-round. `--strict` makes all of them fail. The run works around three known bugs, each with a
-scenario of its own: every device syncs and unlocks once after all have
-joined (`offline-after-join`, `offline-unlock`), and a client that was started
-offline is restarted before a checkpoint (`offline-start`; the counter
-`known_offline_start` shows how often it was hit). Edits that began before a
-sync (`stale-edit`) run only with `--stale-edits`. Whoever fixes a bug removes
-its entry.
+printed as `known bug`; any other failure of it still fails. Whoever fixes the
+bug removes its entry. There is none at the moment, and the random run knows
+no exceptions.
