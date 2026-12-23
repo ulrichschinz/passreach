@@ -207,8 +207,8 @@ vet:
 
 # Line coverage; writes coverage/lcov.info and prints a summary.
 coverage:
-    mkdir -p coverage
-    cargo llvm-cov nextest --workspace --all-features --locked --lcov --output-path coverage/lcov.info
+    mkdir -p coverage target
+    bash -o pipefail -c 'cargo llvm-cov nextest --workspace --all-features --locked --no-fail-fast --lcov --output-path coverage/lcov.info 2>&1 | tee target/test-part.log'
     cargo llvm-cov report --summary-only
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-i18n 85
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-crypto/src 90

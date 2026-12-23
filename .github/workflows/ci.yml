@@ -116,6 +116,9 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-llvm-cov@0.9.4
       - run: just coverage
+      - name: Say what failed
+        if: failure()
+        run: python3 tools/ci/test-failures.py target/test-part.log
 
   supply-chain:
     name: Supply chain (deny, audit, vet)
