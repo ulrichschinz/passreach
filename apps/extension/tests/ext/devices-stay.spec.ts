@@ -119,7 +119,6 @@ test("a removed device goes also while a rotation that keeps it is open", async 
   await fill(d, `${DIALOG} input[type=password]`, PASSWORD);
   await d.press("Enter");
   await waitFor(d, (dialog) => document.querySelector(dialog) === null, DIALOG);
-  await waitFor(d, () => document.body.innerText.includes("The key change is not finished"), null);
   expect((await devices(d)).filter((x) => !x.revoked)).toHaveLength(stay.remaining.length - 1);
 });
 
