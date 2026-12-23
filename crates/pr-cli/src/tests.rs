@@ -73,6 +73,22 @@ fn add_edit_get_rm_roundtrip() {
     assert!(trash.contains("Sprint Renamed"), "{trash}");
 }
 
+/// An item nobody could ever read cannot go to the trash; `rm --forever`
+/// deletes it all the same, by the id that `ls` shows.
+#[test]
+fn rm_deletes_an_unreadable_item() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    fake.seed(pr_client::fake::Scenario::Unreadable);
+    let list = run(&fake, "ls").unwrap();
+    let line = list.lines().find(|l| l.contains("(damaged)")).unwrap();
+    let id = line.split_whitespace().next().unwrap().to_owned();
+    let refused = run(&fake, &format!("rm {id}")).unwrap_err();
+    assert!(refused.contains("--forever"), "{refused}");
+    let out = run(&fake, &format!("rm {id} --forever --yes")).unwrap();
+    assert!(out.contains("Deleted \"(damaged)\" for good."), "{out}");
+    assert!(!run(&fake, "ls").unwrap().contains("(damaged)"));
+}
+
 /// SCR-10: a device name can neither forge a line of the device list nor
 /// steer the terminal, and the CLI refuses to set such a name.
 #[test]

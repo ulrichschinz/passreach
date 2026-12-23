@@ -870,6 +870,8 @@ pub enum Scenario {
     HealthFindings,
     /// The item `Alt` lies in the trash since 29 days and 23 hours.
     TrashNearlyExpired,
+    /// A new item without any readable version.
+    Unreadable,
 }
 
 impl crate::Client for FakeClient {

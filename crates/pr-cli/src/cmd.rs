@@ -1058,6 +1058,17 @@ pub fn lock(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+/// No version of the item can be read on this device: there is nothing to
+/// change or to keep in the trash, only to delete for good.
+fn never_read(i: &ItemSummary) -> bool {
+    i.name.is_empty() && i.damaged_by.is_some()
+}
+
+/// An item this device never could read has no name.
+fn shown_name(i: &ItemSummary) -> &str {
+    if never_read(i) { "(damaged)" } else { &i.name }
+}
+
 pub(crate) fn print_list(ctx: &mut Ctx<'_>, args: &Args, items: &[ItemSummary]) {
     if args.flag("json") {
         crate::extra::print_json(ctx, &crate::extra::items_json(items));
@@ -1069,7 +1080,7 @@ pub(crate) fn print_list(ctx: &mut Ctx<'_>, args: &Args, items: &[ItemSummary]) 
     }
     let width = items
         .iter()
-        .map(|i| i.name.chars().count())
+        .map(|i| shown_name(i).chars().count())
         .max()
         .unwrap_or(0)
         .min(40);
@@ -1087,7 +1098,10 @@ pub(crate) fn print_list(ctx: &mut Ctx<'_>, args: &Args, items: &[ItemSummary]) 
         if i.has_conflict {
             marks.push('!');
         }
-        let name: String = i.name.chars().take(40).collect();
+        if i.damaged_by.is_some() {
+            marks.push('D');
+        }
+        let name: String = shown_name(i).chars().take(40).collect();
         let sub = i.subtitle.as_deref().unwrap_or("");
         let host = i.host.as_deref().unwrap_or("");
         say!(
@@ -1102,6 +1116,12 @@ pub(crate) fn print_list(ctx: &mut Ctx<'_>, args: &Args, items: &[ItemSummary]) 
         );
     }
     say!(ctx, "{} item(s)", items.len());
+    if items.iter().any(|i| i.damaged_by.is_some()) {
+        say!(
+            ctx,
+            "D: damaged; the last readable version is shown (`show` names the device that wrote it)"
+        );
+    }
 }
 
 /// `ls [--favorites|--archive|--trash] [--tag <tag>]`
@@ -1282,6 +1302,17 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     if s.trashed_at.is_some() {
         say!(ctx, "(in the trash)");
+    }
+    if let Some(by) = &s.damaged_by {
+        let devices = block_on(ctx.client.devices().list()).unwrap_or_default();
+        let name = devices
+            .iter()
+            .find(|d| d.id == *by)
+            .map_or_else(|| by.to_string(), |d| d.name.clone());
+        say!(
+            ctx,
+            "Damaged (by {name}). The last readable version is shown, if there is one."
+        );
     }
     Ok(())
 }
@@ -1834,28 +1865,27 @@ pub fn rm(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         Err(e) => return Err(e),
     };
     let item = api(ctx.client.vault().get(id.clone()))?;
+    let name = shown_name(&item.summary);
     if forever {
         if !args.flag("yes")
-            && !term::confirm(
-                &format!("Delete \"{}\" for good?", item.summary.name),
-                false,
-            )
-            .map_err(io_err)?
+            && !term::confirm(&format!("Delete \"{name}\" for good?"), false).map_err(io_err)?
         {
             return Err("aborted".to_owned());
         }
-        if item.summary.trashed_at.is_none() {
+        if item.summary.trashed_at.is_none() && !never_read(&item.summary) {
             api(ctx.client.vault().trash(id.clone()))?;
         }
         api(ctx.client.vault().delete_forever(id))?;
-        say!(ctx, "Deleted \"{}\" for good.", item.summary.name);
+        say!(ctx, "Deleted \"{name}\" for good.");
+    } else if never_read(&item.summary) {
+        return Err(format!(
+            "no version of this item can be read here, so the trash cannot keep it; \
+             delete it for good with `passreach rm {} --forever`",
+            short_id(&id)
+        ));
     } else {
         api(ctx.client.vault().trash(id))?;
-        say!(
-            ctx,
-            "Moved \"{}\" to the trash (kept 30 days).",
-            item.summary.name
-        );
+        say!(ctx, "Moved \"{name}\" to the trash (kept 30 days).");
     }
     Ok(())
 }

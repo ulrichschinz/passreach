@@ -14,7 +14,7 @@ use pr_format::{
     ErrorBody, HttpMethod, ServerInfoResponse, ServerLimits, ServerResponseSigInput, Wire,
 };
 
-use crate::{Api, Http, HttpReq, HttpResp, SyncError, SyncFuture, b64url, b64url_decode};
+use crate::{Api, Done, Http, HttpReq, HttpResp, SyncError, SyncFuture, b64url, b64url_decode};
 
 /// How the fake server misbehaves.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -182,7 +182,7 @@ fn valid_signatures_are_accepted() {
     let info = block_on(api.server_info()).unwrap();
     assert_eq!(info.server_id, id);
     // With the key learned, a signed error is a normal API error.
-    let r = block_on(api.call("GET", "/v1/other", None));
+    let r = block_on(api.call::<Done>("GET", "/v1/other", None));
     assert_eq!(
         r,
         Err(SyncError::Api {
@@ -221,7 +221,7 @@ fn faults_after_pinning_fail_closed() {
         block_on(api.server_info()).unwrap();
         *srv.fault.lock().unwrap() = fault;
         assert!(
-            is_mismatch(block_on(api.call("GET", "/v1/other", None))),
+            is_mismatch(block_on(api.call::<Done>("GET", "/v1/other", None))),
             "{fault:?}"
         );
         assert!(is_mismatch(block_on(api.server_info())), "{fault:?}");
@@ -241,11 +241,15 @@ fn other_server_identity_is_refused() {
 #[test]
 fn the_key_is_verified_before_the_first_request() {
     let (api, _, _) = setup(Fault::None);
-    let r = block_on(api.call("GET", "/v1/other", None));
+    let r = block_on(api.call::<Done>("GET", "/v1/other", None));
     assert!(matches!(r, Err(SyncError::Api { status: 404, .. })));
     for fault in [Fault::OtherKeySigns, Fault::NoHeader, Fault::TamperBody] {
         let (api, srv, _) = setup(fault);
-        assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+        assert!(is_mismatch(block_on(api.call::<Done>(
+            "GET",
+            "/v1/other",
+            None
+        ))));
         assert_eq!(*srv.asked.lock().unwrap(), ["/v1/server"], "{fault:?}");
     }
 }
@@ -259,7 +263,7 @@ fn an_unsigned_gateway_error_is_told_apart() {
     api.set_token([1; 32]);
     *srv.fault.lock().unwrap() = Fault::Unsigned503;
     assert_eq!(
-        block_on(api.call("GET", "/v1/other", None)),
+        block_on(api.call::<Done>("GET", "/v1/other", None)),
         Err(SyncError::ServerIdentityMismatch {
             expected: id,
             detail: crate::UNSIGNED_GATEWAY
@@ -273,14 +277,18 @@ fn unsigned_503_only_without_authorization() {
     block_on(api.server_info()).unwrap();
     *srv.fault.lock().unwrap() = Fault::Unsigned503;
     assert_eq!(
-        block_on(api.call("GET", "/v1/other", None)),
+        block_on(api.call::<Done>("GET", "/v1/other", None)),
         Err(SyncError::Api {
             status: 503,
             code: "Unavailable".into()
         })
     );
     api.set_token([1; 32]);
-    assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+    assert!(is_mismatch(block_on(api.call::<Done>(
+        "GET",
+        "/v1/other",
+        None
+    ))));
 }
 
 /// Only `503` may come unsigned (spec/api.md §1.3); anyone in between could
@@ -303,7 +311,11 @@ fn rate_limit_before_the_key_is_known_is_not_a_mismatch() {
     assert_eq!(block_on(api.server_info()).map(|_| ()), limited);
     // The next request learns the key itself, and only from a valid answer.
     *srv.fault.lock().unwrap() = Fault::OtherKeySigns;
-    assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+    assert!(is_mismatch(block_on(api.call::<Done>(
+        "GET",
+        "/v1/other",
+        None
+    ))));
     *srv.fault.lock().unwrap() = Fault::None;
     block_on(api.server_info()).unwrap();
 }
@@ -317,4 +329,27 @@ fn b64url_roundtrip_and_rejects() {
     assert!(b64url_decode("A").is_none());
     assert!(b64url_decode("AB").is_none()); // non-zero trailing bits
     assert!(b64url_decode("AA==").is_none());
+}
+
+#[test]
+fn an_answer_ends_at_its_limit() {
+    let mut b = crate::AnswerBody::new(5);
+    assert!(b.is_empty());
+    b.push(b"abc").unwrap();
+    b.push(b"de").unwrap();
+    assert!(matches!(b.push(b"f"), Err(SyncError::Decode(_))));
+    assert_eq!((b.len(), b.into_vec().as_slice()), (5, b"abcde".as_slice()));
+}
+
+/// The limits come from the structures (`spec/protocol.md` §2.4): the
+/// largest page of an honest server still fits.
+#[test]
+fn the_limits_leave_room_for_the_largest_honest_answer() {
+    use pr_format::limits::{MAX_COMMIT_BYTES, MAX_PAGE, MAX_PAGE_RESPONSE_BYTES, MAX_SIGNATURE};
+    assert!(crate::max_answer::<pr_format::CommitsResponse>() >= MAX_PAGE_RESPONSE_BYTES);
+    assert!(crate::max_answer::<pr_format::CommitsResponse>() > MAX_COMMIT_BYTES);
+    assert!(crate::max_answer::<pr_format::ChainListResponse>() > MAX_PAGE * MAX_SIGNATURE);
+    assert!(crate::max_answer::<pr_format::BootstrapResponse>() > MAX_PAGE * MAX_SIGNATURE);
+    // An error page of a proxy fits everywhere.
+    assert_eq!(crate::max_answer::<Done>(), crate::MIN_MAX_ANSWER);
 }

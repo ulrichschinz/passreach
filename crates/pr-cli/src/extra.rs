@@ -94,6 +94,7 @@ pub fn item_summary_json(i: &ItemSummary) -> Value {
         "has_totp": i.has_totp,
         "pending": i.pending,
         "conflict": i.has_conflict,
+        "damaged_by": i.damaged_by.as_ref().map(ToString::to_string),
     })
 }
 
@@ -981,6 +982,7 @@ pub fn event_label(k: pr_client::SecurityEventKind) -> &'static str {
         K::SecretRevealed => "Secret revealed",
         K::AttachmentOpened => "Attachment opened",
         K::EmergencyKitShown => "Emergency kit shown",
+        K::AccountDataRepaired => "Repaired account data written by",
     }
 }
 

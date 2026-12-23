@@ -19,6 +19,7 @@ import { Fragment, type TargetedKeyboardEvent } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { request, RequestFailed } from "../shared/channel";
 import type { ItemView, PasswordOptions, Status } from "../shared/core";
+import { rowText } from "../shared/damaged";
 import type { AppState, PageInfo, PageRef, PageRelation, PopupData, SaveOffer, ShownItem } from "../shared/protocol";
 import { webext } from "../shared/webext";
 import {
@@ -374,10 +375,9 @@ function Unlocked({ state }: { state: AppState }) {
       const relation = relationOf(item, group, data);
       return {
         key: item.id,
-        title: item.name,
+        ...rowText(item, t("item-damaged")),
         group,
         item,
-        ...(item.subtitle === undefined ? {} : { detail: item.subtitle }),
         ...(relation === undefined ? {} : { relation }),
         ...(item.host === undefined ? { view: true as const } : {}),
       };
@@ -1012,7 +1012,7 @@ function Unlocked({ state }: { state: AppState }) {
           <Sigil source={current?.item === undefined ? { kind: "empty" } : svg(current.item.sigilSvg)} size="detail" />
           <div>
             <h2 class="pr-detail__title" id={`${listId}-detail`}>
-              {item.summary.name}
+              {rowText(item.summary, t("item-damaged")).title}
             </h2>
             {item.summary.host === undefined ? null : <HostName host={item.summary.host} registrable={item.summary.sigil.kind === "web" ? item.summary.sigil.key : item.summary.host} />}
           </div>

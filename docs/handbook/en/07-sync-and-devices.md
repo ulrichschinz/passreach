@@ -175,6 +175,13 @@ new list. If the connection fails on the way, open the dialog again: it shows
 who is left. While a key rotation is open, its devices are fixed; finish it
 before you remove another one.
 
+If a device writes data that no device can read, the item is marked **Damaged**
+with that device's name, and its last readable version stays. Your account's own
+data, such as the vault keys, is repaired by itself; the security log says so and
+names the device. If you do not trust it any more, revoke it. If a sync reports
+that changes are only on this device, they really are: export the vault there
+before you remove anything.
+
 ### Key rotation
 
 A key rotation replaces the account keys: after a lost or stolen device

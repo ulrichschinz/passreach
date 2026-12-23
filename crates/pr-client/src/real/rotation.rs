@@ -43,37 +43,45 @@ use pr_format::{Id16, ItemBody, Secret, VaultHead, VaultHeads, Wire};
 use pr_store::{StoreOp, Table};
 use pr_vault::VaultKeys as _;
 
+use super::enrol::append;
+use super::mend::{check_can_rotate, put_personal_key, vault_keys_item};
 use super::{
-    RealClient, derive_password, internal, local_seal, now_secs, persist, sync_err, vault_keys_of,
-    vk_account,
+    RealClient, derive_password, internal, local_seal, now_secs, persist, sync_err, vk_account,
 };
 use crate::*;
 
 /// Items of both vaults, for the progress display.
 fn count_items(v: &super::Vaults) -> u32 {
-    let n = v.personal.visible().count() + v.account.visible().count();
+    let n = v.personal.usable().count() + v.account.usable().count();
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// Items of both vaults still sealed below `epoch`, those this device
-/// cannot open included.
+/// Whether the record of `id` has to be re-encrypted before the keys below
+/// `epoch` may go. One this device has no key for counts. A tombstone does
+/// not, and neither does a damaged record without a readable revision: no
+/// key opens it, and only the user can delete it.
+fn needs_old_key(r: &pr_vault::Replica, id: &Id16, epoch: u32) -> bool {
+    use pr_vault::{ItemStatus, RecordContent};
+    r.item(id).is_some_and(|i| {
+        i.record().epoch < epoch
+            && match i.status() {
+                ItemStatus::Open(c) => !matches!(c, RecordContent::Tombstone),
+                ItemStatus::Damaged { .. } => r.usable_body(id).is_some(),
+                ItemStatus::Locked { .. } => true,
+            }
+    })
+}
+
+/// Items of both vaults still sealed below `epoch`.
+fn below(v: &super::Vaults, epoch: u32) -> impl Iterator<Item = (&Id16, &pr_vault::LocalItem)> {
+    [&v.personal, &v.account].into_iter().flat_map(move |r| {
+        let items = r.items().iter();
+        items.filter(move |(id, _)| needs_old_key(r, id, epoch))
+    })
+}
+
 fn count_below(v: &super::Vaults, epoch: u32) -> u32 {
-    let n = [&v.personal, &v.account]
-        .iter()
-        .map(|r| {
-            r.items()
-                .values()
-                .filter(|i| {
-                    i.record().epoch < epoch
-                        && !matches!(
-                            i.status(),
-                            pr_vault::ItemStatus::Open(pr_vault::RecordContent::Tombstone)
-                        )
-                })
-                .count()
-        })
-        .sum::<usize>();
-    u32::try_from(n).unwrap_or(u32::MAX)
+    u32::try_from(below(v, epoch).count()).unwrap_or(u32::MAX)
 }
 
 /// The device keys of the first set that opens under `urk`, and their
@@ -161,6 +169,8 @@ impl RealClient {
         let new_pw = derive_password(self.platform(), password, new_salt, &new_kdf).await?;
 
         let prepared = self.with_vaults(|v, a| {
+            // Before the request leaves: afterwards there is no way back.
+            check_can_rotate(v, a)?;
             let device = a.device.clone().ok_or(ClientError::Locked)?;
             let identity = pr_account::open_key_envelope(&a.chain, &a.key_envelope, &old.urk)
                 .map_err(internal)?;
@@ -369,19 +379,8 @@ impl RealClient {
         {
             return Ok(());
         }
-        let (id, mut vkb) = v
-            .account
-            .visible()
-            .find_map(|(id, b)| Some((*id, vault_keys_of(b, personal_vault_id)?)))
-            .ok_or_else(|| ClientError::InvalidState {
-                reason: "the personal vault key is not readable on this device".to_owned(),
-            })?;
         let fresh = SymmetricKey::generate().map_err(internal)?;
-        vkb.keys
-            .insert(u64::from(epoch), Secret::new(*fresh.as_bytes()));
-        vkb.modified_at = now_secs();
-        let body = ItemBody::decode(&vkb.encode().map_err(internal)?).map_err(internal)?;
-        v.account.edit(&id, body).map_err(internal)?;
+        put_personal_key(&mut v.account, personal_vault_id, epoch, &fresh)?;
         v.personal_keys.insert(epoch, fresh);
         Ok(())
     }
@@ -533,10 +532,12 @@ impl RealClient {
         }
         let needed = self.with_vaults(|v, a| {
             Ok(a.chain.rotation().is_some()
-                || v.account
-                    .items()
-                    .values()
-                    .any(|i| i.record().epoch < a.chain.epoch()))
+                || v.account.items().iter().any(|(id, i)| {
+                    // A damaged record nobody can repair keeps no key.
+                    let damaged = matches!(i.status(), pr_vault::ItemStatus::Damaged { .. });
+                    i.record().epoch < a.chain.epoch()
+                        && !(damaged && v.account.usable_body(id).is_none())
+                }))
         })?;
         if needed {
             return Ok(());
@@ -555,6 +556,7 @@ impl RealClient {
     /// pushes both vaults (`spec/protocol.md` §8.1 step 2).
     async fn reseal_all(&self) -> ClientResult<RotationProgress> {
         let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
+        self.mend_account_vault().await?;
         self.make_personal_key()?;
         let total = self.with_vaults(|v, _| {
             v.account.queue_reseal(epoch);
@@ -587,9 +589,7 @@ impl RealClient {
             // Re-encryption left over (an interrupted rotation): finish it.
             let p = self.reseal_all().await?;
             if p.done < p.total {
-                return Err(ClientError::InvalidState {
-                    reason: "items are still sealed under the old keys".to_owned(),
-                });
+                return Err(self.still_below());
             }
         }
         let api = self.own_ready().await?;
@@ -603,7 +603,7 @@ impl RealClient {
             pr_account::rotation_end(&chain, device.signer(), now_secs(), &Composite)
                 .map_err(internal)?;
         let own = self.own_pages(&next, vec![entry.clone()], |_| {}).await?;
-        api.chain_append(entry).await.map_err(sync_err)?;
+        append(&api, &chain, entry).await.map_err(sync_err)?;
         self.take_own(next, None, &own).await?;
         // The new kit is confirmed: the write-ahead record may go.
         if let Some(storage) = &self.storage {
@@ -619,6 +619,25 @@ impl RealClient {
             total: progress.total,
             kit_confirmed: true,
         })
+    }
+
+    /// Why the rotation cannot end yet, with the items it waits for.
+    fn still_below(&self) -> ClientError {
+        let items = self.with_vaults(|v, a| {
+            let name = |id: &Id16| a.chain.device(id).map_or("?", |d| d.name.as_str());
+            let one = |(id, i): (&Id16, &pr_vault::LocalItem)| {
+                let by = name(i.author_device());
+                format!("{} (written by {by})", ItemId::from_bytes(*id).as_str())
+            };
+            let all: Vec<_> = below(v, a.chain.epoch()).map(one).collect();
+            Ok(all.join(", "))
+        });
+        ClientError::InvalidState {
+            reason: format!(
+                "items are still sealed under the old keys: {}",
+                items.unwrap_or_default()
+            ),
+        }
     }
 
     /// After a chain refresh in an unlocked sync: if the chain carries a
@@ -844,10 +863,7 @@ impl RealClient {
         self.with_vaults(|v, a| {
             let epoch = a.chain.epoch();
             let personal_id = a.personal_vault_id;
-            let found = v
-                .account
-                .visible()
-                .find_map(|(id, b)| Some((*id, vault_keys_of(b, &personal_id)?)));
+            let found = vault_keys_item(&v.account, &personal_id);
             if let Some((id, mut vkb)) = found {
                 // Only if the new epoch's key is there: never leave the
                 // vault without a key.

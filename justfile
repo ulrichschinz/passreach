@@ -254,6 +254,10 @@ wasm-real:
 wasm-real-smoke base server_id: wasm-real
     node crates/pr-wasm/example/real-smoke.mjs target/wasm-pkg-real {{ base }} {{ server_id }}
 
+# The browser transport stops reading an answer that never ends (Node).
+wasm-real-endless: wasm-real
+    node crates/pr-wasm/example/real-endless.mjs target/wasm-pkg-real
+
 # Node smoke test of the WASM bindings against the fake (ADR 0575).
 wasm-smoke: wasm-fake
     node crates/pr-wasm/example/smoke.mjs {{ wasm_fake_out }}
@@ -543,11 +547,6 @@ attack-test:
     cargo build --locked -p pr-server --bin passreachd
     cargo nextest run --locked -p pr-evil-server
 
-# The attack tests that show open bugs (they fail; not part of CI).
-attack-known-failures:
-    cargo build --locked -p pr-server --bin passreachd
-    cargo nextest run --locked -p pr-evil-server --run-ignored only --no-fail-fast
-
 # End-to-end recovery code (R-01) of CLI instances against a real passreachd.
 recovery-e2e:
     cargo build --release -p pr-cli -p pr-server
@@ -597,7 +596,7 @@ red-probe base="main":
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test test-release-server contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test test-release-server contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-real-endless wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
 
 # Refreshes the bundled Public Suffix List of pr-match (C-08) from its only

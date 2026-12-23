@@ -25,6 +25,7 @@ use pr_format::{
 use pr_sync::{Api, SyncError};
 use zeroize::Zeroizing;
 
+use super::enrol::append;
 use super::{
     AccountState, RealClient, base32_encode, internal, join_urls, now_secs, parse_link, parse_urls,
     platform_name, sync_err,
@@ -194,7 +195,7 @@ async fn pause() {
 }
 
 #[allow(clippy::unused_async, reason = "no timer in the browser build yet")]
-async fn pause_ms(ms: u64) {
+pub(super) async fn pause_ms(ms: u64) {
     #[cfg(not(target_arch = "wasm32"))]
     std::thread::sleep(std::time::Duration::from_millis(ms));
     #[cfg(target_arch = "wasm32")]
@@ -472,12 +473,12 @@ impl RealClient {
             name: hello.name.clone(),
             platform: hello.platform.clone(),
         };
-        let (entry, chain) =
+        let (entry, next) =
             pr_account::device_add(&chain, device.signer(), cert, now_secs(), &Composite)
                 .map_err(internal)?;
-        let pages = self.own_pages(&chain, vec![entry.clone()], |_| {}).await?;
-        api.chain_append(entry).await.map_err(sync_err)?;
-        self.take_own(chain, None, &pages).await?;
+        let pages = self.own_pages(&next, vec![entry.clone()], |_| {}).await?;
+        append(&api, &chain, entry).await.map_err(sync_err)?;
+        self.take_own(next, None, &pages).await?;
         self.drop_started(&pid);
         Ok(Device {
             id: DeviceId::from_bytes(hello.device_id),

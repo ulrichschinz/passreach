@@ -149,3 +149,52 @@ test("the Devices page renames this device", async ({ driver: d }) => {
   expect(after.find((x) => x.thisDevice)?.name).toBe("Work laptop");
   expect(after.filter((x) => !x.thisDevice).map((x) => x.name)).toEqual(others);
 });
+
+test("a damaged item is marked in the list and in its detail", async ({ driver: d }) => {
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  const all = (await listOf(d, "all")) as (Summary & { damagedBy?: string | null })[];
+  const damaged = all.filter((x) => typeof x.damagedBy === "string");
+  expect(damaged).toHaveLength(1);
+  const { id, name } = damaged[0] ?? { id: "", name: "" };
+  await d.open(`vault.html#item=${id}`);
+  const shown = await d.evaluate(async () => {
+    for (let i = 0; i < 100 && document.querySelector(".pr-item .pr-note") === null; i++) await new Promise((r) => setTimeout(r, 50));
+    // The name of the writer comes from the device list, a moment later.
+    await new Promise((r) => setTimeout(r, 300));
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((r) => r.innerText);
+    return { rows, note: document.querySelector<HTMLElement>(".pr-item .pr-note")?.innerText ?? "" };
+  }, null);
+  const marked = shown.rows.filter((r) => /Damaged|Beschädigt/.test(r));
+  expect(marked).toHaveLength(1);
+  expect(marked[0]).toContain(name);
+  expect(shown.note).toMatch(/Damaged|Beschädigt/);
+  expect(shown.note).not.toMatch(/unknown device|unbekanntes Gerät/);
+});
+
+test("an item nobody can read offers to be deleted for good, and nothing else", async ({ driver: d }) => {
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  await send(d, "demo.unreadable", {});
+  const unread = async () => ((await listOf(d, "all")) as (Summary & { damagedBy?: string | null })[]).filter((x) => x.name === "" && typeof x.damagedBy === "string");
+  const [item] = await unread();
+  expect(item).toBeDefined();
+  await d.open(`vault.html#item=${item?.id ?? ""}`);
+  const shown = await d.evaluate(async () => {
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 50));
+    };
+    await until(() => document.querySelector(".pr-item .pr-actions button") !== null);
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>(".pr-item .pr-actions button")];
+    const texts = buttons.map((b) => b.innerText);
+    buttons[0]?.click();
+    await until(() => document.querySelector("dialog[open] button") !== null);
+    document.querySelector<HTMLButtonElement>("dialog[open] .pr-button--danger, dialog[open] [data-tone=danger]")?.click();
+    await until(() => document.querySelector(".pr-item") === null);
+    return { texts, open: document.querySelector(".pr-item") !== null };
+  }, null);
+  expect(shown.texts).toHaveLength(1);
+  expect(shown.texts[0]).toMatch(/Delete for good|Endgültig löschen/i);
+  expect(shown.open).toBe(false);
+  expect(await unread()).toHaveLength(0);
+});

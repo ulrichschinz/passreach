@@ -347,6 +347,8 @@ impl State {
                 url: format!("{}{}", self.upstream, req.target),
                 headers,
                 body: req.body.clone(),
+                // The genuine server is trusted here.
+                max_answer: usize::MAX,
             })
             .await
             .map_err(|_| HungUp)?;

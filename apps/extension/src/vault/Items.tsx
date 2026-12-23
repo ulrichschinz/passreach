@@ -17,6 +17,7 @@ import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { request, subscribe } from "../shared/channel";
 import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shared/core";
+import { neverRead, rowText } from "../shared/damaged";
 import type { ItemDetail, ShownItem } from "../shared/protocol";
 import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
 import { l10n } from "../app/boot";
@@ -536,12 +537,11 @@ export function Items({ say, route }: { say: Say; route: Route }) {
                       <Sigil source={svg(item.sigilSvg)} size="row" />
                     ) : (
                       <span class="pr-vault__check" data-checked={chosen.has(item.id) ? "true" : "false"}>
-                        {chosen.has(item.id) ? <Icon name="check" size="sm" label={t("vault-bulk.select-item", { name: item.name })} /> : null}
+                        {chosen.has(item.id) ? <Icon name="check" size="sm" label={t("vault-bulk.select-item", { name: rowText(item, t("item-damaged")).title })} /> : null}
                       </span>
                     )
                   }
-                  title={item.name}
-                  {...(item.subtitle === undefined ? {} : { detail: item.subtitle })}
+                  {...rowText(item, t("item-damaged"))}
                   selected={chosen === undefined ? i === selected : chosen.has(item.id)}
                   onPointerSelect={() => {
                     if (!wide) setIndex(i);
@@ -610,6 +610,23 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
   const [code, setCode] = useState<{ code: string; remaining: number; period: number } | undefined>(undefined);
   const [tick, setTick] = useState(0);
   const [confirm, setConfirm] = useState<"trash" | "delete" | undefined>(undefined);
+  /** Who wrote the version that cannot be read, once the device list is there. */
+  const [writer, setWriter] = useState<string | undefined>(undefined);
+  const damagedBy = detail?.item.summary.damagedBy;
+  useEffect(() => {
+    setWriter(undefined);
+    if (damagedBy === undefined) return;
+    let live = true;
+    request("devices.list", {}).then(
+      (all) => {
+        if (live) setWriter(all.find((d) => d.id === damagedBy)?.name);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [damagedBy]);
 
   // A sync or another page can change the item while it is shown.
   useEffect(
@@ -675,6 +692,7 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
   if (editing) return <Editor detail={detail} {...(address === undefined ? {} : { address })} onClose={onCloseEditor} />;
   const item = detail.item;
   const s = item.summary;
+  const unread = neverRead(s);
   const copied = (v: string) => {
     void copyText(v).then((until) => {
       say(copiedText(t, until), "copied");
@@ -749,13 +767,18 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
         <Sigil source={svg(detail.sigilSvg)} size="detail" />
         <div>
           <h2 class="pr-item__name" id={`item-${s.id}`}>
-            {s.name}
+            {rowText(s, t("item-damaged")).title}
           </h2>
           {s.host === undefined ? null : <HostName host={s.host} registrable={s.sigil.kind === "web" ? s.sigil.key : s.host} />}
         </div>
       </header>
+      {s.damagedBy === undefined ? null : (
+        <p class="pr-note">
+          <Icon name="warning" size="sm" /> {t(unread ? "item-unreadable" : "item-damaged-by", { device: writer ?? t("vault-history-entry.unknown-device") })}
+        </p>
+      )}
       <div class="pr-actions">
-        {s.trashedAt === undefined ? (
+        {s.trashedAt === undefined && !unread ? (
           <Button
             variant="ruled"
             onClick={() => {
@@ -765,18 +788,20 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
             {t("vault-edit")}
           </Button>
         ) : null}
-        <Button
-          variant="quiet"
-          onClick={() => {
-            void request("vault.favorite", { id: s.id, favorite: !s.favorite }).then(() => {
-              setTick((x) => x + 1);
-              onChanged();
-            });
-          }}
-        >
-          {s.favorite ? t("vault-favorite-remove") : t("vault-favorite-add")}
-        </Button>
-        {s.trashedAt === undefined ? (
+        {unread ? null : (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              void request("vault.favorite", { id: s.id, favorite: !s.favorite }).then(() => {
+                setTick((x) => x + 1);
+                onChanged();
+              });
+            }}
+          >
+            {s.favorite ? t("vault-favorite-remove") : t("vault-favorite-add")}
+          </Button>
+        )}
+        {s.trashedAt === undefined && !unread ? (
           <>
             <Button variant="quiet" onClick={() => { void archive(); }}>
               {s.archived ? t("vault-archive-remove") : t("vault-archive-add")}
@@ -786,7 +811,11 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
             </Button>
           </>
         ) : null}
-        {s.trashedAt === undefined ? (
+        {unread ? (
+          <Button variant="ruled" tone="danger" onClick={() => { setConfirm("delete"); }}>
+            {t("vault-edit.delete-forever")}
+          </Button>
+        ) : s.trashedAt === undefined ? (
           <Button variant="quiet" tone="danger" onClick={() => { setConfirm("trash"); }}>
             {t("vault-edit.trash")}
           </Button>
@@ -915,7 +944,7 @@ function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, on
           <p class="pr-item__notes">{item.notes}</p>
         </>
       )}
-      {s.trashedAt !== undefined && item.attachments.length === 0 ? null : (
+      {(s.trashedAt !== undefined || unread) && item.attachments.length === 0 ? null : (
         <Attachments
           itemId={s.id}
           attachments={item.attachments}

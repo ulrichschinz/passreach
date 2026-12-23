@@ -17,6 +17,7 @@ import { activePage, samePage, type ActivePage } from "./page";
 import { syncCapture } from "./capture";
 import { passkeyOffer, PASSKEYS_OFF_KEY, syncPasskeyScripts, type Ceremonies } from "../passkeys/ceremony";
 import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, type FillRecords, type Held, type Known } from "./saving";
+import { neverRead } from "../shared/damaged";
 import { CAPTURE_MS } from "../shared/limits";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
@@ -441,8 +442,10 @@ export function createHandlers(ctx: Context): Handlers {
       return null;
     },
     "vault.deleteForever": async ({ id }) => {
-      // Only from the trash: a slip in the item view cannot erase a live item.
-      if ((await c().vaultGet(id)).summary.trashedAt === undefined) throw invalid("id");
+      // Only from the trash: a slip in the item view cannot erase a live
+      // item. One that nobody can read cannot go there.
+      const { summary } = await c().vaultGet(id);
+      if (summary.trashedAt === undefined && !neverRead(summary)) throw invalid("id");
       await c().vaultDeleteForever(id);
       return null;
     },
@@ -694,6 +697,10 @@ export function createHandlers(ctx: Context): Handlers {
     "demo.trust": ({ trust }) => {
       c().fakeSetTrust(trust);
       return Promise.resolve(status(c().status()));
+    },
+    "demo.unreadable": () => {
+      c().fakeAddUnreadable();
+      return Promise.resolve(null);
     },
     "demo.connection": ({ connection }) => {
       c().fakeSetConnection(connection);

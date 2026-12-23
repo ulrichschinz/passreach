@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use pr_account::{ChainState, Composite, DeviceOrigin};
 use pr_format::{Id16, VaultHead, VaultHeads};
 
+use super::enrol::append;
 use super::{RealClient, internal, now_secs, sync_err};
 use crate::*;
 
@@ -161,7 +162,7 @@ impl RealClient {
                 .map_err(internal)?;
         // On disk with the answer, like every own entry (ADR 0725).
         let pages = self.own_pages(&next, vec![entry.clone()], |_| {}).await?;
-        api.chain_append(entry).await.map_err(sync_err)?;
+        append(&api, &chain, entry).await.map_err(sync_err)?;
         self.take_own(next, None, &pages).await
     }
 
@@ -218,9 +219,9 @@ impl RealClient {
             // Every password the revoked device could have read.
             let change_passwords = self.with_vaults(|v, _| {
                 Ok(v.personal
-                    .visible()
+                    .usable()
                     .filter(|(_, b)| b.item_type == "login")
-                    .map(|(id, b)| super::items::summary(id, b))
+                    .map(|(id, b)| super::items::summary_in(&v.personal, id, b))
                     .collect())
             })?;
             return Ok(RevokeOutcome {
@@ -253,7 +254,7 @@ impl RealClient {
             // On disk with each step (ADR 0725): a server restored right
             // afterwards gets the revocation back from here.
             let pages = self.own_pages(&next, vec![entry.clone()], |_| {}).await?;
-            if let Err(e) = api.chain_append(entry).await {
+            if let Err(e) = append(&api, &chain, entry).await {
                 let e = sync_err(e);
                 if matches!(&e, ClientError::Server { code } if code == "ChainConflict") {
                     // Another device was faster: the user confirms again,

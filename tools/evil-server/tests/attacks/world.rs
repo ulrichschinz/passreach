@@ -402,20 +402,14 @@ pub enum Refusal {
     /// `ServerIdentityMismatch`: the answer is not the pinned server's.
     Identity,
     /// `ServerUntrusted`: the server broke a rule (`spec/errors.md` §2).
-    /// The sub-code is not compared here, see `known_failures`; `commits`
-    /// checks the reason underneath.
+    /// The sub-code is not compared here; `commits` checks the reason
+    /// underneath.
     Untrusted,
     /// `ServerBehind` (`spec/protocol.md` §6.9): the server shows an older
     /// state, which can be an honest restore. The client sends what is missing
     /// again; if the server still shows the old state, the sync fails with
     /// `ChainConflict` or `Restoring`.
     Behind,
-    /// The envelope is not the one the chain anchors. The client reports
-    /// it as `Internal` today (`known_failures`).
-    Envelope,
-    /// `BadCredentials`: the recovery envelope is not the anchored one. The
-    /// client blames the recovery code (`known_failures`).
-    Recovery,
     /// The answer does not decode.
     Malformed,
     /// `PairingMismatch`.
@@ -433,14 +427,9 @@ impl Refusal {
         };
         let ok = match (self, &e) {
             (Self::Identity, ClientError::ServerIdentityMismatch { .. })
-            | (
-                Self::Untrusted | Self::Envelope | Self::Recovery,
-                ClientError::ServerUntrusted { .. },
-            )
-            | (Self::Recovery, ClientError::BadCredentials)
+            | (Self::Untrusted, ClientError::ServerUntrusted { .. })
             | (Self::Pairing, ClientError::PairingMismatch)
             | (Self::Answered, ClientError::PairingAlreadyAnswered) => true,
-            (Self::Envelope, ClientError::Internal { detail }) => detail == "EnvelopeNotAnchored",
             (Self::Behind, ClientError::Server { code }) => {
                 code == "ChainConflict" || code == "Restoring"
             }

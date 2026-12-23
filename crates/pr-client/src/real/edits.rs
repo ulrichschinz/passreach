@@ -248,9 +248,14 @@ fn device_names(a: &AccountState) -> BTreeMap<Id16, String> {
 /// The view of an item with its conflicts and the number `update` needs.
 fn full_view(v: &mut Vaults, a: &AccountState, id: &ItemId) -> ClientResult<ItemView> {
     let key = id.to_bytes();
-    let (_, body) = get_body(&v.personal, id)?;
+    let damaged_by = v.personal.unreadable_by(&key).copied();
+    let body = match super::items::unread_body(&v.personal, &key) {
+        Some(b) => b,
+        None => get_body(&v.personal, id)?.1,
+    };
     let revision = v.forms.revision(&v.personal, &key, &body);
     let mut out = view(&key, revision, &body);
+    out.summary.damaged_by = damaged_by.map(DeviceId::from_bytes);
     if out.summary.has_conflict {
         out.conflicts = conflict_views(id, &body, &v.forms.salt, &device_names(a))?;
     }
@@ -279,7 +284,7 @@ pub(super) fn conflict_secret(
 /// The items with open conflicts and the number of their entries. Items in
 /// the trash do not count: nothing in them waits for the user.
 pub(super) fn open_conflicts(r: &Replica) -> BTreeMap<Id16, usize> {
-    r.visible()
+    r.usable()
         .filter(|(_, b)| b.trashed_at.flatten().is_none())
         .filter_map(|(id, b)| {
             let n = b.conflicts.as_ref().map_or(0, Vec::len);
@@ -324,7 +329,7 @@ impl RealClient {
                 let item_id = ItemId::from_bytes(*id);
                 let (_, body) = get_body(&v.personal, &item_id)?;
                 out.push(ItemConflicts {
-                    item: super::items::summary(id, &body),
+                    item: super::items::summary_in(&v.personal, id, &body),
                     conflicts: conflict_views(&item_id, &body, &v.forms.salt, &names)?,
                 });
             }

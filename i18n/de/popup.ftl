@@ -189,6 +189,12 @@ vault-history-change = Geändert
     .passkeys = Passkeys
 vault-conflict = Dieser Eintrag wurde an zwei Stellen geändert. Wähle, welcher Wert bleibt.
 vault-conflict-title = Konflikte
+# An item whose newest version cannot be read (list row).
+item-damaged = Beschädigt
+# $device – the device that wrote the unreadable version.
+item-damaged-by = Beschädigt (von { $device }). Gezeigt wird die letzte lesbare Fassung.
+# No version of the item can be read. $device – the device that wrote it.
+item-unreadable = Beschädigt (von { $device }). Dieses Gerät kann keine Fassung dieses Eintrags lesen.
 # $count (number) – items with open conflicts.
 vault-conflict-items = { $count ->
     [one] An zwei Stellen geändert, bitte prüfen:
@@ -539,6 +545,8 @@ seclog-RecoveryCodeUsed = Mit dem Wiederherstellungs-Code angemeldet
 seclog-SecretRevealed = Geheimen Wert angezeigt
 seclog-AttachmentOpened = Anhang geöffnet
 seclog-EmergencyKitShown = Notfallkit angezeigt
+# The entry's device wrote the unreadable data; this device repaired it.
+seclog-AccountDataRepaired = Unlesbare Kontodaten repariert, geschrieben von
 
 confirm-access = Bitte dein Master-Passwort
     .action = Bestätigen

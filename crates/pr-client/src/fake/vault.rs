@@ -352,7 +352,13 @@ fn edit(
     f: impl FnOnce(&mut ItemData) -> ClientResult<()>,
 ) -> ClientResult<ItemView> {
     s.need_unlocked()?;
-    let mut data = s.item(id)?.data.clone();
+    let r = s.item(id)?;
+    if r.never_read() {
+        return Err(ClientError::InvalidState {
+            reason: "this device cannot read the item".into(),
+        });
+    }
+    let mut data = r.data.clone();
     f(&mut data)?;
     write(s, id, data)
 }
@@ -598,7 +604,8 @@ impl Vault for FakeClient {
     fn delete_forever(&self, id: ItemId) -> ApiFuture<'_, ()> {
         self.op(move |s| {
             s.need_unlocked()?;
-            if s.item(&id)?.data.trashed_at.is_none() {
+            let r = s.item(&id)?;
+            if r.data.trashed_at.is_none() && !r.never_read() {
                 return Err(ClientError::InvalidState {
                     reason: "not in the trash".into(),
                 });

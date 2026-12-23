@@ -39,10 +39,12 @@ mod cut;
 mod devices;
 mod diagnose;
 mod edits;
+mod enrol;
 mod extras;
 mod gate;
 mod items;
 mod local_seal;
+mod mend;
 mod outbox;
 mod pairing;
 mod passkeys;
@@ -138,6 +140,10 @@ fn change_err(e: pr_vault::ReplicaError) -> ClientError {
         pr_vault::ReplicaError::Build(pr_vault::BuildError::ItemTooLarge) => {
             ClientError::TooLarge { limit: 256 * 1024 }
         }
+        // Deleted, or its key has not arrived yet.
+        pr_vault::ReplicaError::NotEditable => ClientError::InvalidState {
+            reason: "this item cannot be changed now".to_owned(),
+        },
         other => internal(other),
     }
 }
@@ -186,6 +192,29 @@ fn sync_err(e: SyncError) -> ClientError {
     }
 }
 
+/// An error of the account keys that a server's answer can cause: an
+/// envelope that is not the one the verified chain anchors is the server's
+/// doing (`spec/errors.md` §2: `EnvelopeNotAnchored`, treated as
+/// `ServerUntrusted`), never the user's password or a fault of this client.
+fn account_err(e: pr_account::AccountError) -> ClientError {
+    use pr_account::AccountError as E;
+    match e {
+        E::EnvelopeNotAnchored | E::RecoveryNotValid | E::AccountMismatch => {
+            chainstate::untrusted(UntrustedReason::EnvelopeNotAnchored)
+        }
+        E::WeakKdf => ClientError::KdfTooWeak,
+        other => internal(other),
+    }
+}
+
+/// [`account_err`] of an attempt to open an envelope with a password.
+fn password_err(e: pr_account::AccountError) -> ClientError {
+    match e {
+        pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
+        other => account_err(other),
+    }
+}
+
 /// The sub-code of `ServerUntrusted` (`spec/errors.md` §2) by its name.
 fn reason_of(code: &str) -> UntrustedReason {
     use UntrustedReason as R;
@@ -209,6 +238,7 @@ fn reason_of(code: &str) -> UntrustedReason {
         "StateRootMismatch" => R::StateRootMismatch,
         "Rollback" => R::Rollback,
         "HeadHash" => R::HeadHash,
+        "GenesisMismatch" => R::GenesisMismatch,
         _ => R::CommitSignature,
     }
 }
@@ -675,32 +705,11 @@ impl RealClient {
         api: &Api,
         account_id: &Id16,
         genesis_hash: &[u8; 32],
-    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope, Vec<Vec<u8>>)> {
-        let boot = api.bootstrap(account_id, None).await.map_err(sync_err)?;
-        let mut pages = vec![boot.encode().map_err(internal)?];
-        let untrusted = |_| ClientError::ServerUntrusted {
-            reason: UntrustedReason::GenesisMismatch,
-        };
-        let (mut chain, _) =
-            ChainState::verify_bootstrap(&boot, genesis_hash, &Composite).map_err(untrusted)?;
-        let mut pw_env = boot.pw_envelope.clone();
-        let mut key_env = boot.key_envelope.clone();
-        while chain.head_seq() < boot.head_seq {
-            let next = api
-                .bootstrap(account_id, Some(chain.head_seq()))
-                .await
-                .map_err(sync_err)?;
-            if next.chain.is_empty() {
-                return Err(ClientError::ServerUntrusted {
-                    reason: UntrustedReason::ChainGap,
-                });
-            }
-            pages.push(next.encode().map_err(internal)?);
-            chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
-            pw_env = next.pw_envelope;
-            key_env = next.key_envelope;
-        }
-        Ok((chain, pw_env, key_env, pages))
+    ) -> ClientResult<chainstate::Boot> {
+        let b = pr_sync::fetch_bootstrap(api, account_id, genesis_hash, None)
+            .await
+            .map_err(sync_err)?;
+        chainstate::boot_of(b)
     }
 
     /// The chain from stored bootstrap pages, verified from the pinned
@@ -1078,21 +1087,19 @@ impl RealClient {
 
     /// Reads the personal vault key from the account vault.
     fn load_personal_keys(v: &mut Vaults, personal_id: &Id16) -> ClientResult<()> {
-        for (_, body) in v.account.visible() {
-            let Some(vk) = vault_keys_of(body, personal_id) else {
+        // Of a damaged item the last readable revision: one unreadable record
+        // must not close the vault.
+        let vk = mend::vault_keys(&v.account, personal_id)
+            .ok_or_else(|| internal("no vault-keys item for the personal vault"))?;
+        let mut ring = Keyring::new();
+        for (epoch, key) in &vk.keys {
+            let Ok(e) = u32::try_from(*epoch) else {
                 continue;
             };
-            let mut ring = Keyring::new();
-            for (epoch, key) in &vk.keys {
-                let Ok(e) = u32::try_from(*epoch) else {
-                    continue;
-                };
-                ring.insert(e, SymmetricKey::from_bytes(key.expose()));
-            }
-            v.personal_keys = ring;
-            return Ok(());
+            ring.insert(e, SymmetricKey::from_bytes(key.expose()));
         }
-        Err(internal("no vault-keys item for the personal vault"))
+        v.personal_keys = ring;
+        Ok(())
     }
 
     /// After the URK is known: opens the vaults and brings them up to date.
@@ -1332,7 +1339,18 @@ impl RealClient {
                 records: pers_genesis.records.clone(),
             },
         };
-        api.create_account(&req).await.map_err(sync_err)?;
+        // The server knows an identical repeat (`spec/api.md` §1.9): a lost
+        // answer must not cost the invitation and leave an account behind
+        // that nobody can open.
+        let mut created = api.create_account(&req).await;
+        for _ in 0..2 {
+            if !matches!(created, Err(SyncError::Offline | SyncError::Transport(_))) {
+                break;
+            }
+            pairing::pause_ms(500).await;
+            created = api.create_account(&req).await;
+        }
+        created.map_err(sync_err)?;
         acct_replica
             .commit_accepted(&acct_genesis, &acct_keys)
             .map_err(internal)?;
@@ -1341,9 +1359,6 @@ impl RealClient {
             .commit_accepted(&pers_genesis, &pers_keys)
             .map_err(internal)?;
         let device = Arc::new(na.device);
-        api.login_device(&invite.server_id, &device)
-            .await
-            .map_err(sync_err)?;
         // The first bootstrap page, as the server would send it: the very
         // next start can be offline.
         let boot = pr_format::BootstrapResponse {
@@ -1432,6 +1447,10 @@ impl RealClient {
             });
         }
         self.save_local_envelope().await;
+        // The account exists: whatever the login says, the user gets the kit
+        // now, and the next sync signs in again.
+        let login = self.login().await;
+        self.note_outcome(&login);
         Ok(view)
     }
 
@@ -1457,14 +1476,11 @@ impl RealClient {
             ask: AccountSecretKey::from_bytes(kit.ask.expose()),
         };
         // Anchor and KDF floor before any Argon2id work (ADR 0662).
-        pr_account::check_pw_envelope(&chain, &pw_env).map_err(internal)?;
-        let kdf = pr_account::envelope_kdf(&pw_env).map_err(internal)?;
+        pr_account::check_pw_envelope(&chain, &pw_env).map_err(account_err)?;
+        let kdf = pr_account::envelope_kdf(&pw_env).map_err(account_err)?;
         let pw = derive_password(self.platform(), &password, pw_env.salt, &kdf).await?;
-        let (keys, k_auth) = pr_account::kit_login(&pa_kit, &chain, &pw_env, &key_env, &pw)
-            .map_err(|e| match e {
-                pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
-                other => internal(other),
-            })?;
+        let (keys, k_auth) =
+            pr_account::kit_login(&pa_kit, &chain, &pw_env, &key_env, &pw).map_err(password_err)?;
         api.login_emergency_kit(&kit.account_id, k_auth.as_bytes())
             .await
             .map_err(sync_err)?;
@@ -1472,21 +1488,19 @@ impl RealClient {
         let cert = dk
             .cert(device.name.trim(), platform_name(device.platform))
             .map_err(|_| ClientError::invalid("device", InvalidReason::OutOfRange))?;
-        let (entry, chain) = pr_account::device_add_recovery(
-            &chain,
+        let (chain, pw_env, key_env, boot) = Self::enrol(
+            &api,
+            (chain, pw_env, key_env, pages),
             &keys.identity_sig,
-            cert,
-            now_secs(),
-            &Composite,
+            &cert,
+            enrol::Token::Kit(&k_auth),
         )
-        .map_err(internal)?;
-        let boot = chainstate::with_own_page(pages, &chain, vec![entry.clone()], |_| {})?;
-        api.chain_append(entry).await.map_err(sync_err)?;
+        .await?;
         api.clear_token();
         let device = Arc::new(dk);
-        api.login_device(&kit.server_id, &device)
-            .await
-            .map_err(sync_err)?;
+        // Kept before anything else is asked: the chain lists this device
+        // now. Whatever fails from here on, the next unlock goes on with it
+        // instead of leaving it behind.
         let sealed_device = self
             .persist_new(
                 &chain,
@@ -1560,8 +1574,8 @@ impl RealClient {
             if a.vaults.is_some() {
                 return Ok(None);
             }
-            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
-            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
+            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(account_err)?;
+            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(account_err)?;
             Ok(Some((a.pw_envelope.salt, kdf)))
         })?;
         let Some((salt, kdf)) = params else {
@@ -1572,12 +1586,8 @@ impl RealClient {
             if a.vaults.is_some() {
                 return Ok(None);
             }
-            let u = pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask).map_err(
-                |e| match e {
-                    pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
-                    other => internal(other),
-                },
-            )?;
+            let u = pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
+                .map_err(password_err)?;
             let sealed = match &a.device {
                 Some(_) => None,
                 None => Some((
@@ -1676,6 +1686,14 @@ impl RealClient {
         self.sync_in_gate().await
     }
 
+    /// [`Self::sync_impl`] for the user: "synced" is never the answer while
+    /// changes are left behind that no later sync would send either.
+    async fn sync_told(&self) -> ClientResult<SyncReport> {
+        let report = self.sync_impl().await?;
+        self.none_left_behind()?;
+        Ok(report)
+    }
+
     /// [`Self::sync_impl`] for a caller that already holds the gate.
     async fn sync_in_gate(&self) -> ClientResult<SyncReport> {
         let r = self.sync_retry().await;
@@ -1700,13 +1718,16 @@ impl RealClient {
             self.sync_impl().await?;
         }
         match api.wait_change().await {
-            Ok(Some(_)) => self.sync_impl().await.map(Some),
+            Ok(Some(_)) => self.sync_told().await.map(Some),
             Ok(None) => Ok(None),
-            Err(pr_sync::SyncError::Api { status: 401, .. }) => {
-                api.clear_token();
-                Err(ClientError::SessionExpired)
+            Err(e) => {
+                let r = Err(sync_err(e));
+                if r == Err(ClientError::SessionExpired) {
+                    api.clear_token();
+                }
+                self.note_outcome(&r);
+                r
             }
-            Err(e) => Err(sync_err(e)),
         }
     }
 
@@ -1739,6 +1760,7 @@ impl RealClient {
         // (R-02, `spec/protocol.md` §8.2).
         self.adopt_rotation().await?;
         let (mut pulled, _) = self.pull_vault(false).await?;
+        self.mend_account_vault().await?;
         let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
         self.with_vaults(|v, _| {
             Self::load_personal_keys(v, &pid)?;
@@ -1749,6 +1771,7 @@ impl RealClient {
         })?;
         let (p, split) = self.pull_vault(true).await?;
         pulled += p;
+        self.with_vaults(|v, a| Ok(v.personal.damage_above(a.chain.epoch())))?;
         let new_conflicts = self.with_vaults(|v, _| {
             let now = edits::open_conflicts(&v.personal);
             let new = now
@@ -1940,7 +1963,7 @@ impl Onboarding for RealClient {
 
 impl SyncApi for RealClient {
     fn now(&self) -> ApiFuture<'_, SyncReport> {
-        Box::pin(self.sync_impl())
+        Box::pin(self.sync_told())
     }
 
     fn state(&self) -> ApiFuture<'_, SyncState> {
@@ -1951,7 +1974,7 @@ impl SyncApi for RealClient {
                 last_ok,
                 pending_writes: status.pending_writes,
                 conflicts: status.conflicts,
-                server_identity_ok: true,
+                server_identity_ok: status.trust != TrustState::ServerIdentityMismatch,
                 status,
             })
         })
@@ -2274,7 +2297,7 @@ mod key_order_tests {
     }
 
     /// Notes the commit uploads and lets only so many more through.
-    struct Net {
+    pub(super) struct Net {
         inner: pr_sync::native::HyperHttp,
         allowed: AtomicUsize,
         uploads: Mutex<Vec<String>>,
@@ -2301,17 +2324,17 @@ mod key_order_tests {
         }
     }
 
-    fn pw() -> AccessProof {
+    pub(super) fn pw() -> AccessProof {
         AccessProof::Password(SecretString::from(PW))
     }
 
-    async fn rotate(c: &RealClient) -> ClientResult<RotationProgress> {
+    pub(super) async fn rotate(c: &RealClient) -> ClientResult<RotationProgress> {
         let stay = c.devices().stay_preview(None).await?.suggested();
         c.account().rotate_keys(stay, pw()).await
     }
 
     /// A client with one uploaded item.
-    async fn client() -> (MockServer, Arc<Net>, RealClient) {
+    pub(super) async fn client() -> (MockServer, Arc<Net>, RealClient) {
         let key = pr_crypto::SigningKey::generate().expect("key");
         let public = key.verifying_key().as_bytes().to_vec();
         let mock = MockServer::start(Config {

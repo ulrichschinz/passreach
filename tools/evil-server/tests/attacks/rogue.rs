@@ -30,6 +30,8 @@ pub struct Rogue {
     pub chain: ChainState,
     pub personal: Replica,
     pub keys: Keyring,
+    pub account: Replica,
+    account_key: SymmetricKey,
 }
 
 impl World {
@@ -145,6 +147,8 @@ impl Rogue {
             chain,
             personal,
             keys,
+            account,
+            account_key: SymmetricKey::from_bytes(&vk),
         }
     }
 
@@ -259,6 +263,48 @@ impl Rogue {
             &pr_vault::RecordContent::Item(Box::new(body)),
         )
         .unwrap()
+    }
+
+    /// Writes a record nobody can open over (or as) the item `id`, whose
+    /// newest revision is `revision - 1`.
+    pub async fn damage(&self, id: Id16, revision: u64) {
+        let wrong = SymmetricKey::generate().unwrap();
+        self.push(&self.build(vec![self.record(id, revision, "Bank", Some(&wrong))]))
+            .await;
+    }
+
+    /// The account vault's item with the personal vault key.
+    pub fn vault_keys_id(&self) -> Id16 {
+        let mut items = self.account.visible();
+        *items.find(|(_, b)| b.item_type == "vault-keys").unwrap().0
+    }
+
+    /// Overwrites the record with the personal vault key: with one nobody
+    /// can open, or with its deletion.
+    pub async fn ruin_vault_keys(&self, delete: bool) {
+        let id = self.vault_keys_id();
+        let r = &self.account;
+        let wrong = SymmetricKey::generate().unwrap();
+        let revision = r.item(&id).unwrap().record().revision;
+        let meta = pr_vault::RecordMeta {
+            vault_id: *r.state().vault_id(),
+            item_id: id,
+            revision: revision + 1,
+            base_revision: Some(revision),
+            epoch: 0,
+        };
+        let (key, content) = if delete {
+            (&self.account_key, &pr_vault::RecordContent::Tombstone)
+        } else {
+            (&wrong, r.current(&id).unwrap())
+        };
+        let record = pr_vault::seal_record(key, &meta, content).unwrap();
+        let built = self.build_on(r.state(), vec![record], NOW);
+        let req = CommitPushRequest {
+            commit: built.commit,
+            records: built.records,
+        };
+        self.api.push(r.state().vault_id(), &req).await.unwrap();
     }
 
     /// A signed `device_add` of a new helper device on `chain`.

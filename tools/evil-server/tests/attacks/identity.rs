@@ -3,6 +3,8 @@
 
 //! Another server identity, and answers the server did not sign correctly.
 
+use pr_client::TrustState;
+use pr_evil_server::attacks;
 use pr_format::{HttpMethod, ServerResponseSigInput, Wire};
 use pr_sync::native::HyperHttp;
 use pr_sync::{Http, HttpReq};
@@ -18,6 +20,14 @@ async fn refused_everywhere(name: &str, want: Refusal) {
     want.check(r);
     assert!(w.evil.fired() > 0);
     assert!(!new.is_unlocked());
+    // The state says so wherever it is shown.
+    want.check(w.victim.sync().await);
+    let state = pr_client::Client::sync(&*w.victim.client)
+        .state()
+        .await
+        .unwrap();
+    assert_eq!(state.status.trust, TrustState::ServerIdentityMismatch);
+    assert!(!state.server_identity_ok);
     w.sync_is_refused(want).await;
 
     w.attack(name);
@@ -48,6 +58,7 @@ async fn the_zero_nonce_signature_is_genuine() {
             url: format!("{base}/v1/server"),
             headers,
             body: Vec::new(),
+            max_answer: pr_sync::MIN_MAX_ANSWER,
         };
         HyperHttp::new().send(req).await.unwrap()
     };
@@ -86,4 +97,46 @@ async fn account_creation_checks_the_identity() {
     Refusal::Identity.check(r.map(drop));
     // The invitation token never left the device.
     assert_eq!(w.seen_since(seen), ["GET /v1/server"]);
+}
+
+/// SCR-03: only the stream itself comes unsigned. An unsigned error of the
+/// event stream is not the server's, and it shows in the status.
+#[tokio::test(flavor = "multi_thread")]
+async fn unsigned_error_of_the_event_stream() {
+    let w = World::new().await;
+    w.attack("events-error-unsigned");
+    let r = w.victim.client.watch_once_impl().await;
+    assert!(w.evil.fired() > 0);
+    Refusal::Identity.check(r);
+    let trust = pr_client::Client::status(&*w.victim.client).trust;
+    assert_eq!(trust, TrustState::ServerIdentityMismatch);
+    // A signed one is.
+    w.evil.honest();
+    let r = w.victim.client.watch_once_impl().await;
+    assert!(
+        matches!(&r, Err(pr_client::ClientError::Server { code }) if code == "HTTP404"),
+        "{r:?}"
+    );
+}
+
+/// An answer far beyond every limit is not read to its end, whatever it
+/// answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_endless_answer_is_cut_off() {
+    const FLOOD: u64 = 256 * 1024 * 1024;
+    let w = World::new().await;
+    w.evil.attack(attacks::after(|_, r, _| {
+        let mut r = r.clone();
+        r.flood = FLOOD;
+        Some(r)
+    }));
+    assert!(w.victim.sync().await.is_err());
+    // The largest answer the protocol knows is a chain page of 38.9 MB.
+    let taken = w.evil.flooded();
+    assert!(taken < FLOOD / 4, "the client took {taken} bytes");
+    // The error of the event stream is no exception.
+    let r = w.victim.client.watch_once_impl().await;
+    assert!(r.is_err(), "{r:?}");
+    let more = w.evil.flooded() - taken;
+    assert!(more < FLOOD / 4, "the client took {more} bytes");
 }

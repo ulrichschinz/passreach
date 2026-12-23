@@ -74,6 +74,9 @@ pub struct LocalItem {
     author_device: Id16,
     since: u64,
     history: VecDeque<(u64, Id16, ItemBody)>,
+    /// The last revision that opened was a tombstone: what `history` still
+    /// holds was deleted.
+    deleted: bool,
 }
 
 impl LocalItem {
@@ -460,6 +463,52 @@ impl Replica {
         })
     }
 
+    /// The device that wrote a current record this device cannot read, if
+    /// no local change replaces it: the user sees the item as "damaged (by
+    /// device X)" (`spec/protocol.md` §6.4).
+    #[must_use]
+    pub fn unreadable_by(&self, item_id: &Id16) -> Option<&Id16> {
+        if self.outbox.contains_key(item_id) {
+            return None;
+        }
+        let item = self.items.get(item_id)?;
+        (!matches!(item.status, ItemStatus::Open(_))).then_some(&item.author_device)
+    }
+
+    /// Every item with [`Replica::unreadable_by`], and that device. None of
+    /// them may disappear without a word, also not one without a revision
+    /// this device ever read.
+    pub fn unreadable(&self) -> impl Iterator<Item = (&Id16, &Id16)> {
+        self.items
+            .keys()
+            .filter_map(|id| Some((id, self.unreadable_by(id)?)))
+    }
+
+    /// The content the user works with: as [`Replica::current`], but of an
+    /// unreadable item the last revision that opened. `None` for a deleted
+    /// item, and for an unreadable one of which no revision is kept or that
+    /// was deleted before the unreadable record.
+    #[must_use]
+    pub fn usable_body(&self, item_id: &Id16) -> Option<&ItemBody> {
+        if self.unreadable_by(item_id).is_some() {
+            let item = self.items.get(item_id)?;
+            let (_, _, body) = item.history.back().filter(|_| !item.deleted)?;
+            return Some(body);
+        }
+        self.current(item_id)?.body()
+    }
+
+    /// All items with a [`Replica::usable_body`]: [`Replica::visible`] and
+    /// the unreadable ones with their previous revision, which stays usable
+    /// (`spec/protocol.md` §6.4).
+    pub fn usable(&self) -> impl Iterator<Item = (&Id16, &ItemBody)> {
+        let ids = self
+            .items
+            .keys()
+            .chain(self.outbox.keys().filter(|k| !self.items.contains_key(*k)));
+        ids.filter_map(|id| Some((id, self.usable_body(id)?)))
+    }
+
     fn fresh_id(&self) -> Result<Id16, BuildError> {
         loop {
             let mut id = [0u8; 16];
@@ -530,11 +579,12 @@ impl Replica {
         Ok(id)
     }
 
-    /// Change an item (or a pending new item).
+    /// Change an item (or a pending new item). The change of a damaged item
+    /// replaces the record that does not open.
     ///
     /// # Errors
     /// [`ReplicaError::UnknownItem`]; [`ReplicaError::NotEditable`] for a
-    /// deleted, damaged or locked item; [`ReplicaError::Build`] if the new
+    /// deleted or locked item; [`ReplicaError::Build`] if the new
     /// content does not fit into a record. Nothing is changed then.
     pub fn edit(&mut self, item_id: &Id16, body: ItemBody) -> Result<(), ReplicaError> {
         self.change(item_id, RecordContent::Item(alloc::boxed::Box::new(body)))
@@ -680,36 +730,77 @@ impl Replica {
             return Ok(());
         }
         let item = self.items.get(item_id).ok_or(ReplicaError::UnknownItem)?;
-        let ItemStatus::Open(base @ RecordContent::Item(_)) = &item.status else {
-            return Err(ReplicaError::NotEditable);
+        let base = match &item.status {
+            ItemStatus::Open(base @ RecordContent::Item(_)) => Some(base.clone()),
+            // As `restore_damaged`: what the record held is not known.
+            ItemStatus::Damaged { .. } => None,
+            ItemStatus::Open(_) | ItemStatus::Locked { .. } => {
+                return Err(ReplicaError::NotEditable);
+            }
         };
-        let base = (item.record.revision, Some(base.clone()));
+        let base = (item.record.revision, base);
         self.queue(*item_id, Some(base), content, None);
         Ok(())
     }
 
     /// Write the last good revision of a damaged item back as a new
-    /// revision (`spec/protocol.md` §6.4).
+    /// revision (`spec/protocol.md` §6.4). It changes nothing the user
+    /// wrote: whatever another device writes there first wins.
     ///
     /// # Errors
     /// [`ReplicaError::UnknownItem`]; [`ReplicaError::NotEditable`] if the
-    /// item is not damaged or no good revision is kept.
+    /// item is not damaged, a local change replaces it already, or it has no
+    /// [`Replica::usable_body`].
     pub fn restore_damaged(&mut self, item_id: &Id16) -> Result<(), ReplicaError> {
         let item = self.items.get(item_id).ok_or(ReplicaError::UnknownItem)?;
-        if !matches!(item.status, ItemStatus::Damaged { .. }) {
+        if !matches!(item.status, ItemStatus::Damaged { .. }) || self.outbox.contains_key(item_id) {
             return Err(ReplicaError::NotEditable);
         }
-        let (_, _, body) = item.history.back().ok_or(ReplicaError::NotEditable)?;
+        let body = self.usable_body(item_id).ok_or(ReplicaError::NotEditable)?;
         let content = RecordContent::Item(alloc::boxed::Box::new(body.clone()));
-        let base = (item.record.revision, None);
+        let base = (item.record.revision, Some(content.clone()));
         self.queue(*item_id, Some(base), content, None);
         self.mark_unsaved(item_id);
         Ok(())
     }
 
-    /// Queue every opened item whose record is below `epoch` for
-    /// re-encryption under `VK[epoch]` (key rotation, `spec/protocol.md`
-    /// §8.1 step 2). Returns how many were queued.
+    /// Records under an epoch above `newest`, the newest one there is: no
+    /// device can have such a key, so they do not wait for one. They are
+    /// damaged like any other record that does not open. Returns how many
+    /// there were.
+    pub fn damage_above(&mut self, newest: u32) -> usize {
+        let mut n = 0;
+        for i in self.items.values_mut() {
+            if matches!(i.status, ItemStatus::Locked { epoch } if epoch > newest) {
+                i.status = ItemStatus::Damaged {
+                    by_device: i.author_device,
+                    damage: Damage::ItemKey,
+                };
+                n += 1;
+            }
+        }
+        if n > 0 {
+            // A local change that waited for the key replaces the record.
+            self.rebase(&mut PullReport::default());
+        }
+        n
+    }
+
+    /// Local changes no commit can take as things are, after a pull to the
+    /// server's head: they wait for a key, or could not be merged.
+    #[must_use]
+    pub fn held_back(&self) -> usize {
+        let waits = |(id, p): &(&Id16, &Pending)| {
+            !p.is_void()
+                && (self.held(p) || p.base_revision != self.state.item(id).map(|s| s.revision))
+        };
+        self.outbox.iter().filter(waits).count()
+    }
+
+    /// Queue every item whose record is below `epoch` for re-encryption
+    /// under `VK[epoch]` (key rotation, `spec/protocol.md` §8.1 step 2), a
+    /// damaged one with its [`Replica::usable_body`]. Returns how many were
+    /// queued.
     pub fn queue_reseal(&mut self, epoch: u32) -> usize {
         let below: Vec<(Id16, u64, RecordContent)> = self
             .items
@@ -718,6 +809,10 @@ impl Replica {
             .filter_map(|(id, i)| match &i.status {
                 ItemStatus::Open(c @ RecordContent::Item(_)) => {
                     Some((*id, i.record.revision, c.clone()))
+                }
+                ItemStatus::Damaged { .. } => {
+                    let body = alloc::boxed::Box::new(self.usable_body(id)?.clone());
+                    Some((*id, i.record.revision, RecordContent::Item(body)))
                 }
                 _ => None,
             })
@@ -743,11 +838,15 @@ impl Replica {
     fn set_item(&mut self, record: Record, status: ItemStatus, author: Id16, since: u64) {
         let limit = self.history_limit;
         let id = record.item_id;
-        let mut history = self
+        let (mut history, before) = self
             .items
             .remove(&id)
-            .map(|i| i.history)
+            .map(|i| (i.history, i.deleted))
             .unwrap_or_default();
+        let deleted = match &status {
+            ItemStatus::Open(c) => matches!(c, RecordContent::Tombstone),
+            _ => before,
+        };
         if let ItemStatus::Open(RecordContent::Item(body)) = &status {
             history.push_back((record.revision, author, (**body).clone()));
             while history.len() > limit {
@@ -762,6 +861,7 @@ impl Replica {
                 author_device: author,
                 since,
                 history,
+                deleted,
             },
         );
     }

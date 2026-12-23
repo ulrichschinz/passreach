@@ -116,6 +116,11 @@ impl ItemData {
 }
 
 impl ItemRecord {
+    /// No version of the item can be read: it can only be deleted.
+    pub fn never_read(&self) -> bool {
+        self.damaged_by.is_some() && self.revisions.is_empty()
+    }
+
     pub fn summary(&self) -> ItemSummary {
         let d = &self.data;
         let host = d.first_host();

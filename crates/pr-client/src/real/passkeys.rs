@@ -21,7 +21,7 @@
 use pr_format::{Field, ItemBody, KnownKind, Uri};
 use pr_vault::passkey::{self, Confirmation};
 
-use super::items::{get_body, random_field_id, summary};
+use super::items::{get_body, random_field_id, summary_in};
 use super::{RealClient, internal, now_secs};
 use crate::model::would_replace;
 use crate::*;
@@ -89,10 +89,10 @@ impl RealClient {
         check_rp(rp_id, origin)?;
         self.read_items(|r| {
             let mut out = Vec::new();
-            for (id, b) in r.visible().filter(|(_, b)| !is_trashed(b)) {
+            for (id, b) in r.usable().filter(|(_, b)| !is_trashed(b)) {
                 for p in passkey::matching(b.passkeys.as_deref().unwrap_or_default(), rp_id, &[]) {
                     out.push(PasskeyCandidate {
-                        item: summary(id, b),
+                        item: summary_in(r, id, b),
                         credential_id: passkey::base64url(p.credential_id.expose()),
                         user_name: p.user_name.expose().to_owned(),
                         user_handle: p.user_handle.expose().to_vec(),
@@ -227,7 +227,7 @@ impl RealClient {
         let cred = passkey::base64url_decode(&request.credential_id)
             .ok_or_else(|| ClientError::invalid("credentialId", InvalidReason::Malformed))?;
         let find = |r: &pr_vault::Replica| -> ClientResult<(bool, pr_format::Passkey)> {
-            r.visible()
+            r.usable()
                 .filter(|(_, b)| !is_trashed(b))
                 .find_map(|(_, b)| {
                     let list = b.passkeys.as_deref().unwrap_or_default();

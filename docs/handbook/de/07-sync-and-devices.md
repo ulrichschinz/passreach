@@ -180,6 +180,14 @@ ihren Haken. Bricht die Verbindung unterwegs ab, öffne den Dialog noch einmal:
 Er zeigt, wer noch übrig ist. Solange eine Schlüsselrotation offen ist, stehen
 ihre Geräte fest; schließe sie ab, bevor du ein weiteres entfernst.
 
+Schreibt ein Gerät Daten, die kein Gerät lesen kann, wird der Eintrag mit dem
+Namen dieses Geräts als **Beschädigt** markiert, und seine letzte lesbare Fassung
+bleibt. Die Daten deines Kontos selbst, etwa die Tresorschlüssel, werden von
+selbst repariert; das Sicherheitsprotokoll zeigt es an und nennt das Gerät. Traust
+du ihm nicht mehr, widerrufe es. Meldet eine Synchronisation, dass Änderungen nur
+auf diesem Gerät sind, dann stimmt das: Exportiere dort den Tresor, bevor du
+etwas entfernst.
+
 ### Schlüsselrotation
 
 Eine Schlüsselrotation ersetzt die Kontoschlüssel: nach einem verlorenen

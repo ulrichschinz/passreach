@@ -38,6 +38,7 @@ fn code(k: SecurityEventKind) -> u8 {
         K::SecretRevealed => 11,
         K::AttachmentOpened => 12,
         K::EmergencyKitShown => 13,
+        K::AccountDataRepaired => 14,
     }
 }
 
@@ -57,6 +58,7 @@ fn kind(c: u8) -> Option<SecurityEventKind> {
         11 => K::SecretRevealed,
         12 => K::AttachmentOpened,
         13 => K::EmergencyKitShown,
+        14 => K::AccountDataRepaired,
         _ => return None,
     })
 }
@@ -136,9 +138,18 @@ impl RealClient {
     /// Records a local entry by this device (kept in memory; written to
     /// storage by the next [`RealClient::flush_security_log`]).
     pub(super) fn log_local(&self, kind: SecurityEventKind, item_id: Option<ItemId>) {
-        let Ok(dev) = self.with_account(|a| Ok(a.device_id)) else {
-            return;
-        };
+        if let Ok(dev) = self.with_account(|a| Ok(a.device_id)) {
+            self.log_local_of(dev, kind, item_id);
+        }
+    }
+
+    /// [`Self::log_local`] about another device.
+    pub(super) fn log_local_of(
+        &self,
+        dev: pr_format::Id16,
+        kind: SecurityEventKind,
+        item_id: Option<ItemId>,
+    ) {
         let mut g = self.local_log();
         let v = g.get_or_insert_with(Vec::new);
         v.push(SecurityEvent {
@@ -232,7 +243,7 @@ mod tests {
         assert!(decode(&[9, 1, 2]).is_empty());
     }
 
-    const ALL: [SecurityEventKind; 13] = [
+    const ALL: [SecurityEventKind; 14] = [
         SecurityEventKind::DeviceAdded,
         SecurityEventKind::DeviceRevoked,
         SecurityEventKind::KeysRotated,
@@ -246,6 +257,7 @@ mod tests {
         SecurityEventKind::SecretRevealed,
         SecurityEventKind::AttachmentOpened,
         SecurityEventKind::EmergencyKitShown,
+        SecurityEventKind::AccountDataRepaired,
     ];
 
     #[test]
@@ -258,7 +270,7 @@ mod tests {
         codes.dedup();
         assert_eq!(codes.len(), ALL.len(), "codes are distinct");
         assert_eq!(kind(0), None);
-        assert_eq!(kind(14), None);
+        assert_eq!(kind(15), None);
         let v: Vec<SecurityEvent> = ALL
             .iter()
             .enumerate()
