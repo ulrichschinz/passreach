@@ -18,6 +18,9 @@ nowhere else.
   sign in again with the new emergency kit, import. The trust state is
   `GrantRejected` until a sync succeeds, also after a restart with the server
   reachable.
+- If another process on the same store has rotated and confirmed, its keys are on
+  this disk, and only the master password opens them. The sync then asks to lock
+  and unlock, and the trust state does not change.
 - The local vault stays open and usable as before (ADR 0726). The master password
   that opens it is also enough to export and to confirm access there. Before,
   the export the text asks for refused the right password, because the current
@@ -30,4 +33,6 @@ Bringing grants back after a restore would spare the user this. It needs a new
 request and a decision on who may make a grant; not done here.
 
 Test: `a_grant_of_an_earlier_rotation_tells_the_way_out` in
-`crates/pr-server/tests/restored_server.rs`.
+`crates/pr-server/tests/restored_server.rs`;
+`a_second_process_unlocks_again_after_a_rotation_of_the_first` in
+`crates/pr-client/tests/real_rotation_order.rs`.

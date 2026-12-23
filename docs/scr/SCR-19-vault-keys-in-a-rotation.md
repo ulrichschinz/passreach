@@ -4,7 +4,7 @@
 - Origin: final review, data loss (an item sent during a rotation became
   unreadable; a rotation whose device was lost could never be finished).
 - Decision and proof: ADR 0770.
-- Affected: `spec/protocol.md` §8.1. No wire format, CDDL, label, API or vector
+- Affected: `spec/protocol.md` §8.1, `spec/errors.md` §2 (`GrantRejected`). No wire format, CDDL, label, API or vector
   changes, no change to the chain rules or to the server.
 
 ## Change
@@ -17,6 +17,10 @@
    the one that started the rotation.
 4. Records that arrive under an old key after the end are re-encrypted.
 5. A record under an unknown key is shown as damaged.
+6. A device is paired only once the `vault-keys` item is under the new epoch.
+7. A device that missed an account epoch and cannot open that item reports
+   `GrantRejected` instead of a successful sync, and may name the server's
+   verified head in a `device_revoke` without taking its records over.
 
 ## Compatibility
 Clients from before this change read an item with more than one key as before.

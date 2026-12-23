@@ -21,7 +21,9 @@ could begin.
    key. A key an older program removes is put back at the next sync by any
    device that has read it (from memory or the item's stored revisions).
 2. **A key is read only from revisions the server has**, so nothing is sealed or
-   opened with a key that is still waiting in the outbox.
+   opened with a key that is still waiting in the outbox. The server's content a
+   waiting change was based on is such a revision. A client without storage has
+   only that if it is locked between the rekey and its first upload.
 3. **Nothing new under an old key:** a device whose chain names a newer epoch
    than its vault key sends nothing; the changes wait and count as pending.
 4. **Any active device may make the key of the open epoch:** by itself if it
@@ -37,9 +39,16 @@ could begin.
    the keys itself is still under an account key this device never got (it missed
    a rotation and the next has just begun), the pull stops there: what is here
    stays readable, and the sync goes on once another device has re-encrypted it.
+   Until then every sync ends with an error that says so and names the way out,
+   the trust state is `GrantRejected`, and the time of the last sync stays. The
+   rest of the vault is verified up to the server's head but not taken over, so
+   that this device can name that head in a `device_revoke`.
 8. A record under a key that is still unknown is listed with its last readable content and
    `damaged_by`. It does not keep a rotation open, nor does a damaged record;
    only unreadable records of the account vault do.
+9. **No device is paired while the vault keys are still under an older account
+   key**: the new one gets only the newest and could open nothing. A sign-in with
+   the kit is told to unlock again once the rotation is finished.
 
 ## Why no upload can end up under a dropped key
 **Personal vault.** Let R be a record under `VK_personal[e]` that the server has.
@@ -75,8 +84,23 @@ key only when none is left (6).
 of its epoch, and a grant carries only the newest one. If a device is lost
 between the acceptance of its rotation and its first upload, *and* every other
 device missed the whole rotation before, nobody left can open the item. One
-device that took over the earlier rotation is enough to prevent it. A cure needs
-a grant (or a chain-bound record) that also carries the previous account key.
+device that took over the earlier rotation is enough to prevent it. The same
+holds if there is no other device. For a device that is left:
+- What it had stays readable. What was added since the rotation it missed does not
+  arrive, and its own changes do not leave it. Decision 7 makes this visible.
+- It cannot finish or start a rotation, nor pair a device, as long as a device is
+  active that may have the missing key.
+- It can remove such devices without new keys ("revoke only"). After the last one
+  nobody can bring the key any more, so the records that need it count as damaged
+  (ADR 0790): this device writes the vault keys again from what it knows, sends
+  its changes and can finish the rotation and begin another one, which also takes
+  the current account key from the removed device. What was added since the missed
+  rotation is lost; those items are named as unreadable.
+- The other way out is to export there, create a new account and import. Signing in
+  again with the kit does not help: that device could not open the keys either.
+
+A cure needs a grant (or a chain-bound record) that also carries the previous
+account key.
 
 **Older programs.** An old device that uploads under the old key is covered: its
 key is in the item. An old device that *ends* its rotation removes the old keys.

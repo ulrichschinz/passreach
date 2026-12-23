@@ -995,7 +995,9 @@ survive.
 2. Per vault: new `VK[epoch+1]` in the account vault; all items re-encrypted with new item
    keys as their next revision, in commits of at most 500 records. Records of both epochs
    may coexist meanwhile; clients hold both epoch keys.
-3. Chain entry `rotation_end`. Devices may be added between steps 1 and 3.
+3. Chain entry `rotation_end`. Devices may be added between steps 1 and 3, but by pairing
+   only once the `vault-keys` item on the server is under the new epoch (SCR-19): a new
+   device gets no older account key.
 Other devices fetch their grant on next sync. If the flow stops, any unlocked device of the
 account resumes it (the state is in the chain and the account vault).
 
@@ -1015,7 +1017,11 @@ account resumes it (the state is in the chain and the account vault).
   `rotation_begin` is no longer active, else when the user resumes or confirms the rotation
   there.
 - An item whose record needs a key the device does not have is shown as damaged, never left
-  out.
+  out, also in a search.
+- A device that cannot open the `vault-keys` item because it missed an account epoch takes
+  over no record it has no key for, and reports that it cannot follow (state
+  `GrantRejected`). It still verifies the commits up to the server's head and may name that
+  head in `vault_heads`.
 
 **Write-ahead and idempotent retry (ADR 0121).** Before sending `PUT /v1/account/rekey` the
 client durably stores `URK_new`, `ASK_new`, the new identity keys and the exact request

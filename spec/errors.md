@@ -69,7 +69,7 @@ Rules:
 | `Restoring` | vault or account | The server answers `503 Restoring` (restore phase, §6.9); or ServerBehind, but this client lacks records another device has; or a server head inside the gap a snapshot load left (`k < c < H`, `protocol.md` §6.9), which the client cannot check | Wait for another device; local state usable; never ServerUntrusted on that ground alone |
 | `ServerIdentityMismatch` | server | Response signature missing or invalid, or `H(srv_sig_pub)` ≠ pinned `server_id` | Discard the response; stop syncing; show |
 | `Damaged` | item | A record of a validly signed commit does not open or is not a valid `ItemBody` | Mark item “damaged (by device X)”; previous revision stays usable; chain continues |
-| `GrantRejected` | account | A rotation grant fails the checks of `protocol.md` §8.2 (including an epoch that is not the latest or not higher than the device's) | Discard; show; keep old keys until a valid grant arrives |
+| `GrantRejected` | account | A rotation grant fails the checks of `protocol.md` §8.2 (including an epoch that is not the latest or not higher than the device's), or the device lacks the account key of a rotation it missed (§8.1) | Discard; show; keep old keys until a valid grant arrives |
 | `KdfTooWeak` | account | Envelope KDF parameters below the client lower bound | Refuse to run Argon2id; show |
 | `EnvelopeNotAnchored` | account | Envelope hash ≠ latest chain entry | Refuse to use the envelope; treat as ServerUntrusted |
 | `Decrypt` | any | `aead_open` / `seal_to` open fails | One error value; mapped to Damaged, GrantRejected or ServerUntrusted by context |

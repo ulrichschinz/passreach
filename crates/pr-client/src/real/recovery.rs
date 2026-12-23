@@ -109,10 +109,12 @@ impl RealClient {
         }
         let current = || self.with_account(|a| Ok(a.pw_envelope.salt));
         let before = current()?;
-        let synced = if in_gate {
+        let synced = {
+            let _pass = match in_gate {
+                true => None,
+                false => Some(self.sync_gate.enter().await),
+            };
             self.sync_in_gate().await
-        } else {
-            self.sync_impl().await
         };
         if synced.is_err() || current()? == before {
             return first;

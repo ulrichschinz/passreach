@@ -222,8 +222,17 @@ impl RealClient {
         let mut g = self.lock_inner();
         match r {
             Ok(_) => {
+                let out_of_reach = g.account.as_ref().is_some_and(|a| {
+                    let v = a.vaults.as_ref();
+                    v.is_some_and(|v| Self::keys_out_of_reach(v, &a.personal_vault_id))
+                });
                 g.connection = Connection::Online;
-                g.trust = TrustState::Ok;
+                // The new keys are of no use here yet (ADR 0770, limit).
+                g.trust = if out_of_reach {
+                    TrustState::GrantRejected
+                } else {
+                    TrustState::Ok
+                };
             }
             Err(e) => {
                 if let Some(t) = trust_after(e) {

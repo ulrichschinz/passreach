@@ -1373,6 +1373,23 @@ pub fn authors(chain: &ChainState, vaults: &[Id16]) -> AuthorTable {
     t
 }
 
+/// Verifies a pulled page against `state` and changes nothing.
+///
+/// # Errors
+/// As [`apply_commits`], without [`SyncError::Vault`].
+pub fn verify_commits(
+    state: &pr_vault::VaultState,
+    page: &CommitsResponse,
+    authors: &AuthorTable,
+) -> Result<pr_vault::PageOutcome, SyncError> {
+    pr_vault::verify_page(state, page, authors).map_err(|e| match e {
+        VerifyError::HeadBelow(h) => SyncError::HeadBelow(h),
+        VerifyError::ChainBehind { .. } => SyncError::AuthorChainBehind,
+        VerifyError::CutoffAhead(_) => SyncError::Restoring,
+        e => SyncError::Untrusted(e.code().to_owned()),
+    })
+}
+
 /// Applies one pulled page to a replica after verifying it. Returns
 /// whether the page reached the server head and the merge report.
 ///
@@ -1387,12 +1404,7 @@ pub fn apply_commits(
     authors: &AuthorTable,
     keys: &Keyring,
 ) -> Result<(bool, PullReport, usize), SyncError> {
-    let outcome = pr_vault::verify_page(replica.state(), page, authors).map_err(|e| match e {
-        VerifyError::HeadBelow(h) => SyncError::HeadBelow(h),
-        VerifyError::ChainBehind { .. } => SyncError::AuthorChainBehind,
-        VerifyError::CutoffAhead(_) => SyncError::Restoring,
-        e => SyncError::Untrusted(e.code().to_owned()),
-    })?;
+    let outcome = verify_commits(replica.state(), page, authors)?;
     let at_head = outcome.at_head;
     let n = outcome.commits.len();
     let report = replica

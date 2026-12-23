@@ -66,8 +66,8 @@ use pr_account::{
 };
 use pr_crypto::SymmetricKey;
 use pr_format::{
-    Id16, ItemBody, KeyEnvelope, PwEnvelope, Secret, VaultGenesis, VaultKeysBody, VaultKeysType,
-    VaultKind, Wire,
+    Id16, ItemBody, KeyEnvelope, PwEnvelope, Secret, VaultGenesis, VaultHead, VaultKeysBody,
+    VaultKeysType, VaultKind, Wire,
 };
 use pr_sync::{Api, Http, SyncError};
 use pr_vault::{Author, Changes, Keyring, Replica, VaultKeys as _, VaultState};
@@ -467,6 +467,9 @@ struct Vaults {
     account_keys: Keyring,
     personal: Replica,
     personal_keys: Keyring,
+    /// The server's verified head of the personal vault, if the last pull
+    /// had to stop before it ([`RealClient::head_beyond`]).
+    personal_beyond: Option<VaultHead>,
     account_disk: outbox::VaultDisk,
     personal_disk: outbox::VaultDisk,
     /// Faulty records of the account vault the security log has named.
@@ -913,20 +916,38 @@ impl RealClient {
                         Self::load_personal_keys(v, &a.personal_vault_id)
                     })?;
                 }
-                // This device missed a rotation and the next one has just
-                // begun: the item with the keys is still under an account
-                // key it never got. Another device re-encrypts it; until
-                // then what is here stays readable, and nothing is sent.
+                // The keys are out of reach: what is here stays readable, and
+                // the status says so (`note_outcome`). The rest is only
+                // verified, so that this device can still name the server's
+                // head, as the removal of a lost device needs it. A record
+                // under an epoch the account does not have stops nothing.
                 let too_early = self.with_vaults(|v, a| {
+                    v.personal_beyond = None;
                     let epoch = a.chain.epoch();
                     let mut records = page.records.iter().filter(|r| r.epoch <= epoch);
-                    let mut account = v.account.items().values();
-                    Ok(records.any(|r| v.personal_keys.key(r.epoch).is_none())
-                        && account
-                            .any(|i| matches!(i.status(), pr_vault::ItemStatus::Locked { .. })))
+                    let stop = pr_sync::pull_after(&v.personal) == after
+                        && records.any(|r| v.personal_keys.key(r.epoch).is_none())
+                        && Self::keys_out_of_reach(v, &a.personal_vault_id);
+                    Ok(stop.then(|| v.personal.state().clone()))
                 })?;
-                if too_early {
-                    return Ok((pulled, split));
+                if let Some(state) = too_early {
+                    match Self::head_beyond(&api, state, page, &authors).await {
+                        Ok(head) => {
+                            self.with_vaults(|v, _| {
+                                v.personal_beyond = head;
+                                Ok(())
+                            })?;
+                            return Ok((pulled, split));
+                        }
+                        // As below.
+                        Err(SyncError::AuthorChainBehind) if chain_loads < 3 => {
+                            chain_loads += 1;
+                            self.refresh_account_chain().await?;
+                            Box::pin(self.adopt_rotation()).await?;
+                            continue;
+                        }
+                        Err(e) => return Err(sync_err(e)),
+                    }
                 }
             }
             // Another process may have sent a commit since the last look.
@@ -989,6 +1010,25 @@ impl RealClient {
             if at_head || empty {
                 return Ok((pulled, split));
             }
+        }
+    }
+
+    /// The server's head of a vault, from `state` on, whose next page is
+    /// `page`: every commit is verified, nothing is taken over.
+    async fn head_beyond(
+        api: &Api,
+        mut state: VaultState,
+        mut page: pr_format::CommitsResponse,
+        authors: &pr_vault::AuthorTable,
+    ) -> Result<Option<VaultHead>, SyncError> {
+        loop {
+            let out = pr_sync::verify_commits(&state, &page, authors)?;
+            state = out.state;
+            if out.at_head {
+                return Ok(state.head().cloned());
+            }
+            let after = state.head().map(|h| h.counter);
+            page = api.commits(state.vault_id(), after).await?;
         }
     }
 
@@ -1136,15 +1176,49 @@ impl RealClient {
         newest.is_some_and(|(e, key)| mend::is_shared(&v.account, personal_id, e, key))
     }
 
+    /// Whether the item with the personal vault's keys is sealed under an
+    /// account key this device never got: it missed a rotation (or joined
+    /// during one), and the next has not re-encrypted the item yet. Another
+    /// device that can read it has to do that. A change of this device to
+    /// that very revision replaces it, so then nothing is out of reach.
+    fn keys_out_of_reach(v: &Vaults, personal_id: &Id16) -> bool {
+        use pr_vault::ItemStatus as S;
+        let mut sealed = false;
+        for (id, i) in v.account.items() {
+            match i.status() {
+                S::Open(c)
+                    if c.body()
+                        .is_some_and(|b| vault_keys_of(b, personal_id).is_some()) =>
+                {
+                    return false;
+                }
+                S::Locked { .. } => {
+                    let own = v.account.outbox_entry(id);
+                    sealed |= own.is_none_or(|e| e.base_revision != Some(i.record().revision));
+                }
+                _ => {}
+            }
+        }
+        sealed
+    }
+
     /// Reads the personal vault keys from the account vault: from what the
     /// server has, never from a change that waits here, so nothing is opened
     /// or sealed with a key another device may yet replace (ADR 0770). A key
     /// this device has read once stays, whatever was written over it (ADR
-    /// 0790).
+    /// 0790). The server's content that a waiting change was based on counts
+    /// as well: after a lock, a client without storage has no other copy it
+    /// can open.
     fn load_personal_keys(v: &mut Vaults, personal_id: &Id16) -> ClientResult<()> {
-        v.personal_keys = mend::known_keys(&v.account, &v.personal, personal_id)
-            .ok_or_else(|| internal("no vault-keys item for the personal vault"))?;
-        Ok(())
+        v.account.learn_from_bases();
+        if let Some(ring) = mend::known_keys(&v.account, &v.personal, personal_id) {
+            v.personal_keys = ring;
+            Ok(())
+        } else if Self::keys_out_of_reach(v, personal_id) {
+            Err(rotation::unfinished())
+        } else {
+            Err(internal("no vault-keys item for the personal vault"))
+        }
     }
 
     /// After the URK is known: opens the vaults and brings them up to date.
@@ -1188,6 +1262,7 @@ impl RealClient {
                 account_keys: keyring(epoch, &vk),
                 personal: personal_replica(a.device_id, a.personal_vault_id),
                 personal_keys: Keyring::new(),
+                personal_beyond: None,
                 account_disk: outbox::VaultDisk::new(),
                 personal_disk: outbox::VaultDisk::new(),
                 told: mend::Told::new(),
@@ -1487,6 +1562,7 @@ impl RealClient {
                     account_keys: acct_keys,
                     personal: pers_replica,
                     personal_keys: pers_keys,
+                    personal_beyond: None,
                     account_disk: outbox::VaultDisk::new(),
                     personal_disk: outbox::VaultDisk::new(),
                     told: mend::Told::new(),
@@ -1733,7 +1809,11 @@ impl RealClient {
     /// again (`spec/api.md` §1.6), not reported.
     async fn sync_impl(&self) -> ClientResult<SyncReport> {
         let _pass = self.sync_gate.enter().await;
-        self.sync_in_gate().await
+        let report = self.sync_in_gate().await?;
+        if self.with_vaults(|v, a| Ok(Self::keys_out_of_reach(v, &a.personal_vault_id)))? {
+            return Err(rotation::cannot_follow());
+        }
+        Ok(report)
     }
 
     /// [`Self::sync_impl`] for the user: "synced" is never the answer while
@@ -1744,7 +1824,9 @@ impl RealClient {
         Ok(report)
     }
 
-    /// [`Self::sync_impl`] for a caller that already holds the gate.
+    /// The sync for a caller that already holds the gate. It succeeds also
+    /// if this device cannot read the vault keys, because such a device must
+    /// still be able to remove a lost one; the trust state says so.
     async fn sync_in_gate(&self) -> ClientResult<SyncReport> {
         let r = self.sync_retry().await;
         self.note_outcome(&r);
@@ -1850,6 +1932,15 @@ impl RealClient {
         self.flush(false).await?;
         self.flush(true).await?;
         self.drop_epoch_keys().await?;
+        let report = SyncReport {
+            pulled,
+            pushed,
+            new_conflicts,
+        };
+        if self.with_vaults(|v, a| Ok(Self::keys_out_of_reach(v, &a.personal_vault_id)))? {
+            // Not up to date.
+            return Ok(report);
+        }
         let synced_at = now_secs();
         if let Some(storage) = &self.storage {
             storage.save_last_sync(synced_at).await?;
@@ -1858,11 +1949,7 @@ impl RealClient {
             a.last_sync = Some(synced_at);
             Ok(())
         })?;
-        Ok(SyncReport {
-            pulled,
-            pushed,
-            new_conflicts,
-        })
+        Ok(report)
     }
 }
 
@@ -2530,6 +2617,9 @@ mod key_order_tests {
         assert_eq!(names, ["", "Mail"], "one was never readable");
         let view = c.vault().get(id.clone()).await.expect("shown");
         assert!(view.summary.damaged_by.is_some());
+        let found = c.vault().search("mail").await.expect("search");
+        assert_eq!(found.len(), 1);
+        assert!(found[0].damaged_by.is_some());
         assert!(c.vault().set_favorite(id, true).await.is_err());
 
         let left = |c: &RealClient| c.rotation_state_now().expect("state");
@@ -2537,6 +2627,35 @@ mod key_order_tests {
         c.with_vaults(|v, _| {
             let epoch_8 = rotation::count_below(v, 8);
             assert_eq!(epoch_8, 1, "only the item with the vault keys");
+            Ok(())
+        })
+        .expect("unlocked");
+
+        // The same in the account vault does count.
+        c.with_vaults(|v, a| {
+            let mut other = v.account.clone();
+            let body = v.personal.visible().next().map(|(_, b)| b.clone());
+            let body = body.unwrap_or_else(|| {
+                ItemBody::new("login".to_owned(), pr_format::SecretString::from("x"), 1, 1)
+            });
+            other.create(body).map_err(internal)?;
+            let key = SymmetricKey::generate().map_err(internal)?;
+            let dev = a.device.clone().expect("device");
+            let author = Author {
+                account_id: *a.chain.account_id(),
+                device_id: dev.device_id,
+                chain_seq: a.chain.head_seq(),
+                key: &dev.sig,
+            };
+            let built = other
+                .prepare_commit(&author, &keyring(7, &key), 7, now_secs())
+                .map_err(internal)?
+                .expect("a commit");
+            v.account
+                .commit_accepted(&built, &v.account_keys)
+                .map_err(internal)?;
+            assert_eq!(rotation::count_below(v, 8), 2, "and the locked record");
+            assert_eq!(rotation::count_below(v, 7), 1, "not once it is new");
             Ok(())
         })
         .expect("unlocked");

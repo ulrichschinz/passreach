@@ -228,7 +228,22 @@ Ist das Gerät, das die Rotation begonnen hat, verloren oder meldet es sich nich
 mehr, bevor sie fertig war, schließe sie auf einem anderen ab: Drucke dort das
 neue Kit und bestätige es (`passreach kit`, dann `passreach rotate
 confirm-kit`). Bis dahin können neue Änderungen auf deinen Geräten als
-„ausstehend“ warten. Danach kannst du das verlorene Gerät entfernen.
+„ausstehend“ warten. Danach kannst du das verlorene Gerät entfernen. Füge neue
+Geräte erst hinzu, wenn du das Kit bestätigt hast: Solange die neuen
+Schlüssel noch fehlen, wird das Pairing abgelehnt, und ein Gerät, das sich zu
+früh mit dem neuen Kit angemeldet hat, öffnet erst, wenn die Rotation
+abgeschlossen ist und du es wieder entsperrst.
+
+Meldet eine Synchronisierung **this device missed a key rotation**, war das
+Gerät während einer ganzen Schlüsselrotation weg, und die nächste ist noch nicht
+fertig. Entsperre das Gerät, das sie begonnen hat, und lass es synchronisieren, oder
+schließe die Rotation auf einem anderen Gerät ab. Gibt es keines davon mehr,
+exportiere deinen Tresor auf diesem Gerät, lege ein neues Konto an und
+importiere die Datei. Oder entferne dort die verlorenen Geräte, zuerst ohne neue
+Schlüssel (CLI: `--revoke-only`): Danach arbeitet dieses Gerät mit seinem Stand
+weiter. Einträge, die es nie bekommen hat, stehen als nicht lesbar in der Liste.
+Synchronisiere, schließe die Rotation ab und tausche die Schlüssel dann noch
+einmal, denn das verlorene Gerät kennt die jetzigen.
 
 ## Konflikte
 

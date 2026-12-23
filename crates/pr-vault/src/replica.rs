@@ -409,6 +409,24 @@ impl Replica {
         self.seen_keys.of(vault_id)
     }
 
+    /// Learns also from the content the waiting changes are based on, where
+    /// the server still has that revision and this device has no key for it
+    /// any more: after a lock, a client without storage may have no other
+    /// copy of the keys.
+    pub fn learn_from_bases(&mut self) {
+        for (id, p) in &self.outbox {
+            let Some(i) = self.items.get(id) else {
+                continue;
+            };
+            if !matches!(i.status, ItemStatus::Open(_))
+                && p.base_revision == Some(i.record.revision)
+                && let Some(RecordContent::Item(body)) = &p.base
+            {
+                self.seen_keys.learn(body, i.record.epoch, false, None);
+            }
+        }
+    }
+
     /// The device that purged a `vault-keys` item of the vault `vault_id`.
     #[must_use]
     pub fn vault_keys_purged_by(&self, vault_id: &Id16) -> Option<&Id16> {
