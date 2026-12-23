@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# This test must send more than 1200 requests a minute: beside other tests, a
+# small machine is too slow, and the budget it is to use up fills up again.
+[[profile.default.overrides]]
+filter = "test(=many_sources_together_exhaust_the_signing_budget)"
+threads-required = "num-test-threads"
