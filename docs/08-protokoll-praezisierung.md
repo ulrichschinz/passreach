@@ -284,7 +284,7 @@ Bodies sind CBOR (`application/cbor`). Fehler: HTTP-Status + `{code: text, detai
 | `PUT /v1/account/envelope` | Token | `{pw_envelope, k_auth, chain_entry(pw_envelope_hash)}` → `{}` (Passwort ändern; Server speichert nur HMAC von `k_auth`, SCR-01) | `ChainConflict` |
 | `PUT /v1/account/rekey` | Token | Rotationsbeginn (§4.8), atomar: `{rotation_begin, identity_rotate, pw_envelope, key_envelope, k_auth, grants[]}` → `{}` (ADR 0118) | `ChainConflict`, `BadSignature`, `HeadsStale` |
 | `POST /v1/account/restore` | — (rate-limitiert je Konto und Quelle) | Nachreichen nach Server-Wiederherstellung: `{entries[], pw_envelope?, key_envelope?, recovery_envelope?}` → `{seq}`; die signierten Einträge authentisieren sich selbst (ADR 0120, 0122); mit `device_add_recovery` nur mit Token (SCR-14) | `ChainConflict`, `BadSignature`, `RateLimited` |
-| `PUT /v1/account/verifiers` | Token | `{k_auth?, recovery_auth?}` → `{}` nach einer Wiederherstellung (ADR 0122) | `BadRequest`, `Forbidden` |
+| `PUT /v1/account/verifiers` | Token | `{k_auth?, recovery_auth?, pw_envelope_hash?, recovery_envelope_hash?}` → `{}` nach einer Wiederherstellung (ADR 0122); jeder Verifier nennt seinen Umschlag, ein anderer als der gespeicherte wird abgelehnt (SCR-23) | `BadRequest`, `Forbidden`, `ChainConflict` |
 | `PUT /v1/account/recovery` | Token | `{recovery_envelope, recovery_set-Eintrag, recovery_auth}` → `{}` (Entwurf, ADR 0116, 0118) | `ChainConflict`, `BadSignature` |
 | `GET /v1/account/grants` | Token | → eigener Rotations-Grant, falls vorhanden | — |
 | `GET /v1/devices` | Token | → `{devices[{device_id, name, platform, last_seen, revoked}]}` | — |

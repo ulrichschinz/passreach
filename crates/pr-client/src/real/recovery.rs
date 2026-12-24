@@ -30,6 +30,10 @@ const CONFIRM_WINDOW_SECS: u64 = 300;
 /// ([`super::message_of`] knows it by it).
 pub(super) const NEWER_PASSWORD: &str = "the master password was changed on another device";
 
+/// What the reason begins with if the server does not take the present master
+/// password with the kit yet ([`super::message_of`] knows it by it).
+pub(super) const KIT_NOT_YET: &str = "the emergency kit would not open the account yet";
+
 /// The request for a new password envelope was sent and nothing says whether
 /// the server took it.
 fn outcome_unknown() -> ClientError {
@@ -96,7 +100,8 @@ pub(super) fn password_change(chain: &ChainState) -> Option<pr_account::ChainEve
 impl RealClient {
     /// ADR 0126: the master password opens the anchored password envelope;
     /// any other proof is refused before anything changes. That envelope
-    /// counts on this device from now on (ADR 0808).
+    /// counts on this device from now on (ADR 0808), and the kit login takes
+    /// its password (ADR 0818).
     pub(super) async fn open_with_password(&self, proof: AccessProof) -> ClientResult<Unlocked> {
         let AccessProof::Password(pw) = proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
@@ -107,7 +112,7 @@ impl RealClient {
             Ok((a.pw_envelope.salt, kdf))
         })?;
         let pw = super::derive_password(self.platform(), &pw, salt, &kdf).await?;
-        let (unlocked, opened) = self.with_account(|a| {
+        let (unlocked, opened, hash) = self.with_account(|a| {
             let u = pr_account::open_pw_envelope(
                 &a.chain,
                 &a.pw_envelope,
@@ -116,11 +121,12 @@ impl RealClient {
                 &a.ask,
             )
             .map_err(password_err)?;
-            Ok((u, a.pw_envelope.clone()))
+            Ok((u, a.pw_envelope.clone(), *a.chain.pw_envelope_hash()))
         })?;
         if self.replaced().await?.is_some() {
             self.save_known(&opened).await;
         }
+        self.renew_k_auth(&unlocked.k_auth, &hash).await;
         Ok(unlocked)
     }
 
@@ -474,11 +480,27 @@ impl RealClient {
 
     /// The emergency kit again (`08` §11), for printing: needs the master
     /// password, like the recovery code.
+    ///
+    /// Not before the server takes that password with it: after a restore the
+    /// kit login may be closed, or still belong to an older password (ADR
+    /// 0818). A device that does not fit the server shows the kit all the
+    /// same: it may be the only one left, and its status says what is wrong.
     pub(super) async fn emergency_kit_impl(
         &self,
         proof: AccessProof,
     ) -> ClientResult<EmergencyKit> {
-        drop(self.prove(proof, false).await?);
+        {
+            let _pass = self.sync_gate.enter().await;
+            // The server may have been restored since the last sync.
+            let _ = self.sync_in_gate().await;
+            drop(self.prove(proof, true).await?);
+            let envelope = self.with_account(|a| Ok(*a.chain.pw_envelope_hash()))?;
+            if self.fits_server() && !self.k_auth_noted(&envelope).await {
+                return Err(ClientError::InvalidState {
+                    reason: KIT_NOT_YET.to_owned(),
+                });
+            }
+        }
         let kit = self.with_account(|a| {
             let kit = super::Kit {
                 urls: a.urls.clone(),
@@ -792,6 +814,78 @@ mod tests {
         assert!(confirmed(now - CONFIRM_WINDOW_SECS + 30));
         assert!(!confirmed(now - CONFIRM_WINDOW_SECS));
         assert!(!confirmed(now + 60));
+    }
+
+    /// The kit login belongs to all devices of the account (ADR 0818): it is
+    /// set for the envelope the server has, never by a device that does not
+    /// fit the server, and a wrong value is replaced when the password is
+    /// typed next. No kit is shown before that.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_kit_login_is_repaired_and_never_broken() {
+        const PW: &str = "a master password";
+        let mock = mock().await;
+        let c = RealClient::new(Arc::new(pr_sync::native::HyperHttp::new()));
+        let link = invite_link(&mock.base_url(), &mock.server_id(), &mock.add_invite(None));
+        let device = || DeviceInfo {
+            name: "laptop".to_owned(),
+            platform: DevicePlatform::Cli,
+        };
+        let kit = c
+            .onboarding()
+            .create_account(&link, PW.into(), device())
+            .await
+            .unwrap();
+        let sign_in = async || {
+            let new = RealClient::new(Arc::new(pr_sync::native::HyperHttp::new()));
+            let login = new.onboarding();
+            let r = login.login_with_emergency_kit(kit.link.clone(), PW.into(), device());
+            r.await.map(drop)
+        };
+        let proof = || AccessProof::Password(PW.into());
+        let old = c.with_account(|a| Ok(*a.chain.pw_envelope_hash())).unwrap();
+        // What a late device did before the server asked for the envelope.
+        let api = c.with_account(|a| Ok(a.api.clone())).unwrap();
+        api.put_k_auth(&[9; 32], &old).await.unwrap();
+        assert_eq!(sign_in().await, Err(ClientError::BadCredentials));
+        // Not by a device that has seen that it does not fit the server.
+        let forked = TrustState::ServerUntrusted {
+            reason: UntrustedReason::ChainFork,
+        };
+        c.lock_inner().trust = forked;
+        c.prove(proof(), false).await.unwrap();
+        assert_eq!(sign_in().await, Err(ClientError::BadCredentials));
+        c.lock_inner().trust = TrustState::Ok;
+        c.prove(proof(), false).await.unwrap();
+        assert_eq!(sign_in().await, Ok(()));
+        c.sync().now().await.unwrap();
+        c.account()
+            .change_password(PW.into(), "another password".into())
+            .await
+            .unwrap();
+        c.account()
+            .change_password("another password".into(), PW.into())
+            .await
+            .unwrap();
+        // The server itself refuses the value of an earlier envelope, and
+        // the client does not ask it to.
+        let late = api.put_k_auth(&[9; 32], &old).await;
+        assert!(
+            matches!(&late, Err(SyncError::Api { status: 409, code }) if code == "ChainConflict"),
+            "{late:?}"
+        );
+        let k_auth = pr_crypto::SymmetricKey::from_bytes(&[9; 32]);
+        c.renew_k_auth(&k_auth, &old).await;
+        assert!(!c.k_auth_noted(&old).await);
+        assert_eq!(sign_in().await, Ok(()));
+        // The server says that it has none, and then cannot be reached.
+        c.note_k_auth(None).await;
+        mock.stop().await;
+        let e = c.account().emergency_kit(proof()).await.unwrap_err();
+        let id = super::super::message_of(&e).map(|m| m.id);
+        assert_eq!(id.as_deref(), Some("kit-not-yet"), "{e:?}");
+        // One that fits no server any more is perhaps the only one left.
+        c.lock_inner().trust = forked;
+        assert!(c.account().emergency_kit(proof()).await.is_ok());
     }
 
     /// A chain without the envelope it names: the unlock fetches that one.

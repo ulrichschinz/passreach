@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use pr_account::{ChainState, Composite};
 use pr_format::{
-    BootstrapResponse, ChainHead, ChainPayload, KeyEnvelope, PwEnvelope, ReconcileRequest,
+    BootstrapResponse, ChainHead, ChainPayload, Hash32, KeyEnvelope, PwEnvelope, ReconcileRequest,
     RecoveryEnvelope, RestoreUploadRequest, SignedChainEntry, Wire,
 };
 use pr_sync::{Api, SyncError};
@@ -152,7 +152,8 @@ pub(super) fn choose(
 
 /// The restore upload for `entries`, with exactly the envelopes the latest
 /// of them name (`spec/api.md` §2.6). `None` if one of those is not among
-/// the envelopes this device holds.
+/// the envelopes this device holds, or if they end within the pair of a key
+/// rotation: that no server takes.
 fn restore_request(
     entries: Vec<SignedChainEntry>,
     pw: &PwEnvelope,
@@ -177,9 +178,9 @@ fn restore_request(
         key_envelope: names_key.then(|| key.clone()),
         recovery_envelope: recovery.filter(|_| names_recovery).cloned(),
     };
-    pr_account::checks::check_restore_upload(&req, &Composite)
-        .is_ok()
-        .then_some(req)
+    let fits = pr_account::checks::check_restore_upload(&req, &Composite).is_ok();
+    // pr-format knows the pair; pr-account takes the entries as a page.
+    (fits && req.encode().is_ok()).then_some(req)
 }
 
 /// `pages` with a page of the device's own new entries, which `edit` gives
@@ -778,7 +779,7 @@ impl RealClient {
             if req.pw_envelope.is_some() {
                 // The server drops the kit login's verifier with this
                 // upload; the next unlock with the password sets it again.
-                storage.set_k_auth_due(true).await?;
+                storage.note_k_auth(None).await?;
             }
             match api.restore_upload(&req).await {
                 Ok(_) => {}
@@ -836,26 +837,76 @@ impl RealClient {
         Ok(false)
     }
 
-    /// After an unlock with the master password: sets the verifier of the
-    /// emergency-kit login again if a restore upload of this device made the
-    /// server drop it (ADR 0122). `envelope` is the one that was opened; if
-    /// it is not current any more, its `k_auth` is not either. Best effort,
-    /// repeated at the next unlock.
-    pub(super) async fn renew_k_auth(&self, k_auth: &pr_crypto::SymmetricKey, envelope: &[u8]) {
-        let Some(storage) = &self.storage else {
-            return;
-        };
-        let Ok((api, current)) =
-            self.with_account(|a| Ok((a.api.clone(), a.pw_envelope.encode().map_err(internal)?)))
-        else {
-            return;
-        };
-        if !api.has_token() || current != envelope || !storage.k_auth_due().await.unwrap_or(false) {
-            return;
+    /// Whenever the master password has opened the password envelope with the
+    /// hash `envelope`: sets the verifier of the emergency-kit login, unless
+    /// this device has done so and knows of no reason to repeat it: a restore
+    /// upload drops it (ADR 0122), and an older version let a late device
+    /// overwrite it (ADR 0818). Best effort, repeated the next time.
+    pub(super) async fn renew_k_auth(&self, k_auth: &pr_crypto::SymmetricKey, envelope: &Hash32) {
+        if !self.k_auth_noted(envelope).await {
+            let _ = self.set_k_auth(k_auth, envelope).await;
         }
-        if api.put_k_auth(k_auth.as_bytes()).await.is_ok() {
-            let _ = storage.set_k_auth_due(false).await;
+    }
+
+    /// Whether this device knows that the kit login takes the password of
+    /// this envelope.
+    pub(super) async fn k_auth_noted(&self, envelope: &Hash32) -> bool {
+        match &self.storage {
+            Some(s) => s.k_auth_noted(envelope).await.unwrap_or(false),
+            None => self.lock_inner().k_auth_set.as_ref() == Some(envelope),
         }
+    }
+
+    /// Sets the verifier of the emergency-kit login. Only for the envelope
+    /// the server has now, and never on a device that does not fit the
+    /// server: the others rely on it. The request names the envelope, so that
+    /// the server refuses it if another one arrives meanwhile (SCR-23).
+    async fn set_k_auth(
+        &self,
+        k_auth: &pr_crypto::SymmetricKey,
+        envelope: &Hash32,
+    ) -> ClientResult<()> {
+        let api = self.with_account(|a| Ok(a.api.clone()))?;
+        if !self.fits_server() {
+            return Err(restoring());
+        }
+        if !api.has_token() {
+            return Err(ClientError::Offline);
+        }
+        let server = self.server_chain(&api).await?.0;
+        let r = if server.pw_envelope_hash() == envelope {
+            api.put_k_auth(k_auth.as_bytes(), envelope).await
+        } else {
+            Err(SyncError::Api {
+                status: 409,
+                code: "ChainConflict".to_owned(),
+            })
+        };
+        let known = match &r {
+            Ok(()) => Some(envelope),
+            Err(SyncError::Api { status: 409, .. }) => None,
+            Err(_) => return r.map_err(sync_err),
+        };
+        self.note_k_auth(known).await;
+        r.map_err(sync_err)
+    }
+
+    /// Notes for which password envelope the kit login's verifier is set.
+    /// `None`: it has to be set again when the password is typed next.
+    pub(super) async fn note_k_auth(&self, envelope: Option<&Hash32>) {
+        match &self.storage {
+            Some(s) => drop(s.note_k_auth(envelope).await),
+            None => self.lock_inner().k_auth_set = envelope.copied(),
+        }
+    }
+
+    /// Whether nothing says that this device and the server have gone
+    /// different ways, or that this device lacks the account's keys.
+    pub(super) fn fits_server(&self) -> bool {
+        matches!(
+            self.lock_inner().trust,
+            TrustState::Ok | TrustState::ServerBehind | TrustState::Restoring
+        )
     }
 }
 
@@ -1099,5 +1150,46 @@ mod tests {
         assert!(req.recovery_envelope.is_some());
         assert!(build(2, None).is_none());
         assert!(build(1, Some(&r2.recovery_envelope)).is_none());
+    }
+
+    /// The keys were rotated twice, and only the first rotation can go to the
+    /// server: its envelopes are gone. The cut must not go through the pair,
+    /// or the device refuses its own upload at every sync.
+    #[test]
+    fn a_restore_upload_never_ends_within_a_rotation() {
+        let a = account();
+        let (r1, c1) = grow(&a, &a.state);
+        let kdf = pr_crypto::KdfParams::DEFAULT;
+        let key = pr_crypto::SymmetricKey::generate().unwrap();
+        let input = pr_account::RekeyInput {
+            state: &c1,
+            signer: a.device.signer(),
+            current_ik: &a.identity_sig,
+            old_ask: &a.ask,
+            roots: &a.roots,
+            remaining: vec![a.device.device_id],
+            vault_heads: pr_format::VaultHeads::default(),
+            password: &pr_account::DerivedPassword::new([2; 32], &kdf, key),
+            kdf,
+            envelope_version: 2,
+            time: 3,
+        };
+        let new = pr_account::prepare_rekey(input, &Composite)
+            .unwrap()
+            .request;
+        let entries = [r1.entry, new.rotation_begin, new.identity_rotate];
+        let build = |n: usize, pw, key| {
+            let rec = Some(&r1.recovery_envelope);
+            restore_request(entries[..n].to_vec(), pw, key, rec).is_some()
+        };
+        assert!(build(3, &new.pw_envelope, &new.key_envelope));
+        let newer = account();
+        for (n, fits) in [(3, false), (2, false), (1, true)] {
+            assert_eq!(
+                build(n, &newer.pw_envelope, &newer.key_envelope),
+                fits,
+                "{n}"
+            );
+        }
     }
 }

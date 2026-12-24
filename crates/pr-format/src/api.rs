@@ -20,8 +20,8 @@ use crate::codec::{
     DeviceNameText, List, Nullable, Schema, Secret, Signature, TextLen, U32, UintIn,
 };
 use crate::common::{
-    ChainHead, ChainSeqAny, Id16, KemCt, KemPub, Key32, SealedPairingPayload, SealedRekeyGrant,
-    SigPub, VaultHead, VaultHeads,
+    ChainHead, ChainSeqAny, Hash32, Id16, KemCt, KemPub, Key32, SealedPairingPayload,
+    SealedRekeyGrant, SigPub, VaultHead, VaultHeads,
 };
 use crate::error::{DecodeError, Rule};
 use crate::limits::MAX_PAGE;
@@ -508,19 +508,27 @@ fn check_restore_upload(b: &RestoreUploadRequest) -> Result<(), DecodeError> {
 }
 
 closed_map! {
-    /// Verifiers after a restore (ADR 0122); at least one key.
+    /// Verifiers after a restore (ADR 0122); at least one, each with the
+    /// hash of the envelope it belongs to (SCR-23).
     pub struct VerifierUpdateRequest {
         /// `k_auth`.
         opt 1 => pub k_auth: Key32,
         /// `recovery_auth`.
         opt 2 => pub recovery_auth: Key32,
+        /// `H(password envelope)` whose opening gave `k_auth`.
+        opt 3 => pub pw_envelope_hash: Hash32,
+        /// `H(recovery envelope)` that belongs to `recovery_auth`.
+        opt 4 => pub recovery_envelope_hash: Hash32,
     }
     check check_verifier_update;
 }
 
-/// `verifier-update`: at least one of the two keys.
+/// `verifier-update`: at least one of the two verifiers, and the hash of an
+/// envelope exactly with its verifier.
 fn check_verifier_update(v: &VerifierUpdateRequest) -> Result<(), DecodeError> {
-    if v.k_auth.is_some() || v.recovery_auth.is_some() {
+    let (kit, code) = (v.k_auth.is_some(), v.recovery_auth.is_some());
+    let named = kit == v.pw_envelope_hash.is_some() && code == v.recovery_envelope_hash.is_some();
+    if named && (kit || code) {
         Ok(())
     } else {
         Err(DecodeError::Rule(Rule::VerifierUpdate))

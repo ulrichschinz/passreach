@@ -661,6 +661,13 @@ async fn verifier_update_rules() {
         )
         .await
         .err("BadRequest");
+    client
+        .put(
+            "/v1/account/verifiers",
+            &vb("VerifierUpdateRequest", "no-envelope"),
+        )
+        .await
+        .err("BadRequest");
     // recovery_auth needs a valid recovery envelope.
     client
         .put(
@@ -669,22 +676,35 @@ async fn verifier_update_rules() {
         )
         .await
         .err("Forbidden");
+    // The vector names another envelope than this account has (SCR-23).
     client
         .put(
             "/v1/account/verifiers",
             &vb("VerifierUpdateRequest", "k-auth"),
         )
         .await
-        .ok_empty();
-    let k = vv("VerifierUpdateRequest", "k-auth")
-        .get(1)
-        .cloned()
-        .unwrap();
+        .err("ChainConflict");
+    let kit = |k: &[u8; 32]| Value::map([(1, b(&acc.id)), (2, b(k))]);
     env.client()
-        .post_v(
-            "/v1/auth/emergency-kit",
-            &Value::map([(1, b(&acc.id)), (2, k)]),
+        .post_v("/v1/auth/emergency-kit", &kit(&acc.k_auth))
+        .await
+        .ok("AuthEmergencyKitResponse");
+    let aid = hexs(&acc.id);
+    let boot = env
+        .client()
+        .get(&format!("/v1/account/bootstrap?account_id={aid}"))
+        .await
+        .ok("BootstrapResponse");
+    let current = h(&encode(boot.get(2).unwrap()));
+    client
+        .put_v(
+            "/v1/account/verifiers",
+            &Value::map([(1, b(&[7; 32])), (3, b(&current))]),
         )
+        .await
+        .ok_empty();
+    env.client()
+        .post_v("/v1/auth/emergency-kit", &kit(&[7; 32]))
         .await
         .ok("AuthEmergencyKitResponse");
 }

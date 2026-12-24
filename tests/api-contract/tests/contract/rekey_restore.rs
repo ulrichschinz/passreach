@@ -478,9 +478,16 @@ async fn server_behind_chain_is_repaired_by_restore_upload() {
             .err("BadCredentials");
     }
     let c2 = env.client().with_token(&login(&env, &d2).await);
-    c2.put_v("/v1/account/verifiers", &Value::map([(1, b(&new_k))]))
+    // A device that kept another branch names the envelope it opened: its
+    // value would close the kit login for everybody (SCR-23).
+    let verifiers = |k: &[u8; 32], env: &Value| Value::map([(1, b(k)), (3, b(&h(&encode(env))))]);
+    c2.put_v("/v1/account/verifiers", &verifiers(&new_k, &pw))
         .await
         .ok_empty();
+    let late = verifiers(&[9; 32], &pw_env(&acc.id, 9));
+    c2.put_v("/v1/account/verifiers", &late)
+        .await
+        .err("ChainConflict");
     env.client()
         .post_v(
             "/v1/auth/emergency-kit",
@@ -597,8 +604,13 @@ async fn restore_deletes_exactly_the_matching_verifiers() {
         .await
         .ok("BootstrapResponse");
     assert_eq!(boot.get(5), Some(&rec2), "the stored envelope is field 4");
+    let named = |env: &Value| Value::map([(2, b(&ra)), (4, b(&h(&encode(env))))]);
     client
-        .put_v("/v1/account/verifiers", &Value::map([(2, b(&ra))]))
+        .put_v("/v1/account/verifiers", &named(&rec_env(&acc.id, 1)))
+        .await
+        .err("ChainConflict");
+    client
+        .put_v("/v1/account/verifiers", &named(&rec2))
         .await
         .ok_empty();
     assert_eq!(identity_login(&env, &acc, ra).await, 200);
@@ -626,7 +638,7 @@ async fn restore_deletes_exactly_the_matching_verifiers() {
     assert_eq!(boot.get(5), Some(&Value::Null));
     // A new recovery verifier needs a valid recovery envelope.
     client
-        .put_v("/v1/account/verifiers", &Value::map([(2, b(&ra))]))
+        .put_v("/v1/account/verifiers", &named(&rec2))
         .await
         .err("Forbidden");
 }

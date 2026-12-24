@@ -1059,11 +1059,15 @@ impl Api {
     }
 
     /// `PUT /v1/account/verifiers` (ADR 0122): a fresh `k_auth` after a
-    /// restore, so that the emergency-kit login works again.
-    pub async fn put_k_auth(&self, k_auth: &[u8; 32]) -> Result<(), SyncError> {
+    /// restore, so that the emergency-kit login works again. `envelope` is
+    /// the hash of the password envelope whose opening gave it: the server
+    /// refuses the value if it holds another one (SCR-23).
+    pub async fn put_k_auth(&self, k_auth: &[u8; 32], envelope: &Hash32) -> Result<(), SyncError> {
         let req = VerifierUpdateRequest {
             k_auth: Some(Key32::new(*k_auth)),
             recovery_auth: None,
+            pw_envelope_hash: Some(*envelope),
+            recovery_envelope_hash: None,
         };
         self.call_auth::<Done>("PUT", "/v1/account/verifiers", Some(encode(&req)?))
             .await?;

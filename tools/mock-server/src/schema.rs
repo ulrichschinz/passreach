@@ -731,7 +731,12 @@ pub fn by_name(name: &str) -> Option<Ty> {
             (3, key_envelope(), false),
             (4, recovery_envelope(), false),
         ]),
-        "VerifierUpdateRequest" => map_opt(vec![(1, key32(), false), (2, key32(), false)]),
+        "VerifierUpdateRequest" => map_opt(vec![
+            (1, key32(), false),
+            (2, key32(), false),
+            (3, hash32(), false),
+            (4, hash32(), false),
+        ]),
         "ReconcileRequest" => map_opt(vec![
             (1, chain_head(), true),
             (2, vault_heads(), true),

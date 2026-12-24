@@ -521,6 +521,10 @@ What else changes:
   valid for signing in until a device that knows newer ones has unlocked with
   the master password. A recovery code made after the backup has to be made
   again; `passreach recovery-code status` says so.
+- If the master password was changed after the backup, there is a time in which the kit
+  signs in with neither password. So after the restore phase lock and unlock one device
+  with the **newest** master password, then test the kit by signing in with it. PassReach
+  shows no emergency kit that would not work yet; it says so instead.
 - A device that was revoked after the backup has access again until a device that
   knows about it has connected. Check `passreach devices` afterwards.
 - Attachments uploaded after the backup do not come back by themselves.

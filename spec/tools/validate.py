@@ -415,7 +415,9 @@ def check_id_maps(v):
 
 
 def rule_verifier_update(b):
-    need(len(b) >= 1, "verifier-update: at least one of k_auth and recovery_auth must be present")
+    need(1 in b or 2 in b, "verifier-update: at least one of k_auth and recovery_auth must be present")
+    need((1 in b) == (3 in b) and (2 in b) == (4 in b),
+         "verifier-update: a verifier and the hash of its envelope come together")
 
 
 def rule_rekey(b):

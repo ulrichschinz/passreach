@@ -39,7 +39,7 @@ sync nor unlock online.
    is taken over and nothing is sent; the local vault stays open.
 7. **Kit login.** An upload that names a password envelope makes the server
    drop the `k_auth` verifier (ADR 0122). The uploading device notes this in
-   `meta/k-auth-due` (one version byte; new key, no migration) and sets the
+   `meta/k-auth-due` (since ADR 0818 the absence of `meta/k-auth-set`) and sets the
    verifier at its next unlock with the master password, if the envelope it
    opened is still the current one.
 8. **Own chain changes** (revocation, password, recovery code, pairing, end

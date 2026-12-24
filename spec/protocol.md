@@ -1007,6 +1007,9 @@ Clients keep their verified commits (without old records) and chain entries for 
   logs in normally, and only then sets the verifiers the restored server lacks with
   `PUT /v1/account/verifiers` (session token): a fresh `k_auth` after asking for the
   master password, and `recovery_auth` only if the user re-enters the recovery code.
+  Each names the envelope it belongs to, and the server **MUST** refuse it if it holds
+  another one (SCR-23). A client whose chain has forked from the server's, or that does not
+  trust the server, **MUST NOT** send one: all other devices depend on it.
   Until then kit login (old verifier) and identity login stay closed: on accepting an
   upload with a `pw_envelope_hash` or `identity_rotate` the server deletes the `k_auth`
   verifier, and with a `recovery_set`, `recovery_revoke` or `identity_rotate` the
