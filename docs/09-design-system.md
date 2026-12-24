@@ -190,7 +190,7 @@ Du-Form, kurze ganze Sätze, keine Fachwörter ohne Erklärung, keine Ausrufezei
 
 ## 8. Notfallkit (Druckseite A4)
 
-Papier-Thema, Rand 20 mm. Kopf: Logo, „Notfallkit“ in Fraunces 40, Kontoname und Datum. Links der QR-Code (60 mm) mit dem Account Secret Key und den Verbindungsdaten, rechts dieselben Angaben in Mono-Schrift in Vierergruppen. Darunter drei handschriftliche Linien „Master-Passwort“ mit dem Hinweis, es erst nach dem Druck von Hand einzutragen. Unten in drei Sätzen, was im Notfall zu tun ist, und ein 96-px-Siegel des Kontos (aus der Account-ID) als Wiedererkennungszeichen. Falzmarken für Drittelung, damit die Geheimnisse innen liegen. Reines Schwarz auf Weiß druckbar (keine Information nur in Farbe).
+Papier-Thema, Rand 20 mm. Kopf: Logo, „Notfallkit“ in Fraunces 40, Kontoname und Datum. Links der QR-Code (60 mm) mit dem Account Secret Key und den Verbindungsdaten, rechts dieselben Angaben in Mono-Schrift in Vierergruppen. Keine Linie für das Master-Passwort: Kit und Passwort zusammen öffnen den Tresor (SCR-24, vorgeschlagen). Unten in drei Sätzen, was im Notfall zu tun ist, und ein 96-px-Siegel des Kontos (aus der Account-ID) als Wiedererkennungszeichen. Falzmarken für Drittelung, damit die Geheimnisse innen liegen. Reines Schwarz auf Weiß druckbar (keine Information nur in Farbe).
 
 ## 9. Dokumentationsseite und Repository
 

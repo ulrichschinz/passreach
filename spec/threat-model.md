@@ -268,3 +268,8 @@ signed against a pinned key (protocol §10.2, Z6).
     password change whether somebody else may know the old one, and then renew the keys. Not
     helped are a client without a store after its lock, and a new device or a kit
     login until the password was set again.
+21. **(new, SCR-24) Memory that reaches the disk (A7):** `passreach`, `passreach-admin` and
+    `passreachd` never leave a core file, and on Linux other programs without root rights
+    cannot read their memory (ADR 0825). Not covered are a crash dump of the browser, which can
+    hold what the extension has in memory, and swap and hibernation, which write memory to the
+    disk. Only an encrypted disk helps, swap included.
