@@ -9,8 +9,8 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 
 The release candidate was `integ/live-6`; the fixes of its final review are joined in two steps. Step
 one is `integ/live-7` (lanes sectests, secrets, cli and ext); core and growth follow. Nothing is
-released. Before real passwords: the second step with the full test suite, the 24-hour soak (`just soak`) and long fuzzing
-(`just fuzz-long`). Clients and server must be updated together.
+released. Before real passwords: the second step with the full test suite, the 24-hour soak
+(`just soak`) and long fuzzing (`just fuzz-long`). Clients and server must be updated together.
 
 - **Client storage and sync:** an acknowledged change is on disk before it is reported, and survives a lost answer, a key rotation elsewhere, a second process and a cut at any point (ADR 0720 to 0722). The device opens its own copy whatever the server does (ADR 0725, 0726). A new login never replaces a stored device (ADR 0727); password proofs are checked after a sync (ADR 0728).
 - **Restore phase** (spec §6.9, SCR-18, ADR 0765): server and client are done. After `passreachd restore` an account waits until every active device has stated its heads and the server holds them all. The restored server ends the sessions of the backup, so that every device signs in and states its heads.
@@ -34,14 +34,16 @@ released. Before real passwords: the second step with the full test suite, the 2
 - **A flaky test:** the tests of `passreachd` took a port the system had just handed out and closed; another program could take it first, and the daemon ended at once ("no invite printed" after 0.03 s). They now take ports outside that range and keep them (`crates/pr-server/tests/ports`). The extension's specs and `tools/soak` still pick ports the old way.
 - **Open:** the popup budget (`timing.spec.ts`, 150 ms) has to be measured on a quiet machine. Importing a KeePass file again that an older version imported gives a second item where the settings of a code differ (ADR 0826).
 
+- **Checked:** the Rust tests of the CLI, the admin tool, the importers, the server (of `restored_server` only a twelfth), the mock server, the API contract, `pr-sync` and `pr-i18n`; of `pr-client` the tests on rotations, shared stores and old passwords; clippy (native and wasm32); the page and unit tests of the extension in both browsers; the first day on the normal build; known and old password, rotation, pairing and save offer on the real client. The full suite follows after the second step.
+
 **Checked on `integ/live-6` (2026-12-24):** all Rust tests and the attack tests, clippy (native and
 wasm32), the vectors (native, Node, Chromium, Firefox), the wasm builds, the extension's unit tests and
 its browser tests in Chromium and Firefox on the demo and on the real client, `cargo deny` and
 the table of fuzz targets. Not run on this tree: the soak test, long fuzzing, the planted bugs, coverage.
 
 **For the owner to accept:** SCR-13 to SCR-16, SCR-18, SCR-20 to SCR-22 (SCR-19 is replaced by
-SCR-22; SCR-22 has an addendum) and SCR-24; ADR 0822 to 0827, 0830 and 0831; the status of SCR-08 and SCR-09 still reads "proposed". `unicode-normalization`, `tinyvec`,
-`rustix` and `linux-raw-sys` are cargo-vet exemptions, not audited. G0 is not declared.
+SCR-22; SCR-22 has an addendum) and SCR-24; ADR 0822 to 0827, 0830 and 0831; the status of SCR-08
+and SCR-09 still reads "proposed". `unicode-normalization`, `tinyvec`, `rustix` and `linux-raw-sys` are cargo-vet exemptions, not audited. G0 is not declared.
 
 **Open besides the above**
 
