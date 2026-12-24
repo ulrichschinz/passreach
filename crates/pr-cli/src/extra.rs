@@ -81,6 +81,22 @@ pub fn print_json(ctx: &mut Ctx<'_>, v: &Value) {
     say!(ctx, "{text}");
 }
 
+/// [`print_json`] for values with secrets: they are wiped afterwards.
+pub fn print_secret_json(ctx: &mut Ctx<'_>, mut v: Value) {
+    let _ = serde_json::to_writer_pretty(&mut *ctx.out, &v);
+    say!(ctx, "");
+    wipe(&mut v);
+}
+
+fn wipe(v: &mut Value) {
+    match v {
+        Value::String(s) => zeroize::Zeroize::zeroize(s),
+        Value::Array(a) => a.iter_mut().for_each(wipe),
+        Value::Object(o) => o.values_mut().for_each(wipe),
+        _ => {}
+    }
+}
+
 /// One list row as JSON (no secrets: summaries carry none).
 pub fn item_summary_json(i: &ItemSummary) -> Value {
     json!({
@@ -173,13 +189,16 @@ pub fn item_json(ctx: &Ctx<'_>, item: &ItemView, show: bool) -> R<Value> {
             }
             FieldValue::Hidden { .. } | FieldValue::Linked { .. } => Value::Null,
         };
-        fields.push(json!({
+        let mut field = json!({
             "label": f.label,
             "kind": format!("{:?}", f.kind),
             "section": f.section,
             "sensitive": f.sensitive,
-            "value": value,
-        }));
+            "value": null,
+        });
+        // Moved in: `json!` would leave a copy behind.
+        field["value"] = value;
+        fields.push(field);
     }
     let mut v = item_summary_json(&item.summary);
     if let Value::Object(m) = &mut v {

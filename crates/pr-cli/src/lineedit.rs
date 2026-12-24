@@ -362,9 +362,8 @@ pub fn read_line(
         return crate::term::read_line(prompt);
     }
     ed.draw(prompt);
-    let mut stdin = io::stdin().lock();
     let result = loop {
-        match read_key(&mut stdin) {
+        match read_key(&mut crate::fdio::Input) {
             Ok(None) => break Ok(None),
             Ok(Some(k)) => match ed.key(k, complete) {
                 Step::Continue => ed.draw(prompt),

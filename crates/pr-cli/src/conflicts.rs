@@ -6,11 +6,12 @@
 
 use pr_client::{ConflictRef, ConflictView, FieldValue, ItemView, ListView, MatchMode, Resolution};
 use serde_json::{Value, json};
+use zeroize::Zeroizing;
 
 use crate::args::Args;
 use crate::cmd::{self, Ctx, R, api, ensure_unlocked, resolve};
 use crate::exec::block_on;
-use crate::extra::{item_summary_json, print_json, utc_time};
+use crate::extra::{item_summary_json, print_secret_json, utc_time};
 
 macro_rules! say {
     ($ctx:expr, $($arg:tt)*) => {
@@ -82,23 +83,24 @@ fn current(item: &ItemView, c: &ConflictView) -> Option<FieldValue> {
 }
 
 /// A value for the terminal; hidden ones only with `--show`.
-fn shown(ctx: &Ctx<'_>, v: Option<&FieldValue>, show: bool) -> R<Option<String>> {
+fn shown(ctx: &Ctx<'_>, v: Option<&FieldValue>, show: bool) -> R<Option<Zeroizing<String>>> {
     Ok(match v {
-        Some(FieldValue::Plain { value }) => Some(value.clone()),
+        Some(FieldValue::Plain { value }) => Some(value.clone().into()),
         Some(FieldValue::Hidden { handle }) if show => {
-            Some(cmd::reveal(ctx, handle)?.expose().to_owned())
+            Some(cmd::reveal(ctx, handle)?.expose().to_owned().into())
         }
         Some(FieldValue::Hidden { .. } | FieldValue::Linked { .. }) | None => None,
     })
 }
 
-fn text(v: Option<&FieldValue>, value: Option<String>) -> String {
-    match (value, v) {
+fn text(v: Option<&FieldValue>, value: Option<Zeroizing<String>>) -> Zeroizing<String> {
+    let text = match (value, v) {
         (Some(s), _) if s.is_empty() => "(empty)".to_owned(),
         (Some(s), _) => s.replace('\n', "\n              "),
         (None, Some(FieldValue::Hidden { .. })) => "******** (--show)".to_owned(),
         (None, _) => "(cannot be shown)".to_owned(),
-    }
+    };
+    text.into()
 }
 
 /// `conflicts [--show] [--json]` and
@@ -126,8 +128,8 @@ pub fn conflicts(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 entries.push(json!({
                     "number": i + 1,
                     "label": x.label,
-                    "current": now_text,
-                    "other": other,
+                    "current": now_text.as_deref(),
+                    "other": other.as_deref(),
                     "device_name": x.device_name,
                     "time": x.time,
                 }));
@@ -138,14 +140,14 @@ pub fn conflicts(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 .as_deref()
                 .map_or("another device".to_owned(), cmd::shown);
             say!(ctx, "  {:>2}. {}", i + 1, x.label);
-            say!(ctx, "      now:    {}", text(now.as_ref(), now_text));
-            say!(ctx, "      other:  {}", text(Some(&x.other), other));
+            say!(ctx, "      now:    {}", *text(now.as_ref(), now_text));
+            say!(ctx, "      other:  {}", *text(Some(&x.other), other));
             say!(ctx, "              from {dev}, {}", utc_time(x.time));
         }
         out.push(json!({ "item": item_summary_json(&c.item), "conflicts": entries }));
     }
     if args.flag("json") {
-        print_json(ctx, &Value::Array(out));
+        print_secret_json(ctx, Value::Array(out));
     } else if all.is_empty() {
         say!(ctx, "No conflicts.");
     } else {
@@ -226,7 +228,12 @@ fn choose(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         if resolution == Resolution::UseOther
             && let Some(FieldValue::Plain { value }) = current(&before, c)
         {
-            say!(ctx, "{}: replaced {}", c.label, text(None, Some(value)));
+            say!(
+                ctx,
+                "{}: replaced {}",
+                c.label,
+                *text(None, Some(value.into()))
+            );
         }
     }
     let left = entry.conflicts.len() - chosen.len();
