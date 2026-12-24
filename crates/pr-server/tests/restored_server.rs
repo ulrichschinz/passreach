@@ -2025,6 +2025,7 @@ async fn a_password_changed_during_the_unlock_keeps_its_kit_login() {
     a.sync().now().await.unwrap();
     b.sync().now().await.unwrap();
     a.lock().await.unwrap();
+    let sent = da.net.count("PUT");
     let (reached, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     *da.net.pause.lock().unwrap() = Some(Pause {
         what: "/account/chain",
@@ -2039,7 +2040,7 @@ async fn a_password_changed_during_the_unlock_keeps_its_kit_login() {
     change_password(&b, PW2, pw3).await;
     go.notify_one();
     unlock.await.unwrap().unwrap();
-    assert_eq!(da.net.count("PUT"), da.net.count("/account/envelope"));
+    assert_eq!(da.net.count("PUT"), sent);
     try_join(&dc, &kit, "c", pw3).await.unwrap();
 }
 
