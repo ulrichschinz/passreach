@@ -36,12 +36,13 @@ released. Before real passwords: the 24-hour soak
 
 **Final review, step two (`integ/live-7`, 2026-12-24)**
 
-- **Emergency kit** (SCR-23, ADR 0818): the check value of the kit login names the password envelope it belongs to, and server and client refuse another one. A kit is shown only once it works. The spec has 149 structures, 267 valid and 1202 invalid vectors. **Known limit, for the owner to decide:** a device that has forked never sets the value. If a removed device is back after a restore, all devices in use can be in that state; the kit then signs nobody in if the value is missing, and only the export is left (seed 40055 of `final_loss.rs`). The envelope hash alone would already keep a wrong value out.
+- **Emergency kit** (SCR-23, ADR 0818): the check value of the kit login names the password envelope it belongs to, and server and client refuse another one. A kit is shown only once it works. The spec has 149 structures, 267 valid and 1202 invalid vectors. A device that has forked may set the value as well: there is one right value per envelope, and client and server check the envelope (test `a_blocked_device_shows_a_kit_that_works`).
 - **Restore:** a device without the account's newest keys is told to export (ADR 0819), and a restore upload never ends within a key rotation.
 - **Unlock time** (ADR 0828): signatures are checked once per device. About 0.2 s per 1000 changes ever made remain, because the stored history is still read in full; compaction is open. The first unlock after signing in, after new keys, and once for new changes checks their signatures (about 4 ms each in the extension).
 - **Popup time**, measured on a quiet machine, before and after the fixes alike: Chromium 116 to 122 ms and Firefox 141 to 144 ms warm (budget 150), 216 to 282 ms after a restart of the background (budget 600).
 - **Pairs of lanes:** `restored_server.rs` and `final_loss.rs` check that the note of verified changes hides nothing after a joined branch, a restore, new keys and beside a second process, and that the kit login holds for a password change with new keys right after it. This found one bug, now fixed: the reminder of ADR 0830 was lost after a renewal elsewhere.
-- **Known alarms** of the random run are listed at the head of `crates/pr-server/tests/final_loss.rs`; none of them loses anything.
+- **The local store** (ADR 0832): a process writes pages only if its own history contains the stored head; otherwise the disk wins, and a disk damaged that way repairs itself at the next sync. A device that never got the newest keys says that only the export is left (ADR 0833).
+- **Random run:** `crates/pr-server/tests/final_loss.rs` has no known alarm; the seeds that had one (40055, 42006, 42023, 51042, 51061, 61025) pass. If a disk is damaged and the server lacks its head as well, "bring changes over" is offered and then refused; the export works.
 
 - **Checked:** formatting, clippy (native and wasm32), the repository checks, `cargo deny`, `cargo audit` and `cargo vet`; the whole Rust workspace with all features, the attack tests, the doc tests, and the server as it is released; the vectors (native, Node, Chromium, Firefox), the browser store and the wasm builds; the extension's unit and page tests, all extension specs on the demo (normal and with access to the test sites) and on the real client in both browsers, and the first day; 96 fresh seeds of `final_loss.rs` with restored servers, 66 of them with new keys after every password change; five minutes of fuzzing for each target of the changed crates, and the planted bugs. Not run on this tree: the soak test, long fuzzing, coverage, the timing gates of `pr-crypto` (this join does not touch the crate; against `main` it has new labels and limits). The specs that need the demo vault do not run on the real client.
 - **Two tests that failed under load only:** `a_lock_during_an_unlock_wins` had a race of its own, now fixed; `growth.spec.ts` and `timing.spec.ts` measure times and pass on a quieter machine (600 changes added 0.11 s to an unlock in Chromium and 0.15 s in Firefox).
@@ -52,7 +53,7 @@ its browser tests in Chromium and Firefox on the demo and on the real client, `c
 the table of fuzz targets. Not run on this tree: the soak test, long fuzzing, the planted bugs, coverage.
 
 **For the owner to accept:** SCR-13 to SCR-16, SCR-18, SCR-20 to SCR-22 (SCR-19 is replaced by
-SCR-22; SCR-22 has an addendum), SCR-23 and SCR-24; ADR 0818, 0819, 0822 to 0828, 0830 and 0831; the status of SCR-08
+SCR-22; SCR-22 has an addendum), SCR-23 and SCR-24; ADR 0818, 0819, 0822 to 0828 and 0830 to 0833; the status of SCR-08
 and SCR-09 still reads "proposed". `unicode-normalization`, `tinyvec`, `rustix` and `linux-raw-sys` are cargo-vet exemptions, not audited. G0 is not declared.
 
 **Open besides the above**

@@ -58,6 +58,9 @@ Changed
 - Server backups may be of any size.
 - The server keeps old record versions and commits for now; deleting them is implemented but off.
 - Unlocking no longer gets slower with every change ever made: a device checks the signature of each change once and keeps a sealed note of it (ADR 0828). With 5000 changes an unlock in Chromium takes about 1.6 s instead of 20 s, in the CLI about 1.5 s instead of 7.5 s.
+- After a server restore, a second window or program on a device whose disk had been full could overwrite newer stored changes with older ones; entries were then missing on that device. Devices already affected repair themselves at the next sync (ADR 0832).
+- A device that never got the newest keys no longer waits forever after a server restore. It says that only the export is left (ADR 0833).
+- After a restore that brings a removed device back, a blocked device can make the emergency kit valid again (SCR-23, ADR 0818).
 - "Show emergency kit" hands out a kit only if the server takes the present master password with it. After a restore it sets the missing check value itself, or says that the kit would not work yet (ADR 0818).
 
 Security
