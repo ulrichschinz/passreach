@@ -13,8 +13,15 @@
 //! seed), `PR_SEEDS` (how many), `PR_STEPS` and `PR_RESTORES=1`. Further
 //! switches: `PR_LOG` prints the course of good seeds too, `PR_ERR` the
 //! server's messages, `PR_SABOTAGE` makes the store forget writes (the run
-//! must fail), `PR_CLOCK` moves the clocks (see final_loss_clock.c). The
-//! course also depends on timing: a seed that failed may pass alone.
+//! must fail), `PR_CLOCK` moves the clocks (see final_loss_clock.c), and
+//! `PR_PAIRS=1` renews the keys right after every change of the password, as
+//! after "somebody else may know it" (ADR 0830), and lets each process take
+//! over what others wrote before it does something, as the session of the
+//! CLI does (ADR 0827). The course also depends on timing: a seed that
+//! failed may pass alone.
+//!
+//! Whenever a device opens, and at the end, its disk has to show the same
+//! with and without the marks of what it has verified (ADR 0828).
 //!
 //! Known alarms with `PR_RESTORES=1`: seed 40055 with 100 steps (the open
 //! point of ADR 0818), and 42006 and 42023 with 250 steps (a device without
@@ -39,7 +46,7 @@ use std::sync::{Arc, Mutex};
 
 use pr_client::real::RealClient;
 use pr_client::*;
-use pr_store::{Entries, Guard, SqliteStore, Store, StoreError, StoreOp, Table};
+use pr_store::{Entries, Guard, MemoryStore, SqliteStore, Store, StoreError, StoreOp, Table};
 use pr_sync::native::HyperHttp;
 use pr_sync::{HttpReq, HttpResp, HttpStream, SyncError, SyncFuture};
 
@@ -460,6 +467,57 @@ impl Dev {
     }
 }
 
+/// `PR_PAIRS`; on in the short run without any switch.
+fn pairs() -> bool {
+    let set = |n: &str| std::env::var(n).is_ok();
+    set("PR_PAIRS") || !(set("PR_SEED_BASE") || set("PR_SEEDS"))
+}
+
+/// The rows of the marks (ADR 0828).
+const MARK: &[u8] = b"vault-verified/";
+
+/// No server.
+struct Nowhere;
+impl pr_sync::Http for Nowhere {
+    fn send(&self, _: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
+        Box::pin(async { Err(SyncError::Offline) })
+    }
+    fn stream(&self, _: HttpReq) -> SyncFuture<'_, Result<HttpStream, SyncError>> {
+        Box::pin(async { Err(SyncError::Offline) })
+    }
+}
+
+impl Dev {
+    /// Opens two copies of the disk with `pw`, one without its marks: what
+    /// they show differently, if anything. No other process may write.
+    async fn marks_differ(&self, pw: &str) -> Option<String> {
+        let db = SqliteStore::open(&self.dir.join("c.sqlite3")).unwrap();
+        let mut seen = Vec::new();
+        let mut marked = false;
+        for marks in [true, false] {
+            let store = Arc::new(MemoryStore::new());
+            for table in Table::ALL {
+                let mut rows = db.scan(table, &[]).await.unwrap();
+                marked |= rows.iter().any(|(k, _)| k.starts_with(MARK));
+                rows.retain(|(k, _)| marks || !k.starts_with(MARK));
+                let put = |(key, value)| StoreOp::Put { table, key, value };
+                let ops = rows.into_iter().map(put).collect();
+                store.commit(ops).await.unwrap();
+            }
+            let slots = Arc::new(Mutex::new(self.slots.lock().unwrap().clone()));
+            let slots = Arc::new(Slots(slots, Arc::default()));
+            let c = RealClient::with_storage(Arc::new(Nowhere), store, slots);
+            let opens = match c.load().await {
+                Ok(_) => c.unlock_with_password(pw.into()).await.map(drop),
+                Err(e) => Err(e),
+            };
+            let s = c.status();
+            seen.push((opens, snaps(&c).await, s.trust, s.pending_writes));
+        }
+        (seen[0] != seen[1]).then(|| format!("MARKS (there: {marked}) {seen:#?}"))
+    }
+}
+
 fn info(name: &str) -> DeviceInfo {
     DeviceInfo {
         name: name.to_owned(),
@@ -544,10 +602,12 @@ impl Known {
     async fn change(&self, c: &RealClient, to: &str) -> ClientResult<()> {
         let mut last = Err(ClientError::Locked);
         for p in &self.0 {
-            last = c
-                .account()
-                .change_password(p.as_str().into(), to.into())
-                .await;
+            last = if pairs() {
+                c.change_known_password(p.as_str().into(), to.into()).await
+            } else {
+                let account = c.account();
+                account.change_password(p.as_str().into(), to.into()).await
+            };
             if !wrong(&last) {
                 break;
             }
@@ -1112,6 +1172,7 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
     let clocks = std::env::var("PR_CLOCK").is_ok();
     let mut tight = 0;
     let old_odds = std::env::var("PR_OLD").is_ok();
+    let pairs = pairs();
     for step in 0..steps {
         let i = r.get(devs.len() as u64) as usize;
         if devs[i].gone {
@@ -1195,6 +1256,9 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
             match done {
                 Ok((c, p)) => {
                     o.log.push(format!("{who} opens {f} with {p:?}"));
+                    if let Some(t) = devs[i].d.marks_differ(&p).await {
+                        o.bad.push(format!("{who} {t}"));
+                    }
                     if !l.dead.load(SeqCst) {
                         devs[i].p[q] = Some(Proc { c, life: l });
                     }
@@ -1219,6 +1283,16 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
             if c.sync().reanchor_preview().await.is_ok_and(|p| p.needed) {
                 let x = known.reanchor(&c).await;
                 o.log.push(format!("{who} joins {x:?}"));
+            }
+        }
+        if pairs {
+            // What the session of the CLI does before every command.
+            let x = c.take_from_disk().await;
+            if x.is_err() || c.needs_unlock_for_new_keys().await.unwrap_or(false) {
+                o.log.push(format!("{who} the session ends {x:?}"));
+                let _ = c.lock().await;
+                devs[i].p[q] = None;
+                continue;
             }
         }
         let f = life(&l);
@@ -1281,7 +1355,28 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
                 } else if !known.0.contains(&to) {
                     known.0.push(to.clone());
                 }
-                Some(format!("PASSWORD {to:?} {x:?}"))
+                let mut t = format!("PASSWORD {to:?} {x:?}");
+                if pairs && x.is_ok() {
+                    // An older rotation that still waits for its kit is
+                    // finished first (ADR 0830); then once more.
+                    for _ in 0..2 {
+                        let open = c.account().rotation_state().await.ok().flatten();
+                        let y = rotate_keys(&c, pw_proof(&to)).await.map(drop);
+                        code = None;
+                        let due = c.new_keys_due().await;
+                        t += &format!(" NEW KEYS {y:?} due {due:?}");
+                        if y.is_ok() && due == Ok(true) && open.is_none() {
+                            o.bad.push(format!("{who} {t}"));
+                        }
+                        let k = kit_of(&c, &known).await.map(drop);
+                        let z = c.account().confirm_rotation_kit().await.map(drop);
+                        t += &format!(" kit {k:?} confirmed {z:?}");
+                        if due != Ok(true) {
+                            break;
+                        }
+                    }
+                }
+                Some(t)
             }
             37 | 38 => {
                 let x = known.rotate(&c).await;
@@ -1551,6 +1646,9 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
         let c = match known.open(&x.d).await {
             Ok((c, p)) => {
                 o.log.push(format!("END {} opens with {p:?}", x.name));
+                if let Some(t) = x.d.marks_differ(&p).await {
+                    o.bad.push(format!("END {} {t}", x.name));
+                }
                 c
             }
             Err(e) if x.gone && e.contains(&ClientError::DeviceRevoked) => continue,
