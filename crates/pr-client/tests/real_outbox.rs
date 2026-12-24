@@ -189,6 +189,18 @@ impl Dev {
             self.slots.clone(),
         ))
     }
+    /// Another disk with the same content.
+    async fn copy(&self) -> Self {
+        let new = Self::new();
+        for table in pr_store::Table::ALL {
+            let rows = self.store.scan(table, &[]).await.unwrap();
+            let put = |(key, value)| pr_store::StoreOp::Put { table, key, value };
+            let ops = rows.into_iter().map(put).collect();
+            new.store.commit(ops).await.unwrap();
+        }
+        *new.slots.0.lock().unwrap() = self.slots.0.lock().unwrap().clone();
+        new
+    }
     async fn reopen(&self) -> ClientResult<Arc<RealClient>> {
         let c = self.start();
         c.load().await?;
@@ -1856,15 +1868,19 @@ async fn a_take_over_cut_off_survives_later_rotations() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_take_over_cut_off_offline_is_not_a_wrong_password() {
     let (_m, link) = mock().await;
-    let (da, db) = (Dev::new(), Dev::new());
+    let (da, before) = (Dev::new(), Dev::new());
     let (a, kit) = account(&da, &link).await;
-    let b = join(&db, &kit, "second").await;
+    let b = join(&before, &kit, "second").await;
     drop(b);
     rotate(&a).await;
-    let old = db.slots.0.lock().unwrap().clone();
+    let old = before.slots.0.lock().unwrap().clone();
     let mut n = 0;
+    let mut db = before.copy().await;
+    // Each time from the same disk, so that the change of the secret key is
+    // the last write that lands.
     while *db.slots.0.lock().unwrap() == old {
         assert!(n < 30, "the secret key is never replaced");
+        db = before.copy().await;
         let b = db.spawn();
         b.client.load().await.unwrap();
         b.fuse.set(n, true);
