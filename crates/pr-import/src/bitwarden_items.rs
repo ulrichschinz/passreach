@@ -213,6 +213,7 @@ fn b64url(s: &str) -> Option<Vec<u8>> {
 #[derive(Default)]
 struct Totals {
     default_match: usize,
+    prefix_match: usize,
     password_dates: usize,
     passkey_names: usize,
     addresses: usize,
@@ -286,6 +287,10 @@ impl Reader<'_> {
                 ("totp", "totp", "One-time code", 102),
             ],
         );
+        let code = self.item.fields.iter().find(|f| f.kind == "totp");
+        if let Some(note) = code.and_then(|f| crate::otp::code_note(&f.value)) {
+            self.note(note);
+        }
         for (n, u) in o.list("uris").into_iter().enumerate() {
             let Some(mut u) = Obj::new("login.uris", u) else {
                 self.note("an address is not readable".to_owned());
@@ -299,7 +304,17 @@ impl Reader<'_> {
                         self.totals.default_match += 1;
                         match_mode(None)
                     }
-                    (false, Some(n)) if n <= 5 => match_mode(Some(n)),
+                    (false, Some(rule)) if rule <= 5 => {
+                        match rule {
+                            2 => self.totals.prefix_match += 1,
+                            4 => self.note(format!(
+                                "address {} is a regular expression: here it has to match the whole address, upper and lower case as written; Bitwarden is content with a part",
+                                n + 1
+                            )),
+                            _ => {}
+                        }
+                        match_mode(Some(rule))
+                    }
                     _ => {
                         self.note(format!(
                             "address {} has an unknown match rule; it is never filled",
@@ -591,12 +606,20 @@ impl Reader<'_> {
 fn names(list: Vec<Value>, path: &'static str, notes: &mut Vec<Note>) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for f in list {
+        let unreadable = Note {
+            position: 0,
+            text: format!("an entry of \"{path}\" is not readable"),
+        };
         let Some(mut o) = Obj::new(path, f) else {
+            notes.push(unreadable);
             continue;
         };
         o.ignore(&["organizationId", "externalId", "object"]);
-        if let (Some(id), Some(name)) = (o.text("id"), o.text("name")) {
-            out.insert(id, name);
+        match (o.text("id"), o.text("name")) {
+            (Some(id), Some(name)) => {
+                out.insert(id, name);
+            }
+            _ => notes.push(unreadable),
         }
         for k in o.rest() {
             notes.push(Note {
@@ -787,6 +810,10 @@ pub(crate) fn parse(root: Value) -> Result<Records, ImportError> {
         (
             totals.default_match,
             "address(es) use Bitwarden's default match rule; here they match the same host (PassReach's default), not the whole domain",
+        ),
+        (
+            totals.prefix_match,
+            "address(es) match by how they begin; here they match the same host only, and whole parts of a path",
         ),
         (
             totals.password_dates,

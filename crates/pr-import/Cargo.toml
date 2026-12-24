@@ -27,6 +27,8 @@ pr-format = { path = "../pr-format" }
 # HKDF-Expand; PBKDF2 and CBC are a few lines over the vetted hmac/aes
 # primitives, MAC checked (constant time) before any decryption.
 serde_json.workspace = true
+# Whether a one-time-code setting of a file gives codes here (ADR 0826).
+pr-totp = { path = "../pr-totp" }
 base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 aes = { version = "=0.9.4", default-features = false }
 hmac.workspace = true

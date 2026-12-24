@@ -80,53 +80,119 @@ impl ColumnMap {
     }
 }
 
-/// Parses RFC 4180 CSV (quoted fields, doubled quotes, CRLF or LF, embedded
-/// newlines in quotes). A UTF-8 BOM is skipped. Empty lines are dropped.
-fn parse_rows(bytes: &[u8]) -> Result<Vec<Vec<Zeroizing<String>>>, ImportError> {
+type Row = Vec<Zeroizing<String>>;
+
+/// The rows of a file, and what is doubtful about them.
+#[derive(Debug, Default)]
+struct Rows {
+    rows: Vec<Row>,
+    /// Rows with a quote where the format has none: their cells may be wrong.
+    odd: Vec<usize>,
+    /// Rows with two backslashes in a row in a quoted cell.
+    doubled: Vec<usize>,
+    /// `\"` and `\\` were read as an escaped quote and backslash.
+    escaped: bool,
+}
+
+/// Reads the rows. A UTF-8 BOM is skipped. Empty lines are dropped.
+///
+/// The format is RFC 4180 (quoted fields, doubled quotes, CRLF or LF,
+/// embedded newlines in quotes). Some programs, KeePass 1.x among them,
+/// escape with backslashes instead. The two are told apart by the whole
+/// file: if it breaks the rules of RFC 4180 and keeps those of the other
+/// form, it is read as the other form (ADR 0826).
+fn parse_rows(bytes: &[u8]) -> Result<Rows, ImportError> {
     if bytes.len() > MAX_LEN {
         return Err(ImportError::Format("CSV file larger than 16 MiB".into()));
     }
     let text =
         core::str::from_utf8(bytes).map_err(|_| ImportError::Format("CSV is not UTF-8".into()))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut rows = Vec::new();
-    let mut row: Vec<Zeroizing<String>> = Vec::new();
+    let plain = scan(text, false);
+    let keepass1 = plain.as_ref().is_ok_and(|r| {
+        r.rows.first().is_some_and(|h| {
+            h.iter().map(|c| c.as_str()).eq([
+                "Account",
+                "Login Name",
+                "Password",
+                "Web Site",
+                "Comments",
+            ])
+        })
+    });
+    if (keepass1 || plain.as_ref().map_or(true, |r| !r.odd.is_empty()))
+        && let Ok(r) = scan(text, true)
+        && r.odd.is_empty()
+        && (keepass1 || r.escaped)
+    {
+        return Ok(r);
+    }
+    plain
+}
+
+fn scan(text: &str, escaped: bool) -> Result<Rows, ImportError> {
+    let mut out = Rows::default();
+    let mut row: Row = Vec::new();
     let mut cell = Zeroizing::new(String::new());
     let mut quoted = false;
+    // Right behind the closing quote of a cell.
+    let mut closed = false;
     let mut chars = text.chars().peekable();
     let mut any = false;
+    let mut odd = false;
+    let mut doubled = false;
     while let Some(c) = chars.next() {
         if quoted {
-            if c == '"' {
-                if chars.peek() == Some(&'"') {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
                     chars.next();
                     cell.push('"');
-                } else {
-                    quoted = false;
                 }
-            } else {
-                cell.push(c);
+                '"' => {
+                    quoted = false;
+                    closed = true;
+                }
+                '\\' if escaped => match chars.peek() {
+                    Some(&n @ ('"' | '\\')) => {
+                        chars.next();
+                        cell.push(n);
+                        out.escaped = true;
+                    }
+                    // Nothing says what this one means.
+                    _ => {
+                        cell.push(c);
+                        odd = true;
+                    }
+                },
+                _ => {
+                    doubled |= c == '\\' && chars.peek() == Some(&'\\');
+                    cell.push(c);
+                }
             }
             continue;
         }
         match c {
-            '"' if cell.is_empty() => {
+            '"' if cell.is_empty() && !closed => {
                 quoted = true;
                 any = true;
             }
             ',' => {
                 row.push(core::mem::replace(&mut cell, Zeroizing::new(String::new())));
+                closed = false;
                 any = true;
             }
             '\r' if chars.peek() == Some(&'\n') => {}
             '\n' | '\r' => {
                 if any || !cell.is_empty() {
                     row.push(core::mem::replace(&mut cell, Zeroizing::new(String::new())));
-                    rows.push(core::mem::take(&mut row));
+                    out.push(core::mem::take(&mut row), odd, doubled);
                 }
-                any = false;
+                (any, odd, doubled, closed) = (false, false, false, false);
             }
-            _ => cell.push(c),
+            _ => {
+                odd |= closed || c == '"';
+                cell.push(c);
+            }
         }
     }
     if quoted {
@@ -134,9 +200,47 @@ fn parse_rows(bytes: &[u8]) -> Result<Vec<Vec<Zeroizing<String>>>, ImportError> 
     }
     if any || !cell.is_empty() {
         row.push(cell);
-        rows.push(row);
+        out.push(row, odd, doubled);
     }
-    Ok(rows)
+    Ok(out)
+}
+
+impl Rows {
+    fn push(&mut self, row: Row, odd: bool, doubled: bool) {
+        if odd {
+            self.odd.push(self.rows.len());
+        }
+        if doubled {
+            self.doubled.push(self.rows.len());
+        }
+        self.rows.push(row);
+    }
+
+    /// Lines for the report. `known` is a format that never escapes with
+    /// backslashes.
+    fn doubts(&self, known: bool, report: &mut ImportReport) {
+        if self.escaped {
+            report.skipped.push(
+                "the file escapes quotes with backslashes, as KeePass 1 does, and was read that way"
+                    .to_owned(),
+            );
+        }
+        for n in &self.odd {
+            report.skipped.push(format!(
+                "row {}: has a quote where the format allows none; its values may be wrong, please compare them with the source",
+                n + 1
+            ));
+        }
+        if known || self.escaped {
+            return;
+        }
+        for n in &self.doubled {
+            report.skipped.push(format!(
+                "row {}: holds two backslashes in a row, which were taken over as two; if the program that wrote the file doubles them, please correct the value",
+                n + 1
+            ));
+        }
+    }
 }
 
 fn header_index(header: &[Zeroizing<String>], name: &str) -> Option<usize> {
@@ -149,7 +253,7 @@ fn header_index(header: &[Zeroizing<String>], name: &str) -> Option<usize> {
 #[must_use]
 pub fn detect(bytes: &[u8]) -> Option<Dialect> {
     let rows = parse_rows(bytes).ok()?;
-    let h = rows.first()?;
+    let h = rows.rows.first()?;
     let has = |n: &str| header_index(h, n).is_some();
     if has("login_password") && has("type") && has("name") {
         Some(Dialect::Bitwarden)
@@ -168,14 +272,20 @@ pub fn detect(bytes: &[u8]) -> Option<Dialect> {
 /// [`ImportError::Format`] if the CSV is malformed or the dialect unknown
 /// (use [`import_generic`] with a column mapping then).
 pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
-    let map = match detect(bytes) {
+    let dialect = detect(bytes);
+    let map = match dialect {
         Some(Dialect::Bitwarden) => return import_bitwarden(bytes),
         Some(Dialect::Chrome) => ColumnMap {
             title: Some("name".into()),
             url: Some("url".into()),
             username: Some("username".into()),
             password: Some("password".into()),
-            notes: Some("note".into()),
+            // Older versions have no such column.
+            notes: parse_rows(bytes)?
+                .rows
+                .first()
+                .and_then(|h| header_index(h, "note"))
+                .map(|_| "note".into()),
             ..ColumnMap::default()
         },
         Some(Dialect::Firefox) => ColumnMap {
@@ -189,7 +299,7 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
                 .into(),
         )),
     };
-    import_generic(bytes, &map)
+    import_mapped(bytes, &map, true)
 }
 
 fn host_of(url: &str) -> String {
@@ -207,6 +317,18 @@ fn field(name: &str, value: &str, secret: bool, role: FieldRole) -> ImportedFiel
         role,
         uri_match: None,
     }
+}
+
+/// The name of column `i` for the report; one without a name counts only if
+/// a row has something in it.
+fn column_name(i: usize, name: &str, body: &[Row]) -> Option<String> {
+    let name = name.trim();
+    if !name.is_empty() {
+        return Some(name.to_owned());
+    }
+    body.iter()
+        .any(|r| r.get(i).is_some_and(|c| !c.trim().is_empty()))
+        .then(|| format!("column {} (without a name)", i + 1))
 }
 
 /// Names the rows with more filled cells than the header has columns: a
@@ -233,8 +355,13 @@ fn long_rows(
 /// [`ImportError::Format`] if the CSV is malformed, a mapped column is
 /// missing from the header, or nothing at all is mapped.
 pub fn import_generic(bytes: &[u8], map: &ColumnMap) -> Result<Import, ImportError> {
+    import_mapped(bytes, map, false)
+}
+
+fn import_mapped(bytes: &[u8], map: &ColumnMap, known: bool) -> Result<Import, ImportError> {
     let rows = parse_rows(bytes)?;
     let (header, body) = rows
+        .rows
         .split_first()
         .ok_or_else(|| ImportError::Format("empty CSV".into()))?;
     let col = |n: &Option<String>| -> Result<Option<usize>, ImportError> {
@@ -249,7 +376,7 @@ pub fn import_generic(bytes: &[u8], map: &ColumnMap) -> Result<Import, ImportErr
     let c_url = col(&map.url)?;
     let c_user = col(&map.username)?;
     let c_pw = col(&map.password)?;
-    let c_notes = col(&map.notes).unwrap_or(None);
+    let c_notes = col(&map.notes)?;
     let c_totp = col(&map.totp)?;
     let c_folder = col(&map.folder)?;
     let used: Vec<usize> = [c_title, c_url, c_user, c_pw, c_notes, c_totp, c_folder]
@@ -265,14 +392,15 @@ pub fn import_generic(bytes: &[u8], map: &ColumnMap) -> Result<Import, ImportErr
     let unmapped: Vec<String> = header
         .iter()
         .enumerate()
-        .filter(|(i, h)| !used.contains(i) && !h.trim().is_empty())
-        .map(|(_, h)| h.trim().to_owned())
+        .filter(|(i, _)| !used.contains(i))
+        .filter_map(|(i, h)| column_name(i, h, body))
         .collect();
     if !unmapped.is_empty() {
         report
             .skipped
             .push(format!("columns not imported: {}", unmapped.join(", ")));
     }
+    rows.doubts(known, &mut report);
     long_rows(header, body, &mut report);
     let mut items = Vec::new();
     for (n, row) in body.iter().enumerate() {
@@ -415,6 +543,7 @@ fn addresses(cell: &str) -> (Vec<String>, Option<&'static str>) {
 fn import_bitwarden(bytes: &[u8]) -> Result<Import, ImportError> {
     let rows = parse_rows(bytes)?;
     let (header, body) = rows
+        .rows
         .split_first()
         .ok_or_else(|| ImportError::Format("empty CSV".into()))?;
     let ix = |n: &str| header_index(header, n);
@@ -433,16 +562,18 @@ fn import_bitwarden(bytes: &[u8]) -> Result<Import, ImportError> {
         "login_password",
         "login_totp",
     ];
-    let unknown: Vec<&str> = header
+    let unknown: Vec<String> = header
         .iter()
-        .map(|h| h.trim())
-        .filter(|h| !h.is_empty() && !KNOWN.iter().any(|k| k.eq_ignore_ascii_case(h)))
+        .enumerate()
+        .filter(|(_, h)| !KNOWN.iter().any(|k| k.eq_ignore_ascii_case(h.trim())))
+        .filter_map(|(i, h)| column_name(i, h, body))
         .collect();
     if !unknown.is_empty() {
         report
             .skipped
             .push(format!("columns not imported: {}", unknown.join(", ")));
     }
+    rows.doubts(true, &mut report);
     long_rows(header, body, &mut report);
     let mut items = Vec::new();
     for (n, row) in body.iter().enumerate() {
@@ -531,6 +662,8 @@ mod tests {
     fn rfc4180_quotes_and_newlines() {
         let rows =
             parse_rows(b"a,b,c\r\n\"x,1\",\"he said \"\"hi\"\"\",\"l1\nl2\"\n\n,,\n").unwrap();
+        assert!(rows.odd.is_empty() && !rows.escaped);
+        let rows = rows.rows;
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[1][0].as_str(), "x,1");
         assert_eq!(rows[1][1].as_str(), "he said \"hi\"");

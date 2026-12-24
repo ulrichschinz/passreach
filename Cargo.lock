@@ -1538,6 +1538,7 @@ dependencies = [
  "hmac",
  "pr-crypto",
  "pr-format",
+ "pr-totp",
  "serde_json",
  "sha2",
  "zeroize",

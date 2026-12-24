@@ -169,6 +169,7 @@ log).
 | After a server **restore** an account waits until every device has connected and a person confirms that none is missing (SCR-18, SCR-20). | New changes stay on the devices until then ([chapter 3](03-server.md#what-a-restore-means-for-clients)). |
 | The lists **Never ask to save on** and **Equivalent domains** are kept in memory only. | They are gone after the next browser restart. |
 | The CLI session agent holds the unlocked keys in memory for up to 15 min after the last command. | Malware running as your user can ask the agent for secrets while it runs; end it with `passreach lock`. |
+| `passreach`, `passreach-admin` and `passreachd` never leave a core file, and on Linux other programs without root rights cannot read their memory (ADR 0825). Swap and hibernation still write memory to the disk. | Encrypt the disk, swap included. |
 | In the extension, Argon2id runs in a separate WebAssembly instance that is wiped and discarded after each derivation (ADR 0544, 0696). The password itself passes through JavaScript strings, which cannot be wiped. | Copies of the master password can stay in browser memory until garbage collection. |
 | No security review and no critique rounds on much of the code merged since 2026-12-14; no external audit. The attack server (T-01) still shows open bugs in the client, most of them about availability ([list](../../STATUS.md)); the 24-hour soak and long fuzzing are still to come. | Unknown bugs are likely. |
 

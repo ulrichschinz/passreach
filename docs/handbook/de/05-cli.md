@@ -530,6 +530,9 @@ kannst (Rechte 0700).
 Unlocked. The session stays open for 15 min after the last command; `passreach lock` ends it.
 ```
 
+Vor jedem Befehl sieht der Agent nach, was andere `passreach`-Befehle auf diesem
+Gerät inzwischen geändert haben, auch ohne den Server.
+
 Solange die Sitzung läuft, gehen diese Befehle an den Agenten: keine
 Passwortabfrage und keine neue Anmeldung am Server, daher bleiben die
 Standard-Ratenlimits des Servers an.
@@ -1061,8 +1064,12 @@ sodass die Erweiterung sie wie hier angelegte Einträge ausfüllt.
 
 Was PassReach nicht übernehmen kann, steht im Bericht am Ende (nur Titel und
 Namen, nie Werte), zum Beispiel Dateianhänge, die Bitwarden nur aufzählt,
-oder Angaben, die PassReach nicht kennt. Lies den Bericht, bevor du
-Bitwarden aufgibst. Lösche die unverschlüsselte Exportdatei danach; sie
+oder Angaben, die PassReach nicht kennt. Er nennt auch, was übernommen wird,
+aber hier anders wirkt: Einmal-Codes, die nicht lesbar sind oder nach Benutzung
+gezählt werden, und Adressen mit einem regulären Ausdruck, der hier auf die ganze
+Adresse passen muss. Was in Bitwarden im Papierkorb liegt, steht nicht in dessen
+Export; stell es dort vorher wieder her, wenn du es brauchst. Lies den Bericht,
+bevor du Bitwarden aufgibst. Lösche die unverschlüsselte Exportdatei danach; sie
 enthält alle Passwörter im Klartext.
 
 Derselbe Import ein zweites Mal legt nichts doppelt an: Einträge, die mit
@@ -1083,13 +1090,23 @@ Exportieren*) und Firefox (*about:logins → Zugangsdaten exportieren*).
 Jede andere CSV braucht `--map`, das für `title`, `url`, `username`,
 `password`, `notes`, `totp` und `folder` die Spalte nennt (Groß- und
 Kleinschreibung egal). Zeilen ohne Titel erhalten den Hostnamen der
-Website. Nicht zugeordnete Spalten nennt der Bericht mit Namen.
+Website. Nicht zugeordnete Spalten nennt der Bericht mit Namen. Dateien, die
+Anführungszeichen mit einem Backslash schützen (`\"`), wie KeePass 1 sie
+schreibt, werden erkannt und so gelesen. Eine Zeile, deren Anführungszeichen zu
+keiner der beiden Formen passen, wird importiert und genannt: Vergleiche sie mit
+der Quelle.
 
 `--keepass` liest einen KeePass-2.x-XML-Export (*Datei → Exportieren →
 KeePass XML (2.x)*). Gruppen werden zu einem Tag (`Arbeit/Shop`),
-KeePass-Tags bleiben Tags, Titel, Benutzername, Passwort, URL, Notizen und
-TOTP (`otp`) landen in ihren Feldern, weitere Einträge werden eigene Felder
-(geschützte bleiben versteckt). Einträge im Papierkorb, ältere Fassungen,
+KeePass-Tags bleiben Tags, Titel, Benutzername, Passwort, URL und Notizen
+landen in ihren Feldern, weitere Einträge werden eigene Felder
+(geschützte bleiben versteckt). Einmal-Codes behalten Länge, Zeitraum und
+Verfahren; gelesen werden die Angaben von KeePass selbst (`TimeOtp-…`), von
+KeePassXC und KeeOtp (`otp`) und von KeeTrayTOTP (`TOTP Seed`). Was hier keinen
+Code ergibt, etwa ein nach Benutzung gezählter (`HmacOtp-…`), bleibt in
+versteckten Feldern, und der Bericht nennt es. Ebenso nennt er einen Verweis auf
+einen anderen Eintrag (`{REF:…}`): Er wird als dieser Text übernommen, trag
+also den echten Wert ein. Einträge im Papierkorb, ältere Fassungen,
 Ablaufdaten, Anhänge, URL-Überschreibungen, Auto-Type-Sequenzen,
 Plugin-Daten und Notizen von Gruppen werden nicht übernommen; der Bericht
 nennt sie je Eintrag oder Gruppe.
@@ -1375,6 +1392,12 @@ passreach (unlocked)> quit
 | 3 | der Tresor ist gesperrt, es gibt kein Konto, oder das Passwort war falsch |
 | 4 | kein Eintrag oder Gerät passt, oder die Angabe ist mehrdeutig |
 | 5 | eine Rückfrage wurde mit Nein beantwortet |
+
+Liest niemand mehr die Ausgabe (`passreach ls | head`), führt der Befehl seine
+Arbeit zu Ende, und der Status ist der der Arbeit. Lässt sich die Ausgabe aus
+einem anderen Grund nicht schreiben, etwa weil die Platte voll ist, ist der Status
+1, und die Meldung sagt, dass der Befehl ausgeführt wurde, seine Ausgabe aber
+nicht vollständig ist.
 
 Die Meldung steht auf der Standardfehlerausgabe als `error: …`. Hat eine
 Änderung geklappt, die anschließende Synchronisation aber nicht, ist der

@@ -80,13 +80,23 @@ impl From<Export> for Records {
 /// The items of the CSV and KeePass importers.
 impl From<Import> for Records {
     fn from(import: Import) -> Self {
+        let mut notes: Vec<Note> = import
+            .report
+            .skipped
+            .into_iter()
+            .map(|text| Note { position: 0, text })
+            .collect();
+        for (n, it) in import.items.iter().enumerate() {
+            let codes = it.fields.iter().filter(|f| f.role == FieldRole::Totp);
+            notes.extend(codes.filter_map(|f| {
+                Some(Note {
+                    position: position(n + 1),
+                    text: format!("{}: {}", it.title, crate::otp::code_note(&f.value)?),
+                })
+            }));
+        }
         Self {
-            notes: import
-                .report
-                .skipped
-                .into_iter()
-                .map(|text| Note { position: 0, text })
-                .collect(),
+            notes,
             entries: import
                 .items
                 .into_iter()

@@ -17,6 +17,7 @@ mod bitwarden_items;
 pub mod body;
 pub mod csv;
 pub mod keepass;
+mod otp;
 pub mod passreach;
 mod record;
 
