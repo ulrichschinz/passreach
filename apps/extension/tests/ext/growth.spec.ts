@@ -52,7 +52,7 @@ test("an unlock hardly gets slower after many changes", async ({ driver: d }) =>
       }
       // The first unlock after many changes still checks them once.
       last = await unlock(d);
-      console.log(`[${d.name}] ${String(step)} changes: unlock ${String(last)} ms, without changes ${String(none)} ms`);
+      process.stdout.write(`[${d.name}] ${String(step)} changes: unlock ${String(last)} ms, without changes ${String(none)} ms\n`);
     }
     expect(last - none).toBeLessThan(made * BUDGET_MS_PER_CHANGE);
   } finally {
