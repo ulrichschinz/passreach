@@ -15,6 +15,13 @@ status-offline-pending = offline — { $count ->
     [one] 1 Änderung wartet
    *[other] { $count } Änderungen warten
 } auf den Server
+# Der Server ist da, hat dieses Gerät aber um eine Pause gebeten (429, docs/adr/0823).
+status-busy = Server bittet um eine Pause — Änderungen werden nachgereicht
+# $count (number) – Änderungen, die so lange warten.
+status-busy-pending = Server bittet um eine Pause — { $count ->
+    [one] 1 Änderung wartet
+   *[other] { $count } Änderungen warten
+}
 # $count (number) – Einträge, die auf zwei Geräten zugleich geändert wurden.
 status-conflicts = { $count ->
     [one] 1 Konflikt zu prüfen
@@ -48,6 +55,8 @@ diag-step-secure = Sichere Verbindung
 diag-step-identity = Server-Identität
 diag-step-login = Anmeldung
 diag-step-vault = Stand des Tresors
+# Button beside signin-permission: the browser then asks for access to the server.
+diag-allow = Zugriff erlauben
 diag-ok = In Ordnung.
 diag-skipped = Nicht geprüft, weil ein Schritt davor nicht geklappt hat.
 diag-vault-current = Dein Tresor ist auf dem neuesten Stand.

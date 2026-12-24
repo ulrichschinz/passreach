@@ -1009,6 +1009,7 @@
 }
 
 .pr-thread--offline,
+.pr-thread--busy,
 .pr-thread--locked,
 .pr-thread--noAccount {
   --pr-thread-color: var(--pr-text-muted);
@@ -1068,7 +1069,8 @@
 .pr-thread--pending .pr-thread__dot,
 .pr-thread--restoring .pr-thread__dot,
 .pr-thread--behind .pr-thread__dot,
-.pr-thread--offline .pr-thread__dot {
+.pr-thread--offline .pr-thread__dot,
+.pr-thread--busy .pr-thread__dot {
   background: transparent;
   border: var(--pr-line-thread) solid var(--pr-thread-color);
 }

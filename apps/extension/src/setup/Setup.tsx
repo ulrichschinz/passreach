@@ -10,16 +10,18 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { RequestFailed, request } from "../shared/channel";
-import type { EmergencyKit, InviteInfo, PairingSession } from "../shared/core";
+import type { EmergencyKit, InviteInfo } from "../shared/core";
 import type { ExtMode } from "../shared/protocol";
 import { askOrigins, linkOrigins } from "../shared/origins";
 import { webext } from "../shared/webext";
 import { Button, Field, HomeSeal, InputField, Sigil, StatusThread, timedNotice, type Notice } from "../ui";
 import { l10n } from "../app/boot";
+import { fingerprintGroups } from "../app/fingerprint";
 import { homeSealShape } from "../app/homeSeal";
 import { SignIn } from "../app/SignIn";
 import { failureKind, failureText, useAppState } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
+import { Join } from "./Join";
 import { KIT_FILE_NAME, downloadText, kitText, type KitLabels } from "./kitFile";
 import { masterPasswordStrength } from "./strength";
 
@@ -85,39 +87,10 @@ export function SetupApp() {
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [signIn, setSignIn] = useState(false);
-  const [joining, setJoining] = useState<PairingSession | undefined>(undefined);
+  const [joining, setJoining] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeId = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
-
-  // "Join with a pairing code" (new-device side, 08 §7.1): the code goes in
-  // the link field; the safety number must match the existing device's.
-  const join = async () => {
-    if (busy || link.trim() === "") return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      setJoining(await request("setup.pair", { link: link.trim() }));
-    } catch (e) {
-      setError(failureText(l10n, e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const answerPair = async (matches: boolean) => {
-    if (joining === undefined || busy) return;
-    setBusy(true);
-    try {
-      await request("setup.confirmPair", { id: joining.id, matches });
-      setJoining(undefined);
-      if (matches) setStep(5);
-    } catch (e) {
-      setError(failureText(l10n, e));
-      setJoining(undefined);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const say = (text: string) => {
     noticeId.current += 1;
@@ -140,6 +113,10 @@ export function SetupApp() {
   // Asks for the invited server's host permission straight from the click
   // (user gesture), then reads the invitation.
   const connect = () => {
+    if (link.trim() === "") {
+      setError(t("setup-server-link-empty"));
+      return;
+    }
     const asked = state?.demo === true ? Promise.resolve(true) : askOrigins(linkOrigins(link));
     void run(async () => {
       if (!(await asked)) {
@@ -186,6 +163,20 @@ export function SetupApp() {
         </div>
       </>
     );
+  } else if (step === 0 && joining) {
+    body = (
+      <Join
+        demo={state?.demo === true}
+        link={link.trim().startsWith("passreach:pair?") ? link : ""}
+        onDone={() => {
+          setJoining(false);
+          setStep(5);
+        }}
+        onBack={() => {
+          setJoining(false);
+        }}
+      />
+    );
   } else if (step === 0) {
     body = (
       <>
@@ -210,24 +201,10 @@ export function SetupApp() {
               <Button variant="quiet" onClick={() => { setSignIn(true); }}>
                 {t("setup-have-account")}
               </Button>
-              <Button variant="quiet" busy={busy} onClick={() => { void join(); }}>
+              <Button variant="quiet" onClick={() => { setJoining(true); }}>
                 {t("setup-pair-join")}
               </Button>
             </div>
-            {joining === undefined ? null : (
-              <div class="pr-demo">
-                <p>{t("setup-pair-compare")}</p>
-                <p class="pr-mono" data-safety-number="">{joining.safetyNumber}</p>
-                <div class="pr-actions">
-                  <Button variant="filled" busy={busy} onClick={() => { void answerPair(true); }}>
-                    {t("device-pair-match")}
-                  </Button>
-                  <Button variant="quiet" onClick={() => { void answerPair(false); }}>
-                    {t("device-pair-mismatch")}
-                  </Button>
-                </div>
-              </div>
-            )}
           </>
         ) : (
           <>
@@ -241,7 +218,7 @@ export function SetupApp() {
             </div>
             <p class="pr-note">{t("setup-server-fingerprint-intro")}</p>
             <ul class="pr-fingerprint">
-              {invite.fingerprint.map((g, i) => (
+              {fingerprintGroups(invite.fingerprint).map((g, i) => (
                 <li key={`${g}-${String(i)}`}>{g}</li>
               ))}
             </ul>
@@ -489,7 +466,7 @@ export function SetupApp() {
     );
   }
 
-  const title = signIn && step === 0 ? t("signin-title") : step < STEPS.length ? t(STEPS[step] ?? "setup-title") : t("setup-title");
+  const title = signIn && step === 0 ? t("signin-title") : joining && step === 0 ? t("setup-pair-title") : step < STEPS.length ? t(STEPS[step] ?? "setup-title") : t("setup-title");
   return (
     <div class="pr-shell">
       <header class="pr-shell__head">

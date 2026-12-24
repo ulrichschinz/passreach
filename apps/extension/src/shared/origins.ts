@@ -25,18 +25,20 @@ export function originPattern(url: string): string | undefined {
 export function linkOrigins(link: string): string[] {
   const m = /^passreach:(?:invite|kit|pair)\?u=([^&]*)/.exec(link.trim());
   if (m === null) return [];
-  const out: string[] = [];
-  for (const enc of (m[1] ?? "").split(",")) {
-    let url: string;
-    try {
-      url = decodeURIComponent(enc);
-    } catch {
-      continue;
-    }
-    const p = originPattern(url);
-    if (p !== undefined && !out.includes(p)) out.push(p);
-  }
-  return out;
+  return serverOrigins(
+    (m[1] ?? "").split(",").flatMap((enc) => {
+      try {
+        return [decodeURIComponent(enc)];
+      } catch {
+        return [];
+      }
+    }),
+  );
+}
+
+/** The origin patterns of a list of server addresses. */
+export function serverOrigins(urls: readonly string[]): string[] {
+  return [...new Set(urls.map(originPattern).filter((p) => p !== undefined))];
 }
 
 /**

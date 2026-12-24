@@ -274,7 +274,7 @@ jobs:
   extension:
     name: Extension (design tokens, build, lint, typecheck, audit, Playwright and axe in Chromium and Firefox)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -300,6 +300,8 @@ jobs:
       - name: Install the system libraries headless Chromium and Firefox need
         working-directory: apps/extension
         run: npx playwright install-deps chromium firefox
+      # Before ext-test, which leaves the demo build behind.
+      - run: just ext-first-day
       - run: just ext-test
 
   reuse:

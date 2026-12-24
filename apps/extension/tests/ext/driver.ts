@@ -9,7 +9,8 @@
 // one tab, which it navigates between the extension's pages.
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,6 +83,12 @@ export interface LaunchOptions {
   profile?: string;
   /** Host names that resolve to 127.0.0.1 in this browser, whose certificates it accepts (sites.ts). */
   sites?: readonly string[];
+  /**
+   * The person at this browser says yes when the extension asks for access
+   * to these origin patterns (Firefox: to any). No test can click the
+   * browser's own prompt; the extension still has to ask, from a real click.
+   */
+  allow?: readonly string[];
 }
 
 /** Sends one request from the current page, as the page itself would. */
@@ -226,6 +233,26 @@ export async function waitReady(d: ExtDriver, timeoutMs = 15000): Promise<string
   }
 }
 
+/** A real click of the pointer, which counts as the user's for the browser, on the first `selector` that contains `text`. */
+export async function userClick(d: ExtDriver, text: string, selector = "button"): Promise<void> {
+  if (d.page !== undefined) {
+    await d.page.locator(selector, { hasText: text }).first().click({ timeout: 15_000 });
+    return;
+  }
+  const m = d.marionette;
+  if (m === undefined) throw new Error("no driver");
+  for (let i = 0; ; i++) {
+    try {
+      const id = Object.values((await m.command("WebDriver:FindElement", { using: "xpath", value: `//${selector}[contains(., ${JSON.stringify(text)})]` })) as Record<string, string>)[0];
+      await m.command("WebDriver:ElementClick", { id });
+      return;
+    } catch (e) {
+      if (i > 40) throw e;
+      await new Promise((ok) => setTimeout(ok, 250));
+    }
+  }
+}
+
 export async function launch(name: BrowserName, o: LaunchOptions): Promise<ExtDriver> {
   return name === "chromium" ? launchChromium(o) : launchFirefox(o);
 }
@@ -260,9 +287,23 @@ async function killTree(profile: string): Promise<void> {
 
 // --- Chromium --------------------------------------------------------------------
 
+/**
+ * Chromium asks no second time for an access it has granted before: the
+ * profile says so for `origins`. The access itself stays off until the
+ * extension requests it.
+ */
+function grantOnRequest(profile: string, origins: readonly string[]): void {
+  // The id of an unpacked extension: its path, hashed, in the letters a to p.
+  const id = createHash("sha256").update(CHROMIUM_BUILD).digest("hex").slice(0, 32).replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
+  mkdirSync(join(profile, "Default"), { recursive: true });
+  const granted = { api: [], explicit_host: origins, manifest_permissions: [], scriptable_host: [] };
+  writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({ extensions: { settings: { [id]: { runtime_granted_permissions: granted } } } }));
+}
+
 async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
   const keep = o.profile !== undefined;
   const profile = o.profile ?? mkdtempSync(join(tmpdir(), "pr-e00-chromium-"));
+  if (o.allow !== undefined && !keep) grantOnRequest(profile, o.allow);
   const context: BrowserContext = await chromium.launchPersistentContext(profile, {
     headless: true,
     // The bundled Chromium ("chromium" channel) runs extensions headless.
@@ -377,6 +418,7 @@ function firefoxPrefs(o: LaunchOptions): Record<string, string | number | boolea
     "toolkit.telemetry.reportingpolicy.firstRun": false,
     "app.update.enabled": false,
     "extensions.autoDisableScopes": 0,
+    ...(o.allow === undefined ? {} : { "extensions.webextOptionalPermissionPrompts": false }),
     ...(o.sites === undefined ? {} : { "network.dns.localDomains": o.sites.join(",") }),
     // A browser restart in the tests reinstalls the temporary add-on: keep
     // its storage.local and IndexedDB (same moz-extension UUID) as a

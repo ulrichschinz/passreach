@@ -83,6 +83,7 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
       void hold.follow(status.lock);
       void showState(core);
     },
+    shown: (status: Status) => pushes.shown(status),
     demoPage: { url: null },
     held,
     lockedBy,
@@ -97,8 +98,8 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }
   });
   const outbox = new Outbox({
     client: () => core.client,
-    done: (report) => {
-      pushes.synced(core.client.status(), report);
+    done: (report, error) => {
+      pushes.synced(core.client.status(), report, failureOf(error).error);
     },
     retry: timer.syncRetry,
     retryMax: timer.syncRetryMax,
@@ -154,8 +155,8 @@ function live(core: Core): void {
   following = new Live({
     client,
     current: () => generation === core.generation,
-    done: (report) => {
-      pushes.synced(client.status(), report);
+    done: (report, error) => {
+      pushes.synced(client.status(), report, failureOf(error).error);
     },
     retry: timer.syncRetry,
     retryMax: timer.syncRetryMax,

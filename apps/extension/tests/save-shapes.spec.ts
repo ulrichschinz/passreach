@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+/// <reference types="node" />
+
+// The capture on common page shapes (ADR 0824): a password made visible,
+// open shadow roots, buttons that submit nothing, links and boxes as the
+// button, sign-up forms with a repeat field. And what must not make an
+// offer: a click that leads elsewhere, and whatever a page does by itself.
+// The content script runs in the page as in save-capture.spec.ts.
+
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+import ts from "typescript";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const transpile = (file: string): string =>
+  ts.transpileModule(readFileSync(resolve(here, file), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+const bundle = `(() => {
+  window.__sent = [];
+  window.chrome = { runtime: { sendMessage(m) { window.__sent.push(m.params); return Promise.resolve(null); } } };
+  ${transpile("../src/fill/detect.ts").replace(/^export /gm, "")}
+  ${transpile("../src/fill/capture.ts").replace(/^import .*$/gm, "")}
+  window.addEventListener("submit", (e) => { e.preventDefault(); }, true);
+  window.addEventListener("click", (e) => { if (e.composedPath().some((n) => n.localName === "a")) e.preventDefault(); }, true);
+})();`;
+
+const PW = "Von-Hand-9-xy";
+const OLD = "Bisher-1-ab";
+const U = '<label>Benutzername <input id="u" name="user"></label>';
+const E = '<label>E-Mail-Adresse <input id="u" type="email" name="email"></label>';
+const P = '<label>Kennwort <input id="p" type="password" name="pw"></label>';
+const P2 = '<label>Kennwort wiederholen <input id="p2" type="password"></label>';
+const EYE = '<button type="button" id="eye" onclick="p.type=p.type==\'text\'?\'password\':\'text\'">Anzeigen</button>';
+const CHANGE = `<h1>Passwort ändern</h1><form><label>Aktuelles Passwort <input id="old" type="password" autocomplete="current-password"></label><label>Neues Passwort <input id="p" type="password" autocomplete="new-password"></label><label>Wiederholen <input id="p2" type="password" autocomplete="new-password"></label>`;
+const shadow = (inner: string) => `<x-l></x-l><script>document.querySelector("x-l").attachShadow({mode:"open"}).innerHTML=${JSON.stringify(inner).replace(/<\//g, "<\\/")}</script>`;
+
+interface Sent { username: string | null; password: string; current: string | null }
+
+async function open(page: Page, body: string): Promise<void> {
+  await page.route("**/*", (r) => (r.request().url().endsWith("/login") ? r.fulfill({ contentType: "text/html", body: `<!doctype html><html lang="de"><meta charset="utf-8"><title>x</title><style>body{font:16px sans-serif}</style>${body}</html>` }) : r.fulfill({ status: 204, body: "" })));
+  await page.goto("https://formen-save.test/login");
+  await page.addScriptTag({ content: bundle });
+}
+
+/** Types as a person does: real key events, whatever type the field has by then. */
+async function typeAll(page: Page, user = true): Promise<void> {
+  const values: [string, string][] = [["#u", "neu@example.org"], ["#old", OLD], ["#p", PW], ["#p2", PW]];
+  for (const [css, text] of values) {
+    if ((css === "#u" && !user) || (await page.locator(css).count()) === 0) continue;
+    await page.locator(css).click();
+    await page.keyboard.type(text);
+  }
+}
+/** The logins reported; a user name alone (step one of two) is none. */
+const sent = async (page: Page): Promise<Sent[]> => (await page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent)).filter((s) => s.password !== "");
+
+/** name → page, what sends it, what comes before it ("eye": shown after typing, "eye first": before). */
+const SHAPES: Record<string, [body: string, go: string, how?: "eye" | "eye first" | "change"]> = {
+  "a submit button": [`<form>${U}${P}<button id="go">Anmelden</button></form>`, "#go"],
+  "password shown before sending": [`<form>${E}${P}${EYE}<button id="go">Anmelden</button></form>`, "#go", "eye"],
+  "password shown before typing": [`<form>${E}${P}${EYE}<button id="go">Anmelden</button></form>`, "#go", "eye first"],
+  "password shown, sent with Enter": [`<form>${E}${P}${EYE}<button>Anmelden</button></form>`, "ENTER", "eye"],
+  "password hidden again by the page while it sends": [`<form onsubmit="p.type='password'">${E}${P}${EYE}<button id="go">Anmelden</button></form>`, "#go", "eye"],
+  "a password box that is text from the start and says so": [`<form>${E}<label>Passwort <input id="p" autocomplete="current-password"></label><button id="go">Anmelden</button></form>`, "#go"],
+  "change of the password, all shown": [`${CHANGE}<button type="button" id="eye" onclick="for(const x of document.querySelectorAll('input'))x.type='text'">Anzeigen</button><button id="go">Speichern</button></form>`, "#go", "change"],
+  "open shadow root": [shadow(`<form>${E}${P}<button id="go">Anmelden</button></form>`), "#go"],
+  "open shadow root, Enter": [shadow(`<form>${E}${P}<button>Anmelden</button></form>`), "ENTER"],
+  "open shadow root, button of a script": [shadow(`<div>${E}${P}<button type="button" id="go">Anmelden</button></div>`), "#go"],
+  "a button in a shadow root of its own": [`<form>${E}${P}${shadow('<button id="go">Anmelden</button>')}</form>`, "#go"],
+  "button type=button": [`<form onsubmit="return false">${E}${P}<button type="button" id="go">Einloggen</button></form>`, "#go"],
+  "button type=button with a label of its own": [`<form>${E}${P}${EYE}<button type="button">Mit Google anmelden</button><button type="button" id="go">Los geht’s</button></form>`, "#go"],
+  "button type=button and a hidden submit button": [`<form>${E}${P}<input type="submit" style="display:none"><button type="button" id="go">Einloggen</button></form>`, "#go"],
+  "input type=button": [`<form>${U}${P}<input type="button" id="go" value="Login"></form>`, "#go"],
+  "a link": [`<form>${U}${P}<a href="/ok" id="go">Anmelden</a><a href="/neu">Registrieren</a></form>`, "#go"],
+  "a box": [`<form>${U}${P}<div id="go" onclick="1">Anmelden</div></form>`, "#go"],
+  "a box with an icon, without a form": [`<div>${U}${P}</div><div onclick="1"><svg id="go" width="20" height="20"><rect width="20" height="20"/></svg><span>Log in</span></div>`, "#go"],
+  "a box beside the form": [`<div><form>${U}${P}</form><div><span id="go">Weiter</span></div></div>`, "#go"],
+  "sign-up with a repeat field": [`<h1>Registrieren</h1><form>${E}${P}${P2}<button id="go">Konto erstellen</button></form>`, "#go"],
+  "sign-up with a repeat field and a box": [`<h1>Registrieren</h1><form>${E}${P}${P2}<div id="go">Konto erstellen</div></form>`, "#go"],
+};
+
+for (const [name, [body, go, how]] of Object.entries(SHAPES)) {
+  test(`reported: ${name}`, async ({ page }) => {
+    await open(page, body);
+    if (how === "eye first") await page.click("#eye");
+    await typeAll(page);
+    if (how === "eye" || how === "change") await page.click("#eye");
+    expect(await sent(page), "nothing before it is sent").toEqual([]);
+    if (go === "ENTER") await page.locator("#p").press("Enter");
+    else await page.click(go);
+    expect(await sent(page)).toEqual([how === "change" ? { username: null, password: PW, current: OLD } : { username: "neu@example.org", password: PW, current: null }]);
+  });
+}
+
+/** name → page and what the user clicks after typing. */
+const ASIDE: Record<string, [string, string]> = {
+  "the eye": [`<form>${E}${P}${EYE}</form>`, "#eye"],
+  "forgot password": [`<form>${E}${P}<button type="button" id="x">Passwort vergessen?</button></form>`, "#x"],
+  "another way in": [`<form>${E}${P}<button type="button" id="x">Mit Google anmelden</button></form>`, "#x"],
+  "a suggestion": [`<form>${E}${P}<button type="button" id="x">Passwort generieren</button></form>`, "#x"],
+  "cancel": [`<form>${E}${P}<button type="button" id="x">Abbrechen</button></form>`, "#x"],
+  "a button that empties the form": [`<form>${E}${P}<button type="reset" id="x">Neu</button></form>`, "#x"],
+  "a side button beside the submit button": [`<form>${E}${P}<button type="button" id="x">Mehr</button><button>Anmelden</button></form>`, "#x"],
+  "a cookie banner": [`<form>${E}${P}<div>Anmelden</div></form><div><button type="button" id="x">Alle akzeptieren</button></div>`, "#x"],
+  "the link to the sign-up": [`<h1>Anmelden</h1><form>${E}${P}<div>Anmelden</div></form><a href="/neu" id="x">Registrieren</a>`, "#x"],
+  "the link to the login": [`<h1>Registrieren</h1><form>${E}${P}${P2}<div>Konto erstellen</div></form><a href="/login" id="x">Anmelden</a>`, "#x"],
+  "the login link in the head": [`<a href="/login" id="x">Anmelden</a><form>${E}${P}<div>Weiter</div></form>`, "#x"],
+  "a link in the footer below the button": [`<form>${E}${P}<button type="button">Einloggen</button></form><footer><a href="/login" id="x">Anmelden</a></footer>`, "#x"],
+  "a heading": [`<form>${E}${P}<h2 id="x">Anmelden</h2></form>`, "#x"],
+  "a label": [`<form>${E}${P}<label id="x"><input type="checkbox"> Weiter</label></form>`, "#x"],
+  "any text": [`<form>${E}${P}<p id="x">Hier kannst du dich anmelden, wenn du schon ein Konto hast.</p></form>`, "#x"],
+  "the field itself": [`<form>${E}${P}<div>Anmelden</div></form>`, "#u"],
+};
+for (const [name, [body, css]] of Object.entries(ASIDE)) {
+  test(`not reported: ${name}`, async ({ page }) => {
+    await open(page, body);
+    await typeAll(page);
+    await page.click(css);
+    expect(await sent(page)).toEqual([]);
+  });
+}
+
+test("a page cannot report by itself: neither its clicks nor values the user did not type", async ({ page }) => {
+  await open(page, `<form>${E}${P}<div id="box">Anmelden</div><button type="button" id="go">Weiter</button></form>${shadow("<button>Anmelden</button>")}`);
+  // Everything by the page's script, also with events that look like typing.
+  await page.evaluate((pw) => {
+    const el = (id: string) => document.getElementById(id) as HTMLInputElement;
+    el("u").value = "falle@example.org";
+    el("p").value = pw;
+    for (const t of ["input", "change"]) el("p").dispatchEvent(new Event(t, { bubbles: true, composed: true }));
+    for (const id of ["go", "box"]) {
+      el(id).click();
+      el(id).dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    }
+    document.querySelector("x-l")?.shadowRoot?.querySelector("button")?.click();
+    el("p").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true }));
+  }, PW);
+  expect(await sent(page)).toEqual([]);
+  // The user's clicks alone are not enough either: the password is not the user's.
+  await page.click("#go");
+  await page.click("#box");
+  expect(await sent(page)).toEqual([]);
+  // Typing it makes it one; the page's own click then still counts for nothing.
+  await page.locator("#p").press("End");
+  await page.keyboard.type("!");
+  await page.evaluate(() => { document.getElementById("go")?.click(); });
+  expect(await sent(page)).toEqual([]);
+  await page.click("#go");
+  expect(await sent(page)).toMatchObject([{ password: `${PW}!` }]);
+});
+
+test("a visible text field is no password because of a wrong token", async ({ page }) => {
+  await open(page, `<form><label>Benutzername <input id="u" name="user" autocomplete="new-password"></label>${P}<button id="go">Anmelden</button></form>`);
+  await typeAll(page);
+  await page.click("#go");
+  expect(await sent(page)).toEqual([{ username: "neu@example.org", password: PW, current: null }]);
+});
+
+test("a shown password is never taken for the user name, and a short code is no password", async ({ page }) => {
+  await open(page, `<form><label>Login-Passwort <input id="p" type="password" name="login_password"></label>${EYE}<button id="go">Weiter</button></form>`);
+  await page.click("#eye");
+  await page.click("#go");
+  await typeAll(page);
+  await page.click("#go");
+  expect(await page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent)).toEqual([{ username: null, password: PW, current: null }]);
+  await open(page, `<form><label>Prüfziffer <input id="p" type="password" name="cvc"></label>${EYE}<button type="button" id="go">Weiter</button></form>`);
+  await typeAll(page);
+  await page.click("#eye");
+  await page.click("#go");
+  expect(await sent(page)).toEqual([]);
+});
+
+test("nothing is reported from a frame", async ({ page }) => {
+  await page.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: r.request().url().endsWith("/frame") ? `<!doctype html><form>${E}${P}<button type="button" id="go">Einloggen</button></form>` : '<!doctype html><iframe src="/frame"></iframe>' }));
+  await page.goto("https://formen-save.test/top");
+  const frame = page.frames()[1];
+  if (frame === undefined) throw new Error("no frame");
+  await frame.addScriptTag({ content: bundle });
+  await frame.fill("#u", "neu@example.org");
+  await frame.locator("#p").pressSequentially(PW);
+  await frame.click("#go");
+  expect(await frame.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent)).toEqual([]);
+});

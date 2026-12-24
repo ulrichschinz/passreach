@@ -20,10 +20,11 @@ setup-step-quick = Schnell entsperren und Import
 
 setup-server-intro = Füge den Einladungslink ein, den du bekommen hast.
 setup-server-link-label = Einladungslink
+setup-server-link-empty = Füge zuerst den Einladungslink ein.
 setup-server-connect = Verbinden
 setup-server-link-unusable = Mit diesem Link kann { -brand-name } nichts anfangen. Kopiere ihn noch einmal vollständig.
 setup-server-link-expired = Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben.
-setup-server-fingerprint-intro = Das ist der Fingerabdruck deines Servers. Vergleiche die vier Wortgruppen mit denen, die dir die Person gegeben hat, die den Server betreibt.
+setup-server-fingerprint-intro = Das ist der Fingerabdruck deines Servers. Vergleiche die vier Gruppen der Reihe nach mit dem Fingerabdruck, den dir die Person gegeben hat, die den Server betreibt. Dort kann er ohne Lücken stehen.
 setup-server-fingerprint-match = Stimmt überein
 setup-server-fingerprint-mismatch = Stimmt nicht überein
 setup-server-mismatch-help = Dann verbinde dich nicht. Prüfe den Link und sag der Person Bescheid, die den Server betreibt.
@@ -75,6 +76,11 @@ pair-taken = Jemand anderes hat diesen Link benutzt. Brich das Hinzufügen auf d
 ## Gerät widerrufen
 
 setup-pair-join = Mit Code koppeln
+setup-pair-title = Mit einem Kopplungslink anmelden
+setup-pair-intro = Beginne auf einem Gerät, das schon angemeldet ist: Tresor, Geräte, „Gerät hinzufügen“. Füge den Link hier ein, den es zeigt.
+setup-pair-link = Kopplungslink
+setup-pair-link-empty = Füge zuerst den Kopplungslink ein.
+setup-pair-start = Koppeln
 setup-pair-compare = Zeigt dein anderes Gerät diese Sicherheitsnummer?
 device-pair-title = Gerät hinzufügen
 device-pair-body = Wähle auf dem neuen Gerät „Mit Code koppeln“ und gib diesen Code ein. Er gilt einmal, 10 Minuten lang.

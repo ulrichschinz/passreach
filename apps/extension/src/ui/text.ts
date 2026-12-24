@@ -122,6 +122,8 @@ export const I01_IDS = [
   "status-connected",
   "status-locked",
   "status-no-account",
+  "status-busy",
+  "status-busy-pending",
   "status-offline",
   "status-offline-pending",
   "status-open-diagnosis",

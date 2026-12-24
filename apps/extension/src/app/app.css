@@ -688,6 +688,11 @@ body[data-page="popup"] .pr-popup {
   list-style: none;
 }
 
+/* A group never runs out of its box, whatever its length and the text size. */
+.pr-fingerprint li {
+  overflow-wrap: anywhere;
+}
+
 .pr-demo {
   display: grid;
   gap: var(--pr-space-2);

@@ -13,6 +13,15 @@ test("the setup wizard creates an account with strength meter and kit file", asy
   await send(d, "demo.reset", { scenario: "noAccount", extraItems: 0 });
   await d.open("setup.html");
   expect(await waitReady(d)).toBe("setup");
+  // An empty field is no expired invitation; pairing has a field of its own and says what it needs.
+  await click(d, "button", "Verbinden");
+  await waitFor(d, () => document.body.innerText.includes("Füge zuerst den Einladungslink ein."), null);
+  await click(d, "button", "Mit Code koppeln");
+  await waitFor(d, () => document.querySelector("main label")?.textContent.includes("Kopplungslink") === true, null);
+  await click(d, "button", "Koppeln");
+  await waitFor(d, () => document.body.innerText.includes("Füge zuerst den Kopplungslink ein."), null);
+  await click(d, "button", "Zurück");
+  await waitFor(d, () => document.querySelector("main label")?.textContent.includes("Einladungslink") === true, null);
   await click(d, "button", "Beispiel-Einladung einsetzen");
   await click(d, "button", "Verbinden");
   await waitFor(d, () => document.querySelector(".pr-fingerprint") !== null, null);

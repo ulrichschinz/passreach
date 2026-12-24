@@ -169,7 +169,7 @@ export function VaultApp() {
   } else if (section === "health") main = <Health />;
   else if (section === "devices") main = <Devices say={say} />;
   else if (section === "settings") main = <SettingsPage status={status} demo={state.demo} say={say} />;
-  else if (section === "diagnosis") main = <Diagnosis status={status} />;
+  else if (section === "diagnosis") main = <Diagnosis status={status} demo={state.demo} />;
   // The generator with its session history (07 §4.4, E-04 "Verlauf des Generators").
   else if (section === "generator") main = <div class="pr-vault__generator"><Generator onCopied={() => { say(t("generator.copied"), "hint"); }} /></div>;
   else main = <Items key={JSON.stringify(route)} say={say} route={route} />;

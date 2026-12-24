@@ -346,8 +346,37 @@ function isOneTimeCode(el: HTMLInputElement): boolean {
   return autocompleteTokens(el).includes("one-time-code");
 }
 
-function isPasswordField(el: HTMLInputElement): boolean {
-  if (el.type !== "password" || /cvv|cvc|\btan\b/i.test(`${el.name} ${el.id}`)) return false;
+/**
+ * Fields that were password boxes while the page was used (ADR 0824): many
+ * pages show what is typed by turning the box into a text field. For the
+ * capture only, a fill never writes into a visible one (ADR 0207). Holds
+ * the elements weakly, never a value.
+ */
+const passwordBoxes = new WeakSet<HTMLInputElement>();
+
+/** Remembers the password boxes in `root`, called when the user does something in it. */
+export function notePasswords(root: Document | ShadowRoot): void {
+  for (const el of queryAll(root, "input[type=password]")) if (isInput(el)) passwordBoxes.add(el);
+}
+
+/**
+ * A password that the page shows as text: it was a password box, or it says
+ * that it is one, by its token and its name (pages put `new-password` on
+ * user name fields too, to keep browsers from filling them).
+ */
+function shownPassword(el: HTMLInputElement): boolean {
+  if (el.type !== "text") return false;
+  return passwordBoxes.has(el) || (autocompleteTokens(el).some((t) => t === "current-password" || t === "new-password") && /pass|kennwort|pwd/i.test(hints(el)));
+}
+
+/** Whether `el` holds a password, visible or not (for the capture). */
+export const holdsPassword = (el: HTMLInputElement): boolean => (el.type === "password" || shownPassword(el)) && isCredential(el);
+
+const isPasswordField = (el: HTMLInputElement): boolean => el.type === "password" && isCredential(el);
+
+/** Whether a password box is for a password, not for the code of a card or a one-time code. */
+function isCredential(el: HTMLInputElement): boolean {
+  if (/cvv|cvc|\btan\b/i.test(`${el.name} ${el.id}`)) return false;
   // A card security code in a password box is no credential (ADR 0203).
   if (autocompleteTokens(el).some((t) => t.startsWith("cc-"))) return false;
   // A one-time code in a password box is short; pages also misuse the
@@ -370,6 +399,9 @@ function isNewPassword(el: HTMLInputElement): boolean {
   if (ac.includes("current-password")) return false;
   return ac.includes("new-password");
 }
+
+/** Whether a password field says that it wants the password in use. */
+const asksCurrent = (el: HTMLInputElement): boolean => CURRENT_PW_HINT.test(pwHints(el)) || autocompleteTokens(el).includes("current-password");
 
 function userScore(el: HTMLInputElement): number {
   if (!TEXTLIKE.has(el.type)) return -1;
@@ -449,6 +481,7 @@ function usernameFor(password: HTMLInputElement, doc: Document): HTMLInputElemen
   let bestScore = 0;
   // Nearest preceding candidate wins on equal score.
   for (const el of before) {
+    if (shownPassword(el)) continue;
     const s = userScore(el);
     if (s > 0 && s >= bestScore) {
       best = el;
@@ -676,8 +709,7 @@ function loginForm(password: HTMLInputElement, doc: Document): "login" | "unsure
   if (creates.length > 0) return creates.every((l) => STRONG_LOGIN_WORDS.test(l)) ? "unsure" : "new";
   if (title === "login") return registers ? "unsure" : "login";
   // A form that sets a password, unless the field asks for the current one.
-  const asksCurrent = CURRENT_PW_HINT.test(pwHints(password)) || autocompleteTokens(password).includes("current-password");
-  if (!asksCurrent && [...titles, ...labels].some((t) => SET_PASSWORD_WORDS.test(t))) return "unsure";
+  if (!asksCurrent(password) && [...titles, ...labels].some((t) => SET_PASSWORD_WORDS.test(t))) return "unsure";
   const words = formWords(form ?? doc);
   const legends = form === null ? [] : deepQuery(form, "legend").map((l) => l.textContent);
   if (signsUp(`${formTitle(form ?? doc)} ${legends.join(" ")}`)) return STRONG_LOGIN_WORDS.test(words) ? "unsure" : "new";
@@ -1168,7 +1200,7 @@ export function captureLogin(doc: Document, scope: HTMLFormElement | Document): 
   // A payment form (card fields): a short code in a password box there is no credential (ADR 0203).
   if (inputs.some((el) => autocompleteTokens(el).some((t) => t.startsWith("cc-")) || /card|karte|kreditkart|ccnum/i.test(`${el.name} ${el.id}`))) return undefined;
   // A box for at most four characters is a card code or a short PIN, not a password to save.
-  const allPasswords = inputs.filter(isPasswordField).filter((p) => !(p.maxLength > 0 && p.maxLength <= 4));
+  const allPasswords = inputs.filter(holdsPassword).filter((p) => !(p.maxLength > 0 && p.maxLength <= 4));
   const passwords = allPasswords.filter((p) => valueOf(p) !== "");
   const userText = (el: HTMLInputElement | undefined): string | undefined => {
     const v = el === undefined ? "" : valueOf(el).trim();
@@ -1177,7 +1209,7 @@ export function captureLogin(doc: Document, scope: HTMLFormElement | Document): 
   if (passwords.length === 0) {
     // Step one of a two-step login: the username is carried to step two.
     const step = detect(doc).username;
-    if (step === undefined || (scope instanceof HTMLFormElement && formOf(step) !== scope)) return undefined;
+    if (step === undefined || shownPassword(step) || (scope instanceof HTMLFormElement && formOf(step) !== scope)) return undefined;
     const username = userText(step);
     return username === undefined ? undefined : { username, password: "", kind: "step" };
   }
@@ -1188,6 +1220,12 @@ export function captureLogin(doc: Document, scope: HTMLFormElement | Document): 
     // Confirmation fields must agree; a mismatch is no submission worth saving.
     if (fresh.some((p) => valueOf(p) !== valueOf(first))) return undefined;
     const now = current[0];
+    // "Password" and "repeat password" in a sign-up form: only the second
+    // says that it is new. The same value in both is one new password,
+    // unless the first asks for the current one.
+    if (now !== undefined && current.length === 1 && valueOf(now) === valueOf(first) && !asksCurrent(now)) {
+      return { username: userText(usernameFor(now, doc)), password: valueOf(first), kind: "signup" };
+    }
     if (now !== undefined) return { username: undefined, password: valueOf(first), kind: "change", current: valueOf(now) };
     return { username: userText(usernameFor(first, doc)), password: valueOf(first), kind: "signup" };
   }
@@ -1200,3 +1238,97 @@ export function captureLogin(doc: Document, scope: HTMLFormElement | Document): 
   if (allPasswords.some(isNewPassword)) return { username: undefined, password: valueOf(password), kind: "login" };
   return { username: userText(usernameFor(password, doc)), password: valueOf(password), kind: "login" };
 }
+
+// --- What sends a login without being a submit button (ADR 0824) ---------------
+
+/** The nearest `selector` at or above `el`, out of open shadow roots too. */
+export function closestAcross(el: Element, selector: string): Element | null {
+  for (let n: Element | null = el; n !== null; ) {
+    const found = Reflect.apply(elementClosest, n, [selector]) as Element | null;
+    if (found !== null) return found;
+    const root = n.getRootNode();
+    n = "host" in root ? (root as ShadowRoot).host : null;
+  }
+  return null;
+}
+
+/** Buttons beside a password that do something else: another way in, a suggestion, a copy, help. */
+const ASIDE_LABEL = /google|apple|facebook|microsoft|github|linkedin|amazon|\bsso\b|single sign|passkey|\bqr\b|generier|vorschl|generate|suggest|kopier|\bcopy\b|\bhilfe\b|\bhelp\b|code (senden|anfordern)|send (me )?(a )?code/i;
+/** What a link or a plain box must say, and nothing else, to count as the button of a form. */
+const SEND_LABEL = /^(jetzt )?(weiter|fortfahren|absenden|senden|abschicken|bestätigen|speichern|übernehmen|next|continue|submit|send|confirm|save( changes)?|änderungen speichern)$/i;
+/** Text that is no button, whatever it says. */
+const NO_BUTTON = "h1, h2, h3, h4, h5, h6, label, legend, summary, option, [role=heading], [role=tab], [role=option]";
+/** The longest text of a plain box that may be a button, and how far around the click it may lie. */
+const BOX_TEXT = 40;
+const BOX_LEVELS = 3;
+
+const contains = (outer: Element, inner: Element): boolean => chain(inner).includes(outer);
+const seen = (b: Element): boolean => b.getClientRects().length > 0 && !transparent(b);
+const acts = (b: Element): boolean => (b as HTMLButtonElement).type !== "reset" && !idle(b) && !FORGOT_LABEL.test(labelOf(b)) && !ASIDE_LABEL.test(labelOf(b));
+const actingIn = (n: Element): Element[] => deepQuery(n, "button, input[type=submit], input[type=image], input[type=button], [role=button]").filter((b) => acts(b) && seen(b));
+
+/** Whether a link or box that says `label` can be the button of the form of `field`. */
+function sends(label: string, field: HTMLInputElement, doc: Document): boolean {
+  if (SEND_LABEL.test(label)) return true;
+  const makes = signsUp(label) || SET_PASSWORD_WORDS.test(label);
+  if (!makes && !SIGN_IN_LABEL.test(label)) return false;
+  // "Register" beside a login and "Sign in" beside a sign-up lead elsewhere.
+  const fresh = inputsOf(formOf(field) ?? doc).some((el) => holdsPassword(el) && isNewPassword(el));
+  const kind = fresh ? "new" : loginForm(field, doc);
+  return kind === "unsure" || (kind === "new") === makes;
+}
+
+/** What the user clicked: a button or link, or the box around the click that reads like one. */
+function clicked(target: Element, doc: Document, field: HTMLInputElement): { control: Element; button: boolean } | undefined {
+  const control = closestAcross(target, "button, input, a, [role=button], [role=link]");
+  if (control !== null) {
+    const type = (control as HTMLInputElement).type;
+    if (isInput(control) && type !== "button") return undefined;
+    const button = isInput(control) || control.localName === "button" || Reflect.apply(elementGetAttribute, control, ["role"]) === "button";
+    return button || sends(labelOf(control), field, doc) ? { control, button } : undefined;
+  }
+  if (closestAcross(target, NO_BUTTON) !== null) return undefined;
+  let n: Element | null = target;
+  for (let i = 0; n !== null && i < BOX_LEVELS; i++, n = up(n)) {
+    if (n.textContent.length > BOX_TEXT || deepQuery(n, "input").length > 0) return undefined;
+    if (sends(labelOf(n), field, doc)) return { control: n, button: false };
+  }
+  return undefined;
+}
+
+/**
+ * Whether a click on `target`, which is no submit button, sends the form of
+ * the password `field`: a button that a script serves, a link or a plain
+ * box. The page tells nobody what its script does, so it takes evidence:
+ * the control comes after the field, it does not only serve the field or
+ * lead elsewhere, no button of the form or nearer to the field does the
+ * sending, and a link or box, or a button outside the form, says that it
+ * sends.
+ */
+export function sendsByScript(doc: Document, target: Element, field: HTMLInputElement): boolean {
+  const hit = clicked(target, doc, field);
+  if (hit === undefined || (hit.button && !acts(hit.control))) return false;
+  const { control, button } = hit;
+  const form = formOf(field);
+  if (!treeOrder(chain(field), chain(control)).after) return false;
+  if (form !== null && submitButtons(doc, form).some((b) => acts(b) && seen(b))) return false;
+  if (button) {
+    if (!(form !== null && contains(form, control)) && !sends(labelOf(control), field, doc)) return false;
+    for (let n = up(field); n !== null && !contains(n, control); n = up(n)) if (actingIn(n).length > 0) return false;
+    return true;
+  }
+  // A link or box: any button that says as much is the one that sends.
+  for (let n = up(field); n !== null; n = up(n)) {
+    if (actingIn(n).some((b) => sends(labelOf(b), field, doc))) return false;
+    if (contains(n, control)) return true;
+  }
+  return false;
+}
+
+/** The filled password fields of the page for which `typed` holds. */
+export function typedPasswords(doc: Document, typed: (el: HTMLInputElement) => boolean): HTMLInputElement[] {
+  return inputsOf(doc).filter((el) => typed(el) && valueOf(el) !== "" && holdsPassword(el));
+}
+
+/** The form of a field, or the document for a page without one. */
+export const scopeOfField = (field: HTMLInputElement, doc: Document): HTMLFormElement | Document => formOf(field) ?? doc;

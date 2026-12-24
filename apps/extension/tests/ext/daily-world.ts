@@ -9,7 +9,7 @@
 // programs come from target/debug or PR_BIN (`cargo build -p pr-server
 // -p pr-cli`).
 
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -27,6 +27,26 @@ export class World {
   #port = 0;
   #server: ChildProcess | undefined;
   #kit = "";
+  readonly #limits: boolean;
+
+  /** @param limits keeps the server's rate limits, as in real use */
+  constructor(limits = false) {
+    this.#limits = limits;
+  }
+
+  /** Whether the programs are there. */
+  static ready(): boolean {
+    return ["passreachd", "passreach"].every((p) => existsSync(join(BIN, p)));
+  }
+
+  /** The kit link of the CLI's account. */
+  get kit(): string {
+    return this.#kit;
+  }
+
+  get url(): string {
+    return `http://127.0.0.1:${String(this.#port)}`;
+  }
 
   #data(): string {
     return join(this.#dir, "server");
@@ -39,7 +59,7 @@ export class World {
       this.#port = (probe.address() as AddressInfo).port;
       await new Promise((ok) => probe.close(ok));
     }
-    const child = spawn(join(BIN, "passreachd"), ["--data", this.#data(), "--port", String(this.#port), "--no-rate-limits", ...more], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(join(BIN, "passreachd"), ["--data", this.#data(), "--port", String(this.#port), ...(this.#limits ? [] : ["--no-rate-limits"]), ...more], { stdio: ["ignore", "pipe", "ignore"] });
     this.#server = child;
     return new Promise((ok, no) => {
       let text = "";
@@ -86,12 +106,30 @@ export class World {
     return (JSON.parse(this.cli(["ls", "--json"])) as { name: string }[]).map((x) => x.name).sort();
   }
 
-  /** An account with the CLI as its first device, and the extension signed in to it. */
-  async account(d: ExtDriver): Promise<void> {
+  /** Starts the CLI device on `args` and keeps it running; `input` answers its first questions. */
+  open(args: string[], input: string): { child: ChildProcessWithoutNullStreams; text: () => string; done: Promise<number> } {
+    const child = spawn(join(BIN, "passreach"), ["--data-dir", join(this.#dir, "cli"), "--lang", "en", ...args], { stdio: "pipe" });
+    let text = "";
+    const add = (b: Buffer) => {
+      text += b.toString();
+    };
+    child.stdout.on("data", add);
+    child.stderr.on("data", add);
+    child.stdin.write(input);
+    return { child, text: () => text, done: new Promise((ok) => child.once("exit", (code) => { ok(code ?? -1); })) };
+  }
+
+  /** A server with an account whose first device is the CLI. */
+  async cliAccount(): Promise<void> {
     const link = await this.start("--new-invite");
     this.#kit = /passreach:kit\?\S+/.exec(this.cli(["init", link, "--yes", "--device-name", "laptop"], "saved\n"))?.[0] ?? "";
+  }
+
+  /** The same, and the extension signed in to it. */
+  async account(d: ExtDriver): Promise<void> {
+    await this.cliAccount();
     await d.open("setup.html");
-    const r = await send(d, "account.login", { serverUrl: `http://127.0.0.1:${String(this.#port)}`, secret: this.#kit, password: PW });
+    const r = await send(d, "account.login", { serverUrl: this.url, secret: this.#kit, password: PW });
     if (!r.ok) throw new Error(JSON.stringify(r.failure));
   }
 
@@ -112,7 +150,9 @@ export class World {
 /** Opens the vault page on an unlocked vault; the World behind it, or undefined on the fake client. */
 export async function unlockedVault(d: ExtDriver): Promise<World | undefined> {
   await d.open("vault.html");
-  const { demo } = (await send(d, "app.state", {})).value as { demo: boolean };
+  const state = await send(d, "app.state", {});
+  if (!state.ok) throw new Error(`app.state: ${JSON.stringify(state.failure)}`);
+  const { demo } = state.value as { demo: boolean };
   if (demo) {
     const r = await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
     if (!r.ok) throw new Error(JSON.stringify(r.failure));

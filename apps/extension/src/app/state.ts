@@ -6,9 +6,10 @@
 // the components show.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import { askedToWait } from "../shared/busy";
 import type { ClientError, Status } from "../shared/core";
 import { RequestFailed, request, subscribe } from "../shared/channel";
-import type { AppState } from "../shared/protocol";
+import type { AppState, ShownStatus } from "../shared/protocol";
 import type { SyncState as ThreadState } from "../ui";
 import type { Localizer } from "../i18n";
 import { StateFollower } from "./follow";
@@ -51,7 +52,7 @@ export function wasRemoved(status: Status): boolean {
 }
 
 /** The status thread's state for a client status (09 §6.6). */
-export function threadState(status: Status): ThreadState {
+export function threadState(status: ShownStatus): ThreadState {
   if (status.lock === "noAccount") return { kind: "noAccount" };
   if (status.lock !== "unlocked") return { kind: "locked" };
   const trust = status.trust.kind;
@@ -59,7 +60,10 @@ export function threadState(status: Status): ThreadState {
   if (wasRemoved(status)) return { kind: "removed" };
   if (trust === "grantRejected") return { kind: "noKeys" };
   if (trust === "serverUntrusted" || trust === "serverIdentityMismatch") return { kind: "untrusted" };
-  if (status.connection === "offline") return status.pendingWrites > 0 ? { kind: "offline", count: status.pendingWrites } : { kind: "offline" };
+  if (status.connection === "offline") {
+    const kind = status.serverBusy === true ? "busy" : "offline";
+    return status.pendingWrites > 0 ? { kind, count: status.pendingWrites } : { kind };
+  }
   // After a restore changes wait until the user has confirmed that no device is missing (ADR 0775).
   if (trust === "restoring") return { kind: "restoring", count: status.pendingWrites };
   if (status.conflicts > 0) return { kind: "conflicts", count: status.conflicts };
@@ -70,6 +74,8 @@ export function threadState(status: Status): ThreadState {
 
 /** The user's text for a failed request: the client's I-01 message, else a calm general one. */
 export function failureText(l10n: Localizer, e: unknown): string {
+  // The client only knows it as an error of the server; it is none (ADR 0823).
+  if (failureKind(e) === "server" && askedToWait((e as RequestFailed).failure.error)) return l10n.format("conn-busy-title");
   if (e instanceof RequestFailed && e.failure.message !== undefined) {
     const args: Record<string, string | number> = {};
     for (const a of e.failure.message.args) args[a.name] = a.value.value;
