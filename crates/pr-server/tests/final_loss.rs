@@ -16,10 +16,16 @@
 //! must fail), `PR_CLOCK` moves the clocks (see final_loss_clock.c). The
 //! course also depends on timing: a seed that failed may pass alone.
 //!
-//! Known alarms with `PR_RESTORES=1`: seed 40055 with 100 steps (the open
-//! point of ADR 0818), and 42006 and 42023 with 250 steps (a device without
-//! the newest keys still waits for a restore phase that is over, and does
-//! not say that only the export is left).
+//! Known alarms with `PR_RESTORES=1`, none of which loses anything:
+//! - 40055 with 100 steps: the open point of ADR 0818.
+//! - 42006 and 42023 with 250 steps: a device without the newest keys still
+//!   waits for a restore phase that is over, and does not say that only the
+//!   export is left.
+//! - 51061 with 100 steps and the clock: after crashes the disk of a device
+//!   lacks commits before its own head. It is offered to bring its changes
+//!   over, which is then refused; the export is complete.
+//! - 51042 with 100 steps and the clock: a new device shows an open conflict
+//!   that an older one does not show.
 
 #![allow(
     missing_docs,
@@ -1767,6 +1773,12 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
                         .await
                         .map(drop);
                     t += &format!("\n  r{round} KIT {x:?}");
+                }
+                if let Ok(v) = &v {
+                    let ids: BTreeSet<_> = v.keys().chain(want.keys()).collect();
+                    for k in ids.into_iter().filter(|k| v.get(k) != want.get(k)) {
+                        t += &format!("\n  {k:?} here {:?} there {:?}", v.get(k), want.get(k));
+                    }
                 }
                 println!("HEAL {t}");
                 o.bad.push(format!("KIT DEVICE {p:?} {x:?} {y:?} all: {t}"));
