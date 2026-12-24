@@ -71,6 +71,7 @@ mod settings;
 mod staging;
 mod stubs;
 mod transfer;
+mod verified;
 mod words;
 
 pub use words::message_of;

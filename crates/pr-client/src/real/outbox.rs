@@ -20,12 +20,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use pr_account::DeviceKeys;
+use pr_account::{ChainState, DeviceKeys};
 use pr_format::{CommitsResponse, Hash32, Id16, VaultHead, Wire};
 use pr_store::{Entries, Guard, StoreOp, Table};
 use pr_vault::{AuthorTable, InFlight, Keyring, OutboxEntry, Replica};
 
-use super::{AccountState, RealClient, internal, local_seal};
+use super::{AccountState, RealClient, internal, local_seal, verified};
 use crate::*;
 
 /// `meta`: number of the last write to a vault's outbox (ADR 0721).
@@ -276,8 +276,10 @@ pub(super) fn replace(
 pub(super) struct Snapshot {
     generation: Option<Vec<u8>>,
     rows: Entries,
-    pages: Entries,
+    pub(super) pages: Entries,
     head: Option<VaultHead>,
+    /// The sealed [`verified::Mark`], if all pages were read.
+    pub(super) mark: Option<Vec<u8>>,
 }
 
 fn plan(
@@ -454,11 +456,8 @@ pub(super) fn portions(r: &Replica, mut page: CommitsResponse) -> Vec<CommitsRes
 /// Replays stored pages through the same verification as a pull. A page
 /// that does not verify or does not connect is left out; whatever is missing
 /// comes with the next pull.
-fn replay(r: &mut Replica, keys: &Keyring, authors: &AuthorTable, pages: &Entries) {
-    for (_, bytes) in pages.iter().filter(|(k, _)| k.len() == PAGE_LEN) {
-        let Ok(page) = CommitsResponse::decode(bytes) else {
-            continue;
-        };
+fn replay(r: &mut Replica, keys: &Keyring, authors: &AuthorTable, pages: Vec<CommitsResponse>) {
+    for page in pages {
         let page = after(page, pr_sync::pull_after(r));
         if !page.commits.is_empty() {
             let _ = pr_sync::apply_commits(r, &page, authors, keys);
@@ -466,17 +465,47 @@ fn replay(r: &mut Replica, keys: &Keyring, authors: &AuthorTable, pages: &Entrie
     }
 }
 
-/// Brings the replica to what the disk holds.
+/// [`replay`] of all pages into an empty replica, without the checks that
+/// `mark` says this device has done before (ADR 0828). Returns the mark to
+/// store if it changed.
+fn replay_all(
+    r: &mut Replica,
+    keys: &Keyring,
+    authors: &AuthorTable,
+    pages: Vec<CommitsResponse>,
+    mark: Option<&verified::Mark>,
+    chain: &ChainState,
+) -> Option<verified::Mark> {
+    let commits = verified::Commits::of(&pages);
+    let covered = commits
+        .as_ref()
+        .zip(mark)
+        .and_then(|(c, m)| c.covered_by(m));
+    if let Some(covered) = covered {
+        let mut authors = authors.clone();
+        authors.set_verified(covered);
+        replay(r, keys, &authors, pages);
+    } else {
+        replay(r, keys, authors, pages);
+    }
+    commits?
+        .mark(r.state().head()?.counter, chain)
+        .filter(|new| Some(new) != mark)
+}
+
+/// Brings the replica to what the disk holds. Returns a write that spares
+/// the next unlock work; nothing depends on it.
 pub(super) fn take_over(
     r: &mut Replica,
     d: &mut VaultDisk,
     keys: &Keyring,
     authors: &AuthorTable,
     device: &DeviceKeys,
-    account_id: &Id16,
+    chain: &ChainState,
     s: Snapshot,
-) {
+) -> Option<StoreOp> {
     let vault_id = *r.state().vault_id();
+    let account_id = chain.account_id();
     let marker_at = marker_key(&vault_id);
     let on_disk: BTreeSet<&Vec<u8>> = s.rows.iter().map(|(k, _)| k).collect();
     // Another process has replaced, sent or removed a change that this one
@@ -502,7 +531,18 @@ pub(super) fn take_over(
     d.passed_on.clear();
     d.rows.retain(|k, _| on_disk.contains(k));
 
-    replay(r, keys, authors, &s.pages);
+    let pages = s.pages.into_iter().filter(|(k, _)| k.len() == PAGE_LEN);
+    let pages = pages.filter_map(|(_, bytes)| CommitsResponse::decode(&bytes).ok());
+    let pages: Vec<CommitsResponse> = pages.collect();
+    let mark = if r.state().head().is_none() {
+        let known = s
+            .mark
+            .and_then(|row| verified::Mark::open(&row, &vault_id, device, chain));
+        replay_all(r, keys, authors, pages, known.as_ref(), chain)
+    } else {
+        replay(r, keys, authors, pages);
+        None
+    };
     d.owed = s
         .head
         .clone()
@@ -571,6 +611,7 @@ pub(super) fn take_over(
     }
     d.generation = s.generation;
     d.loaded = true;
+    mark.and_then(|m| m.row(&vault_id, device, account_id))
 }
 
 /// A client without storage locks: its unsent changes, sealed as they would
@@ -694,9 +735,10 @@ impl RealClient {
                 rows: kept.get(r.state().vault_id()).cloned().unwrap_or_default(),
                 pages: Entries::new(),
                 head: None,
+                mark: None,
             };
             let authors = pr_sync::authors(&a.chain, &[*r.state().vault_id()]);
-            take_over(r, d, k, &authors, device, a.chain.account_id(), snapshot);
+            take_over(r, d, k, &authors, device, &a.chain, snapshot);
             Ok(())
         })
     }
@@ -717,16 +759,20 @@ impl RealClient {
                 break (vault_id, session, snapshot);
             }
         };
-        self.with_vaults(|v, a| {
+        let mark = self.with_vaults(|v, a| {
             let device = a.device.as_ref().ok_or(ClientError::Locked)?;
             let authors = pr_sync::authors(&a.chain, &[vault_id]);
             let (r, k, d) = v.side(personal);
             if d.session != session {
                 return Err(ClientError::Locked);
             }
-            take_over(r, d, k, &authors, device, a.chain.account_id(), snapshot);
-            Ok(())
-        })
+            Ok(take_over(r, d, k, &authors, device, &a.chain, snapshot))
+        })?;
+        if let (Some(mark), Some(storage)) = (mark, &self.storage) {
+            // If this fails, the next unlock checks everything again.
+            let _ = storage.store.commit(vec![mark]).await;
+        }
+        Ok(())
     }
 
     /// Reads the rows of a vault and the pages after `head`, all of one
@@ -755,6 +801,13 @@ impl RealClient {
                 .scan(Table::Outbox, vault_id)
                 .await
                 .map_err(internal)?;
+            let mark = match head {
+                None => store
+                    .get(Table::Meta, &verified::key(vault_id))
+                    .await
+                    .unwrap_or_default(),
+                Some(_) => None,
+            };
             let mut pages = Vec::new();
             match (head, &stored) {
                 (None, _) | (_, None) => {
@@ -782,6 +835,7 @@ impl RealClient {
                     rows,
                     pages,
                     head: stored,
+                    mark,
                 });
             }
             generation = now;

@@ -78,6 +78,15 @@ pub trait Authors {
         device_id: &Id16,
         chain_seq: u64,
     ) -> Result<AuthorKey<'_>, AuthorError>;
+
+    /// Whether this device has verified the commit with this hash, with the
+    /// signature it carries now, and every commit before it
+    /// ([`AuthorTable::set_verified`]). Then its signature and its
+    /// `state_root`, which follow from those bytes alone, are not checked
+    /// again (ADR 0828); everything else is.
+    fn verified_before(&self, _commit_hash: &Hash32) -> bool {
+        false
+    }
 }
 
 /// One device in an [`AuthorTable`].
@@ -100,6 +109,7 @@ struct AccountEntry {
 pub struct AuthorTable {
     accounts: BTreeMap<Id16, AccountEntry>,
     writers: BTreeMap<Id16, BTreeSet<Id16>>,
+    verified: BTreeSet<Hash32>,
 }
 
 impl AuthorTable {
@@ -177,6 +187,13 @@ impl AuthorTable {
     pub fn allow_writer(&mut self, vault_id: Id16, account_id: Id16) {
         self.writers.entry(vault_id).or_default().insert(account_id);
     }
+
+    /// The hashes of commits for which [`Authors::verified_before`] holds.
+    /// The hash does not cover the signature: the caller vouches that the
+    /// pages it verifies with this table carry the signatures verified then.
+    pub fn set_verified(&mut self, commits: BTreeSet<Hash32>) {
+        self.verified = commits;
+    }
 }
 
 impl Authors for AuthorTable {
@@ -220,6 +237,10 @@ impl Authors for AuthorTable {
                 .next_back()
                 .map(|(_, e)| *e),
         })
+    }
+
+    fn verified_before(&self, commit_hash: &Hash32) -> bool {
+        self.verified.contains(commit_hash)
     }
 }
 
@@ -397,11 +418,12 @@ fn author_error(e: AuthorError, account_id: Id16, seq: u64) -> VerifyError {
 
 /// Author lookup and signature of one commit (`spec/protocol.md` §6.4
 /// steps 2–3); returns the device's cut-off for this vault and the epoch of
-/// its account.
+/// its account. `verified`: [`Authors::verified_before`].
 fn check_author(
     vault_id: &Id16,
     commit: &SignedCommit,
     authors: &impl Authors,
+    verified: bool,
 ) -> Result<(Cutoff, Option<u32>), VerifyError> {
     let c = commit.content.value();
     let author = authors
@@ -412,13 +434,15 @@ fn check_author(
             c.author_chain_seq,
         )
         .map_err(|e| author_error(e, c.author_account_id, c.author_chain_seq))?;
-    pr_crypto::verify(
-        author.key,
-        labels::COMMIT,
-        commit.hash_input(),
-        &commit.signature.0,
-    )
-    .map_err(|_| Untrusted::CommitSignature)?;
+    if !verified {
+        pr_crypto::verify(
+            author.key,
+            labels::COMMIT,
+            commit.hash_input(),
+            &commit.signature.0,
+        )
+        .map_err(|_| Untrusted::CommitSignature)?;
+    }
     Ok((author.cutoff, author.epoch))
 }
 
@@ -530,11 +554,12 @@ pub fn verify_page(
             counter: c.counter,
             commit_hash: commit_hash(sc),
         };
-        let (cutoff, account_epoch) = check_author(&state.vault_id, sc, authors)?;
+        let verified = authors.verified_before(&head.commit_hash);
+        let (cutoff, account_epoch) = check_author(&state.vault_id, sc, authors, verified)?;
         apply_cutoff(&mut next.pins, cutoff, &head, Untrusted::CommitAfterRevoke)?;
         pass_pin(&mut next.pins, &head)?;
         next.apply(&c.ops, &c.purged, head.clone())?;
-        if next.state_root()? != c.state_root {
+        if !verified && next.state_root()? != c.state_root {
             return Err(Untrusted::StateRootMismatch.into());
         }
         commits.push(CommitInfo {
@@ -694,7 +719,7 @@ pub fn verify_snapshot(
             return Err(VerifyError::HeadBelow(head));
         }
     }
-    let cutoff = match check_author(&state.vault_id, head_commit, authors) {
+    let cutoff = match check_author(&state.vault_id, head_commit, authors, false) {
         Err(VerifyError::Untrusted(Untrusted::CommitAuthor | Untrusted::CommitAfterRevoke)) => {
             return Err(Untrusted::SnapshotAuthor.into());
         }

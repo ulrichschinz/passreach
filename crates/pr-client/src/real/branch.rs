@@ -246,10 +246,10 @@ impl RealClient {
                     imports: Vec::new(),
                 };
                 let authors = pr_sync::authors(&chain, &[account_vault, personal_vault]);
-                let id = *chain.account_id();
                 for (personal, snapshot) in [(false, account), (true, personal)] {
                     let (r, k, d) = v.side(personal);
-                    outbox::take_over(r, d, k, &authors, device, &id, snapshot);
+                    // The next unlock marks what is verified (ADR 0828).
+                    let _ = outbox::take_over(r, d, k, &authors, device, &chain, snapshot);
                 }
                 // The first process repairs what is damaged and tells the
                 // user.

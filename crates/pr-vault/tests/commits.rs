@@ -246,6 +246,48 @@ fn bad_signatures() {
     );
 }
 
+/// ADR 0828: a commit this device has verified before is spared the
+/// signature and the `state_root`, and nothing else.
+#[test]
+fn a_verified_commit_is_spared_its_signature_only() {
+    let ch = chain();
+    let mut p = page(&[&ch.c1, &ch.c2]);
+    p.commits[0].signature = ch.g.commit.signature.clone();
+    let verified = |c: &pr_vault::BuiltCommit| [commit_hash(&c.commit)].into();
+    let mut fx = fixture();
+    assert_eq!(
+        verify_page(&ch.g.state, &p, &fx.table).unwrap_err(),
+        untrusted(Untrusted::CommitSignature)
+    );
+    fx.table.set_verified(verified(&ch.c1));
+    let done = verify_page(&ch.g.state, &p, &fx.table).unwrap();
+    assert_eq!(done.state, ch.c2.state);
+    // It says nothing about any other commit.
+    fx.table.set_verified(verified(&ch.c2));
+    assert_eq!(
+        verify_page(&ch.g.state, &p, &fx.table).unwrap_err(),
+        untrusted(Untrusted::CommitSignature)
+    );
+    // Its place in the chain, its records and its author still count.
+    fx.table.set_verified(verified(&ch.c1));
+    let c1 = page(&[&ch.c1]);
+    assert_eq!(
+        verify_page(&ch.c1.state, &c1, &fx.table).unwrap_err(),
+        untrusted(Untrusted::CommitGap)
+    );
+    let mut other = c1.clone();
+    other.records = ch.c2.records.clone();
+    assert_eq!(
+        verify_page(&ch.g.state, &other, &fx.table).unwrap_err(),
+        untrusted(Untrusted::RecordHashMismatch)
+    );
+    revoke(&mut fx, 0, 1, &[]);
+    assert_eq!(
+        verify_page(&ch.g.state, &c1, &fx.table).unwrap_err(),
+        untrusted(Untrusted::CommitAfterRevoke)
+    );
+}
+
 #[test]
 fn unauthorised_authors() {
     let ch = chain();
