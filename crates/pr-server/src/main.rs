@@ -27,6 +27,7 @@
 
 use pr_server::{backup, invite_link, lock, seedwrap, store, verify};
 
+use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -36,6 +37,19 @@ use pr_crypto::labels::SERVER_RESPONSE;
 use pr_crypto::{SIGNING_SEED_LEN, SigningKey, SymmetricKey};
 use pr_mock_server::util::{hex, log_line};
 use pr_mock_server::{Config, MockServer, ResponseSigner};
+
+// In place of the macros of the standard library, which panic, and so abort
+// the server, if nobody reads the output any more (ADR 0825).
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
 
 const USAGE: &str = "usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] \
                      [--trusted-proxy] [--no-rate-limits] [--no-request-log] [--seed-key FILE]";
@@ -457,7 +471,22 @@ const OPS_USAGE: &str = "usage: passreachd backup-key --out KEYFILE\n       \
                          passreachd backup --data DIR --key KEYFILE --out FILE [--seed-key FILE]\n       \
                          passreachd restore --from FILE --key KEYFILE --data DIR [--seed-key FILE]";
 
+/// No core files of this process, whatever the limits are: its memory holds
+/// keys (ADR 0825).
+fn no_core_files() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = Rlimit {
+        current: Some(0),
+        maximum: getrlimit(Resource::Core).maximum,
+    };
+    let _ = setrlimit(Resource::Core, limit);
+    // The limit does not hold for a handler such as systemd-coredump.
+    #[cfg(target_os = "linux")]
+    let _ = rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable);
+}
+
 fn main() -> ExitCode {
+    no_core_files();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(cmd @ ("backup-key" | "backup" | "restore")) = args.first().map(String::as_str) {
         return match ops(cmd, args.get(1..).unwrap_or_default()) {

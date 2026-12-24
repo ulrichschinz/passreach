@@ -68,6 +68,7 @@ mod reupload;
 mod rotation;
 mod seclog;
 mod settings;
+mod shared;
 mod staging;
 mod stubs;
 mod transfer;

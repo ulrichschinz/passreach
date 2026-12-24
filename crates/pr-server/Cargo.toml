@@ -28,6 +28,8 @@ pr-crypto = { path = "../pr-crypto" }
 pr-format = { path = "../pr-format" }
 pr-mock-server = { path = "../../tools/mock-server", default-features = false }
 rusqlite.workspace = true
+# No core files of a process that holds the server key (ADR 0825).
+rustix.workspace = true
 zeroize.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 

@@ -513,8 +513,18 @@ fn handle(client: &dyn pr_client::Client, mut s: UnixStream) -> bool {
         reply(&mut s, FALLBACK, b"");
         return true;
     }
-    // Writes go through other processes; fetch them first so reads are
-    // current. A failed sync (server down) still serves the replica.
+    // Commands in processes of their own write to the same store. Without a
+    // look at it this session would answer from an older state (ADR 0827).
+    // If the store cannot be read, the caller's process does the work or
+    // says why it cannot.
+    if let Some(live) = backend::live()
+        && block_on(live.take_from_disk()).is_err()
+    {
+        reply(&mut s, FALLBACK, b"");
+        return true;
+    }
+    // What other devices sent, for the commands that show items. A failed
+    // sync (server down) still serves the replica.
     if matches!(
         command,
         "ls" | "list" | "search" | "find" | "match" | "for" | "get" | "show" | "copy" | "cp"

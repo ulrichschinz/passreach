@@ -9,6 +9,10 @@
 
 #![forbid(unsafe_code)]
 
+// First: its macros replace the ones of the standard library everywhere below.
+#[macro_use]
+mod output;
+
 mod agent;
 mod args;
 mod autotype;
@@ -28,6 +32,7 @@ use std::process::ExitCode;
 
 use args::Args;
 use cmd::{Ctx, R};
+use output::Stdout;
 
 /// Name and version of this binary, as shown to the user.
 fn banner() -> String {
@@ -335,7 +340,7 @@ fn demo_info(ctx: &mut Ctx<'_>) {
 
 /// `passreach shell`: one client, many commands.
 fn shell(client: &dyn pr_client::Client) -> ExitCode {
-    let mut stdout = std::io::stdout();
+    let mut stdout = Stdout;
     eprintln!(
         "{} shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.",
         banner()
@@ -583,7 +588,7 @@ fn run() -> R<ExitCode> {
     // Commands that need no backend.
     match command {
         "config" => {
-            extra::config(&mut std::io::stdout(), &opts.data_dir(), &args)?;
+            extra::config(&mut Stdout, &opts.data_dir(), &args)?;
             return Ok(ExitCode::SUCCESS);
         }
         "completions" => {
@@ -612,11 +617,7 @@ fn run() -> R<ExitCode> {
         if let Some(listing) = agent::forward_words(&opts, &words) {
             let listing = listing?;
             let candidates = pick_candidates(&listing)?;
-            let id = extra::pick_choose(
-                &mut std::io::stdout(),
-                &args.rest().unwrap_or_default(),
-                candidates,
-            )?;
+            let id = extra::pick_choose(&mut Stdout, &args.rest().unwrap_or_default(), candidates)?;
             let mut words = global_args(&args);
             if args.flag("show") {
                 words.extend(["get".to_owned(), id]);
@@ -678,7 +679,7 @@ fn run() -> R<ExitCode> {
     if command == "shell" {
         return Ok(shell(client.as_ref()));
     }
-    let mut stdout = std::io::stdout();
+    let mut stdout = Stdout;
     let mut ctx = Ctx {
         client: client.as_ref(),
         shell: false,
@@ -721,8 +722,26 @@ fn run() -> R<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// No core files of this process, whatever the user's limits are: its memory
+/// holds keys and passwords (ADR 0825). A program started by `run` inherits
+/// the limit and may raise it again.
+fn no_core_files() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = Rlimit {
+        current: Some(0),
+        maximum: getrlimit(Resource::Core).maximum,
+    };
+    let _ = setrlimit(Resource::Core, limit);
+    // The limit does not hold for a handler such as systemd-coredump.
+    #[cfg(target_os = "linux")]
+    let _ = rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable);
+}
+
 fn main() -> ExitCode {
-    match run() {
+    no_core_files();
+    let result = run();
+    let written = output::finish();
+    match result.and_then(|code| written.map(|()| code)) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");

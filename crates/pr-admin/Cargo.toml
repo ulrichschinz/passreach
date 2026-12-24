@@ -22,6 +22,8 @@ pr-crypto = { path = "../pr-crypto" }
 pr-mock-server = { path = "../../tools/mock-server", default-features = false }
 pr-server = { path = "../pr-server" }
 rusqlite.workspace = true
+# No core files of a process that reads the server's keys (ADR 0825).
+rustix.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
