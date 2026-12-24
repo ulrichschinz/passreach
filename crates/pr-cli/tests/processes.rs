@@ -250,6 +250,35 @@ fn a_session_after_a_known_password() {
     assert!(list.contains("Forum") && list.contains("Memo"), "{list}");
 }
 
+/// New keys from another device reach an open session with the next sync, so
+/// that one goes on and asks for nothing.
+#[test]
+fn a_session_follows_new_keys_of_another_device() {
+    let b = Bench::new("follow");
+    b.ok(&["add", "Forum"], &format!("{PW}\nsecret-forum\n"));
+    let kit = b.dir.join("kit.txt");
+    let kit = kit.to_str().unwrap();
+    b.ok(&["kit", "--out", kit], &format!("{PW}\n"));
+    let other = b.dir.join("other");
+    let on_other = |args: &[&str], input: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_passreach"));
+        c.arg("--data-dir").arg(&other).args(["--lang", "en"]);
+        c.args(args).env("PASSREACH_FILE_SLOTS", "1");
+        c.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let o = finish(c, input);
+        assert!(o.status.success(), "{args:?}: {o:?}");
+    };
+    on_other(&["login", "--kit-file", kit], &format!("{PW}\n"));
+    b.ok(&["unlock"], &format!("{PW}\n"));
+    on_other(&["rotate", "--yes"], &format!("{PW}\n{PW}\n"));
+
+    b.ok(&["sync"], "");
+    let item = b.ok(&["get", "Forum", "--show"], "");
+    assert!(item.contains("secret-forum"), "{item}");
+    b.ok(&["fav", "Forum"], "");
+    assert!(b.dir.join("d/run/agent.sock").exists());
+}
+
 /// A shown password keeps to the same rules (ADR 0825, ADR 0831), from the
 /// session as well as from a process of its own.
 #[cfg(target_os = "linux")]
