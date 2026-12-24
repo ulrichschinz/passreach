@@ -87,7 +87,7 @@ are right.
 | Fill only after a user action in the popup; frame origin from the browser, not from the page; password only into fields that are `type=password` at fill time; save prompts never open by themselves | Z7 | docs/04 §6.2, docs/08 §6 |
 | Keys stay in the Rust core; UI layers get handles; secrets in zeroizing types; constant-time comparisons | Z7, Z8 | docs/03 §12 |
 | A key per shared vault, sealed to each member's pinned identity key and signed by the inviter | Z10 | docs/03 §8 (Phase 4, planned) |
-| Local replica, export, emergency kit | Z11 | docs/03 §9 (replica persistence planned) |
+| Local replica, export, emergency kit | Z11 | docs/03 §9 |
 | Signed, reproducible releases with a hash-based offline root | Z9 | docs/03 §13 (planned) |
 
 The full mapping of the ETH Zürich attacks on Bitwarden (BW01–BW12, issue
@@ -165,28 +165,36 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
 
 ## Known alpha gaps
 
-From [docs/STATUS.md](../STATUS.md) ("Alpha sprint") and
-[docs/START.md](../START.md) (German), confirmed in the code on 2026-12-14.
-Each must be closed before real data:
+Checked row by row against the code on 2026-12-24. The working log is
+[docs/STATUS.md](../STATUS.md); what the gaps mean in use is in
+[handbook chapter 8](../handbook/en/08-security-guide.md#alpha-deviations).
 
 | Gap | Effect | Specified behaviour |
 |---|---|---|
-| Vault replicas are not persisted | unlocking needs the server; the extension forgets the account on browser restart or reload; unsynced edits are lost when the process ends (the CLI syncs after every `add`/`edit`/`rm`) | local replica in `pr-store` (docs/08 §10) |
-| One-shot CLI commands log in every time | with default rate limits the server locks the CLI out after a few commands; local tests run the server with `--no-rate-limits` | CLI agent process holding the session (docs/04 §5) |
-| The client does not verify server response signatures | a network attacker or a different server could feed responses; only `server_id` is compared with `GET /v1/server`. Vault content stays end-to-end encrypted and commits are still verified | every response verified against the pinned `SRV_sig` (docs/08 §7.3) |
-| Extension KDF: password copies in JavaScript strings | cannot be wiped; the KDF instance itself is zeroed and discarded (ADR 0696) | Firefox worker path to verify |
-| Account Secret Key in a 0600 file (`<data-dir>/slots/`) | the ASK is protected only by file permissions | OS keychain (docs/03 §11) |
-| Server key unencrypted in `passreachd.sqlite3` (mode 0600) | anyone who can read the file can impersonate the server | wrapped key, optionally TPM or systemd credentials (docs/03 §11) |
-| Pairing and blobs not persisted on the server | pairing and attachments are unusable | S-03, C-12 |
-| No TLS; server listens on loopback only | local testing only | TLS via `tailscale serve` or own rustls termination (docs/04 §9) |
-| Extension key holding is the simplest variant (URK in background memory, keep-alive, idle lock) | a background restart locks; no PIN unlock | ADR 0310 split holding on Chromium |
-| Matching is exact host only, done in the extension | no "related" section, no PSL | `pr-match` (C-08) |
-| Firefox not re-tested with the real core | unknown | E-11 |
+| The extension keeps the Account Secret Key unencrypted in the browser profile (`storage.local`) | whoever can read the profile has the ASK and the encrypted vault; only the master password is left | stated residual risk (docs/08 §10); disk encryption helps |
+| An old password envelope can stay in the files of the browser profile after the password was changed (found in Chromium and Firefox in the review of 2026-12-24): the browser does not wipe what the extension deletes | with the profile and the *old* password the vault opens as it was; only new keys (rotation) end that | the old password opens a device only until the new one was entered there once (ADR 0808) |
+| Outside macOS the CLI keeps the Account Secret Key in a 0600 file (`<data-dir>/slots/`) | protected only by file permissions; macOS uses the login keychain (ADR 0695) | OS keychain (docs/03 §11) |
+| Without `--seed-key` the server's signing seed is unencrypted in `passreachd.sqlite3` (mode 0600); `passreachd` warns at the start, and both install scripts set a seed key (ADR 0694) | anyone who can read the file can impersonate the server | always wrapped, optionally by a TPM (docs/03 §11) |
+| `passreachd` has no TLS of its own and refuses to listen on anything but loopback | needs `tailscale serve` or another front end | own rustls termination as an option (docs/04 §9) |
+| The master password passes through JavaScript strings in the extension | copies cannot be wiped; the KDF instance itself is zeroed and thrown away (ADR 0544, 0696) | no way known in a browser |
+| The extension holds the URK in the background's memory while unlocked, with an idle lock | a restart of the background locks the vault; no PIN and no platform key | split holding (ADR 0310) |
+| The never-save list and the equivalent domains are only in memory | gone after a restart of the browser | a sealed place on disk (needs an SCR) |
+| After a server restore an account waits until every device has stated its heads, or a person ends the wait (SCR-18, SCR-20) | new changes stay on the devices until then | intended; a lost device has to be released by hand |
+| The session agent of the CLI is unix only | elsewhere every command asks for the master password and signs in | an agent on every platform (docs/04 §5) |
 
-Not present at all in the alpha: PIN and passkey unlock, device pairing,
-TOTP, attachments, sharing, import and export, key rotation, recovery,
-saving new logins from a page, filling in iframes and shadow DOM. All are
-planned; see [ROADMAP.md](../../ROADMAP.md).
+Closed since the first version of this table (2026-12-14):
+
+| Former gap | Now |
+|---|---|
+| Vault replicas not persisted | the replica and unsent changes are on disk before a change is reported, and unlocking works without the server (ADR 0720 to 0722, 0725) |
+| One-shot CLI commands log in every time | session agent (`passreach unlock`), with the default rate limits on |
+| Server response signatures not verified | every answer is checked against the pinned server key, bound to its request (`pr-sync`, `verify_response`; one test for each part in `answer_tests.rs`). Unsigned by design: the content of a blob, whose hash is in the item; the event stream, which is only a hint; and a `503` before sign-in |
+| Pairing and blobs not persisted on the server | both are in the database and in backups |
+| Matching by exact host in the extension | `pr-match` with the Public Suffix List and all match modes; another site of the same domain needs a confirmation |
+| Firefox not tested with the real core | the browser tests run in Chromium and Firefox on the real client |
+
+Not in this version: PIN and platform-key unlock, sharing between accounts,
+and the Android app. See [ROADMAP.md](../../ROADMAP.md).
 
 ## Reporting a vulnerability
 

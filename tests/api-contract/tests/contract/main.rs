@@ -43,6 +43,8 @@ mod restoring;
 #[cfg(test)]
 mod server;
 #[cfg(test)]
+mod single_checks;
+#[cfg(test)]
 mod spec_errors;
 #[cfg(test)]
 mod vaults;

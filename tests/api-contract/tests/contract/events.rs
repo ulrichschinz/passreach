@@ -181,7 +181,8 @@ async fn at_most_five_event_streams_per_device() {
         assert_eq!(r.status(), 200);
         open.push(r);
     }
-    let r = client.get("/v1/events").await;
+    let sixth = tokio::time::timeout(Duration::from_secs(10), client.get("/v1/events"));
+    let r = sixth.await.expect("the sixth stream was opened");
     r.err("RateLimited");
     assert!(!r.unsigned, "the sixth stream's error must be signed");
     drop(open.pop());
