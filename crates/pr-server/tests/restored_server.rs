@@ -3820,6 +3820,54 @@ async fn a_device_that_owes_a_removal_sends_what_it_has() {
     assert_eq!(content(&b).await, content(&a).await);
 }
 
+/// B changed the password and removed a device, and is lost. After a restore C
+/// brings the password back, but not the removal, whose commits it never got,
+/// and ends the restore phase. C is forked then and blocked, because the
+/// removed device is back, and its upload has dropped the check value of the
+/// kit login. C is the only device in use: the kit it shows has to open the
+/// account, or nobody can remove the old device there (ADR 0818).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_device_shows_a_kit_that_works() {
+    let mut s = Server::start("blockedkit");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    let c = join(&dc, &kit, "c").await;
+    drop(join(&Dev::new(), &kit, "old-phone").await);
+    add(&a, "one").await;
+    sync_all(&[&a, &b, &c]).await;
+    drop(a);
+    s.own_backup();
+    change_password(&b, PW, PW2).await;
+    c.sync().now().await.unwrap();
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    revoke_with(&b, "old-phone", WasUnlocked::No, PW2).await;
+    drop(b);
+    *dc.net.cut_after.lock().unwrap() = Some("/commits");
+    assert!(c.sync().now().await.is_err());
+    dc.net.set(Fault::None);
+    s.own_restore();
+    waits(&c).await;
+    let r = finish(&c, &["a", "b", "old-phone"]).await;
+    println!("finish {r:?}");
+    assert!(c.sync().now().await.is_err());
+    let blocked = Some(ReanchorBlock::RemovedDevices {
+        names: vec!["old-phone".into()],
+    });
+    let p = c.sync().reanchor_preview().await.unwrap();
+    assert_eq!((p.needed, p.block), (true, blocked));
+
+    let k = c.account().emergency_kit(pw_proof(PW2)).await.unwrap();
+    let new = try_join(&Dev::new(), &k, "new", PW2).await.unwrap();
+    // The way out of the block.
+    revoke_with(&new, "old-phone", WasUnlocked::No, PW2).await;
+    add(&c, "from-c").await;
+    c.sync().reanchor(SecretString::from(PW2)).await.unwrap();
+    sync_all(&[&new, &c]).await;
+    assert_eq!(content(&new).await, items(&["one", "from-c"]));
+}
+
 // ------------------------- processes that meet on the way to a new branch --
 
 /// While a second process reads the disk again, the first one joins the

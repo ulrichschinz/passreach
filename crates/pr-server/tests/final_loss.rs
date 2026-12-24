@@ -25,9 +25,6 @@
 //!
 //! After every step the disk of every device has to agree with itself: all
 //! commits up to its stored head (ADR 0832).
-//!
-//! Known alarm with `PR_RESTORES=1`, which loses nothing: 40055 with 100
-//! steps, the open point of ADR 0818.
 
 #![allow(
     missing_docs,

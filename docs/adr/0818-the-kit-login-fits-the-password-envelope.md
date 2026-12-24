@@ -13,9 +13,12 @@ an account that went on without it (SCR-23). And "show emergency kit" asked for 
 that could have set a missing value, did not set it, and handed out a kit that did not work.
 
 ## Decision
-1. A client sets the value only for the password envelope the server has now, and never while
-   it does not trust the server, has forked or lacks the account's keys. The request names the
-   envelope; the server decides.
+1. A client sets the value only for the password envelope the server has now, which it looks up
+   in the server's verified chain. The request names the envelope; the server decides, and
+   compares and sets in one step. The value comes only from opening that very envelope: the key
+   that opens it and `k_auth` follow from the same root (password, salt, Account Secret Key), so
+   there is one right value, whoever sends it. A device that has forked or is blocked may
+   therefore set it. It may even have to: see below.
 2. The mark is turned round: `meta/k-auth-set` holds the hash of the envelope for which this
    device has set the value. It goes when a restore upload drops the value, when the server
    says that it has none, during a restore phase, and when the server refuses the value.
@@ -29,18 +32,18 @@ that could have set a missing value, did not set it, and handed out a kit that d
 ## Consequences
 - Without a connection the kit is shown only if this device has set the value before.
 - `meta/k-auth-due` of older versions is no longer read.
-- **Open, for the owner:** "never while forked" in item 1 closes a way out. If a device was
-  removed, the server is restored to a state from before, and the restore phase is ended there,
-  every device in use can be forked and blocked because the removed one is back
-  (`RemovedDevices`). If the check value is missing then, none of them sets it, and the kit
-  signs nobody in; what is left is the export and a new account. Without that half of the rule
-  the kit works there, and a device signed in with it can remove the old one again. The hash
-  in the request alone already keeps a wrong value out. Seed 40055 of `final_loss.rs`
-  (`PR_STEPS=100 PR_RESTORES=1`) shows it.
+- A first version of item 1 forbade this to a device that has forked. That closed a way out:
+  if a device was removed, the server is restored to a state from before, and the restore phase
+  is ended there, every device in use can be forked and blocked because the removed one is back
+  (`RemovedDevices`). The upload before that may have dropped the value, and nobody would set it
+  again. Now the kit signs a new device in, which removes the old one, and the others can join.
+- A device that does not fit the server may not hear that the value is gone. It ignores its own
+  mark and sets the value each time the master password is proven.
 - Checked for the same pattern: every other write is tied to the chain head or the vault head
   (`chain`, `envelope`, `recovery`, `rekey`, `restore`, `commits`), names a new random id
   (`blobs`, `vaults`, `pairing`) or concerns only the caller (`logout`, its heads in
   `reconcile`; ending the phase requires the server's head).
-- Tests: `crates/pr-server/tests/final_loss.rs`, `the_kit_login_is_repaired_and_never_broken`
+- Tests: `crates/pr-server/tests/final_loss.rs`, `a_blocked_device_shows_a_kit_that_works` in
+  `crates/pr-server/tests/restored_server.rs`, `the_kit_login_is_repaired_and_never_broken`
   in `crates/pr-client/src/real/recovery.rs`, the contract tests, the plant
   `late-device-verifier`.
