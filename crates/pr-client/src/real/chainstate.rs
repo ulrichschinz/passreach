@@ -152,7 +152,8 @@ pub(super) fn choose(
 
 /// The restore upload for `entries`, with exactly the envelopes the latest
 /// of them name (`spec/api.md` §2.6). `None` if one of those is not among
-/// the envelopes this device holds.
+/// the envelopes this device holds, or if they end within the pair of a key
+/// rotation: that no server takes.
 fn restore_request(
     entries: Vec<SignedChainEntry>,
     pw: &PwEnvelope,
@@ -177,9 +178,9 @@ fn restore_request(
         key_envelope: names_key.then(|| key.clone()),
         recovery_envelope: recovery.filter(|_| names_recovery).cloned(),
     };
-    pr_account::checks::check_restore_upload(&req, &Composite)
-        .is_ok()
-        .then_some(req)
+    let fits = pr_account::checks::check_restore_upload(&req, &Composite).is_ok();
+    // pr-format knows the pair; pr-account takes the entries as a page.
+    (fits && req.encode().is_ok()).then_some(req)
 }
 
 /// `pages` with a page of the device's own new entries, which `edit` gives
@@ -1149,5 +1150,46 @@ mod tests {
         assert!(req.recovery_envelope.is_some());
         assert!(build(2, None).is_none());
         assert!(build(1, Some(&r2.recovery_envelope)).is_none());
+    }
+
+    /// The keys were rotated twice, and only the first rotation can go to the
+    /// server: its envelopes are gone. The cut must not go through the pair,
+    /// or the device refuses its own upload at every sync.
+    #[test]
+    fn a_restore_upload_never_ends_within_a_rotation() {
+        let a = account();
+        let (r1, c1) = grow(&a, &a.state);
+        let kdf = pr_crypto::KdfParams::DEFAULT;
+        let key = pr_crypto::SymmetricKey::generate().unwrap();
+        let input = pr_account::RekeyInput {
+            state: &c1,
+            signer: a.device.signer(),
+            current_ik: &a.identity_sig,
+            old_ask: &a.ask,
+            roots: &a.roots,
+            remaining: vec![a.device.device_id],
+            vault_heads: pr_format::VaultHeads::default(),
+            password: &pr_account::DerivedPassword::new([2; 32], &kdf, key),
+            kdf,
+            envelope_version: 2,
+            time: 3,
+        };
+        let new = pr_account::prepare_rekey(input, &Composite)
+            .unwrap()
+            .request;
+        let entries = [r1.entry, new.rotation_begin, new.identity_rotate];
+        let build = |n: usize, pw, key| {
+            let rec = Some(&r1.recovery_envelope);
+            restore_request(entries[..n].to_vec(), pw, key, rec).is_some()
+        };
+        assert!(build(3, &new.pw_envelope, &new.key_envelope));
+        let newer = account();
+        for (n, fits) in [(3, false), (2, false), (1, true)] {
+            assert_eq!(
+                build(n, &newer.pw_envelope, &newer.key_envelope),
+                fits,
+                "{n}"
+            );
+        }
     }
 }

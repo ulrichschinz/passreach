@@ -15,6 +15,11 @@
 //! server's messages, `PR_SABOTAGE` makes the store forget writes (the run
 //! must fail), `PR_CLOCK` moves the clocks (see final_loss_clock.c). The
 //! course also depends on timing: a seed that failed may pass alone.
+//!
+//! Known alarms with `PR_RESTORES=1`: seed 40055 with 100 steps (the open
+//! point of ADR 0818), and 42006 and 42023 with 250 steps (a device without
+//! the newest keys still waits for a restore phase that is over, and does
+//! not say that only the export is left).
 
 #![allow(
     missing_docs,
@@ -195,6 +200,34 @@ impl Server {
         }
         let data = self.path("data");
         self.tool(&["backup", "--data", &data, "--key", &key, "--out", &out]);
+    }
+    /// `passreach-admin accounts reopen all --yes`: whoever runs the server
+    /// ends the restore phase if no device can.
+    fn reopen_all(&mut self) {
+        self.down();
+        let db = pr_server::store::Store::open(&self.data()).unwrap();
+        let c = pr_mock_server::Config::default();
+        let settings = pr_mock_server::domain::Settings {
+            limits: c.limits.clone(),
+            quota_bytes: c.quota_bytes,
+            pairing_per_hour: c.pairing_per_hour,
+        };
+        let mut d = pr_mock_server::domain::Domain::new(
+            settings,
+            pr_mock_server::util::Rng::from_entropy(),
+        );
+        d.load_snapshot(&db.load_snapshot().unwrap().unwrap())
+            .unwrap();
+        let ctx = pr_mock_server::domain::Ctx {
+            now: pr_mock_server::util::unix_now(),
+            source: None,
+        };
+        for a in d.account_infos() {
+            d.end_restoring(&a.id, &ctx).unwrap();
+        }
+        db.save_snapshot(&d.to_snapshot()).unwrap();
+        drop(db);
+        self.up();
     }
     fn restore_no(&mut self, n: usize) {
         self.down();
@@ -473,8 +506,9 @@ async fn end_phase_here(c: &RealClient) -> Option<ClientResult<SyncReport>> {
     Some(c.sync().finish_restore(p.head_seq, ids).await)
 }
 
-/// Every password the user ever set, newest first: what a person tries.
-struct Known(Vec<String>);
+/// Every password the user ever set, newest first: what a person tries. And
+/// the links of all kits shown so far, oldest first.
+struct Known(Vec<String>, Mutex<Vec<String>>);
 
 impl Known {
     /// A new process on the disk of `d`, and the password that opened it.
@@ -998,6 +1032,10 @@ async fn kit_of(c: &RealClient, known: &Known) -> ClientResult<(EmergencyKit, St
             break;
         }
     }
+    if let Ok((k, _)) = &last {
+        let mut kits = known.1.lock().unwrap();
+        kits.push(k.link.expose().to_owned());
+    }
     last
 }
 
@@ -1045,7 +1083,7 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
         0xD1B5_4A32_D192_ED03u64 ^ (seed + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
     )));
     let m: M = Arc::default();
-    let mut known = Known(vec![PW.to_owned()]);
+    let mut known = Known(vec![PW.to_owned()], Mutex::default());
     let mut code: Option<String> = None;
     let d = Dev::new(&s);
     let a = d.client();
@@ -1054,6 +1092,7 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
         .create_account(&s.invite, PW.into(), info("a"))
         .await
         .unwrap();
+    known.1.lock().unwrap().push(kit.link.expose().to_owned());
     for _ in 0..3 {
         create(&a, &m, "a").await;
     }
@@ -1422,7 +1461,16 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
         return;
     }
     let mut last = Vec::new();
-    for round in 0..9 {
+    for round in 0..12 {
+        // Nobody could end the restore phase in five rounds: the operator.
+        if round == 6
+            && last
+                .iter()
+                .any(|l: &String| l.contains("Err(Server { code: \"Restoring\" })"))
+        {
+            s.reopen_all();
+            o.log.push("the operator ended the restore phase".into());
+        }
         last.clear();
         for i in 0..devs.len() {
             if devs[i].gone || devs[i].export {
@@ -1480,7 +1528,7 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
                         }
                     }
                 }
-                Some(b) if round > 6 => {
+                Some(b) if round > 9 => {
                     o.log.push(format!("{n} EXPORT ONLY {b:?}"));
                     devs[i].export = true;
                 }
@@ -1497,6 +1545,7 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
     let (mut have, mut warned) = (BTreeSet::new(), BTreeSet::new());
     let mut files = Vec::new();
     let mut good: Vec<(usize, Snaps)> = Vec::new();
+    let mut stuck = Vec::new();
     for (i, x) in devs.iter_mut().enumerate() {
         x.p = [None, None];
         let c = match known.open(&x.d).await {
@@ -1526,12 +1575,10 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
             }
         };
         if !x.gone && !x.export && !ok {
-            o.bad.push(format!(
-                "{} never comes back: {:?} {y:?} {:?}",
-                x.name,
-                c.status(),
-                c.sync().reanchor_preview().await
-            ));
+            let p = c.sync().reanchor_preview().await;
+            let told = p.as_ref().is_ok_and(|p| p.block.is_some());
+            let t = format!("{} never comes back: {:?} {y:?} {p:?}", x.name, c.status());
+            stuck.push((told, t));
         }
         let life = x.d.last.lock().unwrap().clone();
         x.p[0] = Some(Proc { c: c.clone(), life });
@@ -1561,6 +1608,32 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
             }
         }
     }
+    if good.is_empty() {
+        // The way out of the handbook: a kit the user has kept, with the
+        // password of its time. The devices are told and were exported.
+        let kits = known.1.lock().unwrap().clone();
+        'kits: for k in kits.iter().rev() {
+            for q in &known.0 {
+                let d = Dev::new(&s);
+                let n = d.client();
+                let l = n
+                    .onboarding()
+                    .login_with_emergency_kit(k.as_str().into(), q.as_str().into(), info("last"))
+                    .await;
+                if l.is_err() || n.sync().now().await.is_err() {
+                    continue;
+                }
+                let v = snaps(&n).await.unwrap();
+                o.log.push(format!("ONLY a kept kit signs in, with {q:?}"));
+                stuck.retain(|(told, _)| !told);
+                have.extend(tokens(&v));
+                devs.push(Mine::new(d, "last", n));
+                good.push((devs.len() - 1, v));
+                break 'kits;
+            }
+        }
+    }
+    o.bad.extend(stuck.into_iter().map(|(_, t)| t));
     let Some((first, want)) = good.first().cloned() else {
         o.bad.push("no device in use any more".into());
         for x in &devs {
