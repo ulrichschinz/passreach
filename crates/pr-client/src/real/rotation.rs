@@ -721,7 +721,7 @@ impl RealClient {
                 continue;
             }
             // The caller has tried the current envelope with the ASK this
-            // process holds.
+            // process holds; trying again only costs a key derivation.
             let asks = asks.iter();
             let asks: Vec<_> = asks
                 .filter(|ask| envelope != current || !ask.ct_eq(&held))

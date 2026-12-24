@@ -61,7 +61,9 @@ gets a message of its own (`crates/pr-client/src/error.rs`).
 §5.6 and `spec/threat-model.md` §7 no. 20. A device goes on opening with the password known
 there until the password of the anchored envelope was typed there once, also after a rotation
 by another device. An open rotation is resumed only if no device has left since it began. No
-format changes.
+format changes. ADR [0816](../adr/0816-an-envelope-counts-only-if-its-urk-fits.md), `spec/protocol.md`
+§4.2 and §5.6: an anchored password envelope counts as opened only if its URK opens the
+anchored key envelope; pairing needs the password of the anchored envelope.
 
 ## Accounts made before
 There is no installation with real data, so nothing is converted. Such an account is refused

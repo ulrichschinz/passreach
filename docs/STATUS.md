@@ -5,9 +5,9 @@ If your context starts fresh: read "Current state" first; the sections below it 
 
 States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 
-## Current state (2026-12-23): getting ready for real passwords
+## Current state (2026-12-24): getting ready for real passwords
 
-All lanes are joined on `integ/live-5`. Nothing is released. Before real
+All lanes are joined on `integ/live-6`, the release candidate. Nothing is released. Before real
 passwords: the final review, the 24-hour soak (`just soak`) and long fuzzing
 (`just fuzz-long`). Clients and server must be updated together.
 
@@ -15,7 +15,7 @@ passwords: the final review, the 24-hour soak (`just soak`) and long fuzzing
 - **Restore phase** (spec §6.9, SCR-18, ADR 0765): server and client are done. After `passreachd restore` an account waits until every active device has stated its heads and the server holds them all. The restored server ends the sessions of the backup, so that every device signs in and states its heads.
 - **End of the restore phase** (SCR-20): a person can end it, and a late device brings its changes over (ADR 0776, 0777). A removed device closes only with proof (ADR 0796); a removal comes back with its commits (ADR 0797). A paired device that only the lost entries know brings everything back by itself (ADR 0798), and a removed device says so (ADR 0799).
 - **Vault keys** (SCR-22, replaces SCR-19): they come from the URK, earlier roots travel in the key envelope (ADR 0800 to 0804). ADR 0770, 0785, 0790 and 0795 are superseded in the parts their status lines name.
-- **A hostile device of the account** (ADR 0805, 0808, 0809): the password known on a device opens it until the new one was entered there once, also after a rotation by another device, and is enough to remove the device that did it. An open rotation is resumed only if no device has left since it began. What remains is in `spec/protocol.md` §5.6: any active device may rotate the keys, and with useless grants or a list of its own it can shut the others out of the account, not out of their data.
+- **A hostile device of the account** (ADR 0805, 0808, 0809): the password known on a device opens it until the new one was entered there once, also after a rotation by another device, and is enough to remove the device that did it. An envelope counts only if its URK opens the key envelope (ADR 0816), so a false key under the right password locks nobody out. An open rotation is resumed only if no device has left since it began, and the reminder of the new kit stays until then (ADR 0817). What remains is in `spec/protocol.md` §5.6: any active device may rotate the keys, and with useless grants or a list of its own it can shut the others out of the account, not out of their data.
 - **Locking, settings, "ask again", conflicts:** ADR 0710 to 0714, 0730, 0731. Open: the never-save list and the equivalent domains need a sealed place on disk (an SCR).
 - **Account:** SCR-14, SCR-15, SCR-16, ADR 0740 to 0744.
 - **Server:** durable answers, backups of any size, limits before sign-in (SCR-13, ADR 0735 to 0739). Deleting old history stays off until the client can load a snapshot.

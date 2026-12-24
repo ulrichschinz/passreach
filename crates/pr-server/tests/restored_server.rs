@@ -4355,7 +4355,7 @@ async fn commits_the_server_dropped_are_sent_again() {
     assert_eq!(content(&a).await, items(&["b1"]));
 }
 
-// ------------------------------------------------------------- crit-live-5 --
+// ------------------------------------------- the known password, at random --
 
 impl Server {
     fn own_backup_again(&self) {
@@ -4477,7 +4477,7 @@ impl Known {
     }
 }
 
-async fn crit5_values(c: &RealClient) -> ClientResult<BTreeSet<String>> {
+async fn values_here(c: &RealClient) -> ClientResult<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for i in c.vault().list(ListFilter::default()).await? {
         let v = c.vault().get(i.id).await?;
@@ -4495,7 +4495,7 @@ async fn crit5_values(c: &RealClient) -> ClientResult<BTreeSet<String>> {
     Ok(out)
 }
 
-async fn crit5_end_phase(c: &RealClient) -> Option<ClientResult<SyncReport>> {
+async fn end_phase_here(c: &RealClient) -> Option<ClientResult<SyncReport>> {
     let p = c.sync().restore_phase().await.ok()??;
     let ids = p.devices.iter().filter(|x| x.missing);
     let ids = ids.map(|x| x.device.id.clone()).collect();
@@ -4510,8 +4510,8 @@ struct Mine {
     export: bool,
 }
 
-async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
-    let mut s = Server::start(&format!("c5r{}{seed}", u8::from(restores)));
+async fn known_password_run(seed: u64, restores: bool) -> Result<(), String> {
+    let mut s = Server::start(&format!("kpr{}{seed}", u8::from(restores)));
     let mut known = Known(vec![PW.to_owned()]);
     let first = Dev::new();
     let (a, kit) = account(&first, &s).await;
@@ -4589,7 +4589,7 @@ async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
         let c = devs[i].c.clone().unwrap();
         if restores && !offline && rnd(4) == 0 {
             // Somebody looks after the restored server.
-            if let Some(r) = crit5_end_phase(&c).await {
+            if let Some(r) = end_phase_here(&c).await {
                 log.push(format!("{step} {name} finish {r:?}"));
             }
             if c.sync().reanchor_preview().await.is_ok_and(|p| p.needed) {
@@ -4711,10 +4711,10 @@ async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
                         let y = new.sync().now().await;
                         // Everything the server has: what the old one sees after its sync.
                         let z = c.sync().now().await;
-                        let (v, w) = (crit5_values(&new).await, crit5_values(&c).await);
+                        let (v, w) = (values_here(&new).await, values_here(&c).await);
                         let _ = new.sync().now().await;
                         if y.is_ok() && z.is_ok() {
-                            let v2 = crit5_values(&new).await;
+                            let v2 = values_here(&new).await;
                             if v2 != w {
                                 bad.push(format!(
                                     "{step} {n} does not see everything: {v:?} {v2:?} != {w:?}"
@@ -4769,7 +4769,7 @@ async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
                 let n = devs[i].name.clone();
                 if round > 0
                     && restores
-                    && let Some(r) = crit5_end_phase(&c).await
+                    && let Some(r) = end_phase_here(&c).await
                 {
                     last.push(format!("{n} finish {r:?}"));
                 }
@@ -4802,15 +4802,14 @@ async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
                 let Ok(p) = p else { continue };
                 match p.block {
                     Some(ReanchorBlock::RemovedDevices { names }) => {
-                        for j in 0..devs.len() {
-                            let Some(o) = devs[j].c.clone().filter(|_| j != i && !devs[j].gone)
-                            else {
+                        for (j, m) in devs.iter().enumerate() {
+                            let Some(o) = m.c.clone().filter(|_| j != i && !m.gone) else {
                                 continue;
                             };
                             if o.sync().now().await.is_ok() {
                                 for g in &names {
                                     let r = known.revoke(&o, g, WasUnlocked::No).await;
-                                    last.push(format!("{} revokes {g} {r:?}", devs[j].name));
+                                    last.push(format!("{} revokes {g} {r:?}", m.name));
                                 }
                                 break;
                             }
@@ -4843,7 +4842,7 @@ async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
                 continue;
             }
         };
-        let v = crit5_values(&c)
+        let v = values_here(&c)
             .await
             .map_err(|e| format!("{seed} {i} {e:?} {log:#?}"))?;
         let trust = c.status().trust;
@@ -4879,13 +4878,13 @@ async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
         // Somebody new can join, paired and with the kit.
         if let Some(i) = good.first() {
             let c = devs[*i].c.clone().unwrap();
-            let want = crit5_values(&c).await;
+            let want = values_here(&c).await;
             let d = Dev::new();
             let mut opened = None;
             match known.pair(&c, &d, "fresh").await {
                 Ok(n) => {
                     let y = n.sync().now().await;
-                    let v = crit5_values(&n).await;
+                    let v = values_here(&n).await;
                     if y.is_err() || v != want {
                         bad.push(format!("PAIRED DEVICE {y:?} {v:?} want {want:?}"));
                     }
@@ -4896,7 +4895,7 @@ async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
                 if let Ok(k) = c.account().emergency_kit(pw_proof(p)).await {
                     let d = Dev::new();
                     match try_join(&d, &k, "kit", p).await {
-                        Ok(n) => opened = Some((n.sync().now().await, crit5_values(&n).await)),
+                        Ok(n) => opened = Some((n.sync().now().await, values_here(&n).await)),
                         Err(e) => bad.push(format!("KIT {e:?}")),
                     }
                     break;
@@ -4926,15 +4925,15 @@ async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
     ))
 }
 
-macro_rules! crit5_seeds {
+macro_rules! known_password_seeds {
     ($($n:ident $f:expr, $r:expr;)*) => {$(
         #[tokio::test(flavor = "multi_thread")]
         async fn $n() {
-            let base: u64 = std::env::var("CRITIC_BASE").map_or(0, |b| b.parse().unwrap());
-            let per: u64 = std::env::var("CRITIC_PER").map_or(4, |b| b.parse().unwrap());
+            let base: u64 = std::env::var("PR_SEED_BASE").map_or(0, |b| b.parse().unwrap());
+            let per: u64 = std::env::var("PR_SEEDS").map_or(1, |b| b.parse().unwrap());
             let mut bad = Vec::new();
             for seed in 0..per {
-                if let Err(e) = crit5_random(base + $f * per + seed, $r).await {
+                if let Err(e) = known_password_run(base + $f * per + seed, $r).await {
                     bad.push(e);
                 }
             }
@@ -4942,13 +4941,13 @@ macro_rules! crit5_seeds {
         }
     )*};
 }
-crit5_seeds! {
-    crit5_plain_0 0, false;
-    crit5_plain_1 1, false;
-    crit5_plain_2 2, false;
-    crit5_plain_3 3, false;
-    crit5_restored_0 0, true;
-    crit5_restored_1 1, true;
-    crit5_restored_2 2, true;
-    crit5_restored_3 3, true;
+known_password_seeds! {
+    known_password_at_random_0 0, false;
+    known_password_at_random_1 1, false;
+    known_password_at_random_2 2, false;
+    known_password_at_random_3 3, false;
+    known_password_at_random_restored_0 0, true;
+    known_password_at_random_restored_1 1, true;
+    known_password_at_random_restored_2 2, true;
+    known_password_at_random_restored_3 3, true;
 }

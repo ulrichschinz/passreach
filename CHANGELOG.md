@@ -40,6 +40,8 @@ Added
 Changed
 - Vault keys come from the root key of the account; earlier ones travel in the key envelope, and the account chain vouches for them. The separate item with vault keys and its repair are gone (SCR-22, ADR 0800 to 0804).
 - A new key rotation replaces an open one, also one that another device never finished. It goes on with an open one only if no device was removed since that began (ADR 0803, 0809).
+- The reminder that the new emergency kit is not confirmed stays after "revoke only" and then asks for new keys (ADR 0817).
+- If you add a device with the older master password that this device still takes, PassReach says that the newer one is needed (ADR 0808).
 - After you changed the master password, each other device also takes the old one until the new one was entered there once. Enter it on every device soon if somebody else knows the old one (ADR 0808).
 - An unlocked device keeps working whatever the server does: an answer that is not genuine, or missing, changes nothing on the device and is shown in the status (ADR 0726).
 - Before revoking a device or rotating the keys you see every device that stays, with date and origin, and confirm the list. CLI: `--revoke-only`, `--keep`, `--drop`; `--yes` now means revocation with key rotation (SCR-15).
@@ -52,6 +54,7 @@ Changed
 - The server keeps old record versions and commits for now; deleting them is implemented but off.
 
 Security
+- A device of the account that knew your master password could anchor an envelope with a false key. Then this password opened nothing on your other devices after the next lock, and changing the password there made it final. Such an envelope now counts like a wrong password, everywhere (ADR 0816).
 - After "revoke only" while a key rotation was open, the next key rotation went on with the open one, whose keys the removed device knew. It now makes new ones (ADR 0809).
 - A device of the account could lock the others out of their own data by changing the master password or renewing the keys under a password only it knew (ADR 0808).
 - A revoked device can no longer add a helper through the restore endpoint (SCR-14).
