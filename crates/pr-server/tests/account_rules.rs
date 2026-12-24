@@ -15,11 +15,14 @@
     reason = "test"
 )]
 
+mod ports;
+
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use ports::free_port;
 use pr_account::{Composite, DeviceKeys, NewAccount, NewAccountInput, Password, new_account};
 use pr_crypto::KdfParams;
 use pr_format::{
@@ -28,14 +31,6 @@ use pr_format::{
 use pr_mock_server::cbor::{Value, decode, encode};
 use pr_mock_server::util::b64url;
 use pr_vault::{Author, Changes, VaultState, build_commit};
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
 
 struct Daemon(Child);
 

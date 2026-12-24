@@ -15,6 +15,8 @@
     reason = "test helpers: a failed expectation is a test failure"
 )]
 
+mod ports;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
@@ -22,6 +24,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
+use ports::free_port;
 use pr_client::real::RealClient;
 use pr_client::*;
 use pr_store::{MemoryStore, Store, StoreOp, Table};
@@ -128,14 +131,6 @@ impl Drop for Server {
         self.down();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 fn copy_dir(from: &Path, to: &Path) {

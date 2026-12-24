@@ -13,24 +13,19 @@
     reason = "test helpers: a failed expectation is a test failure"
 )]
 
+mod ports;
+
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use ports::free_port;
 use pr_crypto::VerifyingKey;
 use pr_crypto::labels::SERVER_RESPONSE;
 use pr_mock_server::cbor::decode;
 use pr_mock_server::sign::response_sig_input;
 use pr_mock_server::util::{b64url, unb64url};
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
 
 struct Daemon(Child);
 
