@@ -8,8 +8,8 @@ vorigen auf. Nimm dir einen Nachmittag Zeit.
 
 PassReach ist eine Alpha. Das solltest du vor deiner Entscheidung wissen:
 
-- Niemand von außen hat PassReach geprüft, und der größte Teil des Codes hatte
-  noch keine Sicherheitsprüfung.
+- Agenten des Projekts haben den Code bis zum 24.12.2026 mehrmals unabhängig von
+  seinen Autoren geprüft; ein externes Audit gab es nicht.
 - Der Dauertest über 24 Stunden fehlt noch.
 - Nach dem Zurückspielen einer Server-Sicherung muss sich jedes Gerät einmal
   verbinden, und du bestätigst, dass keines fehlt, bevor das Konto neue Änderungen

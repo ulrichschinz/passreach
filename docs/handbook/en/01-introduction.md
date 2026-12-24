@@ -86,11 +86,10 @@ This describes the state of 2026-12-23, after 0.2.0-alpha.1.
 These are the known gaps and deviations. They were checked against the code on
 2026-12-23. [`docs/STATUS.md`](../../STATUS.md) has the working log.
 
-**Not reviewed**
+**Reviews and tests**
 
-- There has been no external audit.
-- The parts merged since 2026-12-14 (server, client, sync, CLI, extension)
-  have not had their critique and security-critique rounds.
+- Project agents reviewed the code independently of its authors several times up
+  to 2026-12-24; there was no external audit.
 - A test server that attacks the native client on purpose (T-01) and a soak test
   with random changes and kills (T-02) run with every full check. The 24-hour run
   and long fuzzing are still to come.

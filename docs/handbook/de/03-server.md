@@ -8,8 +8,9 @@ seiner Antworten und gibt Einladungen aus. Einen Schlüssel, der einen Tresor
 > **Grenzen der Alpha.** `passreachd` lauscht nur auf Loopback und hat kein
 > eigenes TLS; andere Geräte erreichen ihn über `tailscale serve`. Ohne
 > Seed-Schlüssel liegt sein Signaturschlüssel unverschlüsselt auf der Platte
-> (siehe [Der Seed-Schlüssel](#der-seed-schlüssel)). Er hatte keine
-> Sicherheitsprüfung.
+> (siehe [Der Seed-Schlüssel](#der-seed-schlüssel)). Agenten des Projekts haben den
+> Code bis zum 24.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein
+> externes Audit gab es nicht.
 
 ## Den Server starten
 

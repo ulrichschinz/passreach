@@ -36,8 +36,8 @@ Chromium und Firefox und über einen Kommandozeilen-Client.
 
 > [!WARNING]
 > **PassReach ist eine Alpha (0.2.0-alpha.1). Probiere es mit Testdaten aus.**
-> Es gab kein externes Audit, und der größte Teil des Codes hatte noch keine
-> Kritikrunden und keine Sicherheitsprüfung. Einige Lücken können dich den
+> Agenten des Projekts haben den Code bis zum 24.12.2026 mehrmals unabhängig von
+> seinen Autoren geprüft; ein externes Audit gab es nicht. Einige Lücken können dich den
 > Zugang oder Daten kosten, zum Beispiel nach dem Zurückspielen einer
 > Server-Sicherung (siehe
 > [Bekannte Lücken der Alpha](#bekannte-lücken-der-alpha)). Für echte
@@ -268,8 +268,7 @@ Am 24.12.2026 am Code geprüft; das Arbeitsprotokoll ist
 - JavaScript-Kopien des Master-Passworts in der Erweiterung lassen sich nicht
   löschen.
 - Der `unlock`-Agent der CLI läuft nur unter Unix.
-- Noch offen: Kritik und Sicherheitskritik der seit dem 14.12.2026
-  zusammengeführten Pakete, die Phasenkritik G0 (die Spezifikation ist nicht
+- Noch offen: die Phasenkritik G0 (die Spezifikation ist nicht
   eingefroren), der 24-Stunden-Dauertest, langes Fuzzing und ein externes
   Audit.
 

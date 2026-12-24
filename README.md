@@ -30,8 +30,8 @@ browser extension for Chromium and Firefox and from a command-line client.
 
 > [!WARNING]
 > **PassReach is an alpha (0.2.0-alpha.1). Try it with test data.**
-> There has been no external audit, and most of the code has had no critique
-> rounds and no security review yet. Some gaps can cost you access or data
+> Project agents reviewed the code independently of its authors several times up
+> to 2026-12-24; there was no external audit. Some gaps can cost you access or data
 > (see [Known alpha gaps](#known-alpha-gaps)).
 > We do not recommend it for real passwords yet. If you decide to use it
 > anyway, follow
@@ -244,8 +244,7 @@ Checked against the code on 2026-12-24; the working log is
   `tailscale serve` in front.
 - JavaScript copies of the master password in the extension cannot be wiped.
 - The `unlock` session agent of the CLI is unix only.
-- Still to do: critique and security critique of the packages merged since
-  2026-12-14, the phase critique at G0 (the specification is not frozen), the
+- Still to do: the phase critique at G0 (the specification is not frozen), the
   24-hour soak test, long fuzzing, and an external audit.
 
 ## Architecture

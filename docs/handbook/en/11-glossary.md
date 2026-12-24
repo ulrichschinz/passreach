@@ -16,7 +16,7 @@ a copy: the CLI in the login keychain (macOS) or a file in
 `<data-dir>/slots/` (Linux), the extension in the browser profile.
 
 **Alpha.** The release stage of PassReach 0.2.0-alpha.1: usable end to end,
-but without audit and with known gaps
+but without an external audit and with known gaps
 ([chapter 1](01-introduction.md#what-the-alpha-cannot-do)).
 
 **Argon2id.** The key-derivation function that turns your master password

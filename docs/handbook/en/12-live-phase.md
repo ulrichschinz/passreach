@@ -8,8 +8,8 @@ before. Plan an afternoon.
 
 PassReach is an alpha. Know this before you decide:
 
-- Nobody outside the project has audited it, and most of its code has not had a
-  security review.
+- Project agents reviewed the code independently of its authors several times up
+  to 2026-12-24; there was no external audit.
 - The 24-hour endurance test is still missing.
 - After a restored server backup, every device has to connect once and you
   confirm that none is missing, before the account takes new changes

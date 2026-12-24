@@ -1,7 +1,7 @@
 # 8. Security guide
 
-> **PassReach is an alpha.** It has had no external audit and no security
-> review of the code merged since 2026-12-14, and it deviates from the design in
+> **PassReach is an alpha.** Project agents reviewed the code independently of its
+> authors several times up to 2026-12-24; there was no external audit. It deviates from the design in
 > the ways listed [below](#alpha-deviations). Where this chapter describes the
 > design, check that table for what holds today. If you decide to store real
 > passwords anyway, follow [chapter 12](12-live-phase.md).
@@ -174,7 +174,7 @@ log).
 | `passreach`, `passreach-admin` and `passreachd` never leave a core file, and on Linux other programs without root rights cannot read their memory (ADR 0825). Not covered: a crash dump of the browser, which can hold what the extension has in memory, and swap and hibernation, which write memory to the disk. | Encrypt the disk, swap included. |
 | A browser does not wipe data that the extension has replaced. After a change of the master password the old password envelope and the old sealed device keys stay in the files of the browser profile (ADR 0830). | The old master password goes on opening the vault from these files or a copy of them, also after new keys. [Chapter 7](07-sync-and-devices.md#somebody-knows-the-old-master-password) says what helps. |
 | In the extension, Argon2id runs in a separate WebAssembly instance that is wiped and discarded after each derivation (ADR 0544, 0696). The password itself passes through JavaScript strings, which cannot be wiped. | Copies of the master password can stay in browser memory until garbage collection. |
-| No security review and no critique rounds on much of the code merged since 2026-12-14; no external audit. The attack server (T-01) finds no open bug any more, but it tests the native client only; the 24-hour soak and long fuzzing are still to come. | Unknown bugs are likely. |
+| Project agents reviewed the code independently of its authors several times up to 2026-12-24; there was no external audit. The attack server (T-01) finds no open bug any more, but it tests the native client only; the 24-hour soak and long fuzzing are still to come. | Unknown bugs are likely. |
 
 ## Reporting a security problem
 

@@ -16,7 +16,7 @@ Anmelde-Schlüsselbund (macOS) oder als Datei in `<data-dir>/slots/` (Linux),
 die Erweiterung im Browserprofil.
 
 **Alpha.** Die Release-Stufe von PassReach 0.2.0-alpha.1: von Anfang bis Ende
-benutzbar, aber ohne Audit und mit bekannten Lücken
+benutzbar, aber ohne externes Audit und mit bekannten Lücken
 ([Kapitel 1](01-introduction.md#was-die-alpha-nicht-kann)).
 
 **Argon2id.** Die Funktion zur Schlüsselableitung, die aus deinem

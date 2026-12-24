@@ -7,7 +7,8 @@ hands out invitations. It never sees a key that opens a vault.
 > **Alpha limits.** `passreachd` listens on loopback only and has no TLS of
 > its own; other devices reach it through `tailscale serve`. It keeps its
 > signing key unencrypted on disk unless you give it a seed key (see
-> [the seed key](#the-seed-key)). It has had no security review.
+> [the seed key](#the-seed-key)). Project agents reviewed the code independently
+> of its authors several times up to 2026-12-24; there was no external audit.
 
 ## Starting the server
 
