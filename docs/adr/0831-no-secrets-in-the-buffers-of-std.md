@@ -6,9 +6,9 @@
 - Extends ADR 0697
 
 ## Context
-ADR 0697 says that the session agent drops the master password after the unlock. The standard
-library reads standard input through a buffer that lives as long as the process, and it kept
-the line. In the same way the buffer of standard output kept a password that `passreach shell`
+The CLI wipes the master password after use, and the session agent of ADR 0697 does so after
+the unlock. But the standard library reads standard input through a buffer that lives as long
+as the process, and that buffer kept the line. In the same way the buffer of standard output kept a password that `passreach shell`
 had shown, also after `lock`. A core file or a look into the memory finds both.
 
 ## Decision
