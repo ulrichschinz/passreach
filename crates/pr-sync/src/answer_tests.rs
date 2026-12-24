@@ -306,6 +306,17 @@ fn an_error_answer_does_not_introduce_the_key() {
     // The event stream does not ask for the key itself.
     api.set_token([1; 32]);
     assert_eq!(refused(block_on(api.wait_change())), unknown);
+    // Nor does a success of something else introduce it.
+    let key = SigningKey::generate().unwrap();
+    let id = h(key.verifying_key().as_bytes());
+    let body = info(id, &key);
+    let api = Api::new(
+        "http://srv",
+        serve(key, move |_| Plan::new(202, body.clone())),
+        id,
+    );
+    api.set_token([1; 32]);
+    assert_eq!(refused(block_on(api.wait_change())), unknown);
 }
 
 /// Only the content of a blob comes without a signature (its hash is in the
@@ -313,7 +324,7 @@ fn an_error_answer_does_not_introduce_the_key() {
 /// any other, and no other request gets the exception.
 #[test]
 fn only_the_content_of_a_blob_comes_unsigned() {
-    let id: Id16 = [3; 16].into();
+    let id: Id16 = [3; 16];
     for status in [200, 206] {
         let (api, _) = server(move || Plan::new(status, b"sealed".to_vec()).unsigned());
         api.set_token([1; 32]);
