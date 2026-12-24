@@ -700,8 +700,10 @@ impl RealClient {
         if rotates && !Self::can_follow(storage, &chain, self.held_epoch().await?).await? {
             // The server would forget the grant with which this device
             // could still follow, and take nothing from it any more. One
-            // that has the keys brings the rotation back (ADR 0803).
-            return Err(restoring());
+            // that has the keys brings the rotation back (ADR 0803), but not
+            // the grant: with or without a restore phase, waiting gives this
+            // device nothing. Only the export is left (ADR 0833).
+            return Err(self.keys_missing(chain.epoch()).await);
         }
         let mut entries = Vec::new();
         let mut last = None;

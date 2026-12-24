@@ -380,11 +380,7 @@ fn plan(
             },
         });
     }
-    let pages = if settled {
-        d.pages.clone()
-    } else {
-        Vec::new()
-    };
+    let pages = if settled { d.pages.clone() } else { Vec::new() };
     let written_pages = pages.len();
     ops.extend(page_ops(vault_id, pages, d.head.as_ref()));
     if ops.is_empty() {

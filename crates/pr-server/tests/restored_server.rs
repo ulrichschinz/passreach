@@ -1668,6 +1668,53 @@ async fn a_grant_that_was_read_is_kept() {
     }
 }
 
+/// B knows of a rotation whose keys it never got, and the server comes back
+/// from before it. Nobody can give B the keys any more: it says at once that
+/// only the export is left, before and after somebody ends the restore phase,
+/// and does not wait for others forever (ADR 0833).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_without_the_newest_keys_does_not_wait_for_a_restore() {
+    let mut s = Server::start("nokeyswait");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "mail").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    let c = join(&dc, &kit, "c").await;
+    sync_all(&[&a, &b, &c]).await;
+    s.own_backup();
+    s.copy_backup();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    // The grant is lost, the chain is there.
+    s.copy_restore();
+    a.sync().now().await.unwrap();
+    assert_eq!(b.sync().now().await, Err(ClientError::GrantRejected));
+    // The device with the keys is gone.
+    drop(a);
+    s.own_restore();
+    let only_export = async |b: &RealClient| {
+        for _ in 0..2 {
+            assert_eq!(b.sync().now().await, Err(ClientError::GrantRejected));
+            assert_eq!(b.status().trust, TrustState::GrantRejected);
+        }
+    };
+    only_export(&b).await;
+    waits(&c).await;
+    finish(&c, &["a", "b"]).await.unwrap();
+    only_export(&b).await;
+    drop(b);
+    let b = db.reopen().await;
+    only_export(&b).await;
+    let request = ExportRequest {
+        format: ExportFormat::PassReachEncrypted,
+        proof: pw_proof(PW),
+        export_password: Some("export password 1".into()),
+    };
+    b.transfer().export(request).await.unwrap();
+    assert_eq!(content(&b).await, items(&["mail"]));
+}
+
 /// A device that knows a rotation but has neither its keys nor its grant
 /// does not bring the rotation back to a server that lost it: that would take
 /// its own grant from the server. It leaves this to one that has the keys
@@ -3419,6 +3466,43 @@ async fn a_disk_that_contradicts_itself_heals() {
     assert_eq!(content(&a).await, all);
     assert_eq!(a.status().conflicts, 0);
     drop(s);
+}
+
+/// B was removed, and a restore has lost the removal. B is in use again then
+/// and brings back a change that conflicts with one of A. The conflict is not
+/// only for devices that sign in later: A shows it after its next sync.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_device_shows_the_conflict_a_returning_device_brings() {
+    let mut s = Server::start("returning");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let mine = add(&a, "mine").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    let c = join(&dc, &kit, "c").await;
+    sync_all(&[&a, &b, &c]).await;
+    s.own_backup();
+    db.net.set(Fault::Offline);
+    set_password(&b, &mine, "of-b").await;
+    drop(b);
+    db.net.set(Fault::None);
+    revoke(&c, "b").await;
+    // Only C knew of the removal, and it does not come back.
+    drop(c);
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b", "c"]).await.unwrap();
+    set_password(&a, &mine, "of-a").await;
+    a.sync().now().await.unwrap();
+    assert_eq!(a.status().conflicts, 0);
+    let b = db.reopen().await;
+    b.sync().now().await.unwrap();
+    let new = join(&Dev::new(), &kit, "new").await;
+    new.sync().now().await.unwrap();
+    assert_eq!(new.status().conflicts, 1);
+    a.sync().now().await.unwrap();
+    assert_eq!(a.status().conflicts, 1);
+    assert_eq!(content(&a).await, content(&new).await);
 }
 
 /// A second process was started before the first one joined the others, and

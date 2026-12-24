@@ -16,16 +16,11 @@
 //! must fail), `PR_CLOCK` moves the clocks (see final_loss_clock.c). The
 //! course also depends on timing: a seed that failed may pass alone.
 //!
-//! Known alarms with `PR_RESTORES=1`, none of which loses anything:
-//! - 40055 with 100 steps: the open point of ADR 0818.
-//! - 42006 and 42023 with 250 steps: a device without the newest keys still
-//!   waits for a restore phase that is over, and does not say that only the
-//!   export is left.
-//! - 51061 with 100 steps and the clock: after crashes the disk of a device
-//!   lacks commits before its own head. It is offered to bring its changes
-//!   over, which is then refused; the export is complete.
-//! - 51042 with 100 steps and the clock: a new device shows an open conflict
-//!   that an older one does not show.
+//! After every step the disk of every device has to agree with itself: all
+//! commits up to its stored head (ADR 0832).
+//!
+//! Known alarm with `PR_RESTORES=1`, which loses nothing: 40055 with 100
+//! steps, the open point of ADR 0818.
 
 #![allow(
     missing_docs,
@@ -1159,7 +1154,10 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
             let t = contradictions(&x.d).await;
             if !t.is_empty() && !o.bad.iter().any(|b| b.contains("AGAINST ITSELF")) {
                 let l = o.log.last();
-                o.bad.push(format!("{step} the disk of {} is AGAINST ITSELF {t:?} after {l:?}", x.name));
+                o.bad.push(format!(
+                    "{step} the disk of {} is AGAINST ITSELF {t:?} after {l:?}",
+                    x.name
+                ));
             }
         }
         let i = r.get(devs.len() as u64) as usize;
@@ -1655,6 +1653,19 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
                 Ok(f) => files.push((x.name.clone(), v, f)),
                 Err(e) => o.bad.push(format!("{} NO EXPORT {e:?}", x.name)),
             }
+        }
+    }
+    // A device whose removal a restore has lost is in use again and may have
+    // sent something just now. The others have to show it after a sync.
+    for _ in 0..2 {
+        for (i, v) in &mut good {
+            let c = &devs[*i].p[0].as_ref().unwrap().c;
+            if let Err(e) = c.sync().now().await {
+                o.bad
+                    .push(format!("{} stops syncing: {e:?}", devs[*i].name));
+            }
+            *v = snaps(c).await.unwrap();
+            have.extend(tokens(v));
         }
     }
     if good.is_empty() {
