@@ -95,10 +95,11 @@ unlocks with the master password, like any device.
   device** (or `> add device` in the popup). Bring the link shown there to the
   new device, compare the safety number and confirm with your master password.
 - **New browser:** on the setup page choose **Join with a pairing code**, paste
-  the link from the signed-in device and compare the safety number.
+  the link from the signed-in device, click **Pair**, allow access to the
+  server when the browser asks, and compare the safety number.
 
-Automated tests cover pairing in the CLI and, in Chromium, the extension's
-dialogs in both directions. If pairing fails, use the kit link.
+Automated tests cover pairing in the CLI, joining from the extension in
+Chromium and Firefox and, in Chromium, adding a device from the extension. If pairing fails, use the kit link.
 
 ### A second CLI device
 

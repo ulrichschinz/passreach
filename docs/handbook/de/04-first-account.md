@@ -61,8 +61,8 @@ Repeat master password:
    mit `y`, wenn er übereinstimmt; jede andere Antwort bricht ab
    (`aborted: fingerprint not confirmed`). `--yes` überspringt diese Frage;
    verwende es nur in Skripten, in denen du den Fingerabdruck auf anderem Weg
-   geprüft hast. Der Entwurf zeigt den Fingerabdruck als vier Wortgruppen;
-   diese Version zeigt den rohen Wert mit 52 Zeichen.
+   geprüft hast. Die CLI zeigt den rohen Wert mit 52 Zeichen, die
+   Erweiterung denselben Wert in vier Gruppen zu 13.
 2. **Wähle ein Master-Passwort** mit mindestens 8 Zeichen und gib es zweimal
    ein. Tipps dazu stehen in
    [Kapitel 8](08-security-guide.md#ein-gutes-master-passwort).

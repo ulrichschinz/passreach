@@ -96,10 +96,12 @@ Master-Passwort wie jedes Gerät.
   zum neuen Gerät, vergleiche die Sicherheitsnummer und bestätige mit deinem
   Master-Passwort.
 - **Neuer Browser:** Wähle auf der Einrichtungsseite **Mit Code koppeln**, füge den
-  Link vom angemeldeten Gerät ein und vergleiche die Sicherheitsnummer.
+  Link vom angemeldeten Gerät ein, klicke auf **Koppeln**, erlaube den Zugriff
+  auf den Server, wenn der Browser fragt, und vergleiche die Sicherheitsnummer.
 
-Automatische Tests prüfen das Pairing in der CLI und, in Chromium, die Dialoge
-der Erweiterung in beiden Richtungen. Klappt das Pairing nicht, nimm den Kit-Link.
+Automatische Tests prüfen das Pairing in der CLI, das Beitreten mit der
+Erweiterung in Chromium und Firefox und, in Chromium, das Hinzufügen eines
+Geräts aus der Erweiterung. Klappt das Pairing nicht, nimm den Kit-Link.
 
 ### Ein zweites CLI-Gerät
 

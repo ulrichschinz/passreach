@@ -77,8 +77,11 @@ Fehler beim Anmelden und ihre Abhilfe stehen in
 ### Mit einem Pairing-Link beitreten
 
 Statt des Kit-Links kannst du auf der Einrichtungsseite **Mit Code koppeln**
-wählen und den Link einfügen, den ein schon angemeldetes Gerät zeigt
-([Kapitel 7](07-sync-and-devices.md#pairing-mit-der-erweiterung)).
+wählen. Füge den Link, den ein schon angemeldetes Gerät zeigt, in das Feld
+**Kopplungslink** ein und klicke auf **Koppeln**
+([Kapitel 7](07-sync-and-devices.md#pairing-mit-der-erweiterung)). Wie beim
+Anmelden fragt der Browser, ob PassReach auf den Server zugreifen darf;
+erlaube es.
 
 ### Ein Konto in der Erweiterung anlegen
 
@@ -430,9 +433,28 @@ Website; danach verschwindet ein älteres.
 Getippte Logins bemerkt PassReach nur, wenn du **Einstellungen → Füllen →
 Neue Logins zum Speichern anbieten → Ja** wählst und den Zugriff auf alle
 Websites erlaubst. Sonst bemerkt es ein Abschicken nur auf einer Seite, die
-es gefüllt hat (das Füllen bringt das Skript mit). Noch nicht erfasst:
-maskierte Passwortfelder mit einem Kästchen pro Zeichen, Logins in Frames und
-manche Registrierungsformulare (das E-Mail-Feld gilt als Benutzername).
+es gefüllt hat (das Füllen bringt das Skript mit).
+
+Ein Login gilt als abgeschickt, wenn das Formular gesendet wird, wenn du darin
+Enter drückst oder wenn du auf seine Schaltfläche klickst. Das kann auch eine
+Schaltfläche sein, die ein Skript bedient, ein Link oder ein einfaches Kästchen
+mit „Anmelden“ oder Ähnlichem; ein solcher Klick zählt nur, wenn du vorher
+selbst in das Passwortfeld getippt hast. Auch ein sichtbar gemachtes Passwort
+und ein Formular in einem offenen Shadow Root (einem Teil der Seite mit eigenem
+Aufbau) werden gelesen.
+
+Nicht bemerkt werden, speichere diese Logins also von Hand:
+
+- Passwörter, die in ein Kästchen pro Zeichen eingegeben werden,
+- Logins in Frames und in geschlossenen Shadow Roots,
+- eine Seite, die das Passwortfeld zum Anzeigen gegen ein anderes austauscht,
+  wenn das neue Feld nicht sagt, dass es ein Passwort enthält,
+- Links und Kästchen als Schaltfläche, die nur ein Symbol oder einen
+  ungewöhnlichen Text tragen oder vor dem Passwortfeld stehen.
+
+Bei manchen Registrierungsformularen gilt die E-Mail-Adresse als Benutzername,
+obwohl das Formular auch nach einem Benutzernamen fragt; korrigiere ihn auf der
+Karte.
 
 ## Passkeys
 
@@ -724,6 +746,7 @@ Der Statusfaden unten im Popup und in der Tresor-Ansicht:
 | **N ausstehend** | N Änderungen auf diesem Gerät sind noch nicht beim Server | sie gehen von selbst hinaus; bleibt die Zahl stehen, **Jetzt synchronisieren** drücken |
 | **offline — N Änderungen warten auf den Server** | der Server ist nicht erreichbar, N Änderungen sind auf diesem Gerät gespeichert | den Server starten; sie gehen von selbst hinaus, sobald er wieder da ist |
 | **N Konflikte zu prüfen** | ein Eintrag wurde auf zwei Geräten zugleich geändert | den über der Liste genannten Eintrag öffnen und **Jetzigen Wert behalten** oder **Anderen Wert nehmen** wählen |
+| **Server bittet um eine Pause — Änderungen werden nachgereicht** / **— N Änderungen warten** | der Server ist da, hat aber in kurzer Zeit zu viele Anfragen bekommen, zum Beispiel weil du oft hintereinander entsperrt hast | nichts; PassReach versucht es von selbst wieder, meist klappt es nach einer oder wenigen Minuten; was du änderst, wartet auf diesem Gerät |
 | **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; ausstehende Änderungen bleiben gespeichert und gehen von selbst hinaus, sobald er wieder da ist. Ein neu gestarteter Browser zeigt das Konto gesperrt und entsperrt offline aus den gespeicherten Daten |
 | **Server wiederhergestellt, wartet auf deine Bestätigung** | der Server wurde aus einer Sicherung wiederhergestellt und nimmt Änderungen erst an, wenn du bestätigt hast, dass kein Gerät fehlt; was du änderst, wartet auf diesem Gerät | PassReach auf jedem deiner Geräte einmal entsperren, dann auf einem davon unter **Verbindung prüfen** bestätigen |
 | **Sendet dem wiederhergestellten Server, was ihm fehlt** | dem wiederhergestellten Server fehlen Daten, die dieses Gerät hat; sie werden erneut gesendet | nichts |
@@ -747,7 +770,7 @@ Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
 | `sidePanel` (Chromium) | die Seitenleiste |
 | `clipboardWrite` | um einen kopierten Wert nach der eingestellten Zeit aus der Zwischenablage zu löschen, auch bei geschlossenem Popup |
 | `offscreen` (Chromium) | das verborgene Dokument der Erweiterung, das die Zeit für die Zwischenablage hält (es schließt sich nach dem Leeren selbst) |
-| optionaler Zugriff auf Hosts (`https://*/*`, `http://*/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers; für alle Websites nur, wenn du „Neue Logins zum Speichern anbieten“ einschaltest |
+| optionaler Zugriff auf Hosts (`https://*/*`, `http://*/*`) | wird beim Anmelden, Koppeln, Anlegen eines Kontos und Wiederherstellen erfragt, nur für die Adresse deines Servers (fehlt er später, bietet **Verbindung prüfen** **Zugriff erlauben** an); für alle Websites nur, wenn du „Neue Logins zum Speichern anbieten“ einschaltest |
 | `http://127.0.0.1/*` und `https://*/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |
 
 Die Erweiterung meldet keine Content-Skripte für alle Seiten an und keine

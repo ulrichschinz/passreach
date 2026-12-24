@@ -3,7 +3,7 @@
 
 // Setup (docs/09 §6.5, 07 §4.1): a full page in a tab, five calm steps
 // with the progress as grid dots that join as the steps are done: connect
-// the server (fingerprint as four word groups and as a sigil) → master
+// the server (fingerprint in four groups and as a sigil) → master
 // password → emergency kit → home seal → quick unlock and import. Every
 // step has exactly one main action. E-02 completes the flow (print page,
 // PIN, passkey, import, pairing); E-00 shows it on the fake client.
