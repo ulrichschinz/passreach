@@ -63,6 +63,8 @@ fn rate_limited() -> SyncError {
 pub const UNSIGNED_GATEWAY: &str = "unsigned gateway error";
 
 #[cfg(test)]
+mod answer_tests;
+#[cfg(test)]
 mod trust_tests;
 
 /// A boxed future, `Send` except on wasm32 (as `pr-client`'s).
