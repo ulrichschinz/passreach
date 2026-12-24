@@ -99,10 +99,18 @@ impl RealClient {
         let mut heads: Vec<(Id16, VaultHead)> = Vec::new();
         for vault in [local.account_vault_id(), local.personal_vault_id()] {
             let mut last: Option<VaultHead> = None;
-            for bytes in storage.load_pages(vault).await? {
-                let Ok(page) = CommitsResponse::decode(&bytes) else {
-                    continue;
-                };
+            let pages = storage.load_pages(vault).await?;
+            let mut pages: Vec<CommitsResponse> = pages
+                .iter()
+                .filter_map(|b| CommitsResponse::decode(b).ok())
+                .collect();
+            // What only the memory has counts as well.
+            let _ = self.with_vaults(|v, _| {
+                let personal = vault == local.personal_vault_id();
+                pages.extend(v.side(personal).2.unwritten_pages());
+                Ok(())
+            });
+            for page in pages {
                 for signed in &page.commits {
                     let c = signed.content.value();
                     let hash = commit_hash(signed);

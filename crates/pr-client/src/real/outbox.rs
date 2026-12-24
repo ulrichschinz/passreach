@@ -119,6 +119,10 @@ pub(super) struct VaultDisk {
     unreadable: BTreeSet<Vec<u8>>,
     /// Verified pages the replica has taken over but the disk not yet.
     pages: Vec<(VaultHead, Vec<u8>)>,
+    /// With those pages the replica is on another line than the disk: the
+    /// server gave them before a restore, and another process has stored
+    /// what came after it ([`RealClient::refresh_in_gate`]).
+    astray: bool,
     /// Order of the newest row.
     order: u64,
     /// The stored head of `generation`.
@@ -146,6 +150,7 @@ impl VaultDisk {
             marker: None,
             unreadable: BTreeSet::new(),
             pages: Vec::new(),
+            astray: false,
             order: 0,
             head: None,
             owed: None,
@@ -169,10 +174,31 @@ impl VaultDisk {
         self.owed.is_some()
     }
 
-    /// The disk was not read, or its pages did not lead to its stored head:
-    /// there are commits this device cannot tell.
-    pub(super) const fn incomplete(&self) -> bool {
-        !self.loaded || self.owed.is_some()
+    /// The replica has every commit up to the stored head, so its pages may
+    /// go to the disk. Else they could take the place of commits the stored
+    /// head builds on.
+    fn leads_to_stored(&self, r: &Replica) -> bool {
+        self.head
+            .as_ref()
+            .is_none_or(|h| r.commit_hash_at(h.counter) == Some(h.commit_hash))
+    }
+
+    /// The disk was read, and what it owes, if anything, is part of `line`:
+    /// nothing this device has seen is missing there.
+    pub(super) fn owes_nothing_beyond(&self, line: &Replica) -> bool {
+        self.loaded
+            && self
+                .owed
+                .as_ref()
+                .is_none_or(|h| line.commit_hash_at(h.counter) == Some(h.commit_hash))
+    }
+
+    /// The counter of the stored head if `line` has it.
+    pub(super) fn stored_in(&self, line: &Replica) -> Option<u64> {
+        self.head
+            .as_ref()
+            .filter(|h| line.commit_hash_at(h.counter) == Some(h.commit_hash))
+            .map(|h| h.counter)
     }
 
     /// The disk holds the change of `id` as it was at `stamp`, or another
@@ -315,19 +341,25 @@ fn plan(
         fresh.insert(key.clone(), *id);
         written.push((*id, stamp, key));
     }
+    // What the replica has pulled or sent beside the stored head stays off
+    // the disk, and so the rows of changes that are done only there.
+    let settled = d.leads_to_stored(r);
     // The rows a newer row replaces, and those of changes that are done.
     let rewritten: BTreeSet<&Id16> = written.iter().map(|(id, _, _)| id).collect();
     let deleted: Vec<Vec<u8>> = d
         .rows
         .iter()
-        .filter(|(_, id)| rewritten.contains(id) || !pending.contains(*id))
+        .filter(|(_, id)| rewritten.contains(id) || (settled && !pending.contains(*id)))
         .map(|(k, _)| k.clone())
         .collect();
     ops.extend(deleted.iter().map(|key| StoreOp::Delete {
         table: Table::Outbox,
         key: key.clone(),
     }));
-    let marker = r.in_flight().map(|f| f.head().commit_hash);
+    let mut marker = r.in_flight().map(|f| f.head().commit_hash);
+    if marker.is_none() && !settled {
+        marker = d.marker;
+    }
     if marker != d.marker {
         let key = marker_key(vault_id);
         ops.push(match r.in_flight() {
@@ -348,7 +380,13 @@ fn plan(
             },
         });
     }
-    ops.extend(page_ops(vault_id, d.pages.clone(), d.head.as_ref()));
+    let pages = if settled {
+        d.pages.clone()
+    } else {
+        Vec::new()
+    };
+    let written_pages = pages.len();
+    ops.extend(page_ops(vault_id, pages, d.head.as_ref()));
     if ops.is_empty() {
         return Ok(None);
     }
@@ -380,7 +418,7 @@ fn plan(
         written,
         deleted,
         marker,
-        pages: d.pages.len(),
+        pages: written_pages,
     }))
 }
 
@@ -534,6 +572,14 @@ pub(super) fn take_over(
     let pages = s.pages.into_iter().filter(|(k, _)| k.len() == PAGE_LEN);
     let pages = pages.filter_map(|(_, bytes)| CommitsResponse::decode(&bytes).ok());
     let pages: Vec<CommitsResponse> = pages.collect();
+    // Which commit each stored one follows, if this process has pages the
+    // disk does not.
+    let follows: BTreeMap<u64, Hash32> = pages
+        .iter()
+        .filter(|_| !d.pages.is_empty())
+        .flat_map(|p| &p.commits)
+        .map(|c| (c.content.value().counter, c.content.value().parent_hash))
+        .collect();
     let mark = if r.state().head().is_none() {
         let known = s
             .mark
@@ -547,6 +593,14 @@ pub(super) fn take_over(
         .head
         .clone()
         .filter(|h| r.commit_hash_at(h.counter) != Some(h.commit_hash));
+    d.astray = !d.pages.is_empty()
+        && d.owed
+            .as_ref()
+            .zip(r.state().head())
+            .is_some_and(|(h, now)| {
+                let next = follows.get(&now.counter.saturating_add(1));
+                now.counter >= h.counter || next.is_some_and(|p| *p != now.commit_hash)
+            });
     d.head = s.head;
     let stored = d.head.as_ref().map(|h| h.counter);
     r.set_stored_head(stored);
@@ -759,15 +813,27 @@ impl RealClient {
                 break (vault_id, session, snapshot);
             }
         };
-        let mark = self.with_vaults(|v, a| {
+        let (mark, astray) = self.with_vaults(|v, a| {
             let device = a.device.as_ref().ok_or(ClientError::Locked)?;
             let authors = pr_sync::authors(&a.chain, &[vault_id]);
             let (r, k, d) = v.side(personal);
             if d.session != session {
                 return Err(ClientError::Locked);
             }
-            Ok(take_over(r, d, k, &authors, device, &a.chain, snapshot))
+            let mark = take_over(r, d, k, &authors, device, &a.chain, snapshot);
+            Ok((mark, d.astray))
         })?;
+        if astray && self.chain_is_stored()? {
+            // The server lost what only the memory here has, and the disk is
+            // further. Whoever made those commits has them. Both vaults are
+            // read anew, as if another process had joined another branch.
+            self.with_account(|a| {
+                a.branch = Some(Vec::new());
+                Ok(())
+            })?;
+            self.follow_in_gate().await?;
+            return Ok(());
+        }
         if let (Some(mark), Some(storage)) = (mark, &self.storage) {
             // If this fails, the next unlock checks everything again.
             let _ = storage.store.commit(vec![mark]).await;

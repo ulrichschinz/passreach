@@ -3285,6 +3285,142 @@ async fn a_device_with_damaged_pages_does_not_join() {
     assert_eq!(content(&*db.reopen().await).await, want);
 }
 
+/// The store of one process whose disk is full while the flag is set.
+struct Full(Arc<MemoryStore>, Arc<AtomicBool>);
+
+impl Store for Full {
+    fn get(
+        &self,
+        table: Table,
+        key: &[u8],
+    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, pr_store::StoreError>> {
+        self.0.get(table, key)
+    }
+    fn scan(
+        &self,
+        table: Table,
+        prefix: &[u8],
+    ) -> BoxFuture<'_, Result<pr_store::Entries, pr_store::StoreError>> {
+        self.0.scan(table, prefix)
+    }
+    fn commit(&self, ops: Vec<StoreOp>) -> BoxFuture<'_, Result<(), pr_store::StoreError>> {
+        if self.1.load(SeqCst) {
+            return Box::pin(async { Err(pr_store::StoreError::Full) });
+        }
+        self.0.commit(ops)
+    }
+    fn commit_if(
+        &self,
+        guard: pr_store::Guard,
+        ops: Vec<StoreOp>,
+    ) -> BoxFuture<'_, Result<bool, pr_store::StoreError>> {
+        if self.1.load(SeqCst) {
+            return Box::pin(async { Err(pr_store::StoreError::Full) });
+        }
+        self.0.commit_if(guard, ops)
+    }
+}
+
+/// Two processes of B and a server restored between them. The second one had
+/// pulled `lost` of A and sent its own `mine`, but its disk was full, so only
+/// its memory has the pages. A is given up and the first process goes on.
+async fn two_lines(name: &str) -> (Server, Dev, Dev, [Arc<RealClient>; 3], Arc<AtomicBool>) {
+    let mut s = Server::start(name);
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    let full = Arc::new(AtomicBool::new(false));
+    let p2 = db
+        .reopen_on(Arc::new(Full(db.store.clone(), full.clone())))
+        .await;
+    s.own_backup();
+    add(&a, "lost").await;
+    a.sync().now().await.unwrap();
+    db.net.set(Fault::Offline);
+    add(&p2, "mine").await;
+    db.net.set(Fault::None);
+    full.store(true, SeqCst);
+    assert!(p2.sync().now().await.is_err());
+    let seen = p2.vault().list(ListFilter::default()).await.unwrap();
+    assert_eq!(seen.len(), 3);
+    s.own_restore();
+    waits(&b).await;
+    finish(&b, &["a"]).await.unwrap();
+    for name in ["new", "newer"] {
+        add(&b, name).await;
+        b.sync().now().await.unwrap();
+    }
+    assert_eq!(content(&b).await, items(&["one", "mine", "new", "newer"]));
+    full.store(false, SeqCst);
+    (s, da, db, [a, b, p2], full)
+}
+
+/// What a process could not store before the server was restored must not
+/// take the place of what another one has stored since: the disk would lack
+/// commits its own head builds on (ADR 0832).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_of_before_a_restore_replaces_none_of_after() {
+    let (_s, _da, db, [a, b, p2], _) = two_lines("twolines").await;
+    let want = items(&["one", "mine", "new", "newer", "later"]);
+    let r = p2.sync().now().await;
+    // Any save writes what is still in memory.
+    add(&p2, "later").await;
+    db.net.set(Fault::Offline);
+    assert_eq!(content(&*db.reopen().await).await, want);
+    db.net.set(Fault::None);
+    r.unwrap();
+    assert_eq!(content(&p2).await, want);
+    sync_all(&[&b, &p2]).await;
+    // A has its change and brings it over.
+    a.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    sync_all(&[&a, &b, &p2]).await;
+    let all = items(&["one", "mine", "new", "newer", "later", "lost"]);
+    for c in [&a, &b, &p2] {
+        assert_eq!(content(c).await, all);
+        assert_eq!(c.status().conflicts, 0);
+    }
+}
+
+/// A version before ADR 0832 has left such a disk. The server's history
+/// contains the stored head, so the next sync fetches what is missing, and
+/// what the wrong page holds is kept as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disk_that_contradicts_itself_heals() {
+    let (s, da, db, [a, b, p2], _) = two_lines("contradiction").await;
+    drop(p2);
+    drop(b);
+    // The page with `lost` in the place of a page of B with the same number.
+    let of_a = da.store.scan(Table::Commits, &[]).await.unwrap();
+    let of_b = db.store.scan(Table::Commits, &[]).await.unwrap();
+    let (key, value) = of_a
+        .into_iter()
+        .filter(|(k, v)| of_b.iter().any(|(k2, v2)| k == k2 && v != v2))
+        .next_back()
+        .unwrap();
+    let table = Table::Commits;
+    let put = StoreOp::Put { table, key, value };
+    db.store.commit(vec![put]).await.unwrap();
+    db.net.set(Fault::Offline);
+    assert_eq!(content(&*db.reopen().await).await, items(&["one", "lost"]));
+    db.net.set(Fault::None);
+
+    let b = db.reopen().await;
+    b.sync().now().await.unwrap();
+    let all = items(&["one", "mine", "new", "newer", "lost"]);
+    assert_eq!(content(&b).await, all);
+    db.net.set(Fault::Offline);
+    assert_eq!(content(&*db.reopen().await).await, all);
+    db.net.set(Fault::None);
+    sync_all(&[&b]).await;
+    a.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    sync_all(&[&a, &b]).await;
+    assert_eq!(content(&a).await, all);
+    assert_eq!(a.status().conflicts, 0);
+    drop(s);
+}
+
 /// A second process was started before the first one joined the others, and
 /// is unlocked only afterwards.
 #[tokio::test(flavor = "multi_thread")]

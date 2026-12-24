@@ -132,10 +132,17 @@ impl RealClient {
         let vault_id = self.with_vaults(|v, _| Ok(*v.side(personal).0.state().vault_id()))?;
         let mut commits: BTreeMap<u64, SignedCommit> = BTreeMap::new();
         let mut records = BTreeMap::new();
-        for bytes in storage.load_pages(&vault_id).await? {
-            let Ok(page) = CommitsResponse::decode(&bytes) else {
-                continue;
-            };
+        let mut pages: Vec<CommitsResponse> = storage
+            .load_pages(&vault_id)
+            .await?
+            .iter()
+            .filter_map(|b| CommitsResponse::decode(b).ok())
+            .collect();
+        self.with_vaults(|v, _| {
+            pages.extend(v.side(personal).2.unwritten_pages());
+            Ok(())
+        })?;
+        for page in pages {
             for r in page.records {
                 if let Ok(h) = record_hash(&r) {
                     records.insert(h, r);

@@ -268,7 +268,7 @@ impl RealClient {
     }
 
     /// Whether the chain in memory is the one on disk.
-    fn chain_is_stored(&self) -> ClientResult<bool> {
+    pub(super) fn chain_is_stored(&self) -> ClientResult<bool> {
         if self.storage.is_none() {
             return Ok(true);
         }
