@@ -18,8 +18,6 @@
 
 #![allow(
     missing_docs,
-    clippy::all,
-    clippy::pedantic,
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
