@@ -3443,8 +3443,7 @@ async fn a_disk_that_contradicts_itself_heals() {
     let of_b = db.store.scan(Table::Commits, &[]).await.unwrap();
     let (key, value) = of_a
         .into_iter()
-        .filter(|(k, v)| of_b.iter().any(|(k2, v2)| k == k2 && v != v2))
-        .next_back()
+        .rfind(|(k, v)| of_b.iter().any(|(k2, v2)| k == k2 && v != v2))
         .unwrap();
     let table = Table::Commits;
     let put = StoreOp::Put { table, key, value };

@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex};
 
 use pr_client::real::RealClient;
 use pr_client::*;
-use pr_format::{CommitsResponse, Wire as _};
+use pr_format::{CommitsResponse, Hash32, Wire as _};
 use pr_store::{Entries, Guard, MemoryStore, SqliteStore, Store, StoreError, StoreOp, Table};
 use pr_sync::native::HyperHttp;
 use pr_sync::{HttpReq, HttpResp, HttpStream, SyncError, SyncFuture};
@@ -572,19 +572,19 @@ async fn contradictions(d: &Dev) -> Vec<String> {
     let mut out = Vec::new();
     for (key, head) in db.scan(Table::Meta, b"vault-head/").await.unwrap() {
         let vault = &key[b"vault-head/".len()..];
-        let mut commits: BTreeMap<u64, BTreeSet<([u8; 32], [u8; 32])>> = BTreeMap::new();
+        let mut commits: BTreeMap<u64, BTreeMap<Hash32, Hash32>> = BTreeMap::new();
         for (_, page) in db.scan(Table::Commits, vault).await.unwrap() {
             for c in CommitsResponse::decode(&page).unwrap().commits {
                 let v = c.content.value();
                 let at = commits.entry(v.counter).or_default();
-                at.insert((pr_vault::commit_hash(&c), v.parent_hash));
+                at.insert(pr_vault::commit_hash(&c), v.parent_hash);
             }
         }
         let top = u64::from_be_bytes(head[1..9].try_into().unwrap());
-        let mut want: [u8; 32] = head[9..].try_into().unwrap();
+        let mut want: Hash32 = head[9..].try_into().unwrap();
         for n in (0..=top).rev() {
             let at = commits.get(&n);
-            let Some((_, parent)) = at.and_then(|c| c.iter().find(|(h, _)| *h == want)) else {
+            let Some(parent) = at.and_then(|c| c.get(&want)) else {
                 let has: Vec<_> = commits.iter().map(|(n, c)| (n, c.len())).collect();
                 out.push(format!(
                     "vault {:02x?}: head {top}, commit {n} is missing, has {has:?}",
