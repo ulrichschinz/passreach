@@ -69,6 +69,9 @@ export const PAGE_PATHS: Readonly<Record<string, PageKind>> = {
   "/passkey.html": "passkey",
 };
 
+/** The open key rotation. `outdated`: a device was removed after it began, so only a new one ends it (ADR 0817). */
+export type OpenRotation = RotationProgress & { outdated: boolean };
+
 /** An item summary with its sigil already rendered (SVG text from pr-sigil). */
 export type ShownItem = ItemSummary & { sigilSvg: string };
 
@@ -475,7 +478,7 @@ export interface Api {
   /** The devices that can stay when `removing` is revoked, or when the keys are rotated (`null`), for the user to confirm (SCR-15). */
   "devices.stayPreview": [{ removing: string | null }, StayPreview];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; stay: StayChoice; password: string }, ShownRevokeOutcome];
-  "devices.rotation": [Empty, RotationProgress | null];
+  "devices.rotation": [Empty, OpenRotation | null];
   /** Existing-device side of pairing: opens a session and returns the link for the new device. */
   "devices.startPairing": [Empty, PairingOffer];
   /** Waiting, or the new device's name and safety number to compare. */

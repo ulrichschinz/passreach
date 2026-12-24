@@ -1,6 +1,6 @@
 # 0808 — The known password opens the device until the new one was typed there
 
-- Status: accepted
+- Status: accepted; what counts as opening an envelope is in ADR 0816
 - Date: 2026-12-23
 - Work package: `spec/protocol.md` §4.2, §5.6, §8.2; client (SCR-22)
 - Extends ADR 0722, 0726 and 0771, replaces decisions 1 and 2 of ADR 0805
@@ -32,6 +32,8 @@ out of reach.
    and export, set the master password again, and remove the device that put the new envelope
    in place (alone or with new keys). **What it cannot do:** show the emergency kit, make or
    remove a recovery code, remove another device, or renew the keys and keep that device.
+   It cannot add a device by pairing either: the new device opens only with the anchored
+   envelope. The answer then says that the newer master password is needed.
 5. **The user is told** by `RealClient::password_changed_by`, now also for a rotation
    (`KeysRotated`), which device it was and when, and what to do in both cases.
 6. The order on the disk is: secure slot of the kept set, then its row. Whoever writes them

@@ -285,3 +285,44 @@ async fn a_repair_on_the_branch_of_the_late_device() {
         assert!(r.account.current(&SETTINGS).is_some(), "before: {before}");
     }
 }
+
+/// On the branch a late device should join, a device has anchored an envelope
+/// that the user's password opens but whose URK opens nothing (ADR 0816). The
+/// late device keeps what it has, and joins once the password was set again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_false_urk_on_the_branch_to_join() {
+    let w = World::new().await;
+    let (mut late, joined) = w.kit_login().await;
+    joined.unwrap();
+    let mut r = w.rogue().await;
+    late.sync().await.unwrap();
+    w.backup();
+    add(&late, "From late").await;
+    late.sync().await.unwrap();
+    let mut w = w;
+    w.restore();
+    waits(&w.victim).await;
+    finish(&w.victim).await;
+    add(&w.victim, "From victim").await;
+    w.victim.sync().await.unwrap();
+    r.sign_in_again(&w).await;
+    let urk = pr_crypto::SymmetricKey::generate().unwrap();
+    r.anchor(PW, &urk).await;
+    restart(&mut late).await;
+    let join = late.client.sync().reanchor(SecretString::from(PW)).await;
+    assert!(
+        matches!(join, Err(ClientError::WrongPassword { .. })),
+        "{join:?}"
+    );
+    restart(&mut late).await;
+    assert_eq!(names(&late).await, ["Bank", "From late", "Mail"]);
+    w.victim.sync().await.unwrap();
+    let account = w.victim.client.account();
+    let set = account.change_password(PW.into(), PW.into()).await;
+    set.expect("set again");
+    bring_over(&late).await;
+    late.sync().await.unwrap();
+    restart(&mut late).await;
+    let all = ["Bank", "From late", "From victim", "Mail"];
+    assert_eq!(names(&late).await, all);
+}

@@ -219,6 +219,9 @@ Master-Passwort und dann:
    später `passreach rotate confirm-kit`), ist die Rotation abgeschlossen.
    Bis dahin erinnert die Erweiterung auf jeder Tresorseite daran, und
    `passreach status` sowie `passreach rotate status` melden sie als offen.
+   Entfernst du inzwischen ein Gerät ohne neue Schlüssel, bleibt die Erinnerung und
+   bittet dich, die Schlüssel noch einmal zu rotieren, denn das entfernte Gerät hat
+   die neuen.
 
 Deine verbleibenden Geräte erhalten die neuen Schlüssel bei ihrem nächsten
 Sync, geprüft gegen die signierte Kette, und arbeiten ohne neues Koppeln
@@ -261,7 +264,8 @@ Ein entsperrtes Gerät zeigt, **auf welchem Gerät und wann** das Master-Passwor
 geändert wurde, bis hier jemand das neue eingegeben hat. So lange öffnet auch das
 bisherige diesen Tresor, auch nach einem Neustart und ohne Server: zum Lesen und
 Exportieren, um das Master-Passwort neu zu setzen und um das genannte Gerät zu
-entfernen. Alles andere verlangt das neue. Denselben Hinweis gibt es, wenn ein
+entfernen. Alles andere verlangt das neue, auch das Hinzufügen eines Geräts:
+PassReach fragt dann nach dem neueren Passwort. Denselben Hinweis gibt es, wenn ein
 anderes Gerät die **Schlüssel erneuert** hat, denn es kann dabei ein anderes
 Master-Passwort gesetzt haben.
 

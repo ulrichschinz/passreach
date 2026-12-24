@@ -1263,4 +1263,54 @@ mod tests {
         assert!(!kept(&other.state).await);
         assert!(!kept(&chain).await);
     }
+
+    /// ADR 0808: the set that counts moves on only if the slot still has the
+    /// ASK that opened it and the disk the device keys that fit; another
+    /// process may have switched both meanwhile. The held URK goes with it.
+    #[tokio::test]
+    async fn the_set_that_counts_moves_only_with_its_ask_and_its_keys() {
+        let kdf = pr_crypto::KdfParams::DEFAULT;
+        let key = SymmetricKey::generate().unwrap();
+        let password = pr_account::DerivedPassword::new([1; 32], &kdf, key);
+        let a = pr_account::new_account(pr_account::NewAccountInput {
+            device: DeviceKeys::generate().unwrap(),
+            device_name: "a".into(),
+            platform: "cli".into(),
+            password: &password,
+            kdf,
+            time: 1,
+        })
+        .unwrap();
+        let id = *a.state.account_id();
+        let storage = Storage {
+            store: Arc::new(pr_store::MemoryStore::new()),
+            platform: Arc::new(crate::platform::FixedPlatform::new(1_000, 1)),
+        };
+        let put = |key: &[u8]| StoreOp::Put {
+            table: Table::Meta,
+            key: key.to_vec(),
+            value: vec![7],
+        };
+        let rows = vec![put(META_DEVICE_KEYS), put(META_HELD_URK)];
+        storage.store.commit(rows).await.unwrap();
+        storage.put_ask(&ask_slot(&id), &[1; 32]).await.unwrap();
+        storage.put_ask(&known_slot(&id), &[9; 32]).await.unwrap();
+        let set = |device: u8| KeySet {
+            epoch: 1,
+            envelope: a.pw_envelope.clone(),
+            device: vec![device],
+        };
+        let now = async || {
+            let known = storage.known_set().await.unwrap().is_some();
+            let held = storage.meta(META_HELD_URK).await.unwrap().is_some();
+            (known, held, storage.known_ask(&id).await.unwrap().unwrap())
+        };
+        storage.save_known(&id, &[2; 32], &set(7)).await.unwrap();
+        assert_eq!(now().await, (false, true, [9; 32]), "another ASK");
+        storage.save_known(&id, &[1; 32], &set(8)).await.unwrap();
+        let (known, held, _) = now().await;
+        assert_eq!((known, held), (false, true), "other device keys");
+        storage.save_known(&id, &[1; 32], &set(7)).await.unwrap();
+        assert_eq!(now().await, (true, false, [1; 32]));
+    }
 }

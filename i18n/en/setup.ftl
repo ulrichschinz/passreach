@@ -82,6 +82,8 @@ device-pair-waiting = Waiting for the new device…
 device-pair-compare = Does "{ $name }" show the same safety number?
 device-pair-match = They match, add it
 device-pair-mismatch = They differ
+# The password typed is the one this device still opens with (docs/adr/0808).
+device-pair-newer-password = The master password was changed on another device. To add a device, enter the newer one.
 device-rename-title = Rename device
 device-rename-body = All devices of your account show the new name. First update { -brand-name } on all of them: an older version cannot sync after a rename.
 device-rename-invalid = Enter a name of 1 to 64 characters, without control characters. Umlauts and emoji count more than once.
@@ -217,6 +219,8 @@ rotate-running = Re-encrypted { $done } of { $total } items.
 rotate-kit-new = Your keys have changed, so you need a new emergency kit. Print or save it now. The old kit no longer opens your account, but server backups made before this open only with it. Mark it as old and keep it until a new backup is stored away from the server; then destroy it.
 rotate-kit-confirm = New kit printed or saved
 rotate-kit-reminder = The key change is not finished: confirm that you printed or saved the new emergency kit.
+# A device was removed with "revoke only" after the open rotation began (docs/adr/0817).
+rotate-kit-outdated = The key change is not finished: a device was removed after it began. Rotate the keys again, then print or save the new emergency kit. An older kit no longer opens your account.
 rotate-done = Key rotation finished.
 # Why a key rotation, or a sync after one, does not go on (docs/adr/0807).
 rotate-other-window = Another window or program on this device changed the keys of your account. Lock the vault here and unlock it again. Your changes are saved.

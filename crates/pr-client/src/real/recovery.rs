@@ -25,6 +25,11 @@ use crate::*;
 /// How long "confirm again" holds (`Account::confirm_access`: 5 minutes).
 const CONFIRM_WINDOW_SECS: u64 = 300;
 
+/// What the reason begins with if a password that this device still knows was
+/// typed where only the one of the anchored envelope will do
+/// ([`super::message_of`] knows it by it).
+pub(super) const NEWER_PASSWORD: &str = "the master password was changed on another device";
+
 /// The request for a new password envelope was sent and nothing says whether
 /// the server took it.
 fn outcome_unknown() -> ClientError {
@@ -161,6 +166,22 @@ impl RealClient {
             }
             r => r.map(drop),
         }
+    }
+
+    /// [`Self::prove`] for handing the keys to a new device, which opens only
+    /// with the anchored envelope. If the password is the one this device
+    /// still knows, the answer says that the newer one is needed (ADR 0808).
+    pub(super) async fn prove_to_pair(&self, proof: AccessProof) -> ClientResult<()> {
+        let r = self.prove(proof.clone(), false).await;
+        if matches!(r, Err(ClientError::WrongPassword { .. }))
+            && let AccessProof::Password(password) = &proof
+            && self.open_kept(password).await?.is_some()
+        {
+            return Err(ClientError::InvalidState {
+                reason: format!("{NEWER_PASSWORD}; adding a device needs the newer one"),
+            });
+        }
+        r.map(drop)
     }
 
     /// "Confirm again" (`07` §1.1): the master password opens the window in

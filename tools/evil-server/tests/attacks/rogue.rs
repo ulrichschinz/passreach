@@ -310,6 +310,22 @@ impl Rogue {
         self.pull().await;
     }
 
+    /// Takes the keys of the newest rotation from its grant, like an honest
+    /// device.
+    pub async fn take_the_grant(&mut self) {
+        let boot = self.api.bootstrap(self.chain.account_id(), None).await;
+        let boot = boot.unwrap();
+        let genesis = self.chain.genesis_hash();
+        let (chain, _) = ChainState::verify_bootstrap(&boot, genesis, &Composite).unwrap();
+        let grant = self.api.grants().await.unwrap().grant.unwrap();
+        let (id, kem) = (&self.device.device_id, &self.device.kem);
+        let key_env = &boot.key_envelope;
+        let g =
+            pr_account::accept_rekey_grant(&chain, id, kem, self.epoch(), &grant, key_env).unwrap();
+        self.secrets = pr_account::unlock_identity(&chain, key_env, g.urk).unwrap();
+        self.chain = chain;
+    }
+
     /// The request for new keys that every device stays in, with an envelope
     /// that hands no earlier root on; it says so with zero bytes.
     pub fn rotation(&self) -> RekeyRequest {
@@ -512,28 +528,11 @@ impl Rogue {
     /// Anchors a password envelope with the account's right keys under a
     /// password only this device knows.
     pub async fn exchange_password(&mut self) {
-        self.chain = pr_sync::refresh_chain(&self.api, &self.chain)
-            .await
-            .unwrap();
-        let version = self.version;
-        self.version += 1;
-        let (req, chain) = pr_account::change_password(
-            &self.chain,
-            self.device.signer(),
-            &self.secrets.urk,
-            &self.secrets.ask,
-            &Password::new("nobody else knows this"),
-            pr_crypto::KdfParams::DEFAULT,
-            version,
-            NOW,
-            &Composite,
-        )
-        .unwrap();
-        self.api.put_envelope(&req).await.unwrap();
-        self.chain = chain;
+        let urk = SymmetricKey::from_bytes(self.secrets.urk.as_bytes());
+        self.anchor("nobody else knows this", &urk).await;
     }
 
-    /// crit5: anchors an envelope under `password` that holds `urk`.
+    /// Anchors a password envelope under `password` that holds `urk`.
     pub async fn anchor(&mut self, password: &str, urk: &SymmetricKey) {
         self.chain = pr_sync::refresh_chain(&self.api, &self.chain)
             .await

@@ -18,8 +18,8 @@ use pr_account::{
     AccountError, AccountSecretKey, ChainRule, ChainState, DeviceOrigin, Password, RecoveryCode,
     RecoveryPath, apply_envelope_update, apply_recovery_update, change_password, check_pw_envelope,
     device_add, device_add_recovery, device_revoke, emergency_kit, envelope_kdf, kit_login,
-    open_key_envelope, open_pw_envelope, open_recovery_envelope, pw_envelope_hash, recovery_path,
-    recovery_unlock, revoke_recovery, set_recovery, unlock_identity,
+    open_key_envelope, open_pw_envelope, open_recovery_envelope, password_unlock, pw_envelope_hash,
+    recovery_path, recovery_unlock, revoke_recovery, set_recovery, unlock_identity,
 };
 use pr_crypto::{KdfParams, SymmetricKey};
 use pr_format::{VaultHeads, Wire};
@@ -87,6 +87,44 @@ fn wrong_password_or_ask_is_one_error() {
         AccountError::Decrypt
     );
     assert_eq!(format!("{wrong:?}"), "Password(..)");
+}
+
+/// A device of the account anchors an envelope that the user's password opens
+/// but that holds another key than the URK (ADR 0816): the same error, in
+/// every way of opening it. So does a recovery envelope.
+#[test]
+fn an_envelope_with_a_false_urk_is_the_same_error() {
+    let a = account();
+    let urk = SymmetricKey::generate().unwrap();
+    let (req, st) = change_password(
+        &a.state,
+        a.device.signer(),
+        &urk,
+        &a.ask,
+        &password(),
+        fast_kdf(),
+        2,
+        T0 + 1,
+        &REAL,
+    )
+    .unwrap();
+    let (env, key_env) = (&req.pw_envelope, &a.key_envelope);
+    let r = open_pw_envelope(&st, env, key_env, &password(), &a.ask);
+    assert_eq!(r.unwrap_err(), AccountError::Decrypt);
+    let r = password_unlock(&st, env, key_env, &password(), &a.ask);
+    assert_eq!(r.unwrap_err(), AccountError::Decrypt);
+    let kit = emergency_kit(&st, vec!["https://example.test".into()], [1; 32], &a.ask).unwrap();
+    let r = kit_login(&kit, &st, env, key_env, &password());
+    assert_eq!(r.unwrap_err(), AccountError::Decrypt);
+    // A key envelope the chain does not name is the server's doing.
+    let mut other = a.key_envelope.clone();
+    other.sealed_identity.nonce[0] ^= 1;
+    let r = open_pw_envelope(&a.state, &a.pw_envelope, &other, &password(), &a.ask);
+    assert_eq!(r.unwrap_err(), AccountError::EnvelopeNotAnchored);
+    let code = RecoveryCode::generate().unwrap();
+    let (req, st) = set_recovery(&a.state, a.device.signer(), &urk, &code, T0, &REAL).unwrap();
+    let r = recovery_unlock(&st, &req.recovery_envelope, &a.key_envelope, &code);
+    assert_eq!(r.unwrap_err(), AccountError::Decrypt);
 }
 
 /// The server serves an envelope the chain does not anchor: weaker KDF

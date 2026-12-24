@@ -474,6 +474,10 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if s.is_unlocked()
         && let Ok(Some(p)) = block_on(ctx.client.account().rotation_state())
     {
+        if rotation_outdated() {
+            say!(ctx, "Key rotation: open. {ROTATE_AGAIN}");
+            return Ok(());
+        }
         say!(
             ctx,
             "Key rotation: open ({} of {} items re-encrypted); the new emergency kit is not \
@@ -1042,6 +1046,12 @@ fn pair_start(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             }
             Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
                 eprintln!("Wrong password, try again.");
+            }
+            // The password this device still knows; the newer one is needed.
+            Err(e @ ClientError::InvalidState { .. })
+                if attempt < 2 && pr_client::real::message_of(&e).is_some() =>
+            {
+                eprintln!("{}", client_err(&e));
             }
             Err(e) => return Err(client_err(&e)),
         }
@@ -2347,6 +2357,16 @@ fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: 
     Ok(())
 }
 
+/// Whether a device has left since the open rotation began (ADR 0809).
+fn rotation_outdated() -> bool {
+    crate::backend::live().is_some_and(|c| c.open_rotation_is_outdated())
+}
+
+/// The reminder in that case: nobody has confirmed the kit of these keys.
+const ROTATE_AGAIN: &str = "A device was removed after it began, and no emergency kit is confirmed \
+     for the new keys: an older kit no longer opens the account. Run `passreach rotate` to renew \
+     the keys again and get a new kit.";
+
 /// `rotate [--yes] [--out PATH] | rotate status | rotate confirm-kit`: key
 /// rotation on demand (R-02, `08` §4.8).
 pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
@@ -2358,6 +2378,9 @@ pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         Some("status") => {
             match api(ctx.client.account().rotation_state())? {
                 None => say!(ctx, "No key rotation is open."),
+                Some(_) if rotation_outdated() => {
+                    say!(ctx, "A key rotation is open. {ROTATE_AGAIN}");
+                }
                 Some(p) => say!(
                     ctx,
                     "A key rotation is open: {} of {} items re-encrypted; it waits for the \
@@ -2387,7 +2410,7 @@ pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             let other_devices = !args.all("keep").is_empty() || !args.all("drop").is_empty();
             if let Some(p) = api(ctx.client.account().rotation_state())?
                 && !other_devices
-                && !crate::backend::live().is_some_and(|c| c.open_rotation_is_outdated())
+                && !rotation_outdated()
             {
                 // Its list of devices is fixed; confirming its kit also
                 // re-encrypts what is left. For other devices a new rotation

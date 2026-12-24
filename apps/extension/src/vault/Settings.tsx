@@ -11,7 +11,7 @@ import { request, RequestFailed } from "../shared/channel";
 import { webext } from "../shared/webext";
 import type { ExtMode } from "../shared/protocol";
 import type { SecurityEvent, Settings, Status } from "../shared/core";
-import { MAX_IMPORT_BYTES, type DemoScenario, type ImportKind, type ImportOutcome } from "../shared/protocol";
+import { MAX_IMPORT_BYTES, type DemoScenario, type ImportKind, type ImportOutcome, type OpenRotation } from "../shared/protocol";
 import { Button, Field, InputField } from "../ui";
 import { l10n, languageChoice, setLanguageChoice, setThemeChoice, themeChoice, type LanguageChoice, type ThemeChoice } from "../app/boot";
 import { failureKind, failureText } from "../app/state";
@@ -20,7 +20,7 @@ import { PasswordDialog } from "../app/PasswordDialog";
 import { fromBase64, toBase64 } from "./Attachments";
 import { StayList } from "./Devices";
 import { printKit, saveKit } from "./kit";
-import type { EmergencyKit, RotationProgress, StayChoice } from "../shared/core";
+import type { EmergencyKit, StayChoice } from "../shared/core";
 import type { Say } from "./Shell";
 
 const LOCK_MINUTES = [1, 5, 15, 30, 60] as const;
@@ -842,11 +842,12 @@ function KitSetting({ say }: { say: Say }) {
  * Key rotation (R-02, `08` §4.8, `07` §4.6): rotate with the master
  * password, then the new emergency kit (print or save), then the user's
  * confirmation, which finishes the rotation. An open rotation (from here,
- * from a revocation or from another device) shows the reminder at once.
+ * from a revocation or from another device) shows the reminder at once. If a
+ * device was removed since it began, only a new one ends it (ADR 0809, 0817).
  */
 function RotateSetting({ say }: { say: Say }) {
   const t = useAppText();
-  const [open, setOpen] = useState<RotationProgress | null>(null);
+  const [open, setOpen] = useState<OpenRotation | null>(null);
   const [asking, setAsking] = useState<"rotate" | "kit" | null>(null);
   const [stay, setStay] = useState<StayChoice | undefined>(undefined);
   /** Counts up when the list of devices has to be loaded again. */
@@ -873,7 +874,7 @@ function RotateSetting({ say }: { say: Say }) {
   };
   return (
     <div class="pr-kit">
-      <p class="pr-note">{open === null ? t("rotate-intro") : kit === undefined ? t("rotate-kit-reminder") : t("rotate-kit-new")}</p>
+      <p class="pr-note">{open === null ? t("rotate-intro") : open.outdated ? t("rotate-kit-outdated") : kit === undefined ? t("rotate-kit-reminder") : t("rotate-kit-new")}</p>
       {open !== null ? <p class="pr-note">{t("rotate-running", { done: open.done, total: open.total })}</p> : null}
       {kit !== undefined ? (
         <div class="pr-card">
@@ -883,7 +884,7 @@ function RotateSetting({ say }: { say: Say }) {
         </div>
       ) : null}
       <div class="pr-setting__options">
-        {open === null ? (
+        {open === null || open.outdated ? (
           <Button
             variant="ruled"
             onClick={() => {
@@ -937,7 +938,7 @@ function RotateSetting({ say }: { say: Say }) {
             if (asking === "rotate") {
               if (stay === undefined) return;
               try {
-                setOpen(await request("account.rotate", { stay, password }));
+                setOpen({ ...(await request("account.rotate", { stay, password })), outdated: false });
               } catch (e) {
                 // The list is out of date: show the current one. After a wrong password
                 // the ticks stay as the user set them.

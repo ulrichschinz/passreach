@@ -370,6 +370,9 @@ first one), and only if `kdf` satisfies the lower bound. There is no locally rem
 “highest value” (ADR 0112). Parameter changes, also downwards, therefore require an
 unlocked device of the account. Before an emergency-kit login the device verifies the chain
 from the Genesis hash in the kit, then the envelope hash, and only then runs Argon2id.
+The URK in it **MUST** open the anchored key envelope (§4.3). If it does not, the client
+treats the password as one that does not open the envelope (ADR 0816): every active device
+can anchor an envelope that the user's password opens but that holds something else.
 The one exception is local: a device also opens itself with the last envelope that it had
 verified against its chain and that was opened there, until the anchored one was (§5.6).
 
@@ -684,12 +687,16 @@ new recovery code together with it.
 anchor a password envelope under a password only it knows, with a `pw_envelope_hash` entry or
 with a rotation. The envelope hash in the chain does not show that, and the others cannot
 check it. So the anchored envelope counts for the account, but **on a device that has a store
-it counts only once it was opened there** with a typed password, or made there. Until then:
+it counts only once it was opened there** with a typed password, or made there. Opened
+means that its URK opens the anchored key envelope as well (§4.2, ADR 0816): an envelope that
+fails this **MUST NOT** replace anything the device has kept. Until then:
 - The device MUST keep the password envelope that counted there before, its ASK and what opens
   the current keys with it. That password still unlocks the device, also after a restart and
   without a server, and is proof enough to read, to export, to set the master password again
   and to remove the device that anchored the new envelope. It is not enough for the kit, for a
-  recovery code, for the removal of another device, or for a rotation that keeps that device.
+  recovery code, for the removal of another device, for a rotation that keeps that device, or
+  for approving a pairing (§9.1): the new device opens only with the anchored envelope, so
+  the client says that the newer password is needed.
 - The device MUST name the device that anchored the envelope, and the time.
 - After an honest change the old password therefore still opens each device that knew it, until
   the new one was typed there once. At the server and for a new device only the anchored

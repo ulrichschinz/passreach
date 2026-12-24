@@ -82,6 +82,8 @@ device-pair-waiting = Warte auf das neue Gerät …
 device-pair-compare = Zeigt „{ $name }“ dieselbe Sicherheitsnummer?
 device-pair-match = Stimmt überein, hinzufügen
 device-pair-mismatch = Stimmt nicht überein
+# Eingegeben wurde das Passwort, mit dem sich dieses Gerät noch öffnet (docs/adr/0808).
+device-pair-newer-password = Das Master-Passwort wurde auf einem anderen Gerät geändert. Gib das neuere ein, um ein Gerät hinzuzufügen.
 device-rename-title = Gerät umbenennen
 device-rename-body = Alle Geräte deines Kontos zeigen den neuen Namen. Aktualisiere { -brand-name } vorher auf allen: Eine ältere Version kann nach dem Umbenennen nicht mehr synchronisieren.
 device-rename-invalid = Gib einen Namen mit 1 bis 64 Zeichen und ohne Steuerzeichen ein. Umlaute und Emojis zählen mehrfach.
@@ -217,6 +219,8 @@ rotate-running = { $done } von { $total } Einträgen neu verschlüsselt.
 rotate-kit-new = Deine Schlüssel haben sich geändert, darum brauchst du ein neues Notfallkit. Drucke oder speichere es jetzt. Das alte Kit öffnet dein Konto nicht mehr, aber frühere Sicherungen des Servers öffnen sich nur damit. Markiere es als alt und behalte es, bis eine neue Sicherung außerhalb des Servers liegt; vernichte es erst dann.
 rotate-kit-confirm = Neues Kit gedruckt oder gespeichert
 rotate-kit-reminder = Der Schlüsselwechsel ist nicht abgeschlossen: Bestätige, dass du das neue Notfallkit gedruckt oder gespeichert hast.
+# Nach Beginn der offenen Rotation wurde ein Gerät ohne neue Schlüssel entfernt (docs/adr/0817).
+rotate-kit-outdated = Der Schlüsselwechsel ist nicht abgeschlossen: Nach seinem Beginn wurde ein Gerät entfernt. Rotiere die Schlüssel noch einmal und drucke oder speichere dann das neue Notfallkit. Ein älteres Kit öffnet dein Konto nicht mehr.
 rotate-done = Schlüsselrotation abgeschlossen.
 # Warum eine Schlüsselrotation oder ein Abgleich danach nicht weitergeht (docs/adr/0807).
 rotate-other-window = Ein anderes Fenster oder Programm auf diesem Gerät hat die Schlüssel deines Kontos gewechselt. Sperre den Tresor hier und entsperre ihn wieder. Deine Änderungen sind gespeichert.

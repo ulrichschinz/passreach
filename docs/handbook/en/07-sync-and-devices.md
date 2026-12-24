@@ -206,7 +206,9 @@ master password and then:
    printed or saved**; CLI: answer the question, or later
    `passreach rotate confirm-kit`), the rotation is finished. Until then
    the extension reminds you on every vault page, and `passreach status`
-   and `passreach rotate status` say that it is open.
+   and `passreach rotate status` say that it is open. If you remove a device with
+   "revoke only" in the meantime, the reminder stays and asks you to rotate the keys
+   again, because the removed device has the new ones.
 
 Your other devices that stay get the new keys at their next sync, checked
 against the signed chain, and keep working without new pairing. A device
@@ -246,7 +248,8 @@ An unlocked device shows **on which device and when** the master password was
 changed, until somebody has entered the new one here. Until then the one used so far
 opens this vault too, also after a restart and without the server: to read and to
 export, to set the master password again, and to remove the named device. Everything
-else needs the new one. The same notice appears when another device **renewed the
+else needs the new one, also adding a device: then PassReach asks for the newer
+password. The same notice appears when another device **renewed the
 keys**, because it may have set another master password with them.
 
 - **It was you:** lock the device and unlock it with the new password. Do this on every

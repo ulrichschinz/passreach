@@ -70,8 +70,8 @@ export function VaultApp() {
   const [section, setSection] = useState<Section>(() => sectionOf(window.location.hash));
   const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash));
   const [notice, setNotice] = useState<Notice | null>(null);
-  // R-02: an open key rotation is reminded until its new kit is confirmed.
-  const [rotationOpen, setRotationOpen] = useState(false);
+  // R-02: an open key rotation is reminded until the kit of the newest keys is confirmed.
+  const [reminder, setReminder] = useState<"rotate-kit-reminder" | "rotate-kit-outdated" | null>(null);
   const isUnlocked = state?.status.lock === "unlocked";
   const inPanel = new URLSearchParams(window.location.search).get("in") === "panel";
 
@@ -94,7 +94,7 @@ export function VaultApp() {
     if (!isUnlocked) return;
     request("devices.rotation", {}).then(
       (r) => {
-        setRotationOpen(r !== null && !r.kitConfirmed);
+        setReminder(r === null || r.kitConfirmed ? null : r.outdated ? "rotate-kit-outdated" : "rotate-kit-reminder");
       },
       () => undefined,
     );
@@ -201,10 +201,10 @@ export function VaultApp() {
       <main class="pr-shell__main">
         {unlocked ? <UntrustedBanner state={thread.kind} onHelp={() => { go("diagnosis"); }} /> : null}
         {concerns.passwordBy === null ? null : <PasswordNotice by={concerns.passwordBy} full onOpen={() => { go("settings"); }} />}
-        {unlocked && rotationOpen && section !== "settings" ? (
+        {unlocked && reminder !== null && section !== "settings" ? (
           <p class="pr-note" role="status">
             <a class="pr-link" href="#settings">
-              {t("rotate-kit-reminder")}
+              {t(reminder)}
             </a>
           </p>
         ) : null}

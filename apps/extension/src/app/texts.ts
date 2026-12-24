@@ -66,6 +66,7 @@ export const APP_IDS = [
   "rotate-kit-new",
   "rotate-kit-confirm",
   "rotate-kit-reminder",
+  "rotate-kit-outdated",
   "rotate-done",
   "confirm-access",
   "confirm-access.action",

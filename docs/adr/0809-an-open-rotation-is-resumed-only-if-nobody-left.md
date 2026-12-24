@@ -1,6 +1,6 @@
 # 0809 — An open rotation is resumed only if no device has left since it began
 
-- Status: accepted
+- Status: accepted; the reminder in that case is in ADR 0817
 - Date: 2026-12-23
 - Work package: `spec/protocol.md` §5.6, §8.1; C-03 (SCR-22)
 - Restricts ADR 0803, decision 3

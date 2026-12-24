@@ -50,11 +50,14 @@ impl ResponseSigner for Signer {
 struct Net {
     inner: HyperHttp,
     offline: AtomicBool,
+    /// The server gives no grants out.
+    no_grants: AtomicBool,
 }
 
 impl Http for Net {
     fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
-        if self.offline.load(SeqCst) {
+        let grants = self.no_grants.load(SeqCst) && req.url.contains("/grants");
+        if grants || self.offline.load(SeqCst) {
             return Box::pin(async { Err(SyncError::Offline) });
         }
         self.inner.send(req)
@@ -214,7 +217,7 @@ async fn opens(disk: &Arc<Disk>, pw: &str) -> Option<Vec<String>> {
 
 /// A device "b" that is closed with an unsent change, and an account whose
 /// password and keys device "a" has replaced since.
-async fn replaced() -> (MockServer, Arc<Net>, Arc<Disk>) {
+async fn replaced() -> (MockServer, RealClient, Arc<Net>, Arc<Disk>) {
     let key = pr_crypto::SigningKey::generate().unwrap();
     let public = key.verifying_key().as_bytes().to_vec();
     let mock = MockServer::start(Config {
@@ -243,22 +246,42 @@ async fn replaced() -> (MockServer, Arc<Net>, Arc<Disk>) {
         .change_password(PW.into(), NEW.into())
         .await
         .unwrap();
-    let stay = a.devices().stay_preview(None).await.unwrap().suggested();
-    let proof = AccessProof::Password(NEW.into());
-    account.rotate_keys(stay, proof).await.unwrap();
+    rotate(&a, NEW).await;
     net.offline.store(false, SeqCst);
-    (mock, net, disk)
+    (mock, a, net, disk)
+}
+
+/// New keys, also if an earlier rotation is still open.
+async fn rotate(a: &RealClient, pw: &str) {
+    if a.account().rotation_state().await.unwrap().is_some() {
+        a.account().confirm_rotation_kit().await.unwrap();
+    }
+    let stay = a.devices().stay_preview(None).await.unwrap().suggested();
+    let proof = AccessProof::Password(pw.into());
+    a.account().rotate_keys(stay, proof).await.unwrap();
+}
+
+/// A start of the program with `pw`, and a sync.
+async fn start(net: &Arc<Net>, disk: &Arc<Disk>, pw: &str) -> ClientResult<RealClient> {
+    let c = client(net, disk);
+    c.load().await?;
+    c.unlock_with_password(pw.into()).await?;
+    c.sync().now().await?;
+    Ok(c)
+}
+
+fn all() -> Option<Vec<String>> {
+    Some(vec!["one".to_owned(), "unsent".to_owned()])
 }
 
 /// Unlocks a copy of `disk` with `pw` and syncs, once for every number of
 /// writes after which the process ends. Each time the disk then opens with
 /// `pw`. The result is the disk of the run that was not cut.
 async fn ends_at_every_write(net: &Arc<Net>, disk: &Arc<Disk>, pw: &'static str) -> Arc<Disk> {
-    let all = vec!["one".to_owned(), "unsent".to_owned()];
     // A few at a time: each one derives several keys.
     for first in (0..100).step_by(4) {
         let runs = (first..first + 4).map(|n| {
-            let (net, disk, all) = (net.clone(), disk.clone(), all.clone());
+            let (net, disk) = (net.clone(), disk.clone());
             tokio::spawn(async move {
                 let cut = disk.copy(n).await;
                 let c = client(&net, &cut);
@@ -266,7 +289,7 @@ async fn ends_at_every_write(net: &Arc<Net>, disk: &Arc<Disk>, pw: &'static str)
                 let _ = c.unlock_with_password(pw.into()).await;
                 let _ = c.sync().now().await;
                 drop(c);
-                assert_eq!(opens(&cut, pw).await, Some(all), "write {n}");
+                assert_eq!(opens(&cut, pw).await, all(), "write {n}");
                 (!cut.dead()).then_some(cut)
             })
         });
@@ -282,11 +305,121 @@ async fn ends_at_every_write(net: &Arc<Net>, disk: &Arc<Disk>, pw: &'static str)
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_process_that_ends_at_any_write_leaves_a_disk_that_opens() {
-    let (_mock, net, disk) = replaced().await;
+    let (_mock, _a, net, disk) = replaced().await;
     // The new keys are taken over with the known password.
     let taken = ends_at_every_write(&net, &disk, PW).await;
     assert!(opens(&taken, NEW).await.is_some());
     // The new password is typed the first time.
     let done = ends_at_every_write(&net, &taken, NEW).await;
     assert_eq!(opens(&done, PW).await, None);
+}
+
+/// The process ends at any write while it takes new keys over, and before it
+/// starts again the keys are renewed once more.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_keys_change_again_after_a_cut() {
+    let (_mock, a, net, disk) = replaced().await;
+    let mut cuts = Vec::new();
+    loop {
+        let cut = disk.copy(cuts.len()).await;
+        let _ = start(&net, &cut, PW).await;
+        let whole = !cut.dead();
+        // The disk works again.
+        cuts.push(cut.copy(usize::MAX).await);
+        if whole {
+            break;
+        }
+    }
+    rotate(&a, NEW).await;
+    for (n, cut) in cuts.iter().enumerate() {
+        for again in 0..2 {
+            let r = start(&net, cut, PW).await.map(drop);
+            r.unwrap_or_else(|e| panic!("write {n}, start {again}: {e:?}"));
+        }
+        assert_eq!(opens(cut, PW).await, all(), "write {n}");
+        assert_eq!(opens(cut, NEW).await, all(), "write {n}");
+    }
+}
+
+/// The URK under the device keys is there until the new password was typed,
+/// and it is enough: the server need not give the grant out again.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_held_urk_replaces_the_grant() {
+    let (_mock, _a, net, disk) = replaced().await;
+    start(&net, &disk, PW).await.unwrap();
+    let held = async || disk.store.get(Table::Meta, b"held-urk").await.unwrap();
+    assert!(held().await.is_some());
+    net.no_grants.store(true, SeqCst);
+    start(&net, &disk, PW).await.expect("without the grant");
+    assert!(held().await.is_some());
+    start(&net, &disk, NEW).await.expect("the new password");
+    assert!(held().await.is_none(), "nothing needs it any more");
+}
+
+/// Without that row the known password still opens the device, and nothing
+/// goes back to the older keys: the new password opens it as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_held_urk_costs_nothing() {
+    let (_mock, _a, net, disk) = replaced().await;
+    start(&net, &disk, PW).await.unwrap();
+    let key = b"held-urk".to_vec();
+    let table = Table::Meta;
+    let gone = vec![StoreOp::Delete { table, key }];
+    disk.store.commit(gone).await.unwrap();
+    net.offline.store(true, SeqCst);
+    let c = client(&net, &disk);
+    c.load().await.unwrap();
+    c.unlock_with_password(PW.into()).await.unwrap();
+    drop(c);
+    assert_eq!(opens(&disk, NEW).await, all());
+    net.offline.store(false, SeqCst);
+    start(&net, &disk, PW)
+        .await
+        .expect("the grant brings it back");
+    assert_eq!(opens(&disk, PW).await, all());
+    assert_eq!(opens(&disk, NEW).await, all());
+}
+
+/// Two changes elsewhere while the device was locked: a new password, then
+/// new keys under a third one. It is opened with the second password, which
+/// counts from then on, and the first one does not any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_password_typed_last_is_the_known_one() {
+    const THIRD: &str = "a third long enough password";
+    let (_mock, a, net, disk) = replaced().await;
+    // Up to date, but nobody has typed the new password here yet.
+    start(&net, &disk, PW).await.unwrap();
+    let second = "a second long enough password";
+    let account = a.account();
+    let change = account.change_password(NEW.into(), second.into());
+    change.await.unwrap();
+    start(&net, &disk, PW).await.unwrap();
+    let change = account.change_password(second.into(), THIRD.into());
+    change.await.unwrap();
+    rotate(&a, THIRD).await;
+    start(&net, &disk, second)
+        .await
+        .expect("the second password");
+    assert_eq!(opens(&disk, second).await, all());
+    assert_eq!(opens(&disk, PW).await, None);
+    assert_eq!(opens(&disk, THIRD).await, all());
+}
+
+/// The program ends right after the server took the device's own new
+/// password. That is not a change by another device, so nobody is warned.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_change_that_was_cut_warns_nobody() {
+    let (_mock, _a, net, disk) = replaced().await;
+    start(&net, &disk, PW).await.unwrap();
+    let mine = "my own long enough password";
+    let cut = disk.copy(usize::MAX).await;
+    let c = start(&net, &cut, NEW).await.unwrap();
+    cut.left.store(0, SeqCst);
+    let r = c.account().change_password(NEW.into(), mine.into()).await;
+    r.expect_err("the disk is gone");
+    drop(c);
+    let cut = cut.copy(usize::MAX).await;
+    let c = start(&net, &cut, NEW).await.expect("the one it knew");
+    assert_eq!(c.password_changed_by().await.unwrap(), None);
+    start(&net, &cut, mine).await.expect("the new one");
 }

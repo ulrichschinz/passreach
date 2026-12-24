@@ -326,3 +326,109 @@ async fn an_honest_rotation_ends_with_the_current_password() {
         }
     }
 }
+
+/// "Revoke only" ends what the known password may do on top of ADR 0126: once
+/// the device that set the new password is gone, new keys need that password.
+/// Otherwise whoever knows the old one could bring it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_known_password_does_not_renew_the_keys_after_a_revocation() {
+    let w = World::new().await;
+    let mut r = w.rogue().await;
+    r.exchange_password().await;
+    w.victim.sync().await.unwrap();
+    throw_out(&w, &r, WasUnlocked::No).await.expect("revoked");
+    let head = w.chain().await.head_seq();
+    let stay = w.victim.client.devices().stay_preview(None).await.unwrap();
+    let account = w.victim.client.account();
+    let proof = AccessProof::Password(PW.into());
+    let keys = account.rotate_keys(stay.suggested(), proof).await;
+    assert!(
+        matches!(keys, Err(ClientError::WrongPassword { .. })),
+        "{keys:?}"
+    );
+    assert_eq!(w.chain().await.head_seq(), head);
+}
+
+/// The program ends after the server took this device's new keys. Before it
+/// starts again, another device replaces the password envelope in them. The
+/// device gets its keys from its own record, but the envelope is not its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_rotation_with_an_envelope_of_another_device() {
+    let mut w = World::new().await;
+    let mut r = w.rogue().await;
+    let taken = |req: &pr_evil_server::Request| req.path().ends_with("/account/rekey");
+    w.evil
+        .attack(pr_evil_server::attacks::after(move |req, _, _| {
+            taken(req).then(|| pr_evil_server::Reply {
+                hang_up: true,
+                ..pr_evil_server::Reply::new(200, Vec::new())
+            })
+        }));
+    let stay = w.victim.client.devices().stay_preview(None).await.unwrap();
+    let account = w.victim.client.account();
+    let proof = AccessProof::Password(PW.into());
+    let keys = account.rotate_keys(stay.suggested(), proof).await;
+    keys.expect_err("no answer");
+    w.evil.honest();
+    let own = w.chain().await;
+    assert_eq!(own.epoch(), 1, "the server took it");
+    // Whoever has the grant can do this.
+    r.take_the_grant().await;
+    r.exchange_password().await;
+    for _ in 0..3 {
+        restart(&mut w.victim).await;
+        assert_eq!(names(&w.victim).await, ["Bank", "Mail"]);
+        assert_eq!(doubt(&w).await, Some(id(&r)));
+        w.victim.sync().await.expect("sync");
+    }
+    change(&w, PW, PW).await.expect("set again");
+    restart(&mut w.victim).await;
+}
+
+/// The device lacks the keys the chain names. It cannot set the password
+/// again: with its older keys nobody would get in any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_new_password_without_the_keys_of_the_chain() {
+    let mut w = World::new().await;
+    let r = w.rogue().await;
+    let mut p = r.prepared("nobody else knows this", &r.secrets.roots);
+    for g in &mut p.request.grants {
+        g.sealed.sealed[3] ^= 1;
+    }
+    r.api.rekey(&p.request).await.unwrap();
+    for _ in 0..2 {
+        let sync = w.victim.sync().await;
+        assert_eq!(sync.err(), Some(ClientError::GrantRejected));
+        let head = w.chain().await.head_seq();
+        change(&w, PW, NEW).await.expect_err("it has not the keys");
+        assert_eq!(w.chain().await.head_seq(), head, "nothing was sent");
+        restart(&mut w.victim).await;
+        assert_eq!(names(&w.victim).await, ["Bank", "Mail"]);
+    }
+}
+
+/// A recovery login on the locked device sets a password there: from then on
+/// that one is the known one, and the old one opens nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_password_set_with_the_recovery_code_is_the_known_one() {
+    let mut w = World::new().await;
+    let mut r = w.rogue().await;
+    let code = w.recovery_code().await;
+    w.victim.client.lock().await.unwrap();
+    let onboarding = w.victim.client.onboarding();
+    let login = onboarding.login_with_recovery_code(None, code, NEW.into());
+    login.await.expect("recovered");
+    assert_eq!(doubt(&w).await, None);
+    r.exchange_password().await;
+    w.victim.sync().await.unwrap();
+    w.victim.restart();
+    w.victim.load().await.unwrap();
+    let unlock = |pw: &str| w.victim.client.unlock_with_password(SecretString::from(pw));
+    let old = unlock(PW).await;
+    assert!(
+        matches!(old, Err(ClientError::WrongPassword { .. })),
+        "{old:?}"
+    );
+    unlock(NEW).await.expect("the known password");
+    assert_eq!(names(&w.victim).await, ["Bank", "Mail"]);
+}

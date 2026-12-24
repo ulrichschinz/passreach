@@ -405,7 +405,7 @@ impl RealClient {
             .2
             .ok_or_else(|| internal("hello missing"))?;
         // ADR 0126: approving needs the master password, checked here.
-        drop(self.prove(proof, false).await?);
+        self.prove_to_pair(proof).await?;
         let api = self.ensure_session().await?;
         // Wait for the new device's decision (ADR 0124).
         let decision = loop {
