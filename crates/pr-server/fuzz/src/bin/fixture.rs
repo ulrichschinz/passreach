@@ -500,6 +500,23 @@ fn main() {
         let name = format!("keep-id-{i}");
         std::fs::write(Path::new(corpus).join("auth_api").join(name), seed).unwrap();
     }
+    // A login verifier with the envelope it belongs to, and with another one:
+    // what a device of another branch sends (SCR-23).
+    let place = |e: &pr_mock_server::routes::Endpoint| e.pattern == "/v1/account/verifiers";
+    let verifiers = u8::try_from(ENDPOINTS.iter().position(place).unwrap()).unwrap();
+    let state = State::read(fixture().snapshot.clone(), fixture().now);
+    let owner = state.principal(&fixture().tokens[0]).unwrap().account;
+    let mut accounts = state.table(Table::Accounts).iter();
+    let own = accounts.find(|a| a.at(0).unwrap().as_bytes() == Some(&owner[..]));
+    let current = h(&encode(own.unwrap().at(2).unwrap()));
+    for (name, envelope) in [("fits", current), ("late", [7; 32])] {
+        let body = Value::map([(1, Value::bytes(&[9; 32])), (3, Value::bytes(&envelope))]);
+        let body = encode(&body);
+        let len = u16::try_from(body.len()).unwrap();
+        let seed = [&[0, 0, verifiers][..], &len.to_be_bytes(), &body, &[0]].concat();
+        let name = format!("keep-verifier-{name}");
+        std::fs::write(Path::new(corpus).join("auth_api").join(name), seed).unwrap();
+    }
     // The recorded hand-over at every id: a mailbox takes one only after a
     // hello, which anybody may leave.
     let place = |end: &str| {
