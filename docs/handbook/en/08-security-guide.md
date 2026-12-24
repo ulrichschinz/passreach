@@ -119,7 +119,9 @@ What a lost device exposes:
 | the server, its disk or a backup | ciphertext and metadata (below). With a [seed key](03-server.md#the-seed-key) stored elsewhere the server's signing key stays encrypted; if the seed key lies on the same disk, or none is used, the finder can impersonate your server. |
 
 This is why the disks of your computers should be encrypted (FileVault, LUKS,
-BitLocker), and why a strong master password matters.
+BitLocker), and why a strong master password matters. A new master password does not
+help afterwards: the lost files still open with the old one
+([chapter 7](07-sync-and-devices.md#somebody-knows-the-old-master-password)).
 
 ## What the server can and cannot see
 

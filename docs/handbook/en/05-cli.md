@@ -434,6 +434,13 @@ changed it
 ([chapter 7](07-sync-and-devices.md#the-master-password-was-changed-on-another-device)).
 The emergency kit and the recovery code stay valid.
 
+Then it asks whether somebody else could know the old master password. Enter keeps
+the default, no, and so does the end of a script's input. With `y` it goes on with
+[`rotate`](#rotate-alias-rotate-keys) at once: check the devices that stay, and store
+the new emergency kit. If that is interrupted, the password is changed all the same,
+and PassReach says at every unlock and in `status` that the keys are not renewed yet;
+`passreach rotate` makes up for it.
+
 ### kit (alias: emergency-kit)
 
 ```

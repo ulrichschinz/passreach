@@ -309,6 +309,21 @@ export function createHandlers(ctx: Context): Handlers {
     return out;
   }
 
+  /** A change of the master password, with a word if a lock cut it. */
+  const changing = async (change: Promise<void>): Promise<null> => {
+    try {
+      await change;
+    } catch (e) {
+      // A lock cut the change: the lock screen says that its outcome is unknown.
+      const now = c().status();
+      if (ctx.lockedBy !== undefined && now.lock === "locked" && codeOf(e) === "InvalidState") {
+        ctx.lockedBy.value = "passwordChange";
+        status(now);
+      }
+      throw e;
+    }
+    return null;
+  };
   return {
     "app.state": async () => {
       const s = c().status();
@@ -495,20 +510,9 @@ export function createHandlers(ctx: Context): Handlers {
     "devices.pairingStatus": async ({ id }) => c().devicesPairingStatus(id),
     // Fails closed: the client checks the password (platform KDF) before it hands over any key.
     "devices.confirmPairing": async ({ id, matches, password }) => c().devicesConfirmPairing(id, matches, { kind: "password", value: password }),
-    "account.changePassword": async ({ old, new: next }) => {
-      try {
-        await c().changePassword(old, next);
-      } catch (e) {
-        // A lock cut the change: the lock screen says that its outcome is unknown.
-        const now = c().status();
-        if (ctx.lockedBy !== undefined && now.lock === "locked" && codeOf(e) === "InvalidState") {
-          ctx.lockedBy.value = "passwordChange";
-          status(now);
-        }
-        throw e;
-      }
-      return null;
-    },
+    "account.changePassword": async ({ old, new: next }) => changing(c().changePassword(old, next)),
+    "account.changeKnownPassword": async ({ old, new: next }) => changing(c().changeKnownPassword(old, next)),
+    "account.newKeysDue": async () => c().newKeysDue(),
     "account.kit": async ({ password }) => c().emergencyKit({ kind: "password", value: password }),
     "account.rotate": async ({ stay, password }) => c().rotateKeys(stay, { kind: "password", value: password }),
     "account.confirmRotationKit": async () => c().confirmRotationKit(),

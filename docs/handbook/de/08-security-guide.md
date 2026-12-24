@@ -127,7 +127,9 @@ Was ein verlorenes Gerät preisgibt:
 | der Server, seine Festplatte oder eine Sicherung | Chiffrat und Metadaten (siehe unten). Mit einem anderswo aufbewahrten [Seed-Schlüssel](03-server.md#der-seed-schlüssel) bleibt der Signaturschlüssel des Servers verschlüsselt; liegt der Seed-Schlüssel auf derselben Platte oder gibt es keinen, kann sich der Finder als dein Server ausgeben. |
 
 Darum sollten die Festplatten deiner Rechner verschlüsselt sein (FileVault,
-LUKS, BitLocker), und darum zählt ein starkes Master-Passwort.
+LUKS, BitLocker), und darum zählt ein starkes Master-Passwort. Ein neues
+Master-Passwort hilft danach nicht mehr: Die verlorenen Dateien öffnen sich weiter mit
+dem alten ([Kapitel 7](07-sync-and-devices.md#jemand-kennt-das-alte-master-passwort)).
 
 ## Was der Server sieht und was nicht
 

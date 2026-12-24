@@ -278,6 +278,36 @@ Master-Passwort gesetzt haben.
   Schlüsseln, denn es war entsperrt. Du kannst es auch sofort entfernen: Dafür genügt
   dein bisheriges Passwort, und danach ist es wieder das Master-Passwort.
 
+### Jemand kennt das alte Master-Passwort
+
+Das Master-Passwort zu ändern schützt allein nicht vor jemandem, der das alte kennt
+**und** die Dateien eines deiner Geräte oder eine Kopie davon hat.
+
+- **Eine Kopie von vor der Änderung** öffnet sich für immer mit dem alten Passwort,
+  mit allem, was darauf war.
+- **Ein Browser behält alte Daten in seinen Dateien.** Wer später an das Browserprofil
+  kommt, etwa mit einem gestohlenen Rechner oder dessen Sicherung, kann den Tresor
+  darin weiterhin mit dem alten Passwort öffnen. Neue Schlüssel ändern daran nichts.
+
+Geh deshalb so vor:
+
+1. Ändere das Master-Passwort und beantworte die Frage, ob jemand anders das alte
+   kennen könnte, mit **Ja**. Dann werden direkt die Schlüssel erneuert: Was du ab
+   jetzt änderst, bleibt einer früheren Kopie dieses Geräts verborgen. Bewahre das
+   neue Notfallkit auf.
+2. Gib das neue Master-Passwort bald auf jedem anderen Gerät ein.
+3. Verschlüssele die Festplatten deiner Rechner und deine Sicherungen davon.
+4. **Könnte jemand den Rechner oder eine Kopie seiner Dateien gehabt haben:** Ändere
+   auch die Passwörter in deinem Tresor, die wichtigen zuerst. Entferne dann diesen
+   Browser von einem anderen Gerät aus, mit neuen Schlüsseln (**Geräte → Gerät
+   widerrufen**, Antwort „Ich weiß es nicht“). Richte PassReach dort in einem neuen
+   Browserprofil neu ein und lösche das alte Profil. Hast du kein anderes Gerät, melde
+   dich zuerst im neuen Browserprofil mit dem neuen Notfallkit an und entferne das alte
+   von dort aus.
+
+Wurde die Erneuerung der Schlüssel unterbrochen, erinnert PassReach daran, bis sie
+erledigt ist.
+
 ## Konflikte
 
 Ein Konflikt entsteht, wenn zwei Geräte denselben Eintrag ändern, bevor eines

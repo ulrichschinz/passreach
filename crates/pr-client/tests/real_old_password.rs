@@ -258,3 +258,46 @@ async fn new_keys_keep_later_changes_from_a_copy_made_before() {
         }
     }
 }
+
+/// The user wanted new keys with the change, and the program ends before they
+/// are there: the next start says so, until some device has renewed them.
+#[tokio::test]
+async fn new_keys_stay_due_until_they_are_there() {
+    let (_mock, _, disk) = changed(false).await;
+    let start = async |pw: &str| {
+        let c = disk.client(Arc::new(HyperHttp::new()));
+        c.load().await.unwrap();
+        c.unlock_with_password(pw.into()).await.unwrap();
+        c
+    };
+    let c = start(NEW).await;
+    assert!(!c.new_keys_due().await.unwrap());
+    // Nothing was changed, so nothing is due.
+    let wrong = c.change_known_password(OLD.into(), OLD.into()).await;
+    assert!(matches!(wrong, Err(ClientError::WrongPassword { .. })));
+    assert!(!c.new_keys_due().await.unwrap());
+    c.change_known_password(NEW.into(), OLD.into())
+        .await
+        .unwrap();
+    drop(c);
+
+    let c = start(OLD).await;
+    assert!(c.new_keys_due().await.unwrap());
+    // Another change that fails, or that nobody else knows of, is no answer.
+    let wrong = c.change_known_password(NEW.into(), NEW.into()).await;
+    assert!(matches!(wrong, Err(ClientError::WrongPassword { .. })));
+    let account = c.account();
+    account
+        .change_password(OLD.into(), NEW.into())
+        .await
+        .unwrap();
+    assert!(c.new_keys_due().await.unwrap());
+    let stay = c.devices().stay_preview(None).await.unwrap().suggested();
+    let proof = AccessProof::Password(NEW.into());
+    c.account().rotate_keys(stay, proof).await.unwrap();
+    assert!(!c.new_keys_due().await.unwrap());
+    // Before the kit is confirmed its own reminder is there.
+    assert!(c.account().rotation_state().await.unwrap().is_some());
+    drop(c);
+    assert!(!start(NEW).await.new_keys_due().await.unwrap());
+}

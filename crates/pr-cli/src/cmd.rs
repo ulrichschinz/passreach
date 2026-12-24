@@ -182,6 +182,9 @@ fn warn_untrusted(ctx: &Ctx<'_>, s: &pr_client::Status) {
     if let Some(text) = password_changed(ctx) {
         eprintln!("{text}");
     }
+    if let Some(text) = new_keys_due() {
+        eprintln!("{text}");
+    }
 }
 
 /// Another device changed the master password, alone or with new keys, and
@@ -467,6 +470,11 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     if s.is_unlocked()
         && let Some(text) = password_changed(ctx)
+    {
+        say!(ctx, "{text}");
+    }
+    if s.is_unlocked()
+        && let Some(text) = new_keys_due()
     {
         say!(ctx, "{text}");
     }
@@ -1293,7 +1301,7 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let show = args.flag("show");
     if args.flag("json") {
         let v = crate::extra::item_json(ctx, &item, show)?;
-        crate::extra::print_json(ctx, &v);
+        crate::extra::print_secret_json(ctx, v);
         return Ok(());
     }
     let s = &item.summary;
@@ -1308,7 +1316,7 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     for f in &item.fields {
         let label = format!("{}:", f.label);
-        let value = match &f.value {
+        let value = zeroize::Zeroizing::new(match &f.value {
             FieldValue::Plain { value } => value.clone(),
             FieldValue::Hidden { handle } => {
                 if f.kind == FieldKind::Totp && !show {
@@ -1334,8 +1342,8 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                     "(linked field)".to_owned()
                 }
             }
-        };
-        say!(ctx, "{label:<10} {value}");
+        });
+        say!(ctx, "{label:<10} {}", value.as_str());
     }
     if !item.notes.is_empty() {
         say!(ctx, "Notes:");
@@ -2250,7 +2258,12 @@ pub fn passwd(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let old = password("Current master password: ")?;
     let new = term::read_new_secret("New master password: ", "Repeat new master password: ")
         .map_err(io_err)?;
-    block_on(ctx.client.account().change_password(old, new)).map_err(|e| match e {
+    let known = term::confirm(&tr("passwd-known-question"), false).map_err(io_err)?;
+    let changed = match crate::backend::live().filter(|_| known) {
+        Some(live) => block_on(live.change_known_password(old, new.clone())),
+        None => block_on(ctx.client.account().change_password(old, new.clone())),
+    };
+    changed.map_err(|e| match e {
         ClientError::InvalidState { .. } => {
             "the server did not answer; the change may have taken effect. Try the new master \
              password first, then the old one."
@@ -2263,7 +2276,26 @@ pub fn passwd(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         "Master password changed. Your other devices unlock with the new password after \
          their next sync; the emergency kit and the recovery code stay valid."
     );
-    Ok(())
+    if !known {
+        return Ok(());
+    }
+    say!(ctx, "{}", tr("passwd-known-note"));
+    let renewed = api(ctx.client.sync().now())
+        .map(drop)
+        .and_then(|()| rotate_now(ctx, args, Some(new), true));
+    // Not renewed, or an older open rotation was finished instead.
+    if let Some(text) = new_keys_due() {
+        say!(ctx, "{text}");
+    }
+    renewed
+}
+
+/// The reminder that the user wanted new keys after a password change and the
+/// account does not have them yet (ADR 0830).
+fn new_keys_due() -> Option<String> {
+    let live = crate::backend::live()?;
+    let due = block_on(live.new_keys_due()).unwrap_or(false);
+    due.then(|| tr("rotate-due-cli"))
 }
 
 /// The emergency kit as printable text (`08` §11).
@@ -2407,52 +2439,63 @@ pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             // After a sync, so that a rotation of another device counts. An
             // open one whose keys a removed device has is replaced (ADR 0809).
             api(ctx.client.sync().now())?;
-            let other_devices = !args.all("keep").is_empty() || !args.all("drop").is_empty();
-            if let Some(p) = api(ctx.client.account().rotation_state())?
-                && !other_devices
-                && !rotation_outdated()
-            {
-                // Its list of devices is fixed; confirming its kit also
-                // re-encrypts what is left. For other devices a new rotation
-                // replaces it.
-                say!(
-                    ctx,
-                    "A key rotation is already open ({} of {} items re-encrypted); no new one is \
-                     started. The devices that stay were chosen when it began: check them with \
-                     `passreach devices`. To choose others, use --keep and --drop.",
-                    p.done,
-                    p.total
-                );
-                let pw = password("Master password: ")?;
-                return finish_rotation(ctx, pw, args.value("out"), args.flag("yes"));
-            }
-            if !args.flag("yes")
-                && !term::confirm(
-                    "Rotate the account keys? Every item is re-encrypted, every remaining \
-                     device gets the new keys, and you need a new emergency kit.",
-                    false,
-                )
-                .map_err(io_err)?
-            {
-                return Err("nothing was changed".to_owned());
-            }
-            let preview = api(ctx.client.devices().stay_preview(None))?;
-            let stay = choose_stay(ctx, args, &preview, args.flag("yes"))?;
-            eprintln!("Rotating needs the master password (not a PIN or passkey).");
-            let pw = password("Master password: ")?;
-            let p = api(ctx
-                .client
-                .account()
-                .rotate_keys(stay, AccessProof::Password(pw.clone())))?;
-            say!(
-                ctx,
-                "Keys rotated: {} of {} items re-encrypted.",
-                p.done,
-                p.total
-            );
-            finish_rotation(ctx, pw, args.value("out"), args.flag("yes"))
+            rotate_now(ctx, args, None, args.flag("yes"))
         }
     }
+}
+
+/// `rotate` after its sync. `pw`: the master password, if it was typed
+/// already. `sure`: the user has said that the keys are to be renewed.
+fn rotate_now(ctx: &mut Ctx<'_>, args: &Args, pw: Option<SecretString>, sure: bool) -> R<()> {
+    let other_devices = !args.all("keep").is_empty() || !args.all("drop").is_empty();
+    if let Some(p) = api(ctx.client.account().rotation_state())?
+        && !other_devices
+        && !rotation_outdated()
+    {
+        // Its list of devices is fixed; confirming its kit also
+        // re-encrypts what is left. For other devices a new rotation
+        // replaces it.
+        say!(
+            ctx,
+            "A key rotation is already open ({} of {} items re-encrypted); no new one is \
+                     started. The devices that stay were chosen when it began: check them with \
+                     `passreach devices`. To choose others, use --keep and --drop.",
+            p.done,
+            p.total
+        );
+        let pw = pw.map_or_else(|| password("Master password: "), Ok)?;
+        return finish_rotation(ctx, pw, args.value("out"), args.flag("yes"));
+    }
+    if !sure
+        && !term::confirm(
+            "Rotate the account keys? Every item is re-encrypted, every remaining \
+                     device gets the new keys, and you need a new emergency kit.",
+            false,
+        )
+        .map_err(io_err)?
+    {
+        return Err("nothing was changed".to_owned());
+    }
+    let preview = api(ctx.client.devices().stay_preview(None))?;
+    let stay = choose_stay(ctx, args, &preview, args.flag("yes"))?;
+    let pw = match pw {
+        Some(pw) => pw,
+        None => {
+            eprintln!("Rotating needs the master password (not a PIN or passkey).");
+            password("Master password: ")?
+        }
+    };
+    let p = api(ctx
+        .client
+        .account()
+        .rotate_keys(stay, AccessProof::Password(pw.clone())))?;
+    say!(
+        ctx,
+        "Keys rotated: {} of {} items re-encrypted.",
+        p.done,
+        p.total
+    );
+    finish_rotation(ctx, pw, args.value("out"), args.flag("yes"))
 }
 
 pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {

@@ -162,12 +162,19 @@ recovery-done = The new master password is set. Your recovery code still works.
 
 # Account: change master password, emergency kit again (settings)
 passwd-title = Master password
-passwd-intro = Change the master password. Your other devices unlock with the new one after their next sync, and each also with the old one until the new one was entered there once; the emergency kit and the recovery code stay valid.
+passwd-intro = Change the master password. Your other devices unlock with the new one after their next sync, and each also with the old one until the new one was entered there once; the emergency kit and the recovery code stay valid. A new password alone does not protect you from somebody who knows the old one and has the profile of this browser or a copy of it. In that case renew your keys as well, and encrypt the disk.
 passwd-change = Change master password
 passwd-current = Current master password
 passwd-new = New master password
 passwd-new-again = New master password again
 passwd-too-short = The new master password needs at least 8 characters.
+# Asked with a password change; the default is "No" (docs/adr/0830).
+passwd-known-question = Could somebody else know the old master password?
+    .no = No
+    .yes = Yes, or I am not sure
+    .note = Your keys are renewed right after the change, and you get a new emergency kit. This does not help if somebody can get at the files of this browser's profile: the browser keeps old data in them, and the old master password still opens it. Encrypt the disk. Chapter 7 of the handbook says what to do if the computer or a copy of it is in other hands.
+    .next = The master password is changed. Now renew the keys: check the list and enter the new master password.
+passwd-known-note = The keys are renewed next, and you get a new emergency kit.
 passwd-done = Master password changed.
 passwd-unknown = No answer came to the password change, so it may have taken effect. Try the new master password first, then the old one.
 # Another device changed the password, and nobody has entered the new one here yet (docs/adr/0805).
@@ -221,6 +228,9 @@ rotate-kit-confirm = New kit printed or saved
 rotate-kit-reminder = The key change is not finished: confirm that you printed or saved the new emergency kit.
 # A device was removed with "revoke only" after the open rotation began (docs/adr/0817).
 rotate-kit-outdated = The key change is not finished: a device was removed after it began. Rotate the keys again, then print or save the new emergency kit. An older kit no longer opens your account.
+# New keys were wanted with a password change and are not there yet (docs/adr/0830).
+rotate-due = Your keys are not renewed yet. You said that somebody else may know your old master password: renew the keys under Settings, Security, and save the new emergency kit.
+rotate-due-cli = Your keys are not renewed yet. You said that somebody else may know your old master password: run “passreach rotate” and save the new emergency kit.
 rotate-done = Key rotation finished.
 # Why a key rotation, or a sync after one, does not go on (docs/adr/0807).
 rotate-other-window = Another window or program on this device changed the keys of your account. Lock the vault here and unlock it again. Your changes are saved.

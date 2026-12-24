@@ -76,6 +76,8 @@ export function SettingsPage({ status, demo, say }: Props) {
   const [serverUrl, setServerUrl] = useState("");
   const [mode, setMode] = useState<ExtMode>("strict");
   const [passkeys, setPasskeys] = useState<"on" | "off">("off");
+  /** The master password was changed because somebody may know the old one: new keys come next (ADR 0830). */
+  const [renew, setRenew] = useState(false);
 
   useEffect(() => {
     void request("app.state", {}).then((a) => {
@@ -127,13 +129,26 @@ export function SettingsPage({ status, demo, say }: Props) {
       title: "settings-security",
       body: [
         <Setting key="passwd" label={t("passwd-title")} words={[t("settings-security"), t("passwd-change")]} query={query}>
-          <ChangePassword say={say} />
+          <ChangePassword
+            say={say}
+            onKnown={() => {
+              // The search could hide the next step.
+              setQuery("");
+              setRenew(true);
+            }}
+          />
         </Setting>,
         <Setting key="kit" label={t("kit-title")} words={[t("settings-security"), t("setup-kit-print"), t("setup-kit-secret")]} query={query}>
           <KitSetting say={say} />
         </Setting>,
         <Setting key="rotate" label={t("rotate-title")} words={[t("settings-security"), t("rotate-start"), t("kit-title")]} query={query}>
-          <RotateSetting say={say} />
+          <RotateSetting
+            say={say}
+            renew={renew}
+            onRenew={() => {
+              setRenew(false);
+            }}
+          />
         </Setting>,
         <Setting key="recovery" label={t("recovery-title")} words={[t("settings-security"), t("recovery-forgot")]} query={query}>
           <RecoveryCode say={say} />
@@ -697,8 +712,9 @@ function RecoveryCode({ say }: { say: Say }) {
 
 /** Change the master password (`08` §5): current, new, new again. The
  * fields are cleared as soon as the request is sent. */
-function ChangePassword({ say }: { say: Say }) {
+function ChangePassword({ say, onKnown }: { say: Say; onKnown: () => void }) {
   const t = useAppText();
+  const [known, setKnown] = useState(false);
   const [open, setOpen] = useState(false);
   const [old, setOld] = useState("");
   const [pw, setPw] = useState("");
@@ -709,6 +725,7 @@ function ChangePassword({ say }: { say: Say }) {
     setOld("");
     setPw("");
     setPw2("");
+    setKnown(false);
     setError(undefined);
     setOpen(false);
   };
@@ -723,9 +740,10 @@ function ChangePassword({ say }: { say: Say }) {
     }
     setBusy(true);
     try {
-      await request("account.changePassword", { old, new: pw });
+      await request(known ? "account.changeKnownPassword" : "account.changePassword", { old, new: pw });
       close();
       say(t("passwd-done"));
+      if (known) onKnown();
     } catch (e) {
       setOld("");
       setError(failureKind(e) === "invalidState" ? t("passwd-unknown") : failureText(l10n, e));
@@ -741,6 +759,23 @@ function ChangePassword({ say }: { say: Say }) {
           <InputField label={t("passwd-current")} type="password" value={old} onInput={setOld} autoFocus />
           <InputField label={t("passwd-new")} type="password" value={pw} onInput={setPw} />
           <InputField label={t("passwd-new-again")} type="password" value={pw2} onInput={setPw2} error={error} onEnter={() => void submit()} />
+          <fieldset class="pr-fieldset">
+            <legend>{t("passwd-known-question")}</legend>
+            {[false, true].map((k) => (
+              <label key={String(k)} class="pr-choice">
+                <input
+                  type="radio"
+                  name="passwd-known"
+                  checked={known === k}
+                  onChange={() => {
+                    setKnown(k);
+                  }}
+                />
+                <span>{t(k ? "passwd-known-question.yes" : "passwd-known-question.no")}</span>
+              </label>
+            ))}
+          </fieldset>
+          {known ? <p class="pr-note">{t("passwd-known-question.note")}</p> : null}
           <div class="pr-setting__options">
             <Button variant="filled" busy={busy} onClick={() => void submit()}>
               {t("passwd-change")}
@@ -845,7 +880,7 @@ function KitSetting({ say }: { say: Say }) {
  * from a revocation or from another device) shows the reminder at once. If a
  * device was removed since it began, only a new one ends it (ADR 0809, 0817).
  */
-function RotateSetting({ say }: { say: Say }) {
+function RotateSetting({ say, renew, onRenew }: { say: Say; renew: boolean; onRenew: () => void }) {
   const t = useAppText();
   const [open, setOpen] = useState<OpenRotation | null>(null);
   const [asking, setAsking] = useState<"rotate" | "kit" | null>(null);
@@ -854,11 +889,24 @@ function RotateSetting({ say }: { say: Say }) {
   const [round, setRound] = useState(0);
   const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  /** New keys were wanted with a password change and are not there yet (ADR 0830). */
+  const [due, setDue] = useState(false);
+  /** The dialog follows a password change. */
+  const [next, setNext] = useState(false);
   useEffect(() => {
     request("devices.rotation", {}).then(setOpen, () => {
       setOpen(null);
     });
   }, []);
+  useEffect(() => {
+    request("account.newKeysDue", {}).then(setDue, () => undefined);
+  }, [open, renew]);
+  useEffect(() => {
+    if (!renew) return;
+    onRenew();
+    setNext(true);
+    setAsking("rotate");
+  }, [renew]);
   const confirm = async () => {
     setBusy(true);
     try {
@@ -874,7 +922,7 @@ function RotateSetting({ say }: { say: Say }) {
   };
   return (
     <div class="pr-kit">
-      <p class="pr-note">{open === null ? t("rotate-intro") : open.outdated ? t("rotate-kit-outdated") : kit === undefined ? t("rotate-kit-reminder") : t("rotate-kit-new")}</p>
+      <p class="pr-note">{open === null ? t(due ? "rotate-due" : "rotate-intro") : open.outdated ? t("rotate-kit-outdated") : kit === undefined ? t("rotate-kit-reminder") : t("rotate-kit-new")}</p>
       {open !== null ? <p class="pr-note">{t("rotate-running", { done: open.done, total: open.total })}</p> : null}
       {kit !== undefined ? (
         <div class="pr-card">
@@ -931,7 +979,9 @@ function RotateSetting({ say }: { say: Say }) {
         <PasswordDialog
           title={asking === "rotate" ? t("rotate-start") : t("kit-show")}
           seal={null}
+          {...(next && asking === "rotate" ? { note: t("passwd-known-question.next") } : {})}
           onClose={() => {
+            setNext(false);
             setAsking(null);
           }}
           onPassword={async (password) => {
@@ -947,6 +997,7 @@ function RotateSetting({ say }: { say: Say }) {
               }
             }
             setKit(await request("account.kit", { password }));
+            setNext(false);
             setAsking(null);
           }}
         >

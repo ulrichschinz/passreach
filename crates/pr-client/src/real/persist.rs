@@ -86,6 +86,9 @@ const META_REKEY_PENDING: &[u8] = b"rekey-pending/";
 /// must be set again after a restore upload of this device (ADR 0122,
 /// ADR 0725).
 const META_K_AUTH_DUE: &[u8] = b"k-auth-due";
+/// The epoch whose keys the user wants replaced, because somebody else may
+/// know the master password (ADR 0830). Done once the chain has a newer one.
+const META_NEW_KEYS_DUE: &[u8] = b"new-keys-due";
 const VERSION: u8 = 1;
 /// The row `account`. 1 was the format before SCR-22, whose accounts nothing
 /// can use any more (ADR 0804).
@@ -700,6 +703,28 @@ impl Storage {
             .await
             .map(|v| v.is_some())
             .map_err(internal)
+    }
+
+    /// Notes (or, with `None`, clears) that the keys of `epoch` are to be
+    /// replaced.
+    pub async fn set_new_keys_due(&self, epoch: Option<u32>) -> ClientResult<()> {
+        let key = META_NEW_KEYS_DUE.to_vec();
+        let table = Table::Meta;
+        let op = match epoch {
+            Some(epoch) => StoreOp::Put {
+                table,
+                key,
+                value: epoch.to_be_bytes().to_vec(),
+            },
+            None => StoreOp::Delete { table, key },
+        };
+        self.store.commit(vec![op]).await.map_err(internal)
+    }
+
+    /// The epoch of [`Self::set_new_keys_due`].
+    pub async fn new_keys_due(&self) -> ClientResult<Option<u32>> {
+        let row = self.meta(META_NEW_KEYS_DUE).await?;
+        Ok(row.and_then(|b| b.try_into().ok()).map(u32::from_be_bytes))
     }
 
     /// Stores the time of the last successful sync.

@@ -503,6 +503,43 @@ impl WasmClient {
         })
     }
 
+    /// `changePassword` for a user whose old password somebody else may know:
+    /// `newKeysDue` says so until the keys are renewed (ADR 0830). Not part
+    /// of the client API (frozen).
+    #[wasm_bindgen(js_name = changeKnownPassword, unchecked_return_type = "Promise<void>")]
+    pub fn change_known_password(&self, old: String, new: String) -> Promise {
+        let (old, new) = (SecretString::from(old), SecretString::from(new));
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        if let Some(live) = self.live.clone() {
+            return future_to_promise(async move {
+                let done = live.change_known_password(old, new).await;
+                done.map_err(|e| error_to_js(&e))?;
+                Ok(JsValue::UNDEFINED)
+            });
+        }
+        let client = self.inner.clone();
+        future_to_promise(async move {
+            let done = client.account().change_password(old, new).await;
+            done.map_err(|e| error_to_js(&e))?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Whether the user still wants new keys (`changeKnownPassword`).
+    #[wasm_bindgen(js_name = newKeysDue, unchecked_return_type = "Promise<boolean>")]
+    pub fn new_keys_due(&self) -> Promise {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        let live = self.live.clone();
+        future_to_promise(async move {
+            #[cfg(all(feature = "real", target_arch = "wasm32"))]
+            if let Some(live) = live {
+                let due = live.new_keys_due().await.map_err(|e| error_to_js(&e))?;
+                return Ok(JsValue::from_bool(due));
+            }
+            Ok(JsValue::FALSE)
+        })
+    }
+
     /// Whether a device has left since the open rotation began: then only a
     /// new one keeps it out (ADR 0809). Not part of the client API (frozen).
     #[wasm_bindgen(js_name = rotationOutdated)]

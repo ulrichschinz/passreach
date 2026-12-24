@@ -487,6 +487,10 @@ export interface Api {
   "devices.confirmPairing": [{ id: string; matches: boolean; password: string }, Device];
   /** Change the master password (`08` §5). */
   "account.changePassword": [{ old: string; new: string }, null];
+  /** The same if somebody else may know the old one: new keys come next (ADR 0830). */
+  "account.changeKnownPassword": [{ old: string; new: string }, null];
+  /** Whether the user wanted new keys with a password change and the account does not have them yet (ADR 0830). */
+  "account.newKeysDue": [Empty, boolean];
   /** The emergency kit again, for printing (master password). */
   "account.kit": [{ password: string }, EmergencyKit];
   /** Key rotation on demand (R-02, `08` §4.8; master password): re-encrypts the vault. */
@@ -688,6 +692,12 @@ function id(raw: Record<string, unknown>): { id: string } | undefined {
   const value = text(raw["id"], 128);
   return value === undefined || value === "" ? undefined : { id: value };
 }
+
+const passwords = fields(["old", "new"], (r) => {
+  const old = text(r["old"]);
+  const next = text(r["new"]);
+  return old === undefined || next === undefined ? undefined : { old, new: next };
+});
 
 function struct<K extends string>(key: K) {
   return fields([key], (raw) => {
@@ -905,14 +915,9 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
-  "account.changePassword": {
-    parse: fields(["old", "new"], (r) => {
-      const old = text(r["old"]);
-      const next = text(r["new"]);
-      return old === undefined || next === undefined ? undefined : { old, new: next };
-    }),
-    from: ["vault"],
-  },
+  "account.changePassword": { parse: passwords, from: ["vault"] },
+  "account.changeKnownPassword": { parse: passwords, from: ["vault"] },
+  "account.newKeysDue": { parse: none, from: ["vault"] },
   "account.kit": { parse: password, from: ["vault"] },
   "account.rotate": {
     parse: fields(["stay", "password"], (r) => {
