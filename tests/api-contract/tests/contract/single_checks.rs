@@ -4,6 +4,7 @@
 //! Server checks that a second one usually covers: each request here breaks
 //! one rule only, so that a test fails if just this check is missing.
 
+use http::Method;
 use pr_mock_server::cbor::{Value, encode};
 use pr_mock_server::domain::{Ctx, Domain, Limits, Settings};
 use pr_mock_server::error::ApiResult;
@@ -15,6 +16,7 @@ use crate::fixtures::{
 use crate::harness::{Cap, Client, Env, Resp};
 use crate::rekey_restore::{head_seq, rekey_request};
 use crate::require;
+use crate::sample::vv;
 
 /// A challenge belongs to the device that asked for it (protocol.md §10.1).
 #[tokio::test]
@@ -261,4 +263,48 @@ fn a_deleted_account_leaves_no_kept_entries() {
     assert_eq!(prove(&mut d).unwrap_err().code, "BadSignature");
     let header = format!("PassReach {}", b64url(&token));
     assert!(d.authenticate(Some(&header), &ctx).is_err());
+}
+
+/// Every login step has the limit per key and source, not only the first
+/// one: each of them can be used to guess (api.md §1.6).
+#[tokio::test]
+async fn every_login_step_is_limited_per_key_and_source() {
+    let env = Env::start().await;
+    require!(env, Cap::Control);
+    env.control_raw("/mock/rate-limits?on=1&pair=2&xff=1").await;
+    env.freeze_clock().await;
+    let c = env.client();
+    for (path, structure) in [
+        ("/v1/auth/challenge", "AuthChallengeRequest"),
+        ("/v1/auth/device", "AuthDeviceRequest"),
+        ("/v1/auth/emergency-kit", "AuthEmergencyKitRequest"),
+        (
+            "/v1/auth/identity-challenge",
+            "AuthIdentityChallengeRequest",
+        ),
+        ("/v1/auth/identity", "AuthIdentityRequest"),
+    ] {
+        // A key of its own for each step, so that no step uses up another's.
+        let body = |key: [u8; 16]| {
+            let Value::Map(mut fields) = vv(structure, "basic") else {
+                panic!("{structure} is a map");
+            };
+            assert_eq!(fields[0].0, u(1), "the id comes first");
+            fields[0].1 = b(&key);
+            encode(&Value::Map(fields))
+        };
+        let (key, other) = (Ids::new().id(), Ids::new().id());
+        let send = async |key, source: &str| {
+            let from = [("x-forwarded-for", source.to_owned())];
+            c.send(Method::POST, path, Some(&body(key)), &from)
+                .await
+                .unwrap()
+        };
+        for _ in 0..2 {
+            assert_ne!(send(key, "10.0.0.1").await.status, 429, "{path}");
+        }
+        send(key, "10.0.0.1").await.err("RateLimited");
+        assert_ne!(send(other, "10.0.0.1").await.status, 429, "{path}");
+        assert_ne!(send(key, "10.0.0.2").await.status, 429, "{path}");
+    }
 }
