@@ -268,7 +268,7 @@ impl RealClient {
     }
 
     /// Whether the chain in memory is the one on disk.
-    fn chain_is_stored(&self) -> ClientResult<bool> {
+    pub(super) fn chain_is_stored(&self) -> ClientResult<bool> {
         if self.storage.is_none() {
             return Ok(true);
         }
@@ -700,8 +700,10 @@ impl RealClient {
         if rotates && !Self::can_follow(storage, &chain, self.held_epoch().await?).await? {
             // The server would forget the grant with which this device
             // could still follow, and take nothing from it any more. One
-            // that has the keys brings the rotation back (ADR 0803).
-            return Err(restoring());
+            // that has the keys brings the rotation back (ADR 0803), but not
+            // the grant: with or without a restore phase, waiting gives this
+            // device nothing. Only the export is left (ADR 0833).
+            return Err(self.keys_missing(chain.epoch()).await);
         }
         let mut entries = Vec::new();
         let mut last = None;
@@ -841,9 +843,11 @@ impl RealClient {
     /// hash `envelope`: sets the verifier of the emergency-kit login, unless
     /// this device has done so and knows of no reason to repeat it: a restore
     /// upload drops it (ADR 0122), and an older version let a late device
-    /// overwrite it (ADR 0818). Best effort, repeated the next time.
+    /// overwrite it (ADR 0818). A device that does not fit the server may not
+    /// hear that the value is gone, so it always sets it. Best effort,
+    /// repeated the next time.
     pub(super) async fn renew_k_auth(&self, k_auth: &pr_crypto::SymmetricKey, envelope: &Hash32) {
-        if !self.k_auth_noted(envelope).await {
+        if !self.fits_server() || !self.k_auth_noted(envelope).await {
             let _ = self.set_k_auth(k_auth, envelope).await;
         }
     }
@@ -857,19 +861,19 @@ impl RealClient {
         }
     }
 
-    /// Sets the verifier of the emergency-kit login. Only for the envelope
-    /// the server has now, and never on a device that does not fit the
-    /// server: the others rely on it. The request names the envelope, so that
-    /// the server refuses it if another one arrives meanwhile (SCR-23).
+    /// Sets the verifier of the emergency-kit login, only for the envelope
+    /// the server has now. `k_auth` has to come from opening exactly that
+    /// envelope: it follows from the same root as the key that opened it, so
+    /// there is one right value, whoever sends it. That is why a device that
+    /// has forked may do it, and perhaps nobody else is left (ADR 0818). The
+    /// request names the envelope, so that the server refuses the value if
+    /// another envelope arrives meanwhile (SCR-23).
     async fn set_k_auth(
         &self,
         k_auth: &pr_crypto::SymmetricKey,
         envelope: &Hash32,
     ) -> ClientResult<()> {
         let api = self.with_account(|a| Ok(a.api.clone()))?;
-        if !self.fits_server() {
-            return Err(restoring());
-        }
         if !api.has_token() {
             return Err(ClientError::Offline);
         }

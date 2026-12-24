@@ -820,8 +820,8 @@ mod tests {
     }
 
     /// The kit login belongs to all devices of the account (ADR 0818): it is
-    /// set for the envelope the server has, never by a device that does not
-    /// fit the server, and a wrong value is replaced when the password is
+    /// set only for the envelope the server has, also by a device that does
+    /// not fit the server, and a wrong value is replaced when the password is
     /// typed next. No kit is shown before that.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_kit_login_is_repaired_and_never_broken() {
@@ -850,16 +850,19 @@ mod tests {
         let api = c.with_account(|a| Ok(a.api.clone())).unwrap();
         api.put_k_auth(&[9; 32], &old).await.unwrap();
         assert_eq!(sign_in().await, Err(ClientError::BadCredentials));
-        // Not by a device that has seen that it does not fit the server.
+        // Also by a device that does not fit the server: nobody else may be
+        // left, and there is one right value for this envelope.
         let forked = TrustState::ServerUntrusted {
             reason: UntrustedReason::ChainFork,
         };
         c.lock_inner().trust = forked;
         c.prove(proof(), false).await.unwrap();
-        assert_eq!(sign_in().await, Err(ClientError::BadCredentials));
-        c.lock_inner().trust = TrustState::Ok;
+        assert_eq!(sign_in().await, Ok(()));
+        // It may not hear that the value is gone, so it sets it every time.
+        api.put_k_auth(&[9; 32], &old).await.unwrap();
         c.prove(proof(), false).await.unwrap();
         assert_eq!(sign_in().await, Ok(()));
+        c.lock_inner().trust = TrustState::Ok;
         c.sync().now().await.unwrap();
         c.account()
             .change_password(PW.into(), "another password".into())
@@ -877,9 +880,13 @@ mod tests {
             "{late:?}"
         );
         let k_auth = pr_crypto::SymmetricKey::from_bytes(&[9; 32]);
-        c.renew_k_auth(&k_auth, &old).await;
-        assert!(!c.k_auth_noted(&old).await);
-        assert_eq!(sign_in().await, Ok(()));
+        for trust in [TrustState::Ok, forked] {
+            c.lock_inner().trust = trust;
+            c.renew_k_auth(&k_auth, &old).await;
+            assert!(!c.k_auth_noted(&old).await);
+            assert_eq!(sign_in().await, Ok(()));
+        }
+        c.lock_inner().trust = TrustState::Ok;
         // The server says that it has none, and then cannot be reached.
         c.note_k_auth(None).await;
         mock.stop().await;

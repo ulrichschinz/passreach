@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use pr_account::{ChainState, Composite, Unlocked};
+use pr_account::{ChainState, Composite, Unlocked, Urk};
 use pr_format::{CommitsResponse, Id16, ReconcileResponse, Wire};
 use pr_store::{StoreOp, Table};
 use pr_sync::Api;
@@ -490,14 +490,14 @@ impl RealClient {
                         opened = server.1.clone();
                         kit_login = kit(&unlocked, &server);
                     }
-                    self.join(&api, server, unlocked, &own_chain, generation)
+                    self.join(&api, server, unlocked.urk, &own_chain, generation)
                         .await?
                 }
                 Err(e) if !is_restoring(&e) => return Err(e),
                 _ => 0,
             }
         } else {
-            self.join(&api, server, unlocked, &own_chain, generation)
+            self.join(&api, server, unlocked.urk, &own_chain, generation)
                 .await?
         };
         // The password was typed here for this very envelope (ADR 0808).
@@ -653,8 +653,9 @@ impl RealClient {
             .map(|d| d.cert.device_id)
             .collect();
         self.with_vaults(|v, _| {
-            let (local, _, _) = v.side(personal);
-            let fork = fork_of(local, &side.replica);
+            let (local, _, d) = v.side(personal);
+            // What it had stored it has judged before, even if it lost a page.
+            let fork = fork_of(local, &side.replica).max(d.stored_in(&side.replica));
             let commits = side.pages.iter().flat_map(|p| &p.commits);
             let foreign = commits
                 .map(|c| c.content.value())
@@ -674,7 +675,7 @@ impl RealClient {
         &self,
         api: &Api,
         server: Boot,
-        unlocked: Unlocked,
+        urk: Urk,
         own: &ChainState,
         generation: u64,
     ) -> ClientResult<u32> {
@@ -683,7 +684,7 @@ impl RealClient {
             self.with_vaults(|v, a| Ok((a.device_id, *a.chain.account_id(), v.roots.clone())))?;
         // Both branches have the same key envelope, so the same roots.
         let epoch = chain.epoch();
-        let (roots, _) = keys::gather(&chain, &key, &unlocked.urk, epoch, &known)?;
+        let (roots, _) = keys::gather(&chain, &key, &urk, epoch, &known)?;
         let (account_keys, personal_keys) = keys::rings(&roots, &chain)?;
         let empty = Replica::account_vault(device_id, *chain.account_vault_id());
         let account = self
@@ -694,7 +695,7 @@ impl RealClient {
             .server_side(api, empty, &personal_keys, &chain, own, true)
             .await?;
         let fresh = Vaults {
-            urk: unlocked.urk,
+            urk,
             urk_epoch: epoch,
             roots,
             account: account.replica.clone(),
@@ -735,6 +736,34 @@ impl RealClient {
         Err(internal("the local store is busy"))
     }
 
+    /// For a device whose stored pages do not lead to its stored head and do
+    /// not fit the server's either: a version before ADR 0832 could put a
+    /// page of another line in the place of one. If the server's history,
+    /// verified from its first commit, contains the stored head, nothing the
+    /// device has seen is missing there: it takes that history and lays on
+    /// it what the pages hold beside it, as [`Self::join`] does. `false` if
+    /// that is not so; then nothing has changed.
+    pub(super) async fn regain(&self) -> ClientResult<bool> {
+        let generation = self.cut.generation();
+        let (api, own, urk) = self.with_vaults(|v, a| {
+            let lost = v.account_disk.owes() || v.personal_disk.owes();
+            let urk = (lost && v.follows(&a.chain)).then(|| Urk::from_bytes(v.urk.as_bytes()));
+            Ok((a.api.clone(), a.chain.clone(), urk))
+        })?;
+        let Some(urk) = urk else {
+            return Ok(false);
+        };
+        let server = self.server_chain(&api).await?;
+        if server.0.head() != own.head() || self.blocked(&server.0, false).await?.is_some() {
+            return Ok(false);
+        }
+        match self.join(&api, server, urk, &own, generation).await {
+            Ok(_) => Ok(true),
+            Err(ClientError::ServerUntrusted { .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     /// One attempt of [`Self::join`], in the write gate. `None`: something
     /// was changed meanwhile, here or by another process. `from` is the
     /// branch the device leaves: if another process has left it already, this
@@ -761,6 +790,12 @@ impl RealClient {
             Some(s) => s.replace_chain_ops(saved, boot, &name).await?,
             None => Vec::new(),
         };
+        // What another process has written since. First of both: it may set
+        // both vaults up anew.
+        if self.storage.is_some() {
+            self.refresh_in_gate(false).await?;
+            self.refresh_in_gate(true).await?;
+        }
         let mut carried = 0;
         let mut stamps = Vec::new();
         let mut plans = Vec::new();
@@ -768,8 +803,6 @@ impl RealClient {
             let vault_id = *side.replica.state().vault_id();
             let mut local = Vec::new();
             if let Some(storage) = &self.storage {
-                // What another process has written since.
-                self.refresh_in_gate(personal).await?;
                 let rows = storage.store.scan(Table::Commits, &vault_id).await;
                 for (key, page) in rows.map_err(internal)? {
                     local.extend(CommitsResponse::decode(&page).ok());
@@ -781,7 +814,7 @@ impl RealClient {
                 let device = a.device.as_ref().ok_or(ClientError::Locked)?;
                 let (r, _, d) = v.side(personal);
                 // Without storage the commits since the fork are not kept.
-                if d.incomplete() || self.storage.is_none() {
+                if !d.owes_nothing_beyond(&side.replica) || self.storage.is_none() {
                     return Err(untrusted(UntrustedReason::Rollback));
                 }
                 local.extend(d.unwritten_pages());

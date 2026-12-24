@@ -958,19 +958,28 @@ impl RealClient {
                 }
             }
         }
-        // Another process on this device has rotated, and its record is gone
-        // with the confirmation: the new keys are on this disk, and only the
-        // master password opens them.
-        if self.keys_are_on_disk(fresh.epoch()).await? {
-            return Err(ClientError::InvalidState {
+        Err(self.keys_missing(fresh.epoch()).await)
+    }
+
+    /// Why this device cannot follow the chain to `epoch`: it has neither the
+    /// keys nor a grant for them. The status says so until a sync succeeds,
+    /// also after a restart.
+    pub(super) async fn keys_missing(&self, epoch: u32) -> ClientError {
+        match self.keys_are_on_disk(epoch).await {
+            // Another process on this device has rotated, and its record is
+            // gone with the confirmation: the new keys are on this disk, and
+            // only the master password opens them.
+            Ok(true) => ClientError::InvalidState {
                 reason: format!(
                     "{OTHER_WINDOW} or program on this \
-                         device; lock and unlock here to go on, your changes are saved"
+                     device; lock and unlock here to go on, your changes are saved"
                 ),
-            });
+            },
+            Ok(false) => {
+                self.set_trust(TrustState::GrantRejected);
+                ClientError::GrantRejected
+            }
+            Err(e) => e,
         }
-        // The status says so until a sync succeeds, also after a restart.
-        self.set_trust(TrustState::GrantRejected);
-        Err(ClientError::GrantRejected)
     }
 }

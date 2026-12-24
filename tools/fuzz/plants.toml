@@ -96,13 +96,13 @@ new = "if pw_hash.is_none() && differs(pw_hash, &acc.pw_env)"
 target = "pr-client/local_state"
 file = "crates/pr-client/src/real/outbox.rs"
 old = """
-            Ok(take_over(r, d, k, &authors, device, &a.chain, snapshot))
+            Ok((mark, d.astray))
         })?;
-        if let (Some(mark), Some(storage)) = (mark, &self.storage) {
+        if astray && self.chain_is_stored()? {
 """
 new = """
-            let mark = take_over(r, d, k, &authors, device, &a.chain, snapshot);
-            Ok((mark, d.unreadable.iter().cloned().collect::<Vec<_>>()))
+            let lost = d.unreadable.iter().cloned().collect::<Vec<_>>();
+            Ok(((mark, lost), d.astray))
         })?;
         let (mark, lost) = mark;
         if let Some(storage) = &self.storage {
@@ -112,7 +112,7 @@ new = """
             });
             storage.store.commit(ops.collect()).await.map_err(internal)?;
         }
-        if let (Some(mark), Some(storage)) = (mark, &self.storage) {
+        if astray && self.chain_is_stored()? {
 """
 
 [regex-without-anchors]

@@ -1733,6 +1733,11 @@ impl RealClient {
                 }
                 self.sync_once().await
             }
+            // Its own disk may be the one that does not fit (ADR 0832).
+            Err(e @ ClientError::ServerUntrusted { .. }) => match self.regain().await {
+                Ok(true) => self.sync_once().await,
+                _ => Err(e),
+            },
             r => r,
         }
     }

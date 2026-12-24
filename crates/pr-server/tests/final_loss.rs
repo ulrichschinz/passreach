@@ -23,16 +23,8 @@
 //! Whenever a device opens, and at the end, its disk has to show the same
 //! with and without the marks of what it has verified (ADR 0828).
 //!
-//! Known alarms with `PR_RESTORES=1`, none of which loses anything:
-//! - 40055 with 100 steps: the open point of ADR 0818.
-//! - 42006 and 42023 with 250 steps: a device without the newest keys still
-//!   waits for a restore phase that is over, and does not say that only the
-//!   export is left.
-//! - 51061 with 100 steps and the clock: after crashes the disk of a device
-//!   lacks commits before its own head. It is offered to bring its changes
-//!   over, which is then refused; the export is complete.
-//! - 51042 with 100 steps and the clock: a new device shows an open conflict
-//!   that an older one does not show.
+//! After every step the disk of every device has to agree with itself: all
+//! commits up to its stored head (ADR 0832).
 
 #![allow(
     missing_docs,
@@ -52,6 +44,7 @@ use std::sync::{Arc, Mutex};
 
 use pr_client::real::RealClient;
 use pr_client::*;
+use pr_format::{CommitsResponse, Hash32, Wire as _};
 use pr_store::{Entries, Guard, MemoryStore, SqliteStore, Store, StoreError, StoreOp, Table};
 use pr_sync::native::HyperHttp;
 use pr_sync::{HttpReq, HttpResp, HttpStream, SyncError, SyncFuture};
@@ -568,6 +561,41 @@ async fn end_phase_here(c: &RealClient) -> Option<ClientResult<SyncReport>> {
     let ids = p.devices.iter().filter(|x| x.missing);
     let ids = ids.map(|x| x.device.id.clone()).collect();
     Some(c.sync().finish_restore(p.head_seq, ids).await)
+}
+
+/// What the disk of a device says against itself: from the first commit on,
+/// each vault has to have every commit up to its stored head, each one
+/// following the one before. Else the device could neither show nor bring
+/// over everything it has seen.
+async fn contradictions(d: &Dev) -> Vec<String> {
+    let db = SqliteStore::open(&d.dir.join("c.sqlite3")).unwrap();
+    let mut out = Vec::new();
+    for (key, head) in db.scan(Table::Meta, b"vault-head/").await.unwrap() {
+        let vault = &key[b"vault-head/".len()..];
+        let mut commits: BTreeMap<u64, BTreeMap<Hash32, Hash32>> = BTreeMap::new();
+        for (_, page) in db.scan(Table::Commits, vault).await.unwrap() {
+            for c in CommitsResponse::decode(&page).unwrap().commits {
+                let v = c.content.value();
+                let at = commits.entry(v.counter).or_default();
+                at.insert(pr_vault::commit_hash(&c), v.parent_hash);
+            }
+        }
+        let top = u64::from_be_bytes(head[1..9].try_into().unwrap());
+        let mut want: Hash32 = head[9..].try_into().unwrap();
+        for n in (0..=top).rev() {
+            let at = commits.get(&n);
+            let Some(parent) = at.and_then(|c| c.get(&want)) else {
+                let has: Vec<_> = commits.iter().map(|(n, c)| (n, c.len())).collect();
+                out.push(format!(
+                    "vault {:02x?}: head {top}, commit {n} is missing, has {has:?}",
+                    &vault[..2]
+                ));
+                break;
+            };
+            want = *parent;
+        }
+    }
+    out
 }
 
 /// Every password the user ever set, newest first: what a person tries. And
@@ -1180,6 +1208,16 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
     let old_odds = std::env::var("PR_OLD").is_ok();
     let pairs = pairs();
     for step in 0..steps {
+        for x in &devs {
+            let t = contradictions(&x.d).await;
+            if !t.is_empty() && !o.bad.iter().any(|b| b.contains("AGAINST ITSELF")) {
+                let l = o.log.last();
+                o.bad.push(format!(
+                    "{step} the disk of {} is AGAINST ITSELF {t:?} after {l:?}",
+                    x.name
+                ));
+            }
+        }
         let i = r.get(devs.len() as u64) as usize;
         if devs[i].gone {
             continue;
@@ -1712,29 +1750,52 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
             }
         }
     }
+    // A device whose removal a restore has lost is in use again and may have
+    // sent something just now. The others have to show it after a sync.
+    for _ in 0..2 {
+        for (i, v) in &mut good {
+            let c = &devs[*i].p[0].as_ref().unwrap().c;
+            if let Err(e) = c.sync().now().await {
+                o.bad
+                    .push(format!("{} stops syncing: {e:?}", devs[*i].name));
+            }
+            *v = snaps(c).await.unwrap();
+            have.extend(tokens(v));
+        }
+    }
     if good.is_empty() {
         // The way out of the handbook: a kit the user has kept, with the
         // password of its time. The devices are told and were exported.
         let kits = known.1.lock().unwrap().clone();
-        'kits: for k in kits.iter().rev() {
-            for q in &known.0 {
-                let d = Dev::new(&s);
-                let n = d.client();
-                let l = n
-                    .onboarding()
-                    .login_with_emergency_kit(k.as_str().into(), q.as_str().into(), info("last"))
-                    .await;
-                if l.is_err() || n.sync().now().await.is_err() {
-                    continue;
-                }
-                let v = snaps(&n).await.unwrap();
-                o.log.push(format!("ONLY a kept kit signs in, with {q:?}"));
-                stuck.retain(|(told, _)| !told);
-                have.extend(tokens(&v));
-                devs.push(Mine::new(d, "last", n));
-                good.push((devs.len() - 1, v));
-                break 'kits;
+        let tries = kits
+            .iter()
+            .rev()
+            .flat_map(|k| known.0.iter().map(move |q| (k, q)));
+        for (k, q) in tries {
+            let d = Dev::new(&s);
+            let n = d.client();
+            let sign_in = || {
+                let (k, q) = (k.as_str().into(), q.as_str().into());
+                n.onboarding().login_with_emergency_kit(k, q, info("last"))
+            };
+            let mut l = sign_in().await;
+            if matches!(&l, Err(ClientError::Server { code }) if code == "Restoring") {
+                // It fits, but the restore phase is on, and no device in
+                // use can end it: the operator.
+                s.reopen_all();
+                o.log.push("the operator ended the phase for a kit".into());
+                l = sign_in().await;
             }
+            if l.is_err() || n.sync().now().await.is_err() {
+                continue;
+            }
+            let v = snaps(&n).await.unwrap();
+            o.log.push(format!("ONLY a kept kit signs in, with {q:?}"));
+            stuck.retain(|(told, _)| !told);
+            have.extend(tokens(&v));
+            devs.push(Mine::new(d, "last", n));
+            good.push((devs.len() - 1, v));
+            break;
         }
     }
     o.bad.extend(stuck.into_iter().map(|(_, t)| t));
