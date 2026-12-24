@@ -9,9 +9,9 @@ architecture) and [docs/08](../08-protokoll-praezisierung.md) (German protocol
 precision, wins over 03). Where this page and those documents disagree, they
 are right.
 
-> **Read this first.** PassReach 0.1.0-alpha.1 has had **no external audit**.
-> The packages merged in the alpha sprint of 2026-12-14 have had **no critique
-> rounds and no security review**. Several protections described below are
+> **Read this first.** PassReach 0.2.0-alpha.1 has had **no external audit**.
+> The code merged since the alpha sprint of 2026-12-14 has been reviewed by the
+> project's own agents only, in part, last on 2026-12-24. Several protections described below are
 > specified but not implemented yet (see [Known alpha gaps](#known-alpha-gaps)).
 > Use test data only.
 
@@ -97,7 +97,7 @@ The full mapping of the ETH Zürich attacks on Bitwarden (BW01–BW12, issue
 ## Residual risks
 
 Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md)
-(19 items). The ones contributors meet most often:
+(21 items). The ones contributors meet most often:
 
 1. **Young post-quantum implementations.** No independently audited Rust
    ML-KEM or ML-DSA exists (December 2026). Mitigation: hybrid construction,
@@ -145,12 +145,13 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
 ### Not checked
 
 - **No external audit** of anything.
-- **No critique or security review of the alpha sprint code:** `pr-account`,
-  `pr-vault`, `pr-store`, `pr-sync`, the real `pr-client`, `pr-wasm` real
-  bindings, `pr-cli`, `passreachd`, the extension shell, the real core in the
-  extension and basic fill.
-- **`just ci` has not been run on `main` after the sprint merges.** Fuzzing
-  and coverage of the sprint code were deferred.
+- **No complete critique rounds for the code merged since 2026-12-14:**
+  `pr-account`, `pr-vault`, `pr-store`, `pr-sync`, the real `pr-client`,
+  `pr-wasm`, `pr-cli`, `passreachd` and the extension. Project agents reviewed
+  parts of it, last on 2026-12-24; what they found is fixed or in the table
+  below. Nobody outside the project has.
+- **Long fuzzing** (`just fuzz-long`) of the targets outside `pr-format` has
+  not been done, and coverage was not measured on the current state.
 - **Attack-server tests (T-01) cover the native client only.** `just
   attack-test` runs a malicious server against the real client; the browser
   transport is not covered. The client loads no snapshots yet, so an
@@ -159,7 +160,8 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
   clients with kills and network trouble) has run for minutes at a time only.
 - **No phase critique** at checkpoint G0 or later; the spec is not frozen.
 - **No memory-residue test** of the real client after `lock()` (C-07
-  acceptance criterion).
+  acceptance criterion). What the CLI reads and shows is tested
+  (`fdio::tests::nothing_stays_in_memory`, ADR 0831).
 - **No proof** of the composite constructions; they need external review
   before suite 1.
 
@@ -172,7 +174,8 @@ Checked row by row against the code on 2026-12-24. The working log is
 | Gap | Effect | Specified behaviour |
 |---|---|---|
 | The extension keeps the Account Secret Key unencrypted in the browser profile (`storage.local`) | whoever can read the profile has the ASK and the encrypted vault; only the master password is left | stated residual risk (docs/08 §10); disk encryption helps |
-| An old password envelope can stay in the files of the browser profile after the password was changed (found in Chromium and Firefox in the review of 2026-12-24): the browser does not wipe what the extension deletes | with the profile and the *old* password the vault opens as it was; only new keys (rotation) end that | the old password opens a device only until the new one was entered there once (ADR 0808) |
+| The browser does not wipe what the extension replaces: after a password change the old password envelope and the old sealed copy of the device keys stay in the files of the browser profile (found in Chromium and Firefox in the review of 2026-12-24) | the *old* password and the profile, or a later copy of it, open everything on the device, also after new keys: the device keeps its device keys, and these open the present vault keys. New keys only keep later changes from an earlier copy of the device that renewed them | stated residual risk ([threat model §7](../../spec/threat-model.md) no. 20, ADR 0830); disk encryption helps, or removing that browser with new keys and setting it up again in a new profile. A cure needs a change of the store or of the protocol |
+| `passreach`, `passreach-admin` and `passreachd` never leave a core file, and on Linux other programs without root rights cannot read their memory (ADR 0825). Not covered: a crash dump of the browser, swap and hibernation | what is in memory can reach the disk that way | stated residual risk (threat model §7 no. 21); disk encryption helps, swap included |
 | Outside macOS the CLI keeps the Account Secret Key in a 0600 file (`<data-dir>/slots/`) | protected only by file permissions; macOS uses the login keychain (ADR 0695) | OS keychain (docs/03 §11) |
 | Without `--seed-key` the server's signing seed is unencrypted in `passreachd.sqlite3` (mode 0600); `passreachd` warns at the start, and both install scripts set a seed key (ADR 0694) | anyone who can read the file can impersonate the server | always wrapped, optionally by a TPM (docs/03 §11) |
 | `passreachd` has no TLS of its own and refuses to listen on anything but loopback | needs `tailscale serve` or another front end | own rustls termination as an option (docs/04 §9) |

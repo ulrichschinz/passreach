@@ -454,7 +454,8 @@ Nicht bemerkt werden, speichere diese Logins also von Hand:
 
 Bei manchen Registrierungsformularen gilt die E-Mail-Adresse als Benutzername,
 obwohl das Formular auch nach einem Benutzernamen fragt; korrigiere ihn auf der
-Karte.
+Karte. Fragt eine Website statt nach einem Benutzernamen nach einer Mitgliedsnummer
+und du drückst Enter, kann die Nummer fehlen; trage sie auf der Karte nach.
 
 ## Passkeys
 

@@ -273,7 +273,9 @@ Master-Passwort gesetzt haben.
 
 - **Das warst du:** Sperre das Gerät und entsperre es mit dem neuen Passwort. Hast du
   es geändert, weil jemand das alte kennt, tu das bald auf jedem Gerät: Ein Gerät nimmt
-  das alte an, bis dort einmal das neue eingegeben wurde.
+  das alte an, bis dort einmal das neue eingegeben wurde. Die Dateien eines Browsers
+  öffnen sich auch danach noch mit dem alten, siehe
+  [unten](#jemand-kennt-das-alte-master-passwort).
 - **Das warst du nicht:** Setze das Master-Passwort hier neu (**Einstellungen →
   Sicherheit → Master-Passwort ändern** oder `passreach change-password`) und gib
   dein bisheriges als aktuelles ein. Entferne danach das genannte Gerät mit neuen

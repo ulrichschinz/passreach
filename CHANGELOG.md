@@ -34,8 +34,10 @@ Added
 - Conflicts can be viewed and resolved in the extension and with `passreach conflicts`; the status shows the number of items with open conflicts (ADR 0731).
 - Rename this device: `passreach devices rename <name>`, or on the extension's Devices page (SCR-10).
 - Import takes over whole items: password history, passkeys, dates, linked fields, collections, SSH keys, archive and trash. What cannot be taken over is named in the report. The extension also imports encrypted PassReach exports. A second import of the same file adds nothing twice (CLI: `--include-duplicates` to import anyway).
+- Changing the master password asks whether somebody else may know the old one. With "yes" the keys are renewed right away and you get a new emergency kit; if that is interrupted, PassReach reminds you until it is done (ADR 0830).
 - Handbook chapter 12: starting with real passwords, including a lost device and a lost server.
 - Tests: an attack server between the real client and a real server (`just attack-test`), a soak test with random changes, network trouble and kills (`just soak`, `just soak-short`), fuzz targets for importers, matching, one-time codes, stored state and server requests (`just fuzz-long`).
+- Tests: `just ext-first-day` runs sign-up, pairing, kit sign-in and recovery on the build people get, in both browsers and in CI (ADR 0822). Every single check of the server and the extension that the final review could remove unnoticed has a test of its own or a proof that a second check covers it.
 
 Changed
 - Vault keys come from the root key of the account; earlier ones travel in the key envelope, and the account chain vouches for them. The separate item with vault keys and its repair are gone (SCR-22, ADR 0800 to 0804).
@@ -43,6 +45,8 @@ Changed
 - The reminder that the new emergency kit is not confirmed stays after "revoke only" and then asks for new keys (ADR 0817).
 - If you add a device with the older master password that this device still takes, PassReach says that the newer one is needed (ADR 0808).
 - After you changed the master password, each other device also takes the old one until the new one was entered there once. Enter it on every device soon if somebody else knows the old one (ADR 0808).
+- Corrected: a new master password does not protect the files of a browser profile, or a copy of them, from somebody who knows the old one, not even with new keys. Handbook chapter 7 says what does help (ADR 0830).
+- The emergency kit of the command line has no line for the master password any more.
 - An unlocked device keeps working whatever the server does: an answer that is not genuine, or missing, changes nothing on the device and is shown in the status (ADR 0726).
 - Before revoking a device or rotating the keys you see every device that stays, with date and origin, and confirm the list. CLI: `--revoke-only`, `--keep`, `--drop`; `--yes` now means revocation with key rotation (SCR-15).
 - Locking takes effect at once, also when the server does not answer. The idle lock counts only what you do and notices when the computer slept. Lock time, clipboard time, timeout action and default match mode survive restarts.
@@ -63,8 +67,19 @@ Security
 - A new login never replaces a device that is already stored, so its unsent changes are safe (ADR 0727). A new device stores nothing until the vault heads are checked (ADR 0742).
 - After a password change on another device, a key rotation no longer brings the old password back (ADR 0728).
 - Device names can no longer contain control or text-direction characters. An address pattern can no longer match foreign pages by closing its own group. A page can no longer find out without a click whether the vault holds a passkey for it.
+- Command line: passwords that were typed or shown no longer stay in the buffers of the standard library (ADR 0831). `passreach`, `passreach-admin` and `passreachd` never leave a core file; the systemd units and the compose file switch them off as well (ADR 0825).
 
 Fixed
+- Extension: pairing a new browser asks for access to your server. Before, the installed extension never asked and said "offline". If the access is missing later, "Check connection" offers "Allow access" (ADR 0822).
+- Extension: logins are offered for saving on many more pages: password made visible, forms in open shadow roots, buttons, links and boxes that a script handles, and sign-up forms with a repeat field, now with the user name (ADR 0824). Handbook chapter 6 lists what is still not noticed.
+- Extension: a server that asks for a pause (429) has its own status text instead of "offline" (ADR 0823).
+- Extension: the pairing link has its own field; empty invitation and pairing fields say what is missing. The server fingerprint is shown in four groups.
+- Command line: a closed pipe (`passreach ls | head`) no longer aborts a command. If output cannot be written for another reason, the status is 1 and the message says so (ADR 0825).
+- Command line: before every command a running session sees what other `passreach` commands on the device have changed, also without the server. If one of them renewed the keys, the session ends and the command asks for the master password (ADR 0827).
+- Import: CSV files that escape quotes with backslashes (KeePass 1) are read correctly; rows with doubtful quotes are named (ADR 0826).
+- Import: one-time codes from KeePass keep length, period and algorithm (KeePass, KeePassXC, KeeOtp, KeeTrayTOTP). What gives no code here, and references such as `{REF:...}`, are named for their entry (ADR 0826).
+- Import: the report also names Bitwarden codes and address rules that work differently here, unreadable folders, CSV columns without a name and empty KeePass groups (ADR 0826).
+- Server: after a restore, a commit that arrived with a wrong signature no longer blocks the same commit with the right one. Before, a lost device removal could keep an account waiting until the kept commits expired.
 - A device that was removed while it still held changes of its own always stays readable, so they can be exported. A lost device removal comes back only together with the changes it refers to; an interrupted connection can no longer leave an account no new device can sign in to (SCR-20, ADR 0796, 0797).
 - After a restore of the server, a device that was added after the backup waited for ever if the older ones were gone. A paired one now brings everything back by itself; one that signed in with the emergency kit says which password it needs, or how to export (SCR-20, ADR 0798).
 - "Check connection" in the extension reliably shows the way back after a restore; the panel often never appeared.

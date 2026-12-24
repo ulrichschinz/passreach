@@ -82,7 +82,7 @@ Chromium und Firefox und über einen Kommandozeilen-Client.
   hinzufügen und keine Schlüssel unterschieben (Ziele Z1–Z4 im
   [Bedrohungsmodell](docs/02-bedrohungsmodell.md)). Die Clients prüfen die
   Signatur jeder Serverantwort. Ein Angriffsserver prüft das von außen
-  (T-01); er zeigt noch einige offene Fehler.
+  für den nativen Client (T-01).
 - **Browser-Erweiterung für Chromium und Firefox** (Manifest V3): Popup mit
   Treffern für die aktuelle Seite, eine vollständige Tresorseite, Ausfüllen
   von Logins und Einmal-Codes, das Angebot, neue Logins zu speichern, Passkeys
@@ -244,7 +244,7 @@ mit Paritätsmatrix und den Arbeitspaketen des Plans steht in
 
 ## Bekannte Lücken der Alpha
 
-Am 23.12.2026 am Code geprüft; das Arbeitsprotokoll ist
+Am 24.12.2026 am Code geprüft; das Arbeitsprotokoll ist
 [docs/STATUS.md](docs/STATUS.md) (englisch).
 
 - Nach dem Zurückspielen einer Server-Sicherung nimmt ein Konto erst wieder neue
@@ -253,8 +253,10 @@ Am 23.12.2026 am Code geprüft; das Arbeitsprotokoll ist
   ([Kapitel 3 des Handbuchs](docs/handbook/de/03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet)).
 - Die Liste „nie speichern“ und die gleichwertigen Domains liegen nur im
   Arbeitsspeicher.
-- Die Angriffstests zeigen offene Fehler im Client, zum Beispiel endlose Anfragen,
-  wenn der Server eine Seite wiederholt ([docs/STATUS.md](docs/STATUS.md)).
+- Ein Browser behält ersetzte Daten in seinen Dateien: Das alte Master-Passwort
+  öffnet den Tresor aus dem Browserprofil oder einer Kopie davon weiterhin, auch
+  nach neuen Schlüsseln
+  ([Kapitel 7 des Handbuchs](docs/handbook/de/07-sync-and-devices.md#jemand-kennt-das-alte-master-passwort)).
 - Außerhalb von macOS legt die CLI den Account Secret Key als Datei mit Rechten
   0600 in `<data-dir>/slots/` ab; die Erweiterung speichert ihn unverschlüsselt
   im Browserprofil. Eine gestohlene Festplatte schützt dann nur noch das

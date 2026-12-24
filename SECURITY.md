@@ -21,8 +21,7 @@ The current state is the alpha **0.2.0-alpha.1**
 - Clients verify the signature of every server response, the account chain
   from the pinned genesis and every signed vault commit, and take nothing
   over that fails a check. An attack server tests this for the native client
-  (T-01, `just attack-test`); it still shows open bugs, listed in
-  [`docs/STATUS.md`](docs/STATUS.md).
+  (T-01, `just attack-test`); all of its tests pass.
 - Several protections the design promises are **not active yet** (see
   [Known alpha gaps](#known-alpha-gaps)).
 

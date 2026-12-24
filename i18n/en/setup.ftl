@@ -168,7 +168,7 @@ recovery-done = The new master password is set. Your recovery code still works.
 
 # Account: change master password, emergency kit again (settings)
 passwd-title = Master password
-passwd-intro = Change the master password. Your other devices unlock with the new one after their next sync, and each also with the old one until the new one was entered there once; the emergency kit and the recovery code stay valid. A new password alone does not protect you from somebody who knows the old one and has the profile of this browser or a copy of it. In that case renew your keys as well, and encrypt the disk.
+passwd-intro = Change the master password. Your other devices unlock with the new one after their next sync, and each also with the old one until the new one was entered there once; the emergency kit and the recovery code stay valid. A new password does not protect you from somebody who knows the old one and has the files of this browser’s profile or a copy of them, not even with new keys. Encrypt the disk; chapter 7 of the handbook says what else helps.
 passwd-change = Change master password
 passwd-current = Current master password
 passwd-new = New master password

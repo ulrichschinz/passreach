@@ -7,8 +7,9 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 
 ## Current state (2026-12-24): getting ready for real passwords
 
-All lanes are joined on `integ/live-6`, the release candidate. Nothing is released. Before real
-passwords: the final review, the 24-hour soak (`just soak`) and long fuzzing
+The release candidate was `integ/live-6`; the fixes of its final review are joined in two steps. Step
+one is `integ/live-7` (lanes sectests, secrets, cli and ext); core and growth follow. Nothing is
+released. Before real passwords: the second step with the full test suite, the 24-hour soak (`just soak`) and long fuzzing
 (`just fuzz-long`). Clients and server must be updated together.
 
 - **Client storage and sync:** an acknowledged change is on disk before it is reported, and survives a lost answer, a key rotation elsewhere, a second process and a cut at any point (ADR 0720 to 0722). The device opens its own copy whatever the server does (ADR 0725, 0726). A new login never replaces a stored device (ADR 0727); password proofs are checked after a sync (ADR 0728).
@@ -24,14 +25,23 @@ passwords: the final review, the 24-hour soak (`just soak`) and long fuzzing
 - **T-02** (ADR 0761): the ten scenarios pass, T02-1 to T02-7 are fixed, and the random run has no known exceptions any more.
 - **SEC-01** (ADR 0760): the five product bugs found by fuzzing are fixed, no exemption is left.
 
-**Checked on the joined tree (2026-12-24):** all Rust tests and the attack tests, clippy (native and
+**Final review, step one (`integ/live-7`, 2026-12-24)**
+
+- **Single checks:** the checks the review could remove unnoticed (10 on the server, 12 and 2 undecided in the extension) have a test each, or a proof that a second check covers them (server 16 and 45). The answer verification of `pr-sync` and the rate limits were mutated in the same way (34 and 47 mutants); one survivor in `pr-sync` is redundant. This found one server bug, now fixed: a kept commit with a wrong signature blocked the right one. The gap table in `docs/architecture/security-model.md` was checked against the code.
+- **Secrets:** a password change asks whether somebody may know the old password and then renews the keys (ADR 0830); the CLI passes no secret through the buffers of `std` (ADR 0831). **Known limit, for the owner to decide:** replaced envelopes and device keys stay in the files of a browser profile and open the present data with the old password, also after new keys. A cure needs a change of the store or of the protocol.
+- **CLI and import:** closed pipes and core files (ADR 0825), CSV with backslashes, KeePass codes and silent losses (ADR 0826), a session that reads the store before every command (ADR 0827). At the join: all output goes through one writer that follows both ADR 0825 and 0831, and a session ends when another process on the device has renewed the keys; before, it went on with the old ones and refused changes.
+- **Extension:** every way in asks for the server (ADR 0822), a pause of the server is not "offline" (ADR 0823), more logins are offered (ADR 0824). The first day runs with the real client and `passreachd` on the normal build in both browsers (`just ext-first-day`). Not covered: the browser's own prompt and its refusal. Capture gaps are listed in handbook chapter 6.
+- **A flaky test:** the tests of `passreachd` took a port the system had just handed out and closed; another program could take it first, and the daemon ended at once ("no invite printed" after 0.03 s). They now take ports outside that range and keep them (`crates/pr-server/tests/ports`). The extension's specs and `tools/soak` still pick ports the old way.
+- **Open:** the popup budget (`timing.spec.ts`, 150 ms) has to be measured on a quiet machine. Importing a KeePass file again that an older version imported gives a second item where the settings of a code differ (ADR 0826).
+
+**Checked on `integ/live-6` (2026-12-24):** all Rust tests and the attack tests, clippy (native and
 wasm32), the vectors (native, Node, Chromium, Firefox), the wasm builds, the extension's unit tests and
 its browser tests in Chromium and Firefox on the demo and on the real client, `cargo deny` and
 the table of fuzz targets. Not run on this tree: the soak test, long fuzzing, the planted bugs, coverage.
 
-**For the owner to accept:** SCR-13 to SCR-16, SCR-18 and
-SCR-20 to SCR-22 (SCR-19 is replaced by SCR-22); the status of SCR-08 and SCR-09 still reads "proposed". `unicode-normalization` and `tinyvec`
-are cargo-vet exemptions, not audited. G0 is not declared.
+**For the owner to accept:** SCR-13 to SCR-16, SCR-18, SCR-20 to SCR-22 (SCR-19 is replaced by
+SCR-22; SCR-22 has an addendum) and SCR-24; ADR 0822 to 0827, 0830 and 0831; the status of SCR-08 and SCR-09 still reads "proposed". `unicode-normalization`, `tinyvec`,
+`rustix` and `linux-raw-sys` are cargo-vet exemptions, not audited. G0 is not declared.
 
 **Open besides the above**
 

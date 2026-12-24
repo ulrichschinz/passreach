@@ -255,7 +255,9 @@ keys**, because it may have set another master password with them.
 
 - **It was you:** lock the device and unlock it with the new password. Do this on every
   device soon if you changed the password because somebody else knows the old one: a
-  device takes the old one until the new one was entered there once.
+  device takes the old one until the new one was entered there once. The files of a
+  browser open with the old one even after that, see
+  [below](#somebody-knows-the-old-master-password).
 - **It was not you:** set the master password again here (**Settings → Security →
   Change master password** or `passreach change-password`) and enter the one you used
   so far as the current one. Then remove the named device with new keys, because it

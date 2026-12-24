@@ -168,7 +168,7 @@ recovery-done = Das neue Master-Passwort ist gesetzt. Dein Wiederherstellungs-Co
 
 # Konto: Master-Passwort ändern, Notfallkit erneut (Einstellungen)
 passwd-title = Master-Passwort
-passwd-intro = Ändere das Master-Passwort. Deine anderen Geräte entsperren nach ihrer nächsten Synchronisierung mit dem neuen, und jedes auch mit dem alten, bis dort einmal das neue eingegeben wurde; Notfallkit und Wiederherstellungs-Code bleiben gültig. Ein neues Passwort allein schützt nicht vor jemandem, der das alte kennt und das Profil dieses Browsers oder eine Kopie davon hat. Erneuere dann auch die Schlüssel und verschlüssele die Festplatte.
+passwd-intro = Ändere das Master-Passwort. Deine anderen Geräte entsperren nach ihrer nächsten Synchronisierung mit dem neuen, und jedes auch mit dem alten, bis dort einmal das neue eingegeben wurde; Notfallkit und Wiederherstellungs-Code bleiben gültig. Ein neues Passwort schützt nicht vor jemandem, der das alte kennt und die Dateien dieses Browserprofils oder eine Kopie davon hat, auch nicht mit neuen Schlüsseln. Verschlüssele die Festplatte; Kapitel 7 des Handbuchs sagt, was sonst hilft.
 passwd-change = Master-Passwort ändern
 passwd-current = Aktuelles Master-Passwort
 passwd-new = Neues Master-Passwort

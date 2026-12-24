@@ -199,7 +199,7 @@ required, 🎨 = design critique required.
 | A-02 | Backup | Encrypted backup, verify, restore with clients re-syncing | alpha (encrypted backup of any size, restore with clients re-syncing) |
 | A-03 | `doctor` | Server health checks with remedies | alpha (`passreach-admin doctor`) |
 | L-01 | CLI basics | `setup`, `pair`, `unlock`, `lock`, `ls`, `search`, `get`, `add`, `edit`, `rm`, `sync`, `devices`, `status`, `doctor`; agent process; `--json` | alpha (all listed commands, agent and `--json`) |
-| T-01 🔐 | Attack server | `tools/evil-server` with named attacks against client and server | alpha (`just attack-test` for the native client; open client bugs in `docs/STATUS.md`) |
+| T-01 🔐 | Attack server | `tools/evil-server` with named attacks against client and server | alpha (`just attack-test` for the native client) |
 | T-02 | End to end and soak | G1 scenarios as scripts, 24-hour soak | alpha (scenarios and `just soak-short` in CI; open: the 24-hour run) |
 | E-00 🎨 | Extension shell on `FakeClient` | Manifests for Chromium and Firefox, Vite build, message channel with sender checks, every view with demo data | alpha |
 

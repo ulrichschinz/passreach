@@ -407,7 +407,9 @@ Not noticed, so save these logins by hand:
   text, or that stand before the password field.
 
 On some sign-up forms the e-mail address is taken as the username although
-the form also asks for a username; correct it on the card.
+the form also asks for a username; correct it on the card. If a site asks for a
+member number instead of a username and you press Enter, the number can be missing;
+add it on the card.
 
 ## Passkeys
 

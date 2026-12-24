@@ -72,7 +72,7 @@ browser extension for Chromium and Firefox and from a command-line client.
   devices or swap keys unnoticed (goals Z1–Z4 of the
   [threat model](docs/02-bedrohungsmodell.md), German). Clients check the
   signature of every server response. An attack server
-  tests this from the outside (T-01); it still shows some open bugs.
+  tests this from the outside for the native client (T-01).
 - **Browser extension for Chromium and Firefox** (Manifest V3): popup with
   matches for the current page, a full vault page, filling of logins and
   one-time codes, an offer to save new logins, passkeys on websites, and
@@ -225,15 +225,16 @@ parity matrix and the plan's packages, is in [ROADMAP.md](ROADMAP.md).
 
 ## Known alpha gaps
 
-Checked against the code on 2026-12-23; the working log is
+Checked against the code on 2026-12-24; the working log is
 [docs/STATUS.md](docs/STATUS.md).
 
 - After a server restore an account takes no new changes until every device has
   connected once; a lost device has to be released by hand
   ([handbook chapter 3](docs/handbook/en/03-server.md#what-a-restore-means-for-clients)).
 - The never-save list and the equivalent domains are kept in memory only.
-- The attack tests show open bugs in the client, for example endless requests
-  when the server repeats a page ([docs/STATUS.md](docs/STATUS.md)).
+- A browser keeps replaced data in its files: the old master password goes on
+  opening the vault from the browser profile or a copy of it, also after new
+  keys ([handbook chapter 7](docs/handbook/en/07-sync-and-devices.md#somebody-knows-the-old-master-password)).
 - Outside macOS the CLI stores the Account Secret Key as a file with mode 0600
   in `<data-dir>/slots/`; the extension stores it unencrypted in the browser
   profile. The master password is then the only protection of a stolen disk.
