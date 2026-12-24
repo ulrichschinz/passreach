@@ -716,7 +716,8 @@ pub fn kit_login(
     if *state.account_id() != kit.account_id || *state.genesis_hash() != kit.genesis_hash {
         return Err(AccountError::AccountMismatch);
     }
-    let Unlocked { urk, k_auth } = open_pw_envelope(state, pw_envelope, password, &kit.ask)?;
+    let Unlocked { urk, k_auth } =
+        open_pw_envelope(state, pw_envelope, key_envelope, password, &kit.ask)?;
     let ik = open_key_envelope(state, key_envelope, &urk)?;
     Ok((account_keys(state, urk, &ik)?, k_auth))
 }
@@ -738,7 +739,8 @@ pub fn password_unlock(
     password: &dyn PasswordKey,
     ask: &AccountSecretKey,
 ) -> Result<(AccountKeys, SymmetricKey), AccountError> {
-    let Unlocked { urk, k_auth } = open_pw_envelope(state, pw_envelope, password, ask)?;
+    let Unlocked { urk, k_auth } =
+        open_pw_envelope(state, pw_envelope, key_envelope, password, ask)?;
     let ik = open_key_envelope(state, key_envelope, &urk)?;
     Ok((account_keys(state, urk, &ik)?, k_auth))
 }

@@ -187,7 +187,7 @@ impl Auditor {
         let ask = std::fs::read(dir.join("slots").join(slot)).map_err(|e| err("slot")(&e))?;
         let ask: [u8; 32] = ask.as_slice().try_into().map_err(|e| err("slot")(&e))?;
         let ask = AccountSecretKey::from_bytes(&ask);
-        let urk = pr_account::open_pw_envelope(&chain, &env, self.password(&env)?, &ask)
+        let urk = pr_account::open_pw_envelope(&chain, &env, &key_env, self.password(&env)?, &ask)
             .map_err(|e| err("password envelope")(&e))?
             .urk;
         let identity = pr_account::open_key_envelope(&chain, &key_env, &urk)

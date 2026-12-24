@@ -311,10 +311,12 @@ impl RealClient {
         let kdf = pr_account::envelope_kdf(&server.1).map_err(internal)?;
         let pw = derive_password(self.platform(), password, server.1.salt, &kdf).await?;
         self.with_account(|a| {
-            pr_account::open_pw_envelope(&server.0, &server.1, &pw, &a.ask).map_err(|e| match e {
-                pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
-                other => internal(other),
-            })
+            pr_account::open_pw_envelope(&server.0, &server.1, &server.2, &pw, &a.ask).map_err(
+                |e| match e {
+                    pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
+                    other => internal(other),
+                },
+            )
         })
     }
 

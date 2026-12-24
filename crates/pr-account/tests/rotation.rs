@@ -88,7 +88,14 @@ fn rekey_excludes_unlisted_devices_and_grants_open() {
     assert!(after.first_revoke_since_rotation().is_none());
     assert_eq!(after.last_identity_rotate(), Some(after.head_seq()));
     // The new envelopes are the anchored ones and open with the new ASK.
-    let u = open_pw_envelope(after, &p.request.pw_envelope, &password(), &p.ask).unwrap();
+    let u = open_pw_envelope(
+        after,
+        &p.request.pw_envelope,
+        &p.request.key_envelope,
+        &password(),
+        &p.ask,
+    )
+    .unwrap();
     assert!(u.urk.ct_eq(&p.urk));
     // Another replica applies the same request.
     assert_eq!(&apply_rekey(&st, &p.request, &REAL).unwrap(), after);

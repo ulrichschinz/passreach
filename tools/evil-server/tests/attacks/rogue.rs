@@ -533,6 +533,29 @@ impl Rogue {
         self.chain = chain;
     }
 
+    /// crit5: anchors an envelope under `password` that holds `urk`.
+    pub async fn anchor(&mut self, password: &str, urk: &SymmetricKey) {
+        self.chain = pr_sync::refresh_chain(&self.api, &self.chain)
+            .await
+            .unwrap();
+        let version = self.version;
+        self.version += 1;
+        let (req, chain) = pr_account::change_password(
+            &self.chain,
+            self.device.signer(),
+            urk,
+            &self.secrets.ask,
+            &Password::new(password),
+            pr_crypto::KdfParams::DEFAULT,
+            version,
+            NOW,
+            &Composite,
+        )
+        .unwrap();
+        self.api.put_envelope(&req).await.unwrap();
+        self.chain = chain;
+    }
+
     /// New keys for every device, with good grants and every earlier root, but
     /// a password envelope that only this device opens.
     pub async fn rotate_under_its_own_password(&mut self) {

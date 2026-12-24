@@ -38,7 +38,14 @@ fn new_account_opens_with_password_and_ask() {
         a.state.pw_envelope_hash(),
         &pw_envelope_hash(&a.pw_envelope).unwrap()
     );
-    let u = open_pw_envelope(&a.state, &a.pw_envelope, &password(), &a.ask).unwrap();
+    let u = open_pw_envelope(
+        &a.state,
+        &a.pw_envelope,
+        &a.key_envelope,
+        &password(),
+        &a.ask,
+    )
+    .unwrap();
     assert!(u.urk.ct_eq(&a.urk));
     assert!(u.k_auth.ct_eq(&a.k_auth));
     assert_eq!(format!("{u:?}"), "Unlocked(..)");
@@ -64,12 +71,19 @@ fn wrong_password_or_ask_is_one_error() {
     let a = account();
     let wrong = Password::new("correct horse battery stapl");
     assert_eq!(
-        open_pw_envelope(&a.state, &a.pw_envelope, &wrong, &a.ask).unwrap_err(),
+        open_pw_envelope(&a.state, &a.pw_envelope, &a.key_envelope, &wrong, &a.ask).unwrap_err(),
         AccountError::Decrypt
     );
     let other_ask = AccountSecretKey::from_bytes(&[9; 32]);
     assert_eq!(
-        open_pw_envelope(&a.state, &a.pw_envelope, &password(), &other_ask).unwrap_err(),
+        open_pw_envelope(
+            &a.state,
+            &a.pw_envelope,
+            &a.key_envelope,
+            &password(),
+            &other_ask
+        )
+        .unwrap_err(),
         AccountError::Decrypt
     );
     assert_eq!(format!("{wrong:?}"), "Password(..)");
@@ -99,7 +113,7 @@ fn unanchored_envelopes_are_refused_before_the_kdf() {
         check_pw_envelope(&st, &a.pw_envelope).unwrap_err(),
         AccountError::EnvelopeNotAnchored
     );
-    assert!(open_pw_envelope(&st, &req.pw_envelope, &password(), &a.ask).is_ok());
+    assert!(open_pw_envelope(&st, &req.pw_envelope, &a.key_envelope, &password(), &a.ask).is_ok());
     assert_eq!(envelope_kdf(&req.pw_envelope).unwrap(), strong);
     // Below the floor in memory (the decoder already refuses such bytes).
     let mut weak = req.pw_envelope.clone();
@@ -304,7 +318,7 @@ fn recovery_path_on_an_enrolled_device() {
     )
     .unwrap();
     assert_eq!(req.entry.entry().signer, Some(me));
-    assert!(open_pw_envelope(&st2, &req.pw_envelope, &newpw, &a.ask).is_ok());
+    assert!(open_pw_envelope(&st2, &req.pw_envelope, &a.key_envelope, &newpw, &a.ask).is_ok());
     assert!(req.encode().is_ok());
     // A revoked device cannot.
     let err = change_password(

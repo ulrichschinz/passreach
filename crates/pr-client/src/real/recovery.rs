@@ -103,8 +103,14 @@ impl RealClient {
         })?;
         let pw = super::derive_password(self.platform(), &pw, salt, &kdf).await?;
         let (unlocked, opened) = self.with_account(|a| {
-            let u = pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
-                .map_err(password_err)?;
+            let u = pr_account::open_pw_envelope(
+                &a.chain,
+                &a.pw_envelope,
+                &a.key_envelope,
+                &pw,
+                &a.ask,
+            )
+            .map_err(password_err)?;
             Ok((u, a.pw_envelope.clone()))
         })?;
         if self.replaced().await?.is_some() {

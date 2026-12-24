@@ -4354,3 +4354,601 @@ async fn commits_the_server_dropped_are_sent_again() {
     a.sync().now().await.unwrap();
     assert_eq!(content(&a).await, items(&["b1"]));
 }
+
+// ------------------------------------------------------------- crit-live-5 --
+
+impl Server {
+    fn own_backup_again(&self) {
+        for n in ["key", "backup"] {
+            let _ = std::fs::remove_file(self.path(n));
+        }
+        self.own_backup();
+    }
+}
+
+fn wrong<T>(r: &ClientResult<T>) -> bool {
+    matches!(r, Err(ClientError::WrongPassword { .. }))
+}
+
+/// Every password the user ever set, newest first: what a person tries.
+struct Known(Vec<String>);
+
+impl Known {
+    /// A new process on the disk of `d`, and the password that opened it.
+    async fn open(&self, d: &Dev) -> Result<(Arc<RealClient>, String), Vec<ClientError>> {
+        let mut errs = Vec::new();
+        for p in &self.0 {
+            match d.reopen_with(p).await {
+                Ok(c) => return Ok((c, p.clone())),
+                Err(e) => errs.push(e),
+            }
+        }
+        Err(errs)
+    }
+    async fn revoke(&self, c: &RealClient, name: &str, was: WasUnlocked) -> ClientResult<()> {
+        let mut last = Err(ClientError::Locked);
+        for p in &self.0 {
+            let list = c.devices().list().await?;
+            let Some(d) = list.into_iter().find(|d| d.name == name) else {
+                return Err(ClientError::Locked);
+            };
+            let stay = everyone(c, Some(&d.id)).await?;
+            last = c
+                .devices()
+                .revoke(d.id, was, stay, pw_proof(p))
+                .await
+                .map(drop);
+            if !wrong(&last) {
+                break;
+            }
+        }
+        last
+    }
+    async fn change(&self, c: &RealClient, to: &str) -> ClientResult<()> {
+        let mut last = Err(ClientError::Locked);
+        for p in &self.0 {
+            last = c
+                .account()
+                .change_password(p.as_str().into(), to.into())
+                .await;
+            if !wrong(&last) {
+                break;
+            }
+        }
+        last
+    }
+    async fn rotate(&self, c: &RealClient) -> ClientResult<()> {
+        let mut last = Err(ClientError::Locked);
+        for p in &self.0 {
+            last = rotate_keys(c, pw_proof(p)).await.map(drop);
+            if !wrong(&last) {
+                break;
+            }
+        }
+        last
+    }
+    async fn reanchor(&self, c: &RealClient) -> ClientResult<u32> {
+        let mut last = Err(ClientError::Locked);
+        for p in &self.0 {
+            last = c
+                .sync()
+                .reanchor(p.as_str().into())
+                .await
+                .map(|r| r.carried_over);
+            if !wrong(&last) {
+                break;
+            }
+        }
+        last
+    }
+    /// A new device, paired to `c`.
+    async fn pair(
+        &self,
+        c: &Arc<RealClient>,
+        d: &Dev,
+        name: &str,
+    ) -> ClientResult<Arc<RealClient>> {
+        let mut last = Err(ClientError::Locked);
+        for p in &self.0 {
+            let offer = c.devices().start_pairing().await?;
+            let b = d.client();
+            let session = b
+                .onboarding()
+                .pair_as_new_device(offer.link.clone(), info(name))
+                .await?;
+            let (b2, id) = (b.clone(), session.id.clone());
+            let joined =
+                tokio::spawn(async move { b2.onboarding().confirm_pairing(id, true).await });
+            let r = c
+                .devices()
+                .confirm_pairing(offer.id.clone(), true, pw_proof(p))
+                .await;
+            if let Err(e) = r {
+                joined.abort();
+                last = Err(e);
+                if wrong(&last) {
+                    continue;
+                }
+                return last;
+            }
+            return joined.await.unwrap().map(|_| b);
+        }
+        last
+    }
+}
+
+async fn crit5_values(c: &RealClient) -> ClientResult<BTreeSet<String>> {
+    let mut out = BTreeSet::new();
+    for i in c.vault().list(ListFilter::default()).await? {
+        let v = c.vault().get(i.id).await?;
+        if let FieldValue::Hidden { handle } = &v.fields[0].value {
+            out.insert(c.vault().reveal(handle.clone()).await?.expose().to_owned());
+        }
+    }
+    for i in c.conflicts().list().await? {
+        for k in i.conflicts {
+            if let FieldValue::Hidden { handle } = &k.other {
+                out.insert(c.vault().reveal(handle.clone()).await?.expose().to_owned());
+            }
+        }
+    }
+    Ok(out)
+}
+
+async fn crit5_end_phase(c: &RealClient) -> Option<ClientResult<SyncReport>> {
+    let p = c.sync().restore_phase().await.ok()??;
+    let ids = p.devices.iter().filter(|x| x.missing);
+    let ids = ids.map(|x| x.device.id.clone()).collect();
+    Some(c.sync().finish_restore(p.head_seq, ids).await)
+}
+
+struct Mine {
+    d: Dev,
+    name: String,
+    c: Option<Arc<RealClient>>,
+    gone: bool,
+    export: bool,
+}
+
+async fn crit5_random(seed: u64, restores: bool) -> Result<(), String> {
+    let mut s = Server::start(&format!("c5r{}{seed}", u8::from(restores)));
+    let mut known = Known(vec![PW.to_owned()]);
+    let first = Dev::new();
+    let (a, kit) = account(&first, &s).await;
+    let shared = [add(&a, "s0").await, add(&a, "s1").await];
+    a.sync().now().await.unwrap();
+    let mut devs = vec![Mine {
+        d: first,
+        name: "a".into(),
+        c: Some(a),
+        gone: false,
+        export: false,
+    }];
+    for n in ["b", "c"] {
+        let d = Dev::new();
+        let c = join(&d, &kit, n).await;
+        devs.push(Mine {
+            d,
+            name: n.into(),
+            c: Some(c),
+            gone: false,
+            export: false,
+        });
+    }
+    s.own_backup();
+    let mut x = 0xD1B5_4A32_D192_ED03u64 ^ (seed + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut rnd = |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 11) % n
+    };
+    let mut need: BTreeSet<String> = ["s0", "s1"].iter().map(|s| (*s).to_owned()).collect();
+    let mut log: Vec<String> = Vec::new();
+    let mut bad: Vec<String> = Vec::new();
+    for step in 0..45 {
+        let i = rnd(devs.len() as u64) as usize;
+        let act = rnd(32);
+        let name = devs[i].name.clone();
+        if devs[i].gone {
+            continue;
+        }
+        // The app is opened if it is closed, sometimes without a connection.
+        if devs[i].c.is_none() {
+            let offline = rnd(3) == 0;
+            devs[i]
+                .d
+                .net
+                .set(if offline { Fault::Offline } else { Fault::None });
+            match known.open(&devs[i].d).await {
+                Ok((c, p)) => {
+                    log.push(format!("{step} {name} opens offline={offline} with {p:?}"));
+                    // The newest password was typed here: older ones are dead.
+                    if !restores && p == known.0[0] {
+                        for old in known.0[1..].iter().filter(|o| **o != p) {
+                            devs[i].d.net.set(Fault::Offline);
+                            if devs[i].d.reopen_with(old).await.is_ok() {
+                                bad.push(format!("{step} {name} still opens with {old:?}"));
+                            }
+                        }
+                    }
+                    devs[i].c = Some(c);
+                }
+                Err(e) => {
+                    bad.push(format!("{step} LOCKED OUT {name} offline={offline} {e:?}"));
+                    break;
+                }
+            }
+        }
+        // Mostly there is a connection.
+        let offline = rnd(5) == 0;
+        devs[i]
+            .d
+            .net
+            .set(if offline { Fault::Offline } else { Fault::None });
+        let c = devs[i].c.clone().unwrap();
+        if restores && !offline && rnd(4) == 0 {
+            // Somebody looks after the restored server.
+            if let Some(r) = crit5_end_phase(&c).await {
+                log.push(format!("{step} {name} finish {r:?}"));
+            }
+            if c.sync().reanchor_preview().await.is_ok_and(|p| p.needed) {
+                log.push(format!(
+                    "{step} {name} joins {:?}",
+                    known.reanchor(&c).await
+                ));
+            }
+        }
+        let note = match act {
+            0..=4 => {
+                let n = format!("i{step}");
+                match c.vault().create(login(&n, &n)).await {
+                    Ok(_) => {
+                        need.insert(n);
+                        "add".into()
+                    }
+                    Err(e) => format!("add {e:?}"),
+                }
+            }
+            5..=8 => {
+                let id = &shared[rnd(2) as usize];
+                let v = match c.vault().get(id.clone()).await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        bad.push(format!("{step} {name} get {e:?}"));
+                        break;
+                    }
+                };
+                let FieldValue::Hidden { handle } = &v.fields[0].value else {
+                    panic!()
+                };
+                let was = c.vault().reveal(handle.clone()).await.unwrap();
+                let n = format!("e{step}");
+                let mut dr = login(&v.summary.name, &n);
+                dr.fields[0].field_id = Some(v.fields[0].field_id.clone());
+                match c.vault().update(id.clone(), v.revision, dr).await {
+                    Ok(_) => {
+                        need.remove(was.expose());
+                        let t = format!("edit {} {} -> {n}", v.summary.name, was.expose());
+                        need.insert(n);
+                        t
+                    }
+                    Err(e) => format!("edit {e:?}"),
+                }
+            }
+            9..=13 => format!("sync {:?}", c.sync().now().await),
+            14..=18 => {
+                devs[i].c = None;
+                "closed".into()
+            }
+            19..=22 => {
+                let to = match rnd(4) {
+                    0 => known.0[0].clone(),
+                    _ => format!("the password of step {step}"),
+                };
+                let r = known.change(&c, &to).await;
+                // Also after an unclear end the user remembers both.
+                if r.is_ok() {
+                    known.0.retain(|p| *p != to);
+                    known.0.insert(0, to.clone());
+                } else if !known.0.contains(&to) {
+                    known.0.push(to.clone());
+                }
+                format!("PASSWORD {to:?} {r:?}")
+            }
+            23..=25 => {
+                let cut = rnd(4);
+                match cut {
+                    1 => devs[i].d.slots.1.store(true, SeqCst),
+                    2 => *devs[i].d.net.cut_after.lock().unwrap() = Some("/account/rekey"),
+                    3 => *devs[i].d.net.cut_in.lock().unwrap() = Some(1 + rnd(2) as usize),
+                    _ => {}
+                }
+                let r = known.rotate(&c).await;
+                devs[i].d.slots.1.store(false, SeqCst);
+                *devs[i].d.net.cut_after.lock().unwrap() = None;
+                *devs[i].d.net.cut_in.lock().unwrap() = None;
+                let mut t = format!("ROTATE cut={cut} {r:?}");
+                if cut > 0 {
+                    devs[i].c = None;
+                    t += " and closed";
+                } else if rnd(3) > 0 {
+                    let r = c.account().confirm_rotation_kit().await.map(drop);
+                    t += &format!(" confirmed {r:?}");
+                }
+                t
+            }
+            26 => format!(
+                "confirm {:?}",
+                c.account().confirm_rotation_kit().await.map(drop)
+            ),
+            27 | 28 => {
+                let left = devs.iter().filter(|d| !d.gone).count();
+                let e = rnd(devs.len() as u64) as usize;
+                if e == i || devs[e].gone || left < 3 {
+                    continue;
+                }
+                let was = if rnd(2) == 0 {
+                    WasUnlocked::Yes
+                } else {
+                    WasUnlocked::No
+                };
+                let r = known.revoke(&c, &devs[e].name, was).await;
+                let mut there = r.is_ok();
+                if !there && let Ok(l) = c.devices().list().await {
+                    there = l.iter().any(|d| d.name == devs[e].name && d.revoked);
+                }
+                devs[e].gone = there;
+                format!("REVOKE {} {was:?} {r:?}", devs[e].name)
+            }
+            29 | 30 if devs.len() < 7 => {
+                let d = Dev::new();
+                let n = format!("n{step}");
+                let r = known.pair(&c, &d, &n).await;
+                let t = format!("PAIR {n} {:?}", r.as_ref().map(drop));
+                if let Ok(new) = r {
+                    if !restores {
+                        let y = new.sync().now().await;
+                        // Everything the server has: what the old one sees after its sync.
+                        let z = c.sync().now().await;
+                        let (v, w) = (crit5_values(&new).await, crit5_values(&c).await);
+                        let _ = new.sync().now().await;
+                        if y.is_ok() && z.is_ok() {
+                            let v2 = crit5_values(&new).await;
+                            if v2 != w {
+                                bad.push(format!(
+                                    "{step} {n} does not see everything: {v:?} {v2:?} != {w:?}"
+                                ));
+                            }
+                        } else {
+                            log.push(format!("{step} after pairing {y:?} {z:?}"));
+                        }
+                    }
+                    devs.push(Mine {
+                        d,
+                        name: n,
+                        c: Some(new),
+                        gone: false,
+                        export: false,
+                    });
+                }
+                t
+            }
+            31 if restores => {
+                if rnd(3) == 0 {
+                    s.own_backup_again();
+                    "BACKUP".into()
+                } else {
+                    s.own_restore();
+                    "RESTORE".into()
+                }
+            }
+            _ => continue,
+        };
+        log.push(format!("{step} {name} offline={offline} {note}"));
+    }
+    // The user puts things in order.
+    let mut last = Vec::new();
+    if bad.is_empty() {
+        for m in &mut devs {
+            m.d.net.set(Fault::None);
+            if m.c.is_none() && !m.gone {
+                match known.open(&m.d).await {
+                    Ok((c, _)) => m.c = Some(c),
+                    Err(e) => bad.push(format!("LOCKED OUT {} {e:?}", m.name)),
+                }
+            }
+        }
+        for round in 0..8 {
+            last.clear();
+            for i in 0..devs.len() {
+                if devs[i].gone || devs[i].export {
+                    continue;
+                }
+                let Some(c) = devs[i].c.clone() else { continue };
+                let n = devs[i].name.clone();
+                if round > 0
+                    && restores
+                    && let Some(r) = crit5_end_phase(&c).await
+                {
+                    last.push(format!("{n} finish {r:?}"));
+                }
+                let r = c.sync().now().await;
+                last.push(format!("{n} {r:?}"));
+                if round == 0 {
+                    continue;
+                }
+                if r.is_ok() {
+                    if let Ok(Some(_)) = c.account().rotation_state().await {
+                        last.push(format!(
+                            "{n} ends rotation {:?}",
+                            c.account().confirm_rotation_kit().await.map(drop)
+                        ));
+                    }
+                    continue;
+                }
+                if !restores {
+                    if let Err(ClientError::InvalidState { .. }) = r {
+                        // "lock and unlock here to go on"
+                        match known.open(&devs[i].d).await {
+                            Ok((c, _)) => devs[i].c = Some(c),
+                            Err(e) => bad.push(format!("LOCKED OUT {n} {e:?}")),
+                        }
+                    }
+                    continue;
+                }
+                let p = c.sync().reanchor_preview().await;
+                last.push(format!("{n} {p:?}"));
+                let Ok(p) = p else { continue };
+                match p.block {
+                    Some(ReanchorBlock::RemovedDevices { names }) => {
+                        for j in 0..devs.len() {
+                            let Some(o) = devs[j].c.clone().filter(|_| j != i && !devs[j].gone)
+                            else {
+                                continue;
+                            };
+                            if o.sync().now().await.is_ok() {
+                                for g in &names {
+                                    let r = known.revoke(&o, g, WasUnlocked::No).await;
+                                    last.push(format!("{} revokes {g} {r:?}", devs[j].name));
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    Some(b) if round > 5 => {
+                        log.push(format!("{n} EXPORT ONLY {b:?}"));
+                        devs[i].export = true;
+                    }
+                    Some(_) => {}
+                    None if p.needed => {
+                        last.push(format!("{n} joins {:?}", known.reanchor(&c).await))
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+    let (mut have, mut warned) = (BTreeSet::new(), BTreeSet::new());
+    let mut good: Vec<usize> = Vec::new();
+    for (i, m) in devs.iter_mut().enumerate() {
+        if !bad.is_empty() {
+            break;
+        }
+        let c = match known.open(&m.d).await {
+            Ok((c, _)) => c,
+            Err(e) if m.gone && e.contains(&ClientError::DeviceRevoked) => continue,
+            Err(e) => {
+                bad.push(format!("LOCKED OUT {} gone={} {e:?}", m.name, m.gone));
+                continue;
+            }
+        };
+        let v = crit5_values(&c)
+            .await
+            .map_err(|e| format!("{seed} {i} {e:?} {log:#?}"))?;
+        let trust = c.status().trust;
+        if restores && trust == TrustState::GrantRejected {
+            log.push(format!("{} EXPORT ONLY no grant", m.name));
+            m.export = true;
+        }
+        let ok = trust == TrustState::Ok && c.sync().now().await.is_ok();
+        if !m.gone && !m.export && !ok {
+            bad.push(format!(
+                "{} never comes back: {:?} {:?}",
+                m.name,
+                c.status(),
+                c.sync().now().await
+            ));
+        }
+        if ok && !m.gone {
+            have.extend(v);
+            good.push(i);
+        } else {
+            warned.extend(v);
+        }
+        m.c = Some(c);
+    }
+    if bad.is_empty() {
+        for n in need.iter().filter(|n| !have.contains(*n)) {
+            if warned.contains(n) {
+                log.push(format!("only on a device that warns: {n}"));
+            } else {
+                bad.push(format!("LOST {n}"));
+            }
+        }
+        // Somebody new can join, paired and with the kit.
+        if let Some(i) = good.first() {
+            let c = devs[*i].c.clone().unwrap();
+            let want = crit5_values(&c).await;
+            let d = Dev::new();
+            let mut opened = None;
+            match known.pair(&c, &d, "fresh").await {
+                Ok(n) => {
+                    let y = n.sync().now().await;
+                    let v = crit5_values(&n).await;
+                    if y.is_err() || v != want {
+                        bad.push(format!("PAIRED DEVICE {y:?} {v:?} want {want:?}"));
+                    }
+                }
+                Err(e) => bad.push(format!("NO PAIRING {e:?}")),
+            }
+            for p in &known.0 {
+                if let Ok(k) = c.account().emergency_kit(pw_proof(p)).await {
+                    let d = Dev::new();
+                    match try_join(&d, &k, "kit", p).await {
+                        Ok(n) => opened = Some((n.sync().now().await, crit5_values(&n).await)),
+                        Err(e) => bad.push(format!("KIT {e:?}")),
+                    }
+                    break;
+                }
+            }
+            match opened {
+                Some((Ok(_), v)) if v == want => {}
+                o => bad.push(format!("KIT DEVICE {o:?} want {want:?}")),
+            }
+        } else {
+            bad.push("no device in use any more".into());
+        }
+    }
+    let state: Vec<_> = devs.iter().map(|m| (&m.name, m.gone, m.export)).collect();
+    if bad.is_empty() {
+        eprintln!("seed {seed} restores={restores} fine {state:?}");
+        for l in log
+            .iter()
+            .filter(|l| l.contains("only on") || l.contains("EXPORT"))
+        {
+            eprintln!("seed {seed}   {l}");
+        }
+        return Ok(());
+    }
+    Err(format!(
+        "seed {seed} restores={restores} {bad:#?}\n{state:?}\n{log:#?}\n{last:#?}"
+    ))
+}
+
+macro_rules! crit5_seeds {
+    ($($n:ident $f:expr, $r:expr;)*) => {$(
+        #[tokio::test(flavor = "multi_thread")]
+        async fn $n() {
+            let base: u64 = std::env::var("CRITIC_BASE").map_or(0, |b| b.parse().unwrap());
+            let per: u64 = std::env::var("CRITIC_PER").map_or(4, |b| b.parse().unwrap());
+            let mut bad = Vec::new();
+            for seed in 0..per {
+                if let Err(e) = crit5_random(base + $f * per + seed, $r).await {
+                    bad.push(e);
+                }
+            }
+            assert!(bad.is_empty(), "{}", bad.join("\n=====\n"));
+        }
+    )*};
+}
+crit5_seeds! {
+    crit5_plain_0 0, false;
+    crit5_plain_1 1, false;
+    crit5_plain_2 2, false;
+    crit5_plain_3 3, false;
+    crit5_restored_0 0, true;
+    crit5_restored_1 1, true;
+    crit5_restored_2 2, true;
+    crit5_restored_3 3, true;
+}

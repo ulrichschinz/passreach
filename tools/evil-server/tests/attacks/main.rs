@@ -20,6 +20,7 @@
 
 mod chain;
 mod commits;
+mod crit5;
 mod damaged;
 mod encoding;
 mod envelopes;

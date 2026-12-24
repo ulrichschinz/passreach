@@ -130,6 +130,8 @@ fn held_row(
 /// What a password opens on this device besides the envelope the chain names.
 pub(super) struct Kept {
     set: persist::KeySet,
+    /// The device keys, and their sealed form.
+    device: (pr_account::DeviceKeys, Vec<u8>),
     urk: SymmetricKey,
     /// The ASK that opened it.
     ask: AccountSecretKey,
@@ -733,9 +735,18 @@ impl RealClient {
             for ask in asks {
                 match pr_account::open_local_pw_envelope(&set.envelope, &pw, ask, &account_id) {
                     Ok(u) => {
+                        // Another device may have put something else than the
+                        // URK into it: then it opens nothing (ADR 0816).
+                        let own = std::slice::from_ref(set);
+                        let Some(device) = open_any(&account_id, &u.urk, &sets)
+                            .or_else(|| open_any(&account_id, &u.urk, own))
+                        else {
+                            continue;
+                        };
                         let ask = AccountSecretKey::from_bytes(ask.expose());
                         return Ok(Some(Kept {
                             set: set.clone(),
+                            device,
                             urk: u.urk,
                             ask,
                             main,
@@ -772,11 +783,7 @@ impl RealClient {
             return Ok(None);
         };
         let account_id = self.with_account(|a| Ok(*a.chain.account_id()))?;
-        // The current set, a cut-off one, or the one that counts here.
-        let own = std::slice::from_ref(&kept.set);
-        let (device, sealed) = open_any(&account_id, &kept.urk, &kept.sets)
-            .or_else(|| open_any(&account_id, &kept.urk, own))
-            .ok_or_else(|| internal("no device keys fit the opened envelope"))?;
+        let (device, sealed) = kept.device;
         let mut epoch = kept.set.epoch;
         // The slot holds what belongs to the current keys, which are newer
         // than the ones just opened if another device has rotated since.

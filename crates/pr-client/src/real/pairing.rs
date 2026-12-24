@@ -609,10 +609,21 @@ impl RealClient {
             return Err(ClientError::PairingMismatch);
         }
         // Wait for `device_add` in the chain from the pinned Genesis hash.
+        let mut tries = 0;
         let (chain, pw_env, key_env, boot) = loop {
             match Self::bootstrap_chain(&j.api, &j.account_id, &j.genesis_hash).await {
                 Ok((chain, pw, key, pages)) if chain.is_active(&j.hello.device_id) => {
-                    break (chain, pw, key, pages);
+                    // This device opens itself with them from now on (ADR 0816).
+                    if super::chainstate::anchored(&chain, &pw, &key) {
+                        break (chain, pw, key, pages);
+                    }
+                    // The chain may have grown between two pages.
+                    tries += 1;
+                    if tries == 3 {
+                        return Err(super::chainstate::untrusted(
+                            UntrustedReason::EnvelopeNotAnchored,
+                        ));
+                    }
                 }
                 Ok(_) => {}
                 Err(ClientError::Server { code }) if code == "RateLimited" => {

@@ -1515,7 +1515,7 @@ impl RealClient {
         let generation = self.cut.generation();
         self.follow_branch().await?;
         let unfit = self.with_account(|a| {
-            let fits = pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).is_ok();
+            let fits = chainstate::anchored(&a.chain, &a.pw_envelope, &a.key_envelope);
             Ok((!fits).then(|| a.chain.clone()))
         })?;
         if let Some(chain) = unfit {
@@ -1561,8 +1561,14 @@ impl RealClient {
             if a.vaults.is_some() {
                 return Ok(None);
             }
-            let u = pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
-                .map_err(password_err)?;
+            let u = pr_account::open_pw_envelope(
+                &a.chain,
+                &a.pw_envelope,
+                &a.key_envelope,
+                &pw,
+                &a.ask,
+            )
+            .map_err(password_err)?;
             let sealed = match &a.device {
                 Some(_) => None,
                 None => Some((

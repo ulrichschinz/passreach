@@ -268,18 +268,28 @@ pub fn seal_pw_envelope(
 /// (`spec/protocol.md` §4.2): account, anchor and KDF floor are checked
 /// before Argon2id runs.
 ///
+/// Any device of the account can anchor an envelope that the user's password
+/// opens but that holds something else than the URK. So the URK must open the
+/// anchored key envelope `key_env` as well; if it does not, the password
+/// envelope counts as one the password does not open (ADR 0816). There is no
+/// way to open an anchored password envelope without this check.
+///
 /// # Errors
 /// [`AccountError::AccountMismatch`], [`AccountError::EnvelopeNotAnchored`]
-/// (also a KDF downgrade by the server), [`AccountError::WeakKdf`],
-/// [`AccountError::Decrypt`] (wrong password or ASK).
+/// (either envelope; also a KDF downgrade by the server),
+/// [`AccountError::WeakKdf`], [`AccountError::Decrypt`] (wrong password or
+/// ASK, or not the URK of this account).
 pub fn open_pw_envelope(
     state: &ChainState,
     env: &PwEnvelope,
+    key_env: &KeyEnvelope,
     password: &dyn PasswordKey,
     ask: &AccountSecretKey,
 ) -> Result<Unlocked, AccountError> {
     check_pw_envelope(state, env)?;
-    open_local_pw_envelope(env, password, ask, state.account_id())
+    let unlocked = open_local_pw_envelope(env, password, ask, state.account_id())?;
+    open_key_envelope(state, key_env, &unlocked.urk)?;
+    Ok(unlocked)
 }
 
 /// Open a password envelope this device verified against its chain
@@ -288,7 +298,8 @@ pub fn open_pw_envelope(
 /// during a rotation opens its old URK with it, only to unseal its own
 /// device keys and then accept its rotation grant, which is checked
 /// against the current chain, `spec/protocol.md` §8.2). Nothing it yields
-/// is trusted beyond that. Account and KDF floor are checked.
+/// is trusted beyond that: the caller must see that the URK opens the device
+/// keys (ADR 0816). Account and KDF floor are checked.
 ///
 /// # Errors
 /// [`AccountError::AccountMismatch`], [`AccountError::WeakKdf`],
