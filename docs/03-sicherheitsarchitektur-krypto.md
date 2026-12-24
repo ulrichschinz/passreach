@@ -232,7 +232,7 @@ Verbindlich: `08` §3.3 und §4.8.
 
 | Mechanismus | Funktionsweise | Status |
 |---|---|---|
-| **Notfallkit** (druckbare Seite, `08` §11) | Server-URL(s), Server-Fingerprint, Account-ID, ASK, Genesis-Hash als QR + Text; das Master-Passwort trägt der Nutzer handschriftlich ein | v1 Pflicht beim Einrichten |
+| **Notfallkit** (druckbare Seite, `08` §11) | Server-URL(s), Server-Fingerprint, Account-ID, ASK, Genesis-Hash als QR + Text; das Master-Passwort steht nie darauf, auch nicht von Hand | v1 Pflicht beim Einrichten |
 | **Recovery-Code** | 256 Bit Zufall; wrappt den URK in einem zweiten Umschlag; erlaubt ein neues Master-Passwort, wenn es vergessen wurde; Setzen und Widerrufen stehen als Ereignisse in der Kette | v1 optional (D-05) |
 | **Notfallzugriff** für Vertrauensperson | `URK` per Hybrid-KEM an den gepinnten Kontakt, freigegeben nach Wartezeit | Ausbaustufe. Ehrlich: Die Wartezeit erzwingt nur der Server (A1 kann sie umgehen). Deshalb wird ein **eigener widerrufbarer Notfallschlüssel** hinterlegt, nicht der URK selbst |
 | **Verschlüsselter Export** | eigenes Format (§13), zusätzlich `age -pq` | v1 |

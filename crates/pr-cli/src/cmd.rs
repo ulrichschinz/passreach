@@ -2267,7 +2267,7 @@ pub fn passwd(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 }
 
 /// The emergency kit as printable text (`08` §11).
-fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
+pub(crate) fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
     let mut t = zeroize::Zeroizing::new(String::new());
     t.push_str("PassReach Emergency Kit\n=======================\n\n");
     t.push_str("Keep this sheet somewhere safe (not on this computer). With your master\n");
@@ -2286,8 +2286,7 @@ fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
         "Account Secret Key:  {}\n",
         kit.secret_key.expose()
     ));
-    t.push_str(&format!("Kit link:            {}\n\n", kit.link.expose()));
-    t.push_str("Master password:     ______________________________ (optional, by hand)\n");
+    t.push_str(&format!("Kit link:            {}\n", kit.link.expose()));
     t
 }
 
