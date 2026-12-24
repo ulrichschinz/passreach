@@ -8,7 +8,8 @@
 //!
 //! Oracles: nothing panics; every item shown is one the honest device
 //! saved, unchanged; without edits everything is there; an unlock that fails
-//! leaves the client locked; whether it fails or not, the outbox on disk stays
+//! leaves the client locked; without the marks of what the device has
+//! verified (ADR 0828) the same is shown; whether it fails or not, the outbox on disk stays
 //! as it is (it holds the only copy of changes that were never sent).
 
 #![no_main]
@@ -70,7 +71,9 @@ fn edit(c: &mut Cursor<'_>, s: &mut State) {
     }
 }
 
-async fn check(state: State, edited: bool) {
+/// Name, user name and password of what a client on `state` shows, sorted;
+/// `None` if it does not open.
+async fn shown(state: State, edited: bool) -> Option<Vec<[String; 3]>> {
     let store = state.store().await;
     let outbox = store.scan(Table::Outbox, &[]).await.unwrap();
     let platform = Arc::new(CheapPlatform(Mutex::new(state.slots)));
@@ -91,14 +94,11 @@ async fn check(state: State, edited: bool) {
         assert!(edited, "the honest state does not open: {e}");
         assert!(!client.status().is_unlocked());
         assert!(client.vault().list(ListFilter::default()).await.is_err());
-        return;
+        return None;
     }
     assert!(client.status().is_unlocked());
-    let items = client.vault().list(ListFilter::default()).await.unwrap();
-    if !edited {
-        assert_eq!(items.len(), 3);
-    }
-    for item in items {
+    let mut out = Vec::new();
+    for item in client.vault().list(ListFilter::default()).await.unwrap() {
         let view = client.vault().get(item.id).await.unwrap();
         let hidden = view.fields.iter().find_map(|f| match &f.value {
             FieldValue::Hidden { handle } => Some(handle.clone()),
@@ -106,11 +106,31 @@ async fn check(state: State, edited: bool) {
         });
         let password = client.vault().reveal(hidden.unwrap()).await.unwrap();
         let user = item.subtitle.unwrap_or_default();
+        out.push([item.name, user, password.expose().to_owned()]);
+    }
+    out.sort();
+    Some(out)
+}
+
+async fn check(state: State, edited: bool) {
+    let mut unmarked = state.clone();
+    let marks = |k: &[u8]| k.starts_with(b"vault-verified/");
+    unmarked.entries.retain(|(_, k, _)| !marks(k));
+    let marked = unmarked != state;
+    assert!(edited || marked, "the honest state has no mark");
+    let items = shown(state, edited).await;
+    if !edited {
+        assert_eq!(items.as_ref().map(Vec::len), Some(3));
+    }
+    for [name, user, password] in items.iter().flatten() {
         assert!(
-            VERSIONS.contains(&(item.name.as_str(), user.as_str(), password.expose())),
-            "an item nobody saved: {} {user}",
-            item.name
+            VERSIONS.contains(&(name.as_str(), user.as_str(), password.as_str())),
+            "an item nobody saved: {name} {user}"
         );
+    }
+    if marked {
+        let full = shown(unmarked, edited).await;
+        assert_eq!(items, full, "a mark of verified commits hides something");
     }
 }
 

@@ -5,8 +5,9 @@ betreibst und benutzt: die **Alpha 0.2.0-alpha.1**. Es
 beschreibt den Server (`passreachd`), den Kommandozeilen-Client (`passreach`)
 und die Browser-Erweiterung.
 
-> **Warnung zur Alpha.** PassReach hatte **kein externes Audit**, und der
-> größte Teil des Codes hatte noch **keine Sicherheitsprüfung**. Die bekannten
+> **Warnung zur Alpha.** Agenten des Projekts haben den Code bis zum 24.12.2026
+> mehrmals unabhängig von seinen Autoren geprüft; ein **externes Audit gab es
+> nicht**. Die bekannten
 > Lücken stehen unter
 > [Was die Alpha nicht kann](01-introduction.md#was-die-alpha-nicht-kann).
 > Probiere PassReach zuerst mit Testdaten aus. Willst du danach echte

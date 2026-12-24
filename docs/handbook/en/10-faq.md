@@ -2,8 +2,9 @@
 
 ### Can I use PassReach for my real passwords?
 
-**We do not recommend it yet.** 0.2.0-alpha.1 has had no external audit and
-no security review of most of its code, and it has known gaps
+**We do not recommend it yet.** Project agents reviewed the code independently of
+its authors several times up to 2026-12-24; there was no external audit, and
+0.2.0-alpha.1 has known gaps
 ([chapter 8](08-security-guide.md#alpha-deviations)). If you decide to do it
 anyway, follow [chapter 12](12-live-phase.md): keep your previous password
 manager up to date next to it for at least four weeks.

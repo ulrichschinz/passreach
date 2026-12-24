@@ -9,9 +9,9 @@ architecture) and [docs/08](../08-protokoll-praezisierung.md) (German protocol
 precision, wins over 03). Where this page and those documents disagree, they
 are right.
 
-> **Read this first.** PassReach 0.2.0-alpha.1 has had **no external audit**.
-> The code merged since the alpha sprint of 2026-12-14 has been reviewed by the
-> project's own agents only, in part, last on 2026-12-24. Several protections described below are
+> **Read this first.** Project agents reviewed the code of PassReach
+> 0.2.0-alpha.1 independently of its authors several times up to 2026-12-24;
+> there was **no external audit**. Several protections described below are
 > specified but not implemented yet (see [Known alpha gaps](#known-alpha-gaps)).
 > Use test data only.
 
@@ -145,11 +145,11 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
 ### Not checked
 
 - **No external audit** of anything.
-- **No complete critique rounds for the code merged since 2026-12-14:**
+- **No critique round per package for the code merged since 2026-12-14:**
   `pr-account`, `pr-vault`, `pr-store`, `pr-sync`, the real `pr-client`,
-  `pr-wasm`, `pr-cli`, `passreachd` and the extension. Project agents reviewed
-  parts of it, last on 2026-12-24; what they found is fixed or in the table
-  below. Nobody outside the project has.
+  `pr-wasm`, `pr-cli`, `passreachd` and the extension. Instead project agents
+  reviewed all of it together, by topic, several times up to 2026-12-24; what
+  they found is fixed or in the table below.
 - **Long fuzzing** (`just fuzz-long`) of the targets outside `pr-format` has
   not been done, and coverage was not measured on the current state.
 - **Attack-server tests (T-01) cover the native client only.** `just

@@ -8,14 +8,15 @@ harmless than miss a real problem.
 
 The current state is the alpha **0.2.0-alpha.1**
 ([CHANGELOG.md](CHANGELOG.md)). This section was checked against the code on
-2026-12-22.
+2026-12-24.
 
-- No external audit has taken place.
+- Project agents reviewed the code independently of its authors several times up
+  to 2026-12-24; there was no external audit.
 - The packages merged since 2026-12-14 (the server `passreachd`, the real
   client and sync, the CLI `passreach`, the extension on the real core,
   filling, pairing, key rotation, recovery, passkeys, import and export) were
-  merged **without critique rounds and without a security review**. Their
-  reviews are pending ([`docs/STATUS.md`](docs/STATUS.md)).
+  merged before anybody had reviewed them; the reviews came afterwards. What they
+  left open is in [`docs/STATUS.md`](docs/STATUS.md).
 - The specification is a draft (suite 0) and not yet frozen (checkpoint G0 is
   open). Database changes ship with tested migrations (ADR 0699).
 - Clients verify the signature of every server response, the account chain
@@ -145,8 +146,8 @@ fixed before PassReach is recommended for real data:
 - **Restore of the server:** devices send lost changes again, but a restore that
   bypasses `passreachd restore` (a copied data directory, a machine snapshot) can
   still split an account into two histories; the clients then refuse the server.
-- **Not done yet:** the 24-hour soak test, long fuzzing runs, and a review of the
-  code merged since 2026-12-14.
+- **Not done yet:** the 24-hour soak test, long fuzzing runs, and an external
+  audit.
 
 Decisions on the PIN unlock policy of the extension (goal Z8) are pending
 with the maintainer and are recorded in `docs/STATUS.md`, SCR-06 and

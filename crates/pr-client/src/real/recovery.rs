@@ -446,6 +446,9 @@ impl RealClient {
         old: SecretString,
         new: SecretString,
     ) -> ClientResult<()> {
+        // Another device may have renewed the keys before: what is due then
+        // are newer ones than those. If this sync fails, so does the change.
+        let _ = crate::SyncApi::now(self).await;
         let before = self.new_keys_due().await?;
         let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
         if let Some(storage) = &self.storage {

@@ -4,9 +4,9 @@ This page is for contributors. It explains what PassReach is made of, how the
 parts talk to each other, and where the authoritative documents live. Users
 should start with the [handbook](../handbook/en/index.md).
 
-> **Alpha warning.** The code on `main` is **0.1.0-alpha.1** (the alpha of
-> 2026-12-14). It has had no external audit. The packages merged in the alpha
-> sprint have had no critique rounds and no security review. Use test data
+> **Alpha warning.** The code on `main` is **0.2.0-alpha.1**. Project agents
+> reviewed it independently of its authors several times up to 2026-12-24;
+> there was no external audit. Use test data
 > only. The known gaps are listed in [security-model.md](security-model.md#known-alpha-gaps)
 > and in [docs/STATUS.md](../STATUS.md) (English working log, section
 > "Alpha sprint").

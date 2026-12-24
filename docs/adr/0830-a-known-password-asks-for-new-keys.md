@@ -32,7 +32,8 @@ device that stays gets the new keys with that device's grant.
    default, also at the end of a script's input, and changes nothing. With "yes" the existing
    renewal of the keys follows at once: its list of devices, the new kit, its confirmation.
 3. `RealClient::change_known_password` writes the row `new-keys-due` with the epoch **before**
-   the change. `new_keys_due` is true until the chain has a newer epoch, whichever device made
+   the change, after a sync: if another device has renewed them meanwhile, the row must name
+   those. `new_keys_due` is true until the chain has a newer epoch, whichever device made
    it. So every interruption leaves a password that opens and a reminder; from the renewal on
    the reminder of its kit takes over (ADR 0817). The row goes only if the client knows that
    nothing was changed (wrong password, password too short).

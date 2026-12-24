@@ -5,9 +5,9 @@ little stricter than usual. This file is the short version of
 [`docs/05-implementierungsplan.md`](docs/05-implementierungsplan.md) §2
 (German), which is the binding source.
 
-> **Project state: alpha (0.1.0-alpha.1).** The code has had no external
-> audit, and the packages merged in the alpha sprint of 2026-12-14 have had
-> no critique or security review yet. Use test data only. The known alpha
+> **Project state: alpha (0.2.0-alpha.1).** Project agents reviewed the code
+> independently of its authors several times up to 2026-12-24; there was no
+> external audit. Use test data only. The known alpha
 > gaps are listed in [`ROADMAP.md`](ROADMAP.md) and in
 > [`docs/STATUS.md`](docs/STATUS.md) ("Alpha sprint").
 

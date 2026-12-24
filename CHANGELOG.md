@@ -38,6 +38,7 @@ Added
 - Handbook chapter 12: starting with real passwords, including a lost device and a lost server.
 - Tests: an attack server between the real client and a real server (`just attack-test`), a soak test with random changes, network trouble and kills (`just soak`, `just soak-short`), fuzz targets for importers, matching, one-time codes, stored state and server requests (`just fuzz-long`).
 - Tests: `just ext-first-day` runs sign-up, pairing, kit sign-in and recovery on the build people get, in both browsers and in CI (ADR 0822). Every single check of the server and the extension that the final review could remove unnoticed has a test of its own or a proof that a second check covers it.
+- Tests: a random run with crashes, full disks, restored servers, password changes and new keys on several devices, which compares what was acknowledged with what is there at the end (`crates/pr-server/tests/final_loss.rs`).
 
 Changed
 - Vault keys come from the root key of the account; earlier ones travel in the key envelope, and the account chain vouches for them. The separate item with vault keys and its repair are gone (SCR-22, ADR 0800 to 0804).
@@ -56,6 +57,8 @@ Changed
 - Filling: a confirmation holds only for the page it names. Registration forms get no stored password, unclear forms are asked about, plain http pages always ask.
 - Server backups may be of any size.
 - The server keeps old record versions and commits for now; deleting them is implemented but off.
+- Unlocking no longer gets slower with every change ever made: a device checks the signature of each change once and keeps a sealed note of it (ADR 0828). With 5000 changes an unlock in Chromium takes about 1.6 s instead of 20 s, in the CLI about 1.5 s instead of 7.5 s.
+- "Show emergency kit" hands out a kit only if the server takes the present master password with it. After a restore it sets the missing check value itself, or says that the kit would not work yet (ADR 0818).
 
 Security
 - A device of the account that knew your master password could anchor an envelope with a false key. Then this password opened nothing on your other devices after the next lock, and changing the password there made it final. Such an envelope now counts like a wrong password, everywhere (ADR 0816).
@@ -68,8 +71,12 @@ Security
 - After a password change on another device, a key rotation no longer brings the old password back (ADR 0728).
 - Device names can no longer contain control or text-direction characters. An address pattern can no longer match foreign pages by closing its own group. A page can no longer find out without a click whether the vault holds a passkey for it.
 - Command line: passwords that were typed or shown no longer stay in the buffers of the standard library (ADR 0831). `passreach`, `passreach-admin` and `passreachd` never leave a core file; the systemd units and the compose file switch them off as well (ADR 0825).
+- After a restore of the server, a device that no longer fits it could replace the check value of the emergency-kit login, and the newest kit was refused for good. The request now names the password envelope, and the server refuses any other one. Accounts that were hit are repaired the next time the master password is entered on a device that fits the server (SCR-23, ADR 0818).
 
 Fixed
+- A device that never received the new keys of its account is told to export instead of being asked for a password that opens nothing (ADR 0819).
+- After a restore, a device whose newest key rotation could not go back to the server failed at every sync with an internal error.
+- The reminder to renew the keys after a password change was lost if another device had renewed them shortly before, and this device heard of it only during the change (ADR 0830).
 - Extension: pairing a new browser asks for access to your server. Before, the installed extension never asked and said "offline". If the access is missing later, "Check connection" offers "Allow access" (ADR 0822).
 - Extension: logins are offered for saving on many more pages: password made visible, forms in open shadow roots, buttons, links and boxes that a script handles, and sign-up forms with a repeat field, now with the user name (ADR 0824). Handbook chapter 6 lists what is still not noticed.
 - Extension: a server that asks for a pause (429) has its own status text instead of "offline" (ADR 0823).

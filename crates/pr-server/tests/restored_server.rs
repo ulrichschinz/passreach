@@ -5211,3 +5211,201 @@ known_password_seeds! {
     known_password_at_random_restored_2 2, true;
     known_password_at_random_restored_3 3, true;
 }
+
+// ------------------- what a device has verified (ADR 0828) beside the rest --
+
+/// The rows of the marks: which commits this device has verified.
+const MARK: &[u8] = b"vault-verified/";
+
+impl Dev {
+    async fn marks(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        self.store.scan(Table::Meta, MARK).await.unwrap()
+    }
+
+    /// Opens two copies of this disk without a server, one of them without
+    /// its marks, so that it checks everything. Both have to show the same.
+    async fn a_mark_changes_nothing(&self, pw: &str, what: &str) {
+        assert!(!self.marks().await.is_empty(), "{what}: no mark");
+        let mut seen = Vec::new();
+        for marks in [true, false] {
+            let copy = Dev::new();
+            for table in Table::ALL {
+                let rows = self.store.scan(table, &[]).await.unwrap();
+                let rows = rows
+                    .into_iter()
+                    .filter(|(k, _)| marks || !k.starts_with(MARK));
+                let put = |(key, value)| StoreOp::Put { table, key, value };
+                copy.store.commit(rows.map(put).collect()).await.unwrap();
+            }
+            *copy.slots.0.lock().unwrap() = self.slots.0.lock().unwrap().clone();
+            copy.net.set(Fault::Offline);
+            let c = copy.reopen_with(pw).await.unwrap();
+            let s = c.status();
+            seen.push((content(&c).await, s.trust, s.pending_writes, s.conflicts));
+        }
+        assert_eq!(seen[0], seen[1], "{what}");
+    }
+
+    async fn put_marks(&self, marks: &[(Vec<u8>, Vec<u8>)]) {
+        let table = Table::Meta;
+        let rows = marks.iter().cloned();
+        let ops = rows.map(|(key, value)| StoreOp::Put { table, key, value });
+        self.store.commit(ops.collect()).await.unwrap();
+    }
+}
+
+/// The mark of the old branch is still there, or a slower process writes it
+/// again, when the device has joined the others; then the keys are changed.
+/// Each time the vault is what a full check of the pages gives, for the
+/// process that did it, one that was open beside it, and a new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mark_does_not_outlive_a_branch_or_new_keys() {
+    let (_s, da, db, a, _mine) = late_device("marks").await;
+    drop(db.reopen().await);
+    let old_branch = db.marks().await;
+    assert!(!old_branch.is_empty());
+    let (b, p2) = (db.reopen().await, db.reopen().await);
+    b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    p2.take_from_disk().await.unwrap();
+    let want = content(&b).await;
+    assert_eq!(content(&p2).await, want);
+    db.put_marks(&old_branch).await;
+    db.a_mark_changes_nothing(PW, "the mark of the old branch")
+        .await;
+    let n = db.reopen().await;
+    assert_eq!(content(&n).await, want);
+    assert_ne!(db.marks().await, old_branch, "the unlock makes its own");
+    db.a_mark_changes_nothing(PW, "the new branch").await;
+
+    sync_all(&[&b, &a]).await;
+    drop(db.reopen().await);
+    let old_keys = db.marks().await;
+    rotate_keys(&b, pw_proof(PW)).await.unwrap();
+    b.account().confirm_rotation_kit().await.unwrap();
+    db.put_marks(&old_keys).await;
+    db.a_mark_changes_nothing(PW, "the mark of the old keys")
+        .await;
+    p2.take_from_disk().await.unwrap();
+    assert!(p2.needs_unlock_for_new_keys().await.unwrap());
+    p2.lock().await.unwrap();
+    p2.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    assert_ne!(db.marks().await, old_keys, "the unlock makes its own");
+    sync_all(&[&a, &p2]).await;
+    for c in [&a, &p2, &da.reopen().await, &db.reopen().await] {
+        assert_eq!(content(c).await, want);
+    }
+    db.a_mark_changes_nothing(PW, "the new keys").await;
+    da.a_mark_changes_nothing(PW, "the new keys elsewhere")
+        .await;
+}
+
+/// The server comes back from a backup, and the devices bring everything
+/// back without another branch: the marks go on, with nothing hidden.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mark_goes_on_after_a_restore() {
+    let mut s = Server::start("markrest");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "one").await;
+    let b = join(&db, &kit, "b").await;
+    sync_all(&[&a, &b]).await;
+    s.own_backup();
+    add(&a, "two").await;
+    sync_all(&[&a, &b]).await;
+    drop((a, b));
+    let (a, b) = (da.reopen().await, db.reopen().await);
+    s.own_restore();
+    add(&b, "three").await;
+    let _ = a.sync().now().await;
+    let _ = b.sync().now().await;
+    if a.sync().restore_phase().await.unwrap().is_some() {
+        finish(&a, &[]).await.unwrap();
+    }
+    sync_all(&[&a, &b]).await;
+    for d in [&da, &db] {
+        d.a_mark_changes_nothing(PW, "after the restore").await;
+        let want = items(&["one", "two", "three"]);
+        assert_eq!(content(&*d.reopen().await).await, want);
+        d.a_mark_changes_nothing(PW, "after an unlock").await;
+    }
+}
+
+/// Somebody knows the password: a new one and new keys right after it (ADR
+/// 0830). The kit login follows both (ADR 0818), before the new kit is
+/// confirmed as well, also after a restore in between; a process that was
+/// open beside it learns that it needs the password.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_password_and_new_keys_at_once() {
+    for restored in [false, true] {
+        let mut s = Server::start(if restored { "known1" } else { "known0" });
+        let d = Dev::new();
+        let (a, old) = account(&d, &s).await;
+        add(&a, "mail").await;
+        sync_all(&[&a]).await;
+        s.own_backup();
+        let (a, p2) = (d.reopen().await, d.reopen().await);
+        a.change_known_password(PW.into(), PW2.into())
+            .await
+            .unwrap();
+        assert!(a.new_keys_due().await.unwrap());
+        if restored {
+            s.own_restore();
+            let _ = a.sync().now().await;
+            if a.sync().restore_phase().await.unwrap().is_some() {
+                finish(&a, &[]).await.unwrap();
+            }
+            assert!(a.new_keys_due().await.unwrap());
+        }
+        rotate_keys(&a, pw_proof(PW2)).await.unwrap();
+        assert!(!a.new_keys_due().await.unwrap());
+        let new = a.account().emergency_kit(pw_proof(PW2)).await.unwrap();
+        for confirmed in [false, true] {
+            if confirmed {
+                a.account().confirm_rotation_kit().await.unwrap();
+            }
+            let n = try_join(&Dev::new(), &new, "new", PW2).await.unwrap();
+            assert_eq!(content(&n).await, items(&["mail"]));
+            for (kit, pw) in [(&new, PW), (&old, PW), (&old, PW2)] {
+                assert!(try_join(&Dev::new(), kit, "no", pw).await.is_err());
+            }
+        }
+        p2.take_from_disk().await.unwrap();
+        assert!(p2.needs_unlock_for_new_keys().await.unwrap());
+        assert!(!p2.new_keys_due().await.unwrap());
+        p2.lock().await.unwrap();
+        p2.unlock_with_password(PW2.into()).await.unwrap();
+        sync_all(&[&p2, &a]).await;
+        assert_eq!(content(&p2).await, items(&["mail"]));
+        d.a_mark_changes_nothing(PW2, "new keys at once").await;
+        assert!(d.reopen_with(PW).await.is_err());
+        // The kit is shown again from what this device knows.
+        d.net.set(Fault::Offline);
+        let c = d.reopen_with(PW2).await.unwrap();
+        c.account().emergency_kit(pw_proof(PW2)).await.unwrap();
+    }
+}
+
+/// Another device changed the password and the keys, and this one hears of it
+/// only while the user changes a password that somebody knows. The reminder
+/// counts from the keys the account has then.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reminder_for_new_keys_knows_a_renewal_elsewhere() {
+    const PW3: &str = "third horse battery staple";
+    let s = Server::start("dueelse");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    sync_all(&[&a, &b]).await;
+    change_password(&a, PW, PW2).await;
+    rotate_keys(&a, pw_proof(PW2)).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    b.change_known_password(PW2.into(), PW3.into())
+        .await
+        .unwrap();
+    assert!(b.new_keys_due().await.unwrap());
+    drop(b);
+    let b = db.reopen_with(PW3).await.unwrap();
+    assert!(b.new_keys_due().await.unwrap());
+}

@@ -96,29 +96,15 @@ new = "if pw_hash.is_none() && differs(pw_hash, &acc.pw_env)"
 target = "pr-client/local_state"
 file = "crates/pr-client/src/real/outbox.rs"
 old = """
-        self.with_vaults(|v, a| {
-            let device = a.device.as_ref().ok_or(ClientError::Locked)?;
-            let authors = pr_sync::authors(&a.chain, &[vault_id]);
-            let (r, k, d) = v.side(personal);
-            if d.session != session {
-                return Err(ClientError::Locked);
-            }
-            take_over(r, d, k, &authors, device, a.chain.account_id(), snapshot);
-            Ok(())
-        })
-    }
+            Ok(take_over(r, d, k, &authors, device, &a.chain, snapshot))
+        })?;
+        if let (Some(mark), Some(storage)) = (mark, &self.storage) {
 """
 new = """
-        let lost = self.with_vaults(|v, a| {
-            let device = a.device.as_ref().ok_or(ClientError::Locked)?;
-            let authors = pr_sync::authors(&a.chain, &[vault_id]);
-            let (r, k, d) = v.side(personal);
-            if d.session != session {
-                return Err(ClientError::Locked);
-            }
-            take_over(r, d, k, &authors, device, a.chain.account_id(), snapshot);
-            Ok(d.unreadable.iter().cloned().collect::<Vec<_>>())
+            let mark = take_over(r, d, k, &authors, device, &a.chain, snapshot);
+            Ok((mark, d.unreadable.iter().cloned().collect::<Vec<_>>()))
         })?;
+        let (mark, lost) = mark;
         if let Some(storage) = &self.storage {
             let ops = lost.into_iter().map(|key| StoreOp::Delete {
                 table: Table::Outbox,
@@ -126,8 +112,7 @@ new = """
             });
             storage.store.commit(ops.collect()).await.map_err(internal)?;
         }
-        Ok(())
-    }
+        if let (Some(mark), Some(storage)) = (mark, &self.storage) {
 """
 
 [regex-without-anchors]
@@ -153,3 +138,10 @@ target = "pr-import/bitwarden"
 file = "crates/pr-import/src/bitwarden.rs"
 old = "let salt_hash = Sha256::digest(salt.as_bytes());"
 new = "let salt_hash = Sha256::digest(b\"salt\");"
+
+# The marks of verified commits (ADR 0828) are taken for other bytes.
+[mark-for-other-bytes]
+target = "pr-client/local_state"
+file = "crates/pr-client/src/real/verified.rs"
+old = "if self.digest(mark.count)? != mark.digest {"
+new = "if self.digest(mark.count)? == [0; 32] {"
