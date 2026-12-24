@@ -65,6 +65,13 @@ format changes. ADR [0816](../adr/0816-an-envelope-counts-only-if-its-urk-fits.m
 §4.2 and §5.6: an anchored password envelope counts as opened only if its URK opens the
 anchored key envelope; pairing needs the password of the anchored envelope.
 
+**Added after the last security review** (ADR
+[0830](../adr/0830-a-known-password-asks-for-new-keys.md), proposed): `spec/threat-model.md` §7
+no. 20 no longer says that a copy of the disk is safe once the new password was typed. In a
+browser the files of the profile keep the replaced envelope and device keys, and the old
+password opens the present data with them, also after new keys. Text only; no format or
+protocol change.
+
 ## Accounts made before
 There is no installation with real data, so nothing is converted. Such an account is refused
 with a message that names the way out, and nothing is changed (ADR 0804).

@@ -33,9 +33,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
-use pr_client::{LockState, SecretString};
+use pr_client::LockState;
 
 use crate::args::Args;
 use crate::backend;
@@ -391,14 +391,10 @@ pub fn serve(opts: &backend::Options) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut line = String::new();
-    if std::io::stdin().read_line(&mut line).is_err() {
+    let Ok(pw) = crate::term::read_secret("") else {
         report(&mut stdout, "err no password");
         return ExitCode::FAILURE;
-    }
-    let pw = SecretString::from(line.trim_end_matches(['\n', '\r']).to_owned());
-    // Wipe the read buffer's copy.
-    line.zeroize();
+    };
     match block_on(client.unlock_with_password(pw)) {
         Ok(_) => {}
         Err(pr_client::ClientError::WrongPassword { .. }) => {

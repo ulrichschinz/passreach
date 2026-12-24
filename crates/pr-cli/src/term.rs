@@ -10,11 +10,13 @@
 //! process list).
 
 use std::fs::File;
-use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use pr_client::SecretString;
+
+use crate::fdio;
 
 /// Reads one line from stdin without the line end. `None` at end of input.
 pub fn read_line(prompt: &str) -> io::Result<Option<String>> {
@@ -22,17 +24,9 @@ pub fn read_line(prompt: &str) -> io::Result<Option<String>> {
         eprint!("{prompt}");
         io::stderr().flush()?;
     }
-    let mut line = String::new();
-    if io::stdin().lock().read_line(&mut line)? == 0 {
-        return Ok(None);
-    }
-    trim_newline(&mut line);
-    Ok(Some(line))
-}
-
-fn trim_newline(line: &mut String) {
-    while line.ends_with('\n') || line.ends_with('\r') {
-        line.pop();
+    match fdio::line(&mut fdio::Input)? {
+        Some(line) => fdio::text(&line).map(|l| Some(l.to_owned())),
+        None => Ok(None),
     }
 }
 
@@ -47,8 +41,8 @@ fn set_echo(on: bool) {
 }
 
 /// Reads a secret without echo. From a pipe (scripts, tests) it reads one
-/// plain line. The value goes straight into a [`SecretString`], which wipes
-/// it on drop.
+/// plain line. No copy stays behind ([`fdio`]), and the [`SecretString`] is
+/// wiped on drop.
 pub fn read_secret(prompt: &str) -> io::Result<SecretString> {
     let tty = io::stdin().is_terminal();
     eprint!("{prompt}");
@@ -56,19 +50,13 @@ pub fn read_secret(prompt: &str) -> io::Result<SecretString> {
     if tty {
         set_echo(false);
     }
-    let mut line = String::new();
-    let result = io::stdin().lock().read_line(&mut line);
+    let result = fdio::line(&mut fdio::Input);
     if tty {
         set_echo(true);
         eprintln!();
     }
-    let read = result?;
-    trim_newline(&mut line);
-    let secret = SecretString::from(line);
-    if read == 0 {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "no input"));
-    }
-    Ok(secret)
+    let line = result?.ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "no input"))?;
+    fdio::text(&line).map(SecretString::from)
 }
 
 /// Reads a new secret twice (only on a terminal) and checks both agree.
@@ -183,9 +171,7 @@ pub fn copy_with_timeout(value: &SecretString, secs: u64) -> io::Result<()> {
 
 /// The helper's side of [`copy_with_timeout`].
 pub fn clear_clipboard_later(secs: u64) -> io::Result<()> {
-    let mut raw = String::new();
-    io::stdin().read_to_string(&mut raw)?;
-    let value = SecretString::from(raw);
+    let value = SecretString::from(fdio::text(&fdio::rest(&mut fdio::Input)?)?);
     std::thread::sleep(Duration::from_secs(secs));
     let Some((copy, paste)) = clipboard_tools() else {
         return Ok(());

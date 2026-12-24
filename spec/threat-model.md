@@ -256,6 +256,15 @@ signed against a pinned key (protocol §10.2, Z6).
     envelope under a password only it knows, alone or with new keys. Every device with a store
     then still opens with the password known there, names the device that did it, and can
     remove it (`protocol.md` §5.6, ADR 0808). The price: **after an honest change the old
-    password opens each device, or a copy of its disk, until the new one was typed there
-    once.** Not helped are a client without a store after its lock, and a new device or a kit
+    password opens each device until the new one was typed there once.** A copy of a device
+    made before that opens with the old password for good, with what was on it. **In a
+    browser the files of the profile open with the old password also afterwards:** the
+    browser leaves replaced data in them, the old password envelope and the old sealed copy of
+    the device keys among it. A renewal of the keys does not cure that, because the device
+    keeps its device keys and these open the present vault keys; it only keeps later changes
+    from an earlier copy of the device that renewed (ADR 0830). Against somebody who knows
+    the old password and gets the profile, only an encrypted disk helps, or removing that
+    browser with new keys and setting it up again in a new profile. The interfaces ask at a
+    password change whether somebody else may know the old one, and then renew the keys. Not
+    helped are a client without a store after its lock, and a new device or a kit
     login until the password was set again.

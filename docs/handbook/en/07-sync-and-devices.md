@@ -261,6 +261,35 @@ keys**, because it may have set another master password with them.
   was unlocked. You can also remove it at once: that takes the password you used so
   far, and it is the master password again afterwards.
 
+### Somebody knows the old master password
+
+Changing the master password alone does not protect you from somebody who knows the
+old one **and** has the files of one of your devices, or a copy of them.
+
+- **A copy made before the change** opens with the old password for good, with
+  everything that was on it.
+- **A browser keeps old data in its files.** Whoever gets at the profile of the
+  browser later, for example with a stolen computer or a backup of it, can still open
+  the vault on it with the old password. New keys do not change that.
+
+So do this:
+
+1. Change the master password, and answer the question whether somebody else could
+   know the old one with **yes**. The keys are then renewed at once: what you change
+   from now on stays hidden from an earlier copy of this device. Store the new
+   emergency kit.
+2. Enter the new master password on every other device soon.
+3. Encrypt the disks of your computers, and your backups of them.
+4. **If somebody may have had the computer or a copy of its files:** also change the
+   passwords in your vault, the important ones first. Then remove that browser from
+   another device, with new keys (**Devices → Revoke device**, answer "I am not
+   sure"). Set PassReach up again there in a new browser profile and delete the old
+   profile. If you have no other device, sign in with the new emergency kit in the new
+   browser profile first, and remove the old one from there.
+
+If the renewal of the keys was interrupted, PassReach reminds you of it until it is
+done.
+
 ## Conflicts
 
 A conflict happens when two devices change the same item before either has

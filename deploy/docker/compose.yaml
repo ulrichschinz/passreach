@@ -67,6 +67,9 @@ services:
     security_opt:
       - no-new-privileges:true
     init: true
+    # A crash must not write keys to the disk (ADR 0831).
+    ulimits:
+      core: 0
     volumes:
       - /srv/passreach/data:/data
     secrets:
@@ -92,6 +95,9 @@ services:
     security_opt:
       - no-new-privileges:true
     init: true
+    # A crash must not write keys to the disk (ADR 0831).
+    ulimits:
+      core: 0
     volumes:
       - /srv/passreach/data:/data
       - /srv/passreach/backups:/backups

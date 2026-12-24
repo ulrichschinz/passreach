@@ -462,6 +462,13 @@ das Gerät, das es geändert hat
 ([Kapitel 7](07-sync-and-devices.md#das-master-passwort-wurde-auf-einem-anderen-gerät-geändert)).
 Notfallkit und Wiederherstellungs-Code bleiben gültig.
 
+Danach fragt es, ob jemand anders das alte Master-Passwort kennen könnte. Die
+Eingabetaste lässt es bei der Vorgabe Nein, ebenso das Ende der Eingabe eines Skripts.
+Mit `y` oder `j` geht es direkt mit [`rotate`](#rotate-alias-rotate-keys) weiter: Prüfe die Geräte, die
+bleiben, und bewahre das neue Notfallkit auf. Wird das unterbrochen, ist das Passwort
+trotzdem geändert, und PassReach sagt bei jedem Entsperren und in `status`, dass die
+Schlüssel noch nicht erneuert sind; `passreach rotate` holt es nach.
+
 ### kit (Alias: emergency-kit)
 
 ```

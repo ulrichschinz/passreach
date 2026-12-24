@@ -428,6 +428,50 @@ impl RealClient {
         Ok(())
     }
 
+    /// `change_password` for a user whose old password somebody else may know:
+    /// the keys are to be renewed next (`rotate_keys`). That is noted before
+    /// the change, so that [`Self::new_keys_due`] says so however the change
+    /// or the program ends (ADR 0830). Not part of the client API (frozen).
+    ///
+    /// # Errors
+    /// Those of `change_password`.
+    pub async fn change_known_password(
+        &self,
+        old: SecretString,
+        new: SecretString,
+    ) -> ClientResult<()> {
+        let before = self.new_keys_due().await?;
+        let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
+        if let Some(storage) = &self.storage {
+            storage.set_new_keys_due(Some(epoch)).await?;
+        }
+        let changed = self.change_password_impl(old, new).await;
+        // Only these say for sure that nothing has changed.
+        if let Err(ClientError::WrongPassword { .. } | ClientError::PasswordTooShort { .. }) =
+            &changed
+            && !before
+            && let Some(storage) = &self.storage
+        {
+            storage.set_new_keys_due(None).await?;
+        }
+        changed
+    }
+
+    /// Whether the user wanted new keys with a password change
+    /// ([`Self::change_known_password`]) and the account does not have them
+    /// yet, whichever device makes them. Not part of the client API (frozen).
+    ///
+    /// # Errors
+    /// `NoAccount`, or the local store cannot be read.
+    pub async fn new_keys_due(&self) -> ClientResult<bool> {
+        let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
+        let due = match &self.storage {
+            Some(storage) => storage.new_keys_due().await?,
+            None => None,
+        };
+        Ok(due.is_some_and(|due| epoch <= due))
+    }
+
     /// The emergency kit again (`08` §11), for printing: needs the master
     /// password, like the recovery code.
     pub(super) async fn emergency_kit_impl(

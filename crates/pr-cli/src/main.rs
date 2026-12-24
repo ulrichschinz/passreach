@@ -17,6 +17,7 @@ mod cmd;
 mod conflicts;
 mod exec;
 mod extra;
+mod fdio;
 mod keys;
 mod lineedit;
 mod native;
@@ -335,7 +336,7 @@ fn demo_info(ctx: &mut Ctx<'_>) {
 
 /// `passreach shell`: one client, many commands.
 fn shell(client: &dyn pr_client::Client) -> ExitCode {
-    let mut stdout = std::io::stdout();
+    let mut stdout = fdio::Output::new();
     eprintln!(
         "{} shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.",
         banner()
@@ -650,8 +651,8 @@ fn run() -> R<ExitCode> {
     }
     // CLI session (H-5): read commands go to the running agent.
     if let Some(r) = agent::try_forward(&opts, command, &raw) {
-        let text = r?;
-        print!("{text}");
+        let text = zeroize::Zeroizing::new(r?);
+        let _ = std::io::Write::write_all(&mut fdio::Output::new(), text.as_bytes());
         return Ok(ExitCode::SUCCESS);
     }
     if command == "lock" {
@@ -678,7 +679,7 @@ fn run() -> R<ExitCode> {
     if command == "shell" {
         return Ok(shell(client.as_ref()));
     }
-    let mut stdout = std::io::stdout();
+    let mut stdout = fdio::Output::new();
     let mut ctx = Ctx {
         client: client.as_ref(),
         shell: false,

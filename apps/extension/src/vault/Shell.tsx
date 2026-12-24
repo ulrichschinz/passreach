@@ -71,7 +71,7 @@ export function VaultApp() {
   const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash));
   const [notice, setNotice] = useState<Notice | null>(null);
   // R-02: an open key rotation is reminded until the kit of the newest keys is confirmed.
-  const [reminder, setReminder] = useState<"rotate-kit-reminder" | "rotate-kit-outdated" | null>(null);
+  const [reminder, setReminder] = useState<"rotate-kit-reminder" | "rotate-kit-outdated" | "rotate-due" | null>(null);
   const isUnlocked = state?.status.lock === "unlocked";
   const inPanel = new URLSearchParams(window.location.search).get("in") === "panel";
 
@@ -92,9 +92,9 @@ export function VaultApp() {
 
   useEffect(() => {
     if (!isUnlocked) return;
-    request("devices.rotation", {}).then(
-      (r) => {
-        setReminder(r === null || r.kitConfirmed ? null : r.outdated ? "rotate-kit-outdated" : "rotate-kit-reminder");
+    Promise.all([request("devices.rotation", {}), request("account.newKeysDue", {})]).then(
+      ([r, due]) => {
+        setReminder(r === null || r.kitConfirmed ? (due ? "rotate-due" : null) : r.outdated ? "rotate-kit-outdated" : "rotate-kit-reminder");
       },
       () => undefined,
     );

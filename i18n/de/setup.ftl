@@ -162,12 +162,19 @@ recovery-done = Das neue Master-Passwort ist gesetzt. Dein Wiederherstellungs-Co
 
 # Konto: Master-Passwort ändern, Notfallkit erneut (Einstellungen)
 passwd-title = Master-Passwort
-passwd-intro = Ändere das Master-Passwort. Deine anderen Geräte entsperren nach ihrer nächsten Synchronisierung mit dem neuen, und jedes auch mit dem alten, bis dort einmal das neue eingegeben wurde; Notfallkit und Wiederherstellungs-Code bleiben gültig.
+passwd-intro = Ändere das Master-Passwort. Deine anderen Geräte entsperren nach ihrer nächsten Synchronisierung mit dem neuen, und jedes auch mit dem alten, bis dort einmal das neue eingegeben wurde; Notfallkit und Wiederherstellungs-Code bleiben gültig. Ein neues Passwort allein schützt nicht vor jemandem, der das alte kennt und das Profil dieses Browsers oder eine Kopie davon hat. Erneuere dann auch die Schlüssel und verschlüssele die Festplatte.
 passwd-change = Master-Passwort ändern
 passwd-current = Aktuelles Master-Passwort
 passwd-new = Neues Master-Passwort
 passwd-new-again = Neues Master-Passwort wiederholen
 passwd-too-short = Das neue Master-Passwort braucht mindestens 8 Zeichen.
+# Frage bei der Änderung des Passworts; voreingestellt ist „Nein“ (docs/adr/0830).
+passwd-known-question = Könnte jemand anders das alte Master-Passwort kennen?
+    .no = Nein
+    .yes = Ja, oder ich weiß es nicht
+    .note = Direkt nach der Änderung werden deine Schlüssel erneuert, und du bekommst ein neues Notfallkit. Das hilft nicht, wenn jemand an die Dateien dieses Browserprofils kommt: Der Browser behält darin alte Daten, und das alte Master-Passwort öffnet sie weiterhin. Verschlüssele die Festplatte. Kapitel 7 des Handbuchs sagt, was zu tun ist, wenn der Rechner oder eine Kopie davon in fremden Händen ist.
+    .next = Das Master-Passwort ist geändert. Erneuere jetzt die Schlüssel: Prüfe die Liste und gib das neue Master-Passwort ein.
+passwd-known-note = Als Nächstes werden die Schlüssel erneuert, und du bekommst ein neues Notfallkit.
 passwd-done = Master-Passwort geändert.
 passwd-unknown = Auf die Änderung des Passworts kam keine Antwort; sie kann trotzdem gelten. Versuche zuerst das neue Master-Passwort, dann das alte.
 # Ein anderes Gerät hat das Passwort geändert, und hier hat noch niemand das neue eingegeben (docs/adr/0805).
@@ -221,6 +228,9 @@ rotate-kit-confirm = Neues Kit gedruckt oder gespeichert
 rotate-kit-reminder = Der Schlüsselwechsel ist nicht abgeschlossen: Bestätige, dass du das neue Notfallkit gedruckt oder gespeichert hast.
 # Nach Beginn der offenen Rotation wurde ein Gerät ohne neue Schlüssel entfernt (docs/adr/0817).
 rotate-kit-outdated = Der Schlüsselwechsel ist nicht abgeschlossen: Nach seinem Beginn wurde ein Gerät entfernt. Rotiere die Schlüssel noch einmal und drucke oder speichere dann das neue Notfallkit. Ein älteres Kit öffnet dein Konto nicht mehr.
+# Neue Schlüssel waren bei einer Passwortänderung gewünscht und fehlen noch (docs/adr/0830).
+rotate-due = Deine Schlüssel sind noch nicht erneuert. Du hast angegeben, dass jemand anders dein altes Master-Passwort kennen könnte: Erneuere die Schlüssel unter Einstellungen, Sicherheit und speichere das neue Notfallkit.
+rotate-due-cli = Deine Schlüssel sind noch nicht erneuert. Du hast angegeben, dass jemand anders dein altes Master-Passwort kennen könnte: Führe „passreach rotate“ aus und speichere das neue Notfallkit.
 rotate-done = Schlüsselrotation abgeschlossen.
 # Warum eine Schlüsselrotation oder ein Abgleich danach nicht weitergeht (docs/adr/0807).
 rotate-other-window = Ein anderes Fenster oder Programm auf diesem Gerät hat die Schlüssel deines Kontos gewechselt. Sperre den Tresor hier und entsperre ihn wieder. Deine Änderungen sind gespeichert.

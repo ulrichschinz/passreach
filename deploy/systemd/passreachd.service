@@ -30,6 +30,8 @@ MemoryHigh=1536M
 MemoryMax=2G
 TasksMax=256
 LimitNOFILE=4096
+# A crash must not write keys to the disk (ADR 0831).
+LimitCORE=0
 
 # Sandbox (docs/04 §9.5)
 NoNewPrivileges=yes
