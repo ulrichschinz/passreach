@@ -2123,13 +2123,20 @@ impl Domain {
         })
     }
 
-    /// `PUT /v1/account/verifiers` (ADR 0122).
+    /// `PUT /v1/account/verifiers` (ADR 0122). Each verifier names the
+    /// envelope it belongs to and is refused if that is not the stored one:
+    /// a late device would else close the login for everybody (SCR-23).
     pub fn verifiers(&mut self, header: Option<&str>, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
         let k_auth = req.get(1).map(fixed::<32>).transpose()?;
         let rec_auth = req.get(2).map(fixed::<32>).transpose()?;
         if k_auth.is_none() && rec_auth.is_none() {
             return Err(ApiError::bad("at least one verifier is required"));
+        }
+        let pw_hash = req.get(3).map(fixed::<32>).transpose()?;
+        let rec_hash = req.get(4).map(fixed::<32>).transpose()?;
+        if k_auth.is_some() != pw_hash.is_some() || rec_auth.is_some() != rec_hash.is_some() {
+            return Err(ApiError::bad("a verifier comes with its envelope hash"));
         }
         let kv = k_auth.map(|k| self.verifier(&k));
         let rv = rec_auth.map(|r| self.verifier(&r));
@@ -2139,6 +2146,19 @@ impl Domain {
             .ok_or_else(|| ApiError::bare("Internal"))?;
         if rv.is_some() && acc.recovery_env.is_none() {
             return Err(ApiError::new("Forbidden", "no valid recovery envelope"));
+        }
+        let differs =
+            |named: Option<Hash>, env: &Value| named.is_some_and(|n| n != h(&encode(env)));
+        if differs(pw_hash, &acc.pw_env)
+            || acc
+                .recovery_env
+                .as_ref()
+                .is_some_and(|e| differs(rec_hash, e))
+        {
+            return Err(ApiError::new(
+                "ChainConflict",
+                "the verifier belongs to another envelope than the current one",
+            ));
         }
         if let Some(kv) = kv {
             acc.k_auth_verifier = Some(kv);

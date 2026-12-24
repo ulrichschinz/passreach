@@ -175,10 +175,14 @@ RestoreUploadRequest = {
 
 ; After a restore upload, an active device sets the verifiers the restored server
 ; lacks (ADR 0122): fresh k_auth after a password prompt, recovery_auth only if
-; the user re-entered the recovery code. At least one key is present.
+; the user re-entered the recovery code. At least one verifier is present, each
+; exactly with the hash of its envelope: the server refuses it if it holds
+; another envelope (SCR-23).
 VerifierUpdateRequest = {
   ? 1: key32,                      ; k_auth
   ? 2: key32,                      ; recovery_auth
+  ? 3: hash32,                     ; H(PwEnvelope) that gave k_auth; present with key 1
+  ? 4: hash32,                     ; H(RecoveryEnvelope) of recovery_auth; present with key 2
 }
 
 ; Restore phase (SCR-18, SCR-20, ADR 0765, ADR 0775): the heads the calling

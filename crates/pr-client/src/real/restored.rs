@@ -167,16 +167,17 @@ fn signed_by_removed(own: &ChainState, server: &ChainState) -> Option<ReanchorBl
 impl RealClient {
     /// Keeps what the server said about the restore phase and its verifiers.
     pub(super) async fn note_phase(&self, r: Option<&ReconcileResponse>) {
-        let kit_dead = r.is_some_and(|r| !r.k_auth_set);
+        // The backup may hold a wrong one from an older version (ADR 0818).
+        let kit_doubtful = r.is_some_and(|r| r.restoring || !r.k_auth_set);
         {
             let mut g = self.lock_inner();
             g.phase = r.and_then(|r| r.phase.clone());
             g.recovery_auth_set = r.map(|r| r.recovery_auth_set);
         }
-        if kit_dead && let Some(storage) = &self.storage {
+        if kit_doubtful {
             // Whichever device made the server drop it: every one can set it
-            // again at its next unlock with the password.
-            let _ = storage.set_k_auth_due(true).await;
+            // again when the password is typed there next.
+            self.note_k_auth(None).await;
         }
     }
 
@@ -344,6 +345,13 @@ impl RealClient {
             {
                 return Ok(Some(ReanchorBlock::KeysDiffer));
             }
+            // The chain may name keys this device never got: no password opens
+            // the server's envelope here then (ADR 0819).
+            if let Some(v) = &a.vaults
+                && pr_account::open_key_envelope(own, &a.key_envelope, &v.urk).is_err()
+            {
+                return Ok(Some(ReanchorBlock::KeysDiffer));
+            }
             if let Some(b) = signed_by_removed(own, server) {
                 return Ok(Some(b));
             }
@@ -465,6 +473,11 @@ impl RealClient {
         // Also the proof that the user wants this (never automatic).
         let mut unlocked = self.open_server_envelope(&server, &password).await?;
         let mut opened = server.1.clone();
+        let kit = |u: &Unlocked, b: &Boot| {
+            let k_auth = pr_crypto::SymmetricKey::from_bytes(u.k_auth.as_bytes());
+            (k_auth, *b.0.pw_envelope_hash())
+        };
+        let mut kit_login = kit(&unlocked, &server);
         server = self.be_known(&api, server, &unlocked).await?;
         let own_chain = self.with_account(|a| Ok(a.chain.clone()))?;
         let carried_over = if server.0.require_at_least(&own_chain.head()).is_ok() {
@@ -475,6 +488,7 @@ impl RealClient {
                         // The upload brought newer keys back.
                         unlocked = self.open_server_envelope(&server, &password).await?;
                         opened = server.1.clone();
+                        kit_login = kit(&unlocked, &server);
                     }
                     self.join(&api, server, unlocked, &own_chain, generation)
                         .await?
@@ -493,6 +507,7 @@ impl RealClient {
         // Sends what was brought along. If that fails, it waits like every
         // other change, and the status says so.
         let _ = self.sync_in_gate().await;
+        self.renew_k_auth(&kit_login.0, &kit_login.1).await;
         Ok(ReanchorOutcome {
             status: self.status_now(),
             safety_export: None,

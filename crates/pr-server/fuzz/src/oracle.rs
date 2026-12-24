@@ -14,6 +14,8 @@
 //!   the caller's.
 //! - In the restore phase no chain entry gets through except by a restore
 //!   upload; how it ends, commits and pairings are left to the contract tests.
+//! - A verifier is replaced through `PUT /v1/account/verifiers` only by one
+//!   that names the stored envelope (SCR-23).
 //! - Sessions and enroll tokens appear only with a login, for the account
 //!   that logged in and with a credential the state before confirms.
 
@@ -400,6 +402,15 @@ impl Outcome<'_> {
                 || unchanged(self.before, self.after),
             "{name} in the restore phase"
         );
+        if self.is("PUT", "/v1/account/verifiers") {
+            // Verifier, hash of its envelope; the envelope in the state.
+            for (verifier, named, envelope) in [(1, 3, 2), (2, 4, 4)] {
+                if field(sent, verifier).is_some() {
+                    let stored = h(&encode(account.at(envelope).unwrap()));
+                    assert_eq!(field(sent, named), Some(&stored[..]), "{name}: a late device");
+                }
+            }
+        }
         // What the request names belongs to the caller.
         let path = r.target.split('?').next().unwrap();
         let id = path.split('/').nth(3).and_then(unhex);

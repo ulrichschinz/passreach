@@ -705,9 +705,20 @@ fn api_bodies() {
         DecodeError::InvalidValue,
     );
 
-    // verifier-update: at least one key
-    rejects::<VerifierUpdateRequest>(&map(&[]), DecodeError::Rule(Rule::VerifierUpdate));
-    roundtrips::<VerifierUpdateRequest>(&map(&[(u(2), b(&[1; 32]))]));
+    // verifier-update: at least one verifier, each with its envelope
+    let (one, two) = (|k| (u(k), b(&[1; 32])), |k| (u(k), b(&[2; 32])));
+    for bad in [
+        vec![],
+        vec![one(1)],
+        vec![one(2)],
+        vec![two(3)],
+        vec![one(1), two(4)],
+        vec![one(1), one(2), two(3)],
+    ] {
+        rejects::<VerifierUpdateRequest>(&map(&bad), DecodeError::Rule(Rule::VerifierUpdate));
+    }
+    roundtrips::<VerifierUpdateRequest>(&map(&[one(1), two(3)]));
+    roundtrips::<VerifierUpdateRequest>(&map(&[one(2), two(4)]));
 
     // blob size range
     rejects::<BlobCreateRequest>(

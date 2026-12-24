@@ -11,14 +11,14 @@
   {
    "id": "k-auth",
    "valid": true,
-   "description": "fresh k_auth after the password prompt",
-   "cbor": "a1015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c27"
+   "description": "fresh k_auth after the password prompt, with the hash of the envelope it belongs to",
+   "cbor": "a2015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c270358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3"
   },
   {
    "id": "both",
    "valid": true,
-   "description": "k_auth and the re-entered recovery_auth",
-   "cbor": "a2015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c2702582032d72c00088fffeed8b51f8b7d2be1c9576b35e0eba9b999eb4700e8b804d7cf"
+   "description": "k_auth and the re-entered recovery_auth, each with its envelope",
+   "cbor": "a4015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c2702582032d72c00088fffeed8b51f8b7d2be1c9576b35e0eba9b999eb4700e8b804d7cf0358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3045820539d138c7192a23d2eb291ad11182ed7bd1f7f0f5dbba35a923a4ec0ae0d4a6a"
   },
   {
    "id": "empty",
@@ -29,39 +29,63 @@
    "rule_id": "verifier-update"
   },
   {
+   "id": "no-envelope",
+   "valid": false,
+   "fails": "rule",
+   "reason": "k_auth without the envelope it belongs to: a device of another branch could close the kit login (SCR-23)",
+   "cbor": "a1015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c27",
+   "rule_id": "verifier-update"
+  },
+  {
+   "id": "no-recovery-envelope",
+   "valid": false,
+   "fails": "rule",
+   "reason": "recovery_auth without the envelope it belongs to",
+   "cbor": "a3015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c2702582032d72c00088fffeed8b51f8b7d2be1c9576b35e0eba9b999eb4700e8b804d7cf0358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3",
+   "rule_id": "verifier-update"
+  },
+  {
+   "id": "envelope-alone",
+   "valid": false,
+   "fails": "rule",
+   "reason": "an envelope hash without a verifier",
+   "cbor": "a10358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3",
+   "rule_id": "verifier-update"
+  },
+  {
    "id": "short-k-auth",
    "valid": false,
    "fails": "cddl",
    "reason": "k_auth is 16 bytes",
-   "cbor": "a10150c495de2dbe4bf4f91b06917f97d4c073"
+   "cbor": "a20150c495de2dbe4bf4f91b06917f97d4c0730358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3"
   },
   {
    "id": "recovery-code-itself",
    "valid": false,
    "fails": "cddl",
    "reason": "the raw recovery code is sent as text instead of recovery_auth",
-   "cbor": "a10269414243442d45464748"
+   "cbor": "a4015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c270269414243442d454647480358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3045820539d138c7192a23d2eb291ad11182ed7bd1f7f0f5dbba35a923a4ec0ae0d4a6a"
   },
   {
    "id": "unknown-key",
    "valid": false,
    "fails": "cddl",
    "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
-   "cbor": "a2015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c2718fa00"
+   "cbor": "a3015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c270358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c318fa00"
   },
   {
-   "id": "non-shortest-length",
+   "id": "text-map-key",
    "valid": false,
    "fails": "encoding",
-   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
-   "cbor": "b801015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c27"
+   "reason": "a map key is a text string (keys are integers or 16-byte ids)",
+   "cbor": "a3015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c270358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3617800"
   },
   {
-   "id": "indefinite-length",
+   "id": "non-shortest-map-key",
    "valid": false,
    "fails": "encoding",
-   "reason": "top-level container uses indefinite length",
-   "cbor": "bf015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c27ff"
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a218015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c270358203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3"
   }
  ]
 }

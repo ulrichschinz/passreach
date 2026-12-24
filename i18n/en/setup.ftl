@@ -189,6 +189,8 @@ kit-title = Emergency kit
 kit-intro = Show your emergency kit again to print it or save it. It holds your Account Secret Key: keep it away from this computer.
 kit-show = Show emergency kit
 kit-hide = Hide
+# After a restore of the server, before it takes the present master password with the kit (docs/adr/0818).
+kit-not-yet = This emergency kit would not open your account yet: the server does not accept your present master password with it. Check the connection, let your devices sync, and if the server was restored, finish that first. Then show the kit again.
 kit-page-title = { -brand-name } emergency kit
 kit-page-warning = Keep this sheet somewhere safe. With your master password it signs you in on a new device. Anyone holding this sheet and your master password can open your vault.
 kit-page-link = Kit link

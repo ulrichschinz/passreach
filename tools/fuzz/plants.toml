@@ -86,6 +86,12 @@ file = "tools/mock-server/src/restoring.rs"
 old = "if self.restoring.is_some() {"
 new = "if self.restoring.is_some() && self.chain.is_empty() {"
 
+[late-device-verifier]
+target = "pr-server/auth_api"
+file = "tools/mock-server/src/domain.rs"
+old = "if differs(pw_hash, &acc.pw_env)"
+new = "if pw_hash.is_none() && differs(pw_hash, &acc.pw_env)"
+
 [outbox-dropped]
 target = "pr-client/local_state"
 file = "crates/pr-client/src/real/outbox.rs"

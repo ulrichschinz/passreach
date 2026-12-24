@@ -189,6 +189,8 @@ kit-title = Notfallkit
 kit-intro = Zeige dein Notfallkit erneut, um es zu drucken oder zu speichern. Es enthält deinen Account Secret Key: bewahre es nicht auf diesem Computer auf.
 kit-show = Notfallkit anzeigen
 kit-hide = Ausblenden
+# Nach einer Wiederherstellung des Servers, bevor er das aktuelle Master-Passwort mit dem Kit annimmt (docs/adr/0818).
+kit-not-yet = Dieses Notfallkit würde dein Konto noch nicht öffnen: Der Server nimmt dein aktuelles Master-Passwort damit nicht an. Prüfe die Verbindung und lass deine Geräte sich abgleichen. Wurde der Server aus einer Sicherung wiederhergestellt, schließe das zuerst ab. Zeige das Kit dann noch einmal an.
 kit-page-title = { -brand-name } Notfallkit
 kit-page-warning = Bewahre dieses Blatt sicher auf. Mit deinem Master-Passwort meldet es dich auf einem neuen Gerät an. Wer dieses Blatt und dein Master-Passwort hat, kann deinen Tresor öffnen.
 kit-page-link = Kit-Link

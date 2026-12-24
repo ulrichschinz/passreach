@@ -32,7 +32,7 @@ pub const HAND_OFF: &str = "tools/vectors/handed-off-rules.json";
 
 /// CBOR vectors in `spec_manifest::PINNED` (valid + invalid, without the
 /// six text formats); change together with `PINNED`.
-const CBOR_VECTORS: usize = 1373;
+const CBOR_VECTORS: usize = 1376;
 
 fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
     v.get(k)
@@ -294,7 +294,7 @@ mod tests {
     }
 
     const EMPTY_OK: &str = r#"{"id": "empty", "valid": false, "fails": "rule", "reason": "r", "cbor": "a0", "rule_id": "verifier-update"}"#;
-    const ONE_KEY: &str = r#"{"id": "one", "valid": true, "cbor": "a10158200000000000000000000000000000000000000000000000000000000000000000"}"#;
+    const ONE_KEY: &str = r#"{"id": "one", "valid": true, "cbor": "a201582000000000000000000000000000000000000000000000000000000000000000000358200000000000000000000000000000000000000000000000000000000000000000"}"#;
 
     #[test]
     fn valid_and_rule_vectors_pass() {
@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn hand_off_file_is_checked() {
-        let accepted = r#"{"id": "x", "valid": false, "fails": "rule", "reason": "r", "cbor": "a10158200000000000000000000000000000000000000000000000000000000000000000", "rule_id": "commits-head-hash"}"#;
+        let accepted = r#"{"id": "x", "valid": false, "fails": "rule", "reason": "r", "cbor": "a201582000000000000000000000000000000000000000000000000000000000000000000358200000000000000000000000000000000000000000000000000000000000000000", "rule_id": "commits-head-hash"}"#;
         let entry = r#"{"rule_id": "commits-head-hash", "owner": "C-04", "part": "p", "pr_format_part": "q", "vectors": ["VerifierUpdateRequest/x"]}"#;
         // Listed: accepted and handed off.
         let r = run_suite(&Structures, &source(accepted, &hand_off(entry, "")));

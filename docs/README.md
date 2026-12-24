@@ -130,6 +130,7 @@ Every change to a frozen contract (`spec/`, the public API of
 | [SCR-20](scr/SCR-20-end-of-the-restore-phase.md) | A person ends the restore phase; a late device comes back |
 | [SCR-21](scr/SCR-21-account-data-repaired.md) | Security log entry for repaired account data |
 | [SCR-22](scr/SCR-22-vault-keys-from-the-urk.md) | Vault keys come from the URK, old ones travel in the key envelope |
+| [SCR-23](scr/SCR-23-a-verifier-names-its-envelope.md) | A login verifier names the envelope it belongs to |
 
 Each SCR states its own status (proposed or applied) in its header.
 

@@ -1613,14 +1613,21 @@ add("RestoreUploadRequest", "api", [
      {1: [FULL[3], sign_with(put(E_REVOKE, [2], R("other-account")), [DEVPUB[DID]])]}),
     ("empty", "no entries", "cddl", {1: []}),
 ], auto=("unknown",), rules=["restore-upload", "restore-envelope", "chain-page-linked"])
+VERIFY = {1: key("k-auth-restore"), 3: H(enc(PW_ENV))}
+VERIFY2 = {1: VERIFY[1], 2: RECOVERY_AUTH, 3: VERIFY[3], 4: H(enc(REC_ENV))}
 add("VerifierUpdateRequest", "api", [
-    ("k-auth", "fresh k_auth after the password prompt", {1: key("k-auth-restore")}),
-    ("both", "k_auth and the re-entered recovery_auth", {1: key("k-auth-restore"), 2: RECOVERY_AUTH}),
+    ("k-auth", "fresh k_auth after the password prompt, with the hash of the envelope it belongs to", VERIFY),
+    ("both", "k_auth and the re-entered recovery_auth, each with its envelope", VERIFY2),
 ], [
     ("empty", "neither verifier", "rule:verifier-update", {}),
-    ("short-k-auth", "k_auth is 16 bytes", "cddl", {1: key("k-auth-restore")[:16]}),
+    ("no-envelope", "k_auth without the envelope it belongs to: a device of another branch could close the kit "
+     "login (SCR-23)", "rule:verifier-update", drop(VERIFY, [3])),
+    ("no-recovery-envelope", "recovery_auth without the envelope it belongs to", "rule:verifier-update",
+     drop(VERIFY2, [4])),
+    ("envelope-alone", "an envelope hash without a verifier", "rule:verifier-update", drop(VERIFY, [1])),
+    ("short-k-auth", "k_auth is 16 bytes", "cddl", put(VERIFY, [1], VERIFY[1][:16])),
     ("recovery-code-itself", "the raw recovery code is sent as text instead of recovery_auth", "cddl",
-     {2: "ABCD-EFGH"}),
+     put(VERIFY2, [2], "ABCD-EFGH")),
 ], auto=("unknown",), rules=["verifier-update"])
 RECONCILE = {1: CHAIN_LIST[2], 2: HEADS}
 add("ReconcileRequest", "api", [

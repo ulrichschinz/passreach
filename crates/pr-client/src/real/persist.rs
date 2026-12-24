@@ -82,10 +82,9 @@ pub(super) const META_HELD_URK: &[u8] = b"held-urk";
 /// ([`PendingRekey`], ADR 0121). One per request, never overwritten (ADR
 /// 0803).
 const META_REKEY_PENDING: &[u8] = b"rekey-pending/";
-/// Present (one version byte) while the server's emergency-kit verifier
-/// must be set again after a restore upload of this device (ADR 0122,
-/// ADR 0725).
-const META_K_AUTH_DUE: &[u8] = b"k-auth-due";
+/// `H(password envelope)` for which this device has set the server's
+/// emergency-kit verifier, as far as it knows still in place (ADR 0818).
+const META_K_AUTH_SET: &[u8] = b"k-auth-set";
 const VERSION: u8 = 1;
 /// The row `account`. 1 was the format before SCR-22, whose accounts nothing
 /// can use any more (ADR 0804).
@@ -677,29 +676,26 @@ impl Storage {
             .collect())
     }
 
-    /// Notes (or clears) that the kit login's verifier must be set again.
-    pub async fn set_k_auth_due(&self, due: bool) -> ClientResult<()> {
-        let key = META_K_AUTH_DUE.to_vec();
+    /// Notes for which password envelope the kit login's verifier was set;
+    /// `None`: it has to be set again.
+    pub async fn note_k_auth(&self, envelope: Option<&Hash32>) -> ClientResult<()> {
+        let key = META_K_AUTH_SET.to_vec();
         let table = Table::Meta;
-        let op = if due {
-            StoreOp::Put {
+        let op = match envelope {
+            Some(hash) => StoreOp::Put {
                 table,
                 key,
-                value: vec![VERSION],
-            }
-        } else {
-            StoreOp::Delete { table, key }
+                value: hash.to_vec(),
+            },
+            None => StoreOp::Delete { table, key },
         };
         self.store.commit(vec![op]).await.map_err(internal)
     }
 
-    /// Whether the kit login's verifier must be set again.
-    pub async fn k_auth_due(&self) -> ClientResult<bool> {
-        self.store
-            .get(Table::Meta, META_K_AUTH_DUE)
-            .await
-            .map(|v| v.is_some())
-            .map_err(internal)
+    /// Whether the kit login's verifier was set for this password envelope.
+    pub async fn k_auth_noted(&self, envelope: &Hash32) -> ClientResult<bool> {
+        let noted = self.store.get(Table::Meta, META_K_AUTH_SET).await;
+        Ok(noted.map_err(internal)?.as_deref() == Some(&envelope[..]))
     }
 
     /// Stores the time of the last successful sync.

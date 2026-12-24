@@ -619,8 +619,13 @@ Errors: `ChainConflict`, `BadSignature`, `HeadsStale`, `Restoring`, `Forbidden`,
 
 **`PUT /v1/account/verifiers`** — auth: Token (a device active after the restore). ADR 0122.
 `VerifierUpdateRequest {1?: k_auth (fresh, after a password prompt), 2?: recovery_auth
-(only if the user re-entered the recovery code; requires a valid recovery envelope)}`, at
-least one → `{}`. The server stores only the HMACs. Errors: `BadRequest`, `Forbidden`.
+(only if the user re-entered the recovery code; requires a valid recovery envelope), 3?:
+pw_envelope_hash, 4?: recovery_envelope_hash}`, at least one verifier → `{}`. Field 3 is
+present exactly with field 1 and names the password envelope whose opening gave `k_auth`;
+field 4 likewise with field 2. **The server compares them with the envelopes it holds, in the
+same step in which it stores the HMACs; another envelope → `409 ChainConflict`, nothing
+changes (SCR-23).** Otherwise a device of another branch would close the login for every
+other device. Errors: `BadRequest`, `Forbidden`, `ChainConflict`.
 
 **`POST /v1/account/reconcile`** — auth: Token. SCR-18, SCR-20, ADR 0765, ADR 0775;
 `protocol.md` §6.9.
@@ -631,7 +636,8 @@ least one → `{}`. The server stores only the HMACs. Errors: `BadRequest`, `For
 calling device has verified itself, and whether the account is still in the restore phase.
 Fields 2 and 3 are present in every answer and say whether the server holds the verifiers
 for the kit login and the recovery login; a client sets a missing `k_auth` with
-`PUT /v1/account/verifiers` at the next master password it sees, and does not report a
+`PUT /v1/account/verifiers` at the next master password it sees, whatever that is asked for,
+and shows no emergency kit before that (SCR-23, ADR 0818). It does not report a
 recovery code without a verifier as set up. `phase` is present exactly while `restoring`
 is `true`: the devices still missing and, if the backup states it, when it was made.
 `finish_without` ends the phase on behalf of a person (`protocol.md` §6.9); it counts only

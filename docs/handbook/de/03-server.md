@@ -556,6 +556,11 @@ Was sich sonst ändert:
   Sicherung**, bis ein Gerät, das neuere kennt, mit dem Master-Passwort entsperrt
   wurde. Ein nach der Sicherung erstellter Wiederherstellungs-Code muss neu
   erstellt werden; `passreach recovery-code status` sagt es.
+- Wurde das Master-Passwort nach der Sicherung geändert, meldet das Notfallkit eine Zeit
+  lang mit keinem der beiden Passwörter an. Sperre und entsperre deshalb nach dem Ende der
+  Phase ein Gerät mit dem **neuesten** Master-Passwort und probiere das Kit dann aus, indem
+  du dich damit anmeldest. Ein Notfallkit, das noch nicht funktionieren würde, zeigt
+  PassReach nicht an, sondern sagt es.
 - Ein Gerät, das nach der Sicherung widerrufen wurde, hat wieder Zugang, bis sich
   ein Gerät verbunden hat, das davon weiß. Prüfe danach `passreach devices`.
 - Anhänge, die nach der Sicherung hochgeladen wurden, kommen nicht von selbst

@@ -2727,6 +2727,50 @@ async fn a_late_device_after_a_rotation_keeps_its_items() {
     );
 }
 
+/// B knows of a rotation, but its new keys were lost with a restore. Then the
+/// others go on without an entry B has: no password opens the server's
+/// envelope on B, so it must not ask for one but name the way out (ADR 0819).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_device_that_never_got_the_new_keys_is_told_to_export() {
+    let mut s = Server::start("latenokeys");
+    let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "mail").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    let c = join(&dc, &kit, "c").await;
+    sync_all(&[&a, &b, &c]).await;
+    s.copy_backup();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    c.sync().now().await.unwrap();
+    s.copy_restore();
+    a.sync().now().await.unwrap();
+    let r = b.sync().now().await;
+    assert_eq!(r.err(), Some(ClientError::GrantRejected));
+    c.sync().now().await.unwrap();
+    s.own_backup();
+    let code = a.account().create_recovery_code(pw_proof(PW)).await;
+    drop(code.unwrap());
+    assert!(b.sync().now().await.is_err());
+    s.own_restore();
+    waits(&c).await;
+    finish(&c, &["a", "b"]).await.unwrap();
+    change_password(&c, PW, PW2).await;
+    drop(b);
+    let b = db.reopen().await;
+    let _ = b.sync().now().await;
+    let p = b.sync().reanchor_preview().await.unwrap();
+    assert_eq!((p.needed, p.block), (true, Some(ReanchorBlock::KeysDiffer)));
+    let request = ExportRequest {
+        format: ExportFormat::PassReachEncrypted,
+        proof: pw_proof(PW),
+        export_password: Some("export password 1".into()),
+    };
+    b.transfer().export(request).await.unwrap();
+    assert_eq!(content(&b).await, items(&["mail"]));
+}
+
 /// B rotates the keys and A follows; C is offline since before that. Then the
 /// server comes back from a backup made before the rotation (0), between the
 /// request and the confirmation of the kit (1), or after it (2). `b_back`:

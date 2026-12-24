@@ -933,11 +933,20 @@ fn audit_response() -> impl Strategy<Value = AuditResponse> {
 }
 
 fn verifier_update() -> impl Strategy<Value = VerifierUpdateRequest> {
-    (opt(key32()), opt(key32()))
+    (
+        opt((key32(), any::<[u8; 32]>())),
+        opt((key32(), any::<[u8; 32]>())),
+    )
         .prop_filter("at least one key", |(a, b)| a.is_some() || b.is_some())
-        .prop_map(|(k_auth, recovery_auth)| VerifierUpdateRequest {
-            k_auth,
-            recovery_auth,
+        .prop_map(|(kit, code)| {
+            let (k_auth, pw_envelope_hash) = kit.unzip();
+            let (recovery_auth, recovery_envelope_hash) = code.unzip();
+            VerifierUpdateRequest {
+                k_auth,
+                recovery_auth,
+                pw_envelope_hash,
+                recovery_envelope_hash,
+            }
         })
 }
 

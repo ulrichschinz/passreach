@@ -96,7 +96,8 @@ rules! {
     RotationDevicesSortedUnique = "rotation-devices-sorted-unique",
     /// A map keyed by 16-byte ids holds at most 1024 entries.
     IdMapLimit = "id-map-limit",
-    /// `VerifierUpdateRequest` carries at least one key.
+    /// `VerifierUpdateRequest` carries at least one verifier, each with the
+    /// hash of its envelope.
     VerifierUpdate = "verifier-update",
     /// `SnapshotResponse` records are sorted by `item_id`, unique.
     SnapshotRecordsSorted = "snapshot-records-sorted",

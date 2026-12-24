@@ -518,6 +518,9 @@ struct Inner {
     /// Whether the server holds the verifier of a recovery login, as far as
     /// it has said so.
     recovery_auth_set: Option<bool>,
+    /// Without storage: the password envelope for which this client has set
+    /// the verifier of the kit login ([`RealClient::note_k_auth`]).
+    k_auth_set: Option<pr_format::Hash32>,
     /// [`RealClient::owes_entries`], as of the last look at the chain.
     owes_entries: bool,
 }
@@ -535,6 +538,7 @@ impl Default for Inner {
             joining: None,
             phase: None,
             recovery_auth_set: None,
+            k_auth_set: None,
             owes_entries: false,
         }
     }
@@ -1578,8 +1582,7 @@ impl RealClient {
                         .ok_or_else(|| internal("device keys missing"))?,
                 )),
             };
-            let env = a.pw_envelope.encode().map_err(internal)?;
-            let k_auth = Some((u.k_auth, env));
+            let k_auth = Some((u.k_auth, *a.chain.pw_envelope_hash()));
             Ok(Some(((u.urk, a.chain.epoch(), k_auth), sealed)))
         });
         let (urk, epoch, k_auth) = match opened {
