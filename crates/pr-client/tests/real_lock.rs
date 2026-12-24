@@ -88,6 +88,7 @@ impl Http for Line {
             let mode = self.mode.load(Ordering::SeqCst);
             // Only the push loses its answer, so that the sync gets there.
             let put = req.method == "PUT" && req.url.ends_with("/account/envelope");
+            let logout = req.url.ends_with("/auth/logout");
             let lose =
                 (mode == ANSWER_LOST && req.method == "POST" && req.url.ends_with("/commits"))
                     || (mode == PUT_LOST && put);
@@ -102,7 +103,11 @@ impl Http for Line {
                 }
                 assert_eq!(r.unwrap().status, 200, "the push was not accepted");
             }
-            self.hanging.fetch_add(1, Ordering::SeqCst);
+            // The logout of a lock is sent on its own, perhaps before what the
+            // test waits for has begun.
+            if !logout {
+                self.hanging.fetch_add(1, Ordering::SeqCst);
+            }
             core::future::pending().await
         })
     }
