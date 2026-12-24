@@ -197,6 +197,13 @@ impl Two {
             .unwrap()
     }
 
+    /// A changes the item and sends it; B does not know yet.
+    async fn change_on_a(&self, change: impl FnOnce(&mut ItemDraft)) {
+        let shown = self.get(&self.a).await;
+        self.save(&self.a, &shown, change).await;
+        self.a.sync().now().await.unwrap();
+    }
+
     /// B changes the item and A receives it.
     async fn change_on_b(&self, change: impl FnOnce(&mut ItemDraft)) {
         self.b.sync().now().await.unwrap();
@@ -204,6 +211,53 @@ impl Two {
         self.save(&self.b, &shown, change).await;
         self.b.sync().now().await.unwrap();
         self.a.sync().now().await.unwrap();
+    }
+}
+
+/// A password that lost against another device stands at the end of the
+/// history but is one of its newest entries. With a full history the next
+/// replaced passwords push out the oldest ones, not this one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_password_history_loses_its_oldest_entry() {
+    let t = two().await;
+    let password_to = |value: String| move |d: &mut ItemDraft| set(d, 1, &value);
+    for n in 1..=18 {
+        let shown = t.get(&t.a).await;
+        t.save(&t.a, &shown, password_to(format!("pw-{n}"))).await;
+    }
+    t.a.sync().now().await.unwrap();
+    t.b.sync().now().await.unwrap();
+    // The history counts in seconds.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    for value in ["phone-1", "phone-2"] {
+        let shown = t.get(&t.b).await;
+        t.save(&t.b, &shown, password_to(value.to_owned())).await;
+    }
+    t.change_on_a(password_to("laptop-1".to_owned())).await;
+    t.b.sync().now().await.unwrap();
+    t.a.sync().now().await.unwrap();
+    let shown = t.get(&t.a).await;
+    assert_eq!(password(&t.a, &shown).await, "laptop-1");
+    assert_eq!(shown.password_history.len(), 20);
+
+    // One more by an edit, one by going back to an old revision.
+    t.save(&t.a, &shown, password_to("laptop-2".to_owned()))
+        .await;
+    let old = t.a.vault().history(t.id.clone()).await.unwrap();
+    let first = old.iter().map(|r| r.revision).min().unwrap();
+    let v =
+        t.a.vault()
+            .restore_revision(t.id.clone(), first)
+            .await
+            .unwrap();
+    let mut kept = Vec::new();
+    for h in &v.password_history {
+        let value = t.a.vault().reveal(h.handle.clone()).await.unwrap();
+        kept.push(value.expose().to_owned());
+    }
+    assert_eq!(kept.len(), 20);
+    for value in ["phone-1", "phone-2", "laptop-1", "laptop-2"] {
+        assert!(kept.iter().any(|k| k == value), "{value}: {kept:?}");
     }
 }
 

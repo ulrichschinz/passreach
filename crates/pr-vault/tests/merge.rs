@@ -19,7 +19,9 @@ use pr_format::{
     ConflictRef, FieldKind, FieldValue, ItemBody, KnownKind, MatchMode, PasswordHistoryEntry,
     RawCbor, Uri, UriMatch, Wire,
 };
-use pr_vault::{ContentSide, MergeError, RecordContent, Side, merge_content, merge_items};
+use pr_vault::{
+    ContentSide, MergeError, RecordContent, Side, merge_content, merge_items, remember_passwords,
+};
 
 const L_DEV: [u8; 16] = [0x11; 16];
 const R_DEV: [u8; 16] = [0x22; 16];
@@ -416,6 +418,43 @@ fn password_history_union_keeps_the_20_newest() {
     assert_eq!(h.len(), 20);
     assert!(!h.iter().any(|e| e.value.expose() == "b0"));
     assert!(h.iter().any(|e| e.value.expose() == "b1"));
+}
+
+#[test]
+fn a_replaced_password_pushes_out_the_oldest_entry() {
+    let entry = |v: &str, time| PasswordHistoryEntry {
+        value: text(v),
+        replaced_at: time,
+        unknown: BTreeMap::new(),
+    };
+    let values = |h: &[PasswordHistoryEntry]| -> Vec<String> {
+        h.iter().map(|e| e.value.expose().to_owned()).collect()
+    };
+    // As a merge leaves them: the newest entry stands at the end.
+    let mut full: Vec<_> = (0..19)
+        .rev()
+        .map(|i| entry(&format!("b{i}"), T0 + i))
+        .collect();
+    full.push(entry("merged", T0 + 50));
+    let mut h = full.clone();
+    remember_passwords(&mut h, vec![entry("x", T0 + 60)]).unwrap();
+    assert_eq!(h.len(), 20);
+    assert_eq!(values(&h)[0], "x");
+    assert_eq!(values(&h)[19], "merged");
+    assert!(!values(&h).contains(&"b0".to_owned()));
+    // The clock of this device is behind: what it just replaced stays.
+    let mut h = full.clone();
+    remember_passwords(&mut h, vec![entry("x", 5), entry("y", 5)]).unwrap();
+    assert_eq!(h.len(), 20);
+    assert_eq!(values(&h)[..2], ["x", "y"]);
+    assert!(values(&h).contains(&"merged".to_owned()));
+    // Nothing replaced, or room left: nothing goes.
+    let mut h = full.clone();
+    remember_passwords(&mut h, Vec::new()).unwrap();
+    assert_eq!(h, full);
+    let mut h = full[..19].to_vec();
+    remember_passwords(&mut h, vec![entry("x", T0 + 60)]).unwrap();
+    assert_eq!(h[1..], full[..19]);
 }
 
 #[test]

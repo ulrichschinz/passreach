@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use pr_format::{Field, ItemBody, KnownKind, PasswordHistoryEntry, Uri, UriMatch};
-use pr_vault::Replica;
+use pr_vault::{Replica, remember_passwords};
 
 use super::{RealClient, internal, now_secs};
 use crate::*;
@@ -283,6 +283,7 @@ pub(super) fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> Clien
         .collect();
     let mut fields = Vec::with_capacity(draft.fields.len());
     let mut history = base.password_history.clone().unwrap_or_default();
+    let mut replaced = Vec::new();
     for d in &draft.fields {
         let existing = d.field_id.as_ref().and_then(|id| old.get(&id.to_bytes()));
         let field_id = match (&d.field_id, existing) {
@@ -305,14 +306,11 @@ pub(super) fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> Clien
                     && let pr_format::FieldValue::Text(old) = &e.value
                     && !old.expose().is_empty()
                 {
-                    history.insert(
-                        0,
-                        PasswordHistoryEntry {
-                            value: old.clone(),
-                            replaced_at: now,
-                            unknown: Default::default(),
-                        },
-                    );
+                    replaced.push(PasswordHistoryEntry {
+                        value: old.clone(),
+                        replaced_at: now,
+                        unknown: Default::default(),
+                    });
                 }
                 v
             }
@@ -327,7 +325,7 @@ pub(super) fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> Clien
             unknown: existing.map(|e| e.unknown.clone()).unwrap_or_default(),
         });
     }
-    history.truncate(pr_format::limits::MAX_PASSWORD_HISTORY);
+    remember_passwords(&mut history, replaced).map_err(internal)?;
     b.fields = (!fields.is_empty()).then_some(fields);
     b.password_history = (!history.is_empty()).then_some(history);
     b.uris = (!draft.uris.is_empty()).then(|| {
@@ -765,7 +763,7 @@ impl crate::Vault for RealClient {
                 // Every one: an old revision may show a field the item does
                 // not have any more (ADR 0714).
                 check_reprompt(&cur, confirmed)?;
-                let body = restored_body(cur, old, now_secs());
+                let body = restored_body(cur, old, now_secs())?;
                 r.edit(&id.to_bytes(), body).map_err(super::change_err)
             })?;
             self.view_of(&id)
@@ -1093,7 +1091,7 @@ fn kept_revision(r: &Replica, id: &ItemId, revision: u64) -> ClientResult<Option
 /// place (trash, archive), attachments, passkeys, conflicts, creation time
 /// and password history stay current. A password that the restore replaces
 /// goes into the password history, so nothing is lost.
-pub(super) fn restored_body(cur: ItemBody, old: ItemBody, now: u64) -> ItemBody {
+pub(super) fn restored_body(cur: ItemBody, old: ItemBody, now: u64) -> ClientResult<ItemBody> {
     let mut history = cur.password_history.clone().unwrap_or_default();
     let pw = |b: &ItemBody| {
         b.fields
@@ -1109,17 +1107,14 @@ pub(super) fn restored_body(cur: ItemBody, old: ItemBody, now: u64) -> ItemBody 
     if let Some(cur_pw) = pw(&cur)
         && pw(&old).as_ref() != Some(&cur_pw)
     {
-        history.insert(
-            0,
-            PasswordHistoryEntry {
-                value: cur_pw,
-                replaced_at: now,
-                unknown: Default::default(),
-            },
-        );
-        history.truncate(pr_format::limits::MAX_PASSWORD_HISTORY);
+        let replaced = PasswordHistoryEntry {
+            value: cur_pw,
+            replaced_at: now,
+            unknown: Default::default(),
+        };
+        remember_passwords(&mut history, vec![replaced]).map_err(internal)?;
     }
-    ItemBody {
+    Ok(ItemBody {
         trashed_at: cur.trashed_at,
         archived: cur.archived,
         attachments: cur.attachments,
@@ -1129,7 +1124,7 @@ pub(super) fn restored_body(cur: ItemBody, old: ItemBody, now: u64) -> ItemBody 
         password_history: (!history.is_empty()).then_some(history),
         modified_at: now,
         ..old
-    }
+    })
 }
 
 /// What changed between two revisions: key names, or field labels for

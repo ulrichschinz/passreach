@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 
 use common::*;
 use pr_format::{
-    AppLink, Conflict, ConflictRef, FieldValue, ItemBody, MatchMode, RawCbor, Uri, UriMatch,
+    AppLink, Conflict, ConflictRef, FieldValue, ItemBody, MatchMode, PasswordHistoryEntry, RawCbor,
+    Uri, UriMatch,
 };
 use pr_vault::{
     ConflictPart, ConflictTarget, ResolveError, Side, conflict_parts, merge_items, resolve_conflict,
@@ -103,6 +104,24 @@ fn sub_values_of_a_field_are_separate_choices() {
         resolve_conflict(&b, &SALT, &pw.id, true, NOW),
         Err(ResolveError::Unknown)
     );
+}
+
+/// Also with a full history and a clock that is behind (ADR 0834).
+#[test]
+fn a_password_replaced_by_the_other_value_stays_in_the_history() {
+    let mut m = two_parts();
+    let entry = |i| PasswordHistoryEntry {
+        value: text(&format!("old-{i}")),
+        replaced_at: NOW + i,
+        unknown: BTreeMap::new(),
+    };
+    m.password_history = Some((0..20).map(entry).collect());
+    let pw = part(&m, PASSWORD);
+    let b = resolve_conflict(&m, &SALT, &pw.id, true, 5).unwrap();
+    let h = b.password_history.unwrap();
+    assert_eq!(h.len(), 20);
+    assert_eq!((h[0].value.expose(), h[0].replaced_at), ("pw-r", 5));
+    assert!(h.iter().all(|e| e.value.expose() != "old-0"));
 }
 
 #[test]

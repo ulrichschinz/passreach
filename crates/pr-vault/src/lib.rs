@@ -11,7 +11,7 @@
 //! | Commits | [`build_commit`], [`VaultState`], [`record_hash`], [`commit_hash`] | §6.2–6.3 |
 //! | Verification | [`verify_page`], [`verify_genesis`], [`verify_snapshot`], [`check_ancestor`], [`snapshot_allowed`], [`Authors`] | §6.4–6.9 |
 //! | Rules handed off by `pr-format` | [`check_page_hashes`], [`check_push`] and its helpers | ADR 0521 |
-//! | Merge | [`merge_items`], [`merge_content`] | §7.2 |
+//! | Merge | [`merge_items`], [`merge_content`], [`remember_passwords`] | §7.2 |
 //! | Conflicts | [`conflict_parts`], [`resolve_conflict`] | §7.2 |
 //! | Local replica | [`Replica`]: outbox, merge on pull, tombstones and purge, damaged items, mixed epochs | §6.1, §6.3, §6.4, §8.1 |
 //! | Unsent changes on disk | [`OutboxEntry`], [`InFlight`] | ADR 0720 |
@@ -46,7 +46,9 @@ mod verify;
 pub use commit::{Author, BuiltCommit, Changes, build_commit};
 pub use conflict::{ConflictPart, ConflictTarget, ResolveError, conflict_parts, resolve_conflict};
 pub use error::{BuildError, Damage, MergeError, OpenError, Untrusted, VerifyError};
-pub use merge::{ContentSide, Merged, MergedContent, Side, merge_content, merge_items};
+pub use merge::{
+    ContentSide, Merged, MergedContent, Side, merge_content, merge_items, remember_passwords,
+};
 pub use outbox::{InFlight, OutboxEntry};
 pub use record::{Keyring, RecordContent, RecordMeta, VaultKeys, open_record, seal_record};
 pub use replica::{

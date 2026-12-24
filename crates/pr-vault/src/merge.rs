@@ -36,7 +36,7 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use pr_crypto::h;
-use pr_format::{Id16, ItemBody, Wire};
+use pr_format::{Id16, ItemBody, PasswordHistoryEntry, Wire};
 use zeroize::Zeroizing;
 
 use crate::error::MergeError;
@@ -61,7 +61,7 @@ pub(crate) const APP_LINKS: u64 = 17;
 pub(crate) const PASSKEYS: u64 = 18;
 pub(crate) const CONFLICTS: u64 = 99;
 /// At most this many password history entries (`spec/protocol.md` §2.4).
-const MAX_HISTORY: usize = pr_format::limits::MAX_PASSWORD_HISTORY;
+pub(crate) const MAX_HISTORY: usize = pr_format::limits::MAX_PASSWORD_HISTORY;
 
 /// One side of a merge: its body and the device that wrote it.
 #[derive(Clone, Copy, Debug)]
@@ -543,7 +543,7 @@ pub fn merge_items(
     let new_history = core::mem::take(&mut extra.history);
     let history_added = append_new(&mut history, new_history, &history_id)?;
     if history.len() > MAX_HISTORY {
-        keep_newest(&mut history)?;
+        keep_newest(&mut history, MAX_HISTORY)?;
     }
     if let Some(v) = list_value(history, hist.present() || history_added > 0) {
         out.insert(HISTORY, v);
@@ -606,9 +606,45 @@ fn list_value(list: Vec<Buf>, present: bool) -> Option<Buf> {
     (present || !list.is_empty()).then(|| raw::array(list.iter().map(|e| &e[..])))
 }
 
-/// Drop the oldest history entries (by time, then value hash) until 20
-/// remain, keeping the order of the rest.
-pub(crate) fn keep_newest(history: &mut Vec<Buf>) -> Result<(), MergeError> {
+/// Puts passwords that were just replaced in front of an item's history and
+/// drops the oldest entries beyond 20, by time as the merge does
+/// (`spec/protocol.md` §7.2). A merge appends the entries of one side, so
+/// the last entry need not be the oldest. The passwords just replaced stay
+/// also if this device's clock is behind (ADR 0834).
+///
+/// # Errors
+/// [`MergeError`] if an entry does not encode.
+pub fn remember_passwords(
+    history: &mut Vec<PasswordHistoryEntry>,
+    replaced: Vec<PasswordHistoryEntry>,
+) -> Result<(), MergeError> {
+    let old = history
+        .iter()
+        .map(|e| e.encode().map(Zeroizing::new).map_err(|_| MergeError))
+        .collect::<Result<Vec<Buf>, _>>()?;
+    let drop = oldest(&old, MAX_HISTORY.saturating_sub(replaced.len()))?;
+    let kept = core::mem::take(history).into_iter().enumerate();
+    history.extend(replaced.into_iter().take(MAX_HISTORY));
+    history.extend(kept.filter(|(i, _)| !drop.contains(i)).map(|(_, e)| e));
+    Ok(())
+}
+
+/// Drop the oldest history entries until `room` remain, keeping the order
+/// of the rest.
+pub(crate) fn keep_newest(history: &mut Vec<Buf>, room: usize) -> Result<(), MergeError> {
+    let drop = oldest(history, room)?;
+    let mut i = 0;
+    history.retain(|_| {
+        let keep = !drop.contains(&i);
+        i += 1;
+        keep
+    });
+    Ok(())
+}
+
+/// The places of the oldest entries (by time, then value hash) beyond
+/// `room`.
+fn oldest(history: &[Buf], room: usize) -> Result<BTreeSet<usize>, MergeError> {
     let mut ranked: Vec<(u64, [u8; 32], usize)> = history
         .iter()
         .enumerate()
@@ -620,18 +656,11 @@ pub(crate) fn keep_newest(history: &mut Vec<Buf>) -> Result<(), MergeError> {
         })
         .collect::<Result<_, MergeError>>()?;
     ranked.sort_unstable();
-    let drop: BTreeSet<usize> = ranked
+    Ok(ranked
         .iter()
-        .take(history.len().saturating_sub(MAX_HISTORY))
+        .take(history.len().saturating_sub(room))
         .map(|(_, _, i)| *i)
-        .collect();
-    let mut i = 0;
-    history.retain(|_| {
-        let keep = !drop.contains(&i);
-        i += 1;
-        keep
-    });
-    Ok(())
+        .collect())
 }
 
 /// The merge of two record contents, with deletions (`spec/protocol.md`

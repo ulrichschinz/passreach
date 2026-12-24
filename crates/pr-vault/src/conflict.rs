@@ -20,9 +20,9 @@ use zeroize::Zeroizing;
 
 use crate::error::MergeError;
 use crate::merge::{
-    APP_LINKS, ATTACHMENTS, CONFLICTS, CREATED_AT, FIELDS, HISTORY, Ident, MODIFIED_AT, Map,
-    PASSKEYS, SCHEMA_VERSION, TAGS, TRASHED_AT, URIS, encode, entries, items, keep_newest,
-    normalize, package_and_cert, sub,
+    APP_LINKS, ATTACHMENTS, CONFLICTS, CREATED_AT, FIELDS, HISTORY, Ident, MAX_HISTORY,
+    MODIFIED_AT, Map, PASSKEYS, SCHEMA_VERSION, TAGS, TRASHED_AT, URIS, encode, entries, items,
+    keep_newest, normalize, package_and_cert, sub,
 };
 use crate::raw::{self, Buf};
 
@@ -473,11 +473,13 @@ fn use_field(
     if let Some(old) = replaced_password {
         let time = raw::uint(now);
         let list = map.get(&HISTORY).cloned();
-        let mut history: Vec<Buf> = alloc::vec![raw::map([(1, &old[..]), (2, &time[..])])];
-        for e in items(list.as_ref().map(|l| &l[..]))? {
-            history.push(Zeroizing::new(e.to_vec()));
-        }
-        keep_newest(&mut history)?;
+        let mut history: Vec<Buf> = items(list.as_ref().map(|l| &l[..]))?
+            .into_iter()
+            .map(|e| Zeroizing::new(e.to_vec()))
+            .collect();
+        // As in `remember_passwords`: the one just replaced stays.
+        keep_newest(&mut history, MAX_HISTORY - 1)?;
+        history.insert(0, raw::map([(1, &old[..]), (2, &time[..])]));
         map.insert(HISTORY, raw::array(history.iter().map(|e| &e[..])));
     }
     Ok(())
