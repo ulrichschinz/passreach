@@ -29,6 +29,14 @@ that could have set a missing value, did not set it, and handed out a kit that d
 ## Consequences
 - Without a connection the kit is shown only if this device has set the value before.
 - `meta/k-auth-due` of older versions is no longer read.
+- **Open, for the owner:** "never while forked" in item 1 closes a way out. If a device was
+  removed, the server is restored to a state from before, and the restore phase is ended there,
+  every device in use can be forked and blocked because the removed one is back
+  (`RemovedDevices`). If the check value is missing then, none of them sets it, and the kit
+  signs nobody in; what is left is the export and a new account. Without that half of the rule
+  the kit works there, and a device signed in with it can remove the old one again. The hash
+  in the request alone already keeps a wrong value out. Seed 40055 of `final_loss.rs`
+  (`PR_STEPS=100 PR_RESTORES=1`) shows it.
 - Checked for the same pattern: every other write is tied to the chain head or the vault head
   (`chain`, `envelope`, `recovery`, `rekey`, `restore`, `commits`), names a new random id
   (`blobs`, `vaults`, `pairing`) or concerns only the caller (`logout`, its heads in

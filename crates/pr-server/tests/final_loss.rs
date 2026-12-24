@@ -122,15 +122,18 @@ impl Server {
             })
             .spawn()
             .unwrap();
+        let mut ready = false;
         for line in std::io::BufReader::new(child.stdout.take().unwrap()).lines() {
             let line = line.unwrap();
             if let Some(l) = line.strip_prefix("link") {
                 self.invite = l.trim().to_owned();
             }
             if line.starts_with("Ctrl-C") {
+                ready = true;
                 break;
             }
         }
+        assert!(ready, "passreachd did not start; PR_ERR=1 shows why");
         self.child = Some(child);
     }
     fn down(&mut self) {
@@ -158,12 +161,18 @@ impl Drop for Server {
     }
 }
 
+/// A free port below those the system hands out by itself: a server that is
+/// killed comes back on its port, which nobody may have taken meanwhile.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let start = std::process::id() as usize * 37;
+    loop {
+        let n = start + N.fetch_add(1, SeqCst);
+        let port = u16::try_from(10_000 + n % 22_000).unwrap();
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 impl Server {
@@ -1565,6 +1574,15 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
                     .login_with_emergency_kit(k.link.clone(), pw.as_str().into(), info("kit"))
                     .await;
                 t = format!("sign-in with it: {:?}", l.map(drop));
+                for q in &known.0 {
+                    let d = Dev::new(&s);
+                    let n = d.client();
+                    let l = n
+                        .onboarding()
+                        .login_with_emergency_kit(k.link.clone(), q.as_str().into(), info("kit"))
+                        .await;
+                    t += &format!("; {q:?}: {:?} {:?}", l.map(drop), n.sync().now().await);
+                }
             }
             o.bad.push(format!("kit shown by {}: {t}", x.name));
         }
