@@ -274,10 +274,11 @@ pub fn wifi_qr(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         stdin.write_all(payload.as_bytes()).map_err(cmd::io_err)?;
     }
     let out = child.wait_with_output().map_err(cmd::io_err)?;
+    let code = zeroize::Zeroizing::new(out.stdout);
     if !out.status.success() {
         return Err("qrencode failed".to_owned());
     }
-    let _ = ctx.out.write_all(&out.stdout);
+    let _ = ctx.out.write_all(&code);
     say!(ctx, "Scan to join \"{}\".", ssid.expose());
     Ok(())
 }

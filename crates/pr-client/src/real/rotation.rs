@@ -608,6 +608,20 @@ impl RealClient {
         })
     }
 
+    /// Whether another process on this device has put keys of `epoch` or a
+    /// later one on the disk that this process does not hold.
+    pub(super) async fn keys_are_on_disk(&self, epoch: u32) -> ClientResult<bool> {
+        let held = self.with_account(|a| Ok(AccountSecretKey::from_bytes(a.ask.expose())))?;
+        let Some(storage) = &self.storage else {
+            return Ok(false);
+        };
+        let Some((_, _, ask)) = storage.load().await? else {
+            return Ok(false);
+        };
+        Ok(!AccountSecretKey::from_bytes(&ask).ct_eq(&held)
+            && storage.key_sets().await?.iter().any(|s| s.epoch >= epoch))
+    }
+
     /// After a chain refresh in an unlocked sync: if the chain carries a
     /// newer epoch than this device holds, fetch the grant and the new
     /// envelopes and take the keys over (`spec/protocol.md` §8.2). A grant
@@ -947,16 +961,7 @@ impl RealClient {
         // Another process on this device has rotated, and its record is gone
         // with the confirmation: the new keys are on this disk, and only the
         // master password opens them.
-        let held = self.with_account(|a| Ok(AccountSecretKey::from_bytes(a.ask.expose())))?;
-        if let Some(storage) = &self.storage
-            && let Some((_, _, ask)) = storage.load().await?
-            && !AccountSecretKey::from_bytes(&ask).ct_eq(&held)
-            && storage
-                .key_sets()
-                .await?
-                .iter()
-                .any(|s| s.epoch >= fresh.epoch())
-        {
+        if self.keys_are_on_disk(fresh.epoch()).await? {
             return Err(ClientError::InvalidState {
                 reason: format!(
                     "{OTHER_WINDOW} or program on this \

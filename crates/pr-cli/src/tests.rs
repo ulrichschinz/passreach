@@ -392,6 +392,7 @@ fn recovery_code_status_and_usage() {
 #[test]
 fn recovery_code_is_kept_apart_from_the_kit() {
     let text = crate::cmd::recovery_code_text("RC-TEST", false);
+    let text = text.as_str();
     assert!(text.contains("RC-TEST"), "{text}");
     assert!(text.contains("apart from your emergency kit"), "{text}");
     assert!(!text.contains("with the emergency kit"), "{text}");
@@ -957,14 +958,26 @@ fn type_refuses_bad_input_before_typing() {
 
 #[test]
 fn kit_link_is_found_in_a_kit_file() {
-    let file =
-        "PassReach Emergency Kit\n  Kit link:  passreach:kit?u=x&k=Y\nMaster password: ____\n";
+    let file = "PassReach Emergency Kit\n  Kit link:  passreach:kit?u=x&k=Y\n\n";
     assert_eq!(crate::cmd::kit_link_in(file), "passreach:kit?u=x&k=Y");
     assert_eq!(
         crate::cmd::kit_link_in("  passreach:kit?u=1\n"),
         "passreach:kit?u=1"
     );
     assert_eq!(crate::cmd::kit_link_in(" ABCD-EFGH \n"), "ABCD-EFGH");
+}
+
+/// The sheet has no place for the master password: whoever finds both can
+/// open the vault (handbook, chapter 4).
+#[test]
+fn the_kit_sheet_does_not_invite_to_write_the_password_down() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let proof = AccessProof::Password(SecretString::from(FakeClient::PASSWORD));
+    let kit = crate::exec::block_on(fake.account().emergency_kit(proof)).unwrap();
+    let text = crate::cmd::kit_text(&kit);
+    assert!(text.contains(kit.link.expose()), "{}", text.as_str());
+    assert!(!text.contains("___"), "{}", text.as_str());
+    assert!(!text.contains("by hand"), "{}", text.as_str());
 }
 
 /// Conflicts of an item with "ask again" want the master password (ADR 0714).

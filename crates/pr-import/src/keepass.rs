@@ -11,7 +11,10 @@
 
 use zeroize::Zeroizing;
 
+use pr_totp::Otp;
+
 use crate::bitwarden_items::printable;
+use crate::otp::{self, Encoding, Settings};
 use crate::{
     FieldRole, Import, ImportError, ImportReport, ImportedField, ImportedItem, ImportedKind,
 };
@@ -130,6 +133,8 @@ struct Entry {
 struct Group {
     name: String,
     uuid: String,
+    /// It holds an entry, itself or further down.
+    used: bool,
     lost: Vec<String>,
 }
 
@@ -324,6 +329,7 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
                     }
                     ("Entry", _) if !in_history => {
                         if let Some(e) = entry.take() {
+                            groups.iter_mut().for_each(|g| g.used = true);
                             let in_bin = !recycle_uuid.is_empty()
                                 && recycle_uuid != "AAAAAAAAAAAAAAAAAAAAAA=="
                                 && groups.iter().any(|g| g.uuid == recycle_uuid);
@@ -341,6 +347,15 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
                     }
                     ("Group", _) => {
                         if let Some(g) = groups.pop() {
+                            // The outermost group is the database itself.
+                            let bin = groups.iter().any(|g| g.uuid == recycle_uuid)
+                                || g.uuid == recycle_uuid;
+                            if !g.used && !groups.is_empty() && !(bin && !recycle_uuid.is_empty()) {
+                                report.skipped.push(format!(
+                                    "group {}: is empty; PassReach has tags on items instead of groups",
+                                    g.name
+                                ));
+                            }
                             let lines = g.lost.iter().map(|l| format!("group {}: {l}", g.name));
                             report.skipped.extend(lines);
                         }
@@ -406,7 +421,170 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
     Ok(Import { items, report })
 }
 
-fn to_item(e: Entry, path: &[&str], report: &mut ImportReport) -> ImportedItem {
+/// Strings of an entry whose content is a secret even if the file does not
+/// protect them.
+fn is_code_secret(key: &str) -> bool {
+    key.starts_with("TimeOtp-Secret")
+        || key.starts_with("HmacOtp-Secret")
+        || matches!(key, "otp" | "TOTP Seed")
+}
+
+/// Takes the one-time-code settings out of the strings of an entry: those of
+/// KeePass (`TimeOtp-…`), the field `otp` of KeePassXC and KeeOtp, and
+/// `TOTP Seed` with `TOTP Settings` of KeeTrayTOTP. Strings that are not
+/// used stay and become custom fields; a line says so.
+fn one_time_code(e: &mut Entry, title: &str) -> Option<Zeroizing<String>> {
+    const NATIVE: [(&str, Encoding); 4] = [
+        ("TimeOtp-Secret", Encoding::Utf8),
+        ("TimeOtp-Secret-Hex", Encoding::Hex),
+        ("TimeOtp-Secret-Base32", Encoding::Base32),
+        ("TimeOtp-Secret-Base64", Encoding::Base64),
+    ];
+    let get = |key: &str| {
+        let hit = e.strings.iter().find(|(k, _, _)| k == key);
+        hit.map_or("", |(_, v, _)| v.as_str())
+    };
+    let set = |key: &str| !get(key).trim().is_empty();
+    // The string with the secret, the strings used with it, the result.
+    type Found = (
+        &'static str,
+        Vec<&'static str>,
+        Result<Zeroizing<String>, String>,
+    );
+    let mut found: Vec<Found> = Vec::new();
+    // KeePass itself takes the first of its four in this order.
+    if let Some((key, encoding)) = NATIVE.into_iter().find(|(k, _)| set(k)) {
+        let settings = ["TimeOtp-Algorithm", "TimeOtp-Length", "TimeOtp-Period"];
+        let plain = encoding == Encoding::Base32
+            && !settings.iter().any(|k| set(k))
+            && Otp::parse(get(key)).is_ok();
+        let made = if plain {
+            Ok(Zeroizing::new(get(key).to_owned()))
+        } else {
+            otp::address(
+                &Settings {
+                    secret: get(key),
+                    encoding,
+                    algorithm: get(settings[0]),
+                    digits: get(settings[1]),
+                    period: get(settings[2]),
+                },
+                title,
+            )
+        };
+        found.push((key, settings.to_vec(), made));
+    }
+    if set("otp") {
+        let value = get("otp");
+        let made = otp::keeotp(value, title).unwrap_or_else(|| {
+            Otp::parse(value)
+                .map(|_| Zeroizing::new(value.to_owned()))
+                .map_err(|e| e.to_string())
+        });
+        found.push(("otp", Vec::new(), made));
+    }
+    if set("TOTP Seed") {
+        // `30;6`, `30;S` for Steam, and maybe the address of a clock.
+        let mut parts = get("TOTP Settings").split(';');
+        let (period, digits) = (parts.next(), parts.next());
+        let clock = parts.any(|p| !p.trim().is_empty());
+        let made = otp::address(
+            &Settings {
+                secret: get("TOTP Seed"),
+                encoding: Encoding::Base32,
+                algorithm: "",
+                digits: digits.unwrap_or_default(),
+                period: period.unwrap_or_default(),
+            },
+            title,
+        );
+        if clock {
+            e.lost.push(
+                "the clock address in \"TOTP Settings\" is not used; it is kept as a custom field"
+                    .to_owned(),
+            );
+        }
+        let used = if clock { vec![] } else { vec!["TOTP Settings"] };
+        found.push(("TOTP Seed", used, made));
+    }
+    let mut code: Option<Zeroizing<String>> = None;
+    let mut done: Vec<&str> = Vec::new();
+    for (key, used, made) in found {
+        match (made, &code) {
+            (Ok(a), Some(b)) if !otp::same(&a, b) => e.lost.push(format!(
+                "has a second one-time code in \"{key}\"; it is kept as hidden text"
+            )),
+            (Ok(a), _) => {
+                code.get_or_insert(a);
+                done.push(key);
+                done.extend(used);
+            }
+            (Err(why), _) => e.lost.push(format!(
+                "the one-time code in \"{key}\" does not work here: {why}; its settings are kept as custom fields"
+            )),
+        }
+    }
+    // Only the first of a name was used; another one in a broken file stays.
+    for key in &done {
+        if let Some(at) = e.strings.iter().position(|(k, _, _)| k == key) {
+            e.strings.remove(at);
+        }
+    }
+    for (k, v, protected) in &mut e.strings {
+        if !is_code_secret(k) || v.is_empty() {
+            continue;
+        }
+        *protected = true;
+        let shown = printable(k);
+        if k.starts_with("HmacOtp") {
+            e.lost.push(format!(
+                "the one-time code in \"{shown}\" is counted by use, which PassReach does not do; its settings are kept as custom fields"
+            ));
+        } else if done.iter().any(|d| d.starts_with("TimeOtp-Secret")) && k.starts_with("TimeOtp") {
+            e.lost.push(format!(
+                "has a second one-time code in \"{shown}\"; it is kept as hidden text"
+            ));
+        }
+    }
+    code
+}
+
+/// The placeholder in `value` that KeePass would have replaced by something
+/// else, `{REF:…}` above all: here it stays what it is.
+fn placeholder(key: &str, value: &str) -> Option<&'static str> {
+    const KNOWN: [&str; 13] = [
+        "{REF:",
+        "{S:",
+        "{T-REPLACE-RX:",
+        "{T-CONV:",
+        "{CMD:",
+        "{PICKCHARS",
+        "{TITLE}",
+        "{USERNAME}",
+        "{PASSWORD}",
+        "{URL",
+        "{NOTES}",
+        "{TIMEOTP}",
+        "{HMACOTP}",
+    ];
+    // Notes may well write about the others.
+    let known = if key == "Notes" { &KNOWN[..1] } else { &KNOWN };
+    let value = Zeroizing::new(value.to_ascii_uppercase());
+    known.iter().copied().find(|k| value.contains(k))
+}
+
+fn to_item(mut e: Entry, path: &[&str], report: &mut ImportReport) -> ImportedItem {
+    let name = e.title().unwrap_or("Untitled").to_owned();
+    let code = one_time_code(&mut e, &name);
+    for (k, v, _) in &e.strings {
+        if let Some(p) = placeholder(k, v) {
+            let end = if p.ends_with('}') { "" } else { "...}" };
+            e.lost.push(format!(
+                "\"{}\" holds a KeePass reference ({p}{end}); it is taken over as this text, not as the value it stands for",
+                printable(k)
+            ));
+        }
+    }
     let mut title = String::new();
     let mut notes = None;
     let mut fields = Vec::new();
@@ -430,7 +608,6 @@ fn to_item(e: Entry, path: &[&str], report: &mut ImportReport) -> ImportedItem {
             "UserName" => ("username", false, FieldRole::Username),
             "Password" => ("password", true, FieldRole::Password),
             "URL" => ("uri", false, FieldRole::Uri),
-            "otp" | "TimeOtp-Secret-Base32" => ("totp", true, FieldRole::Totp),
             other => (other, protected, FieldRole::Custom),
         };
         fields.push(ImportedField {
@@ -438,6 +615,15 @@ fn to_item(e: Entry, path: &[&str], report: &mut ImportReport) -> ImportedItem {
             value: v,
             secret,
             role,
+            uri_match: None,
+        });
+    }
+    if let Some(value) = code {
+        fields.push(ImportedField {
+            name: "totp".to_owned(),
+            value,
+            secret: true,
+            role: FieldRole::Totp,
             uri_match: None,
         });
     }

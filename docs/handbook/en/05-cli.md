@@ -505,6 +505,11 @@ in memory only, never on disk. It listens on the socket
 Unlocked. The session stays open for 15 min after the last command; `passreach lock` ends it.
 ```
 
+Before every command the agent looks up what other `passreach` commands on this
+device have changed meanwhile, also without the server. If the keys were renewed
+on this device in the meantime (`rotate`, also as part of `passwd`), the session ends:
+only the master password opens the new keys, so the command asks for it.
+
 While the session runs, these commands go to the agent: no password prompt
 and no new sign-in at the server, so the server's default rate limits stay on.
 
@@ -1005,9 +1010,12 @@ joined into one field), so the extension fills them like items created here.
 
 What PassReach cannot take over is listed in the report at the end (titles
 and names only, never values), for example attachments, which Bitwarden only
-lists, or data PassReach does not know. Read the report before you give up
-Bitwarden. Delete the unencrypted export file afterwards; it holds every
-password in clear text.
+lists, or data PassReach does not know. It also names what is taken over but
+works differently here: one-time codes that are not readable or counted by use,
+and addresses with a regular expression, which has to match the whole address
+here. Items in Bitwarden's trash are not in its export; restore them there first
+if you need them. Read the report before you give up Bitwarden. Delete the
+unencrypted export file afterwards; it holds every password in clear text.
 
 The same import a second time creates nothing twice: entries that are in the
 vault with the same content are counted as "already in the vault".
@@ -1026,15 +1034,22 @@ Firefox (*about:logins → Export logins*). Any other CSV needs `--map`, which
 names the column for each of `title`, `url`, `username`, `password`,
 `notes`, `totp` and `folder` (column names ignore case). Rows without a
 title get the website's host name. Columns that are not mapped are listed in
-the report by name.
+the report by name. Files that escape quotes with a backslash (`\"`), as
+KeePass 1 writes them, are recognised and read that way. A row with quotes that
+fit neither form is imported and named: compare it with the source.
 
 `--keepass` reads a KeePass 2.x XML export (*File → Export → KeePass XML
 (2.x)*). Groups become a tag (`Work/Shop`), KeePass tags stay tags, title,
-user name, password, URL, notes and TOTP (`otp`) map to their fields, other
-strings become custom fields (protected ones stay hidden). Entries in the
-recycle bin, older versions, expiry dates, attachments, URL overrides,
-auto-type sequences, plugin data and the notes of groups are not taken over;
-the report lists them by entry or group.
+user name, password, URL and notes map to their fields, other
+strings become custom fields (protected ones stay hidden). One-time codes keep
+their length, period and algorithm; read are the settings of KeePass itself
+(`TimeOtp-…`), of KeePassXC and KeeOtp (`otp`) and of KeeTrayTOTP (`TOTP Seed`).
+A setting that gives no code here, such as one counted by use (`HmacOtp-…`),
+stays in hidden fields, and the report names it. So does a reference to another
+entry (`{REF:…}`): it is taken over as this text, so enter the real value.
+Entries in the recycle bin, older versions, expiry dates, attachments, URL
+overrides, auto-type sequences, plugin data and the notes of groups are not
+taken over; the report lists them by entry or group.
 
 A Bitwarden CSV separates several addresses with commas and does not mark a
 comma inside an address. If it is not clear which one is meant, the report
@@ -1305,6 +1320,11 @@ passreach (unlocked)> quit
 | 3 | the vault is locked, there is no account, or the password was wrong |
 | 4 | no item or device matches, or the match is ambiguous |
 | 5 | a confirmation was answered with no |
+
+If the reader of the output goes away (`passreach ls | head`), the command
+finishes its work and the status is that of the work. If the output cannot be
+written for another reason, such as a full disk, the status is 1 and the message
+says that the command was carried out but its output is not complete.
 
 The message is printed on standard error as `error: …`. If a change
 succeeded but the following sync failed, the status is 0 and the note

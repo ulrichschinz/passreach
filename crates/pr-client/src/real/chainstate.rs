@@ -446,7 +446,7 @@ impl RealClient {
     /// entries this one has not seen, for example of a device added
     /// meanwhile. Its chain is taken over if it continues this one: stating
     /// the older head would let the server go on without them.
-    async fn take_stored_chain(&self) -> ClientResult<()> {
+    pub(super) async fn take_stored_chain(&self) -> ClientResult<()> {
         let Some(storage) = &self.storage else {
             return Ok(());
         };

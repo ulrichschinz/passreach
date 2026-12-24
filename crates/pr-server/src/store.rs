@@ -4,6 +4,7 @@
 //! SQLite storage of `passreachd`: the server key seed and the state
 //! snapshot (one row, replaced atomically after every changing request).
 
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -312,7 +313,9 @@ fn copy_before_migration(conn: &Connection, dir: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
     }
     res.map_err(|err| format!("no copy before the migration, so nothing was migrated: {err}"))?;
-    eprintln!(
+    // Not `eprintln!`, which panics if nobody reads it (ADR 0825).
+    let _ = writeln!(
+        std::io::stderr(),
         "passreachd: migrating the database; the old one stays at {} for {} days",
         to.display(),
         COPY_KEEP.as_secs() / 86_400
@@ -371,7 +374,7 @@ impl Store {
         };
         if migrating && let Err(err) = store.compact() {
             // Tidying only: the migration itself is done.
-            eprintln!("passreachd: after the migration: {err}");
+            let _ = writeln!(std::io::stderr(), "passreachd: after the migration: {err}");
         }
         Ok(store)
     }

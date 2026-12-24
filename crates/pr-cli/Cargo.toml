@@ -37,6 +37,8 @@ pr-crypto = { path = "../pr-crypto" }
 pr-gen = { path = "../pr-gen" }
 # Wipes keychain values in transit (ADR 0695); already in the lockfile.
 zeroize.workspace = true
+# No core files of a process that holds the master password (ADR 0825).
+rustix.workspace = true
 # `--json` output of the read commands (already in the lockfile).
 serde_json.workspace = true
 # Drives the API futures: the real client's transport (hyper, pr-sync

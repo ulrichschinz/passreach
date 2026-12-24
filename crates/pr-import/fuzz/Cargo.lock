@@ -928,6 +928,7 @@ dependencies = [
  "hmac",
  "pr-crypto",
  "pr-format",
+ "pr-totp",
  "serde_json",
  "sha2",
  "zeroize",
@@ -948,6 +949,14 @@ dependencies = [
  "pr-fuzz-support",
  "pr-import",
  "serde_json",
+ "sha2",
+ "zeroize",
+]
+
+[[package]]
+name = "pr-totp"
+version = "0.2.0-alpha.1"
+dependencies = [
  "sha2",
  "zeroize",
 ]

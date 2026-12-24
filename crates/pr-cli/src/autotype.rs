@@ -515,7 +515,7 @@ pub fn type_via_agent(
         let topts = Options::from_args(args);
         let (name, fields) = fields_of_json(&json, &topts)?;
         let steps = plan(fields, &topts)?;
-        confirm_and_type(&mut io::stdout(), args, &name, &steps)
+        confirm_and_type(&mut crate::fdio::Output, args, &name, &steps)
     })())
 }
 

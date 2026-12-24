@@ -1272,9 +1272,9 @@ pub fn totp(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         }
     })?;
     if args.flag("json") {
-        crate::extra::print_json(
+        crate::extra::print_secret_json(
             ctx,
-            &serde_json::json!({
+            serde_json::json!({
                 "code": code.code.expose(),
                 "remaining": code.remaining,
                 "period": code.period,
@@ -2299,8 +2299,8 @@ fn new_keys_due() -> Option<String> {
 }
 
 /// The emergency kit as printable text (`08` §11).
-fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
-    let mut t = zeroize::Zeroizing::new(String::new());
+pub(crate) fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
+    let mut t = zeroize::Zeroizing::new(String::with_capacity(4096));
     t.push_str("PassReach Emergency Kit\n=======================\n\n");
     t.push_str("Keep this sheet somewhere safe (not on this computer). With your master\n");
     t.push_str("password it signs you in on a new device. Anyone holding this sheet AND\n");
@@ -2318,8 +2318,7 @@ fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
         "Account Secret Key:  {}\n",
         kit.secret_key.expose()
     ));
-    t.push_str(&format!("Kit link:            {}\n\n", kit.link.expose()));
-    t.push_str("Master password:     ______________________________ (optional, by hand)\n");
+    t.push_str(&format!("Kit link:            {}\n", kit.link.expose()));
     t
 }
 
@@ -2539,7 +2538,7 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 .client
                 .account()
                 .create_recovery_code(AccessProof::Password(pw)))?;
-            say!(ctx, "{}", recovery_code_text(code.expose(), had));
+            say!(ctx, "{}", *recovery_code_text(code.expose(), had));
             Ok(())
         }
         Some("remove" | "rm") => {
@@ -2566,18 +2565,20 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 }
 
 /// What `recovery-code create` prints: the code, and where it belongs.
-pub(crate) fn recovery_code_text(code: &str, replaced: bool) -> String {
-    let mut text = format!(
+pub(crate) fn recovery_code_text(code: &str, replaced: bool) -> zeroize::Zeroizing<String> {
+    let end = if replaced {
+        "\nThe old recovery code no longer works."
+    } else {
+        ""
+    };
+    let text = format!(
         "Your recovery code (shown only now; write it down and keep it apart from your emergency kit):\n\n  \
          {code}\n\n\
          With this code and your emergency kit you can set a new master password \
          (`passreach recover`). Anyone who has both can open your vault, so keep them \
-         in different places."
+         in different places.{end}"
     );
-    if replaced {
-        text.push_str("\nThe old recovery code no longer works.");
-    }
-    text
+    text.into()
 }
 
 /// `recover [--kit-file PATH] [--device-name N]`: forgotten master

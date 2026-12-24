@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -300,7 +301,7 @@ fn domain(snapshot: Option<&[u8]>) -> Result<Domain, String> {
     let rng = Rng::external(ExternalRng(Arc::new(|out: &mut [u8]| {
         if pr_crypto::random_bytes(out).is_err() {
             // Never continue with predictable values.
-            eprintln!("passreach-admin: the OS random generator failed; stopping");
+            complain("the OS random generator failed; stopping");
             std::process::abort();
         }
     })));
@@ -659,23 +660,51 @@ fn run(cli: &Cli) -> Result<String, String> {
     Ok(out)
 }
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match parse(&args).and_then(|cli| run(&cli)) {
-        Ok(out) => {
-            print!("{out}");
-            if !out.ends_with('\n') {
-                println!();
-            }
-            ExitCode::SUCCESS
-        }
-        // A doctor report with failures: the report on stdout, status 1.
-        Err(e) if e.starts_with("doctor\n") => {
-            println!("{}", &e["doctor\n".len()..]);
+/// A line on standard error. `eprintln!` would panic, and so abort, if nobody
+/// reads it any more (ADR 0825).
+fn complain(text: &str) {
+    let _ = writeln!(std::io::stderr(), "passreach-admin: {text}");
+}
+
+/// Prints a result and ends with `code`, or with a failure if the text could
+/// not be written. A reader that has gone wanted no more: no failure.
+fn show(text: &str, code: ExitCode) -> ExitCode {
+    let end = if text.ends_with('\n') { "" } else { "\n" };
+    let mut out = std::io::stdout();
+    match write!(out, "{text}{end}").and_then(|()| out.flush()) {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+            complain(&format!(
+                "the command was carried out, but its output is not complete: {e}"
+            ));
             ExitCode::FAILURE
         }
+        _ => code,
+    }
+}
+
+/// No core files of this process, whatever the limits are: its memory holds
+/// keys (ADR 0825).
+fn no_core_files() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = Rlimit {
+        current: Some(0),
+        maximum: getrlimit(Resource::Core).maximum,
+    };
+    let _ = setrlimit(Resource::Core, limit);
+    // The limit does not hold for a handler such as systemd-coredump.
+    #[cfg(target_os = "linux")]
+    let _ = rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable);
+}
+
+fn main() -> ExitCode {
+    no_core_files();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match parse(&args).and_then(|cli| run(&cli)) {
+        Ok(out) => show(&out, ExitCode::SUCCESS),
+        // A doctor report with failures: the report on stdout, status 1.
+        Err(e) if e.starts_with("doctor\n") => show(&e["doctor\n".len()..], ExitCode::FAILURE),
         Err(e) => {
-            eprintln!("passreach-admin: {e}");
+            complain(&e);
             ExitCode::FAILURE
         }
     }

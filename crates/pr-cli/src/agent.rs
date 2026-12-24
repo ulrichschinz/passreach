@@ -41,6 +41,7 @@ use crate::args::Args;
 use crate::backend;
 use crate::cmd::{Ctx, R};
 use crate::exec::block_on;
+use crate::fdio;
 
 /// Default idle timeout of the session (`07`/`08`: 15 min).
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(15 * 60);
@@ -270,8 +271,7 @@ fn request(sock: &Path, words: &[String]) -> Option<Result<String, String>> {
     let _ = s.set_read_timeout(Some(Duration::from_secs(120)));
     s.write_all(&encode(words)).ok()?;
     s.shutdown(std::net::Shutdown::Write).ok()?;
-    let mut reply = Zeroizing::new(Vec::new());
-    s.read_to_end(&mut reply).ok()?;
+    let reply = fdio::rest(&mut s).ok()?;
     let (code, rest) = reply.split_first()?;
     let text = String::from_utf8_lossy(rest).into_owned();
     match *code {
@@ -379,30 +379,26 @@ pub fn start(opts: &backend::Options, global: &[String]) -> R<()> {
 
 /// The agent process (`passreach __agent`).
 pub fn serve(opts: &backend::Options) -> ExitCode {
-    let mut stdout = std::io::stdout();
-    let report = |out: &mut std::io::Stdout, line: &str| {
-        let _ = writeln!(out, "{line}");
-        let _ = out.flush();
-    };
+    let report = |line: &str| println!("{line}");
     let client = match backend::open(opts, false) {
         Ok(c) => c,
         Err(e) => {
-            report(&mut stdout, &format!("err {e}"));
+            report(&format!("err {e}"));
             return ExitCode::FAILURE;
         }
     };
     let Ok(pw) = crate::term::read_secret("") else {
-        report(&mut stdout, "err no password");
+        report("err no password");
         return ExitCode::FAILURE;
     };
     match block_on(client.unlock_with_password(pw)) {
         Ok(_) => {}
         Err(pr_client::ClientError::WrongPassword { .. }) => {
-            report(&mut stdout, "wrong-password");
+            report("wrong-password");
             return ExitCode::FAILURE;
         }
         Err(e) => {
-            report(&mut stdout, &format!("err {}", crate::cmd::client_err(&e)));
+            report(&format!("err {}", crate::cmd::client_err(&e)));
             return ExitCode::FAILURE;
         }
     }
@@ -412,14 +408,11 @@ pub fn serve(opts: &backend::Options) -> ExitCode {
         Ok(l) => l,
         Err(e) => {
             let _ = block_on(client.lock());
-            report(
-                &mut stdout,
-                &format!("err cannot open the session socket: {e}"),
-            );
+            report(&format!("err cannot open the session socket: {e}"));
             return ExitCode::FAILURE;
         }
     };
-    report(&mut stdout, "ok");
+    report("ok");
     let idle = idle_timeout();
     let mut last = Activity::now();
     loop {
@@ -471,10 +464,9 @@ fn bind(dir: &Path, sock: &Path) -> std::io::Result<UnixListener> {
 fn handle(client: &dyn pr_client::Client, mut s: UnixStream) -> bool {
     let _ = s.set_nonblocking(false);
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
-    let mut req = Zeroizing::new(Vec::new());
-    if (&mut s).take(1 << 16).read_to_end(&mut req).is_err() {
+    let Ok(req) = fdio::rest(&mut (&mut s).take(1 << 16)) else {
         return true;
-    }
+    };
     let reply = |s: &mut UnixStream, code: u8, text: &[u8]| {
         let _ = s.write_all(&[code]);
         let _ = s.write_all(text);
@@ -509,21 +501,37 @@ fn handle(client: &dyn pr_client::Client, mut s: UnixStream) -> bool {
         reply(&mut s, FALLBACK, b"");
         return true;
     }
-    // Writes go through other processes; fetch them first so reads are
-    // current. A failed sync (server down) still serves the replica.
+    // Commands in processes of their own write to the same store. Without a
+    // look at it this session would answer from an older state (ADR 0827).
+    // If the store cannot be read, the caller's process does the work or
+    // says why it cannot.
+    if let Some(live) = backend::live() {
+        if block_on(live.take_from_disk()).is_err() {
+            reply(&mut s, FALLBACK, b"");
+            return true;
+        }
+        // `rotate`, also after `passwd`, ran in another process: only the
+        // master password opens the new keys, so this session ends.
+        if block_on(live.needs_unlock_for_new_keys()).unwrap_or(false) {
+            reply(&mut s, FALLBACK, b"");
+            return false;
+        }
+    }
+    // What other devices sent, for the commands that show items. A failed
+    // sync (server down) still serves the replica.
     if matches!(
         command,
         "ls" | "list" | "search" | "find" | "match" | "for" | "get" | "show" | "copy" | "cp"
     ) {
         let _ = block_on(client.sync().now());
     }
-    let mut out = Zeroizing::new(Vec::new());
+    let mut out = fdio::Buffer::default();
     crate::cmd::NO_INPUT.store(false, std::sync::atomic::Ordering::SeqCst);
     let r = {
         let mut ctx = Ctx {
             client,
             shell: false,
-            out: &mut *out,
+            out: &mut out,
         };
         crate::dispatch(&mut ctx, &args)
     };

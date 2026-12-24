@@ -524,6 +524,11 @@ version = "0.41.0"
 criteria = "safe-to-deploy"
 notes = "SQLite FFI for the native local store (pr-store, C-05, ADR 0641), feature `bundled`: compiles the SQLite amalgamation shipped in the crate (public domain, the most widely deployed database engine) with cc; no bindgen at build time, no system library, no network. Exempted without review of the 0.41.0 packaging. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.linux-raw-sys]]
+version = "0.12.1"
+criteria = "safe-to-deploy"
+notes = "Constants and types of the Linux system calls, dependency of rustix (ADR 0825); generated, no code that runs. No imported audit covers this version. To be reviewed with the supply-chain pass before G3."
+
 [[exemptions.log]]
 version = "0.4.35"
 criteria = "safe-to-deploy"
@@ -760,6 +765,11 @@ criteria = "safe-to-deploy"
 version = "0.4.1"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+
+[[exemptions.rustix]]
+version = "1.1.6"
+criteria = "safe-to-deploy"
+notes = "Safe system calls (Bytecode Alliance), feature `process` only: getrlimit, setrlimit and prctl(PR_SET_DUMPABLE) at the start of passreach, passreach-admin and passreachd (ADR 0825). No imported audit covers this version. To be reviewed with the supply-chain pass before G3."
 
 [[exemptions.rustls]]
 version = "0.23.46"

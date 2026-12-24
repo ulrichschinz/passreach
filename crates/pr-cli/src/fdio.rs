@@ -9,7 +9,7 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use zeroize::{Zeroize, Zeroizing};
 
@@ -34,14 +34,37 @@ impl Read for Input {
 }
 
 /// Adds `more` to `buf`. A buffer that is too small is wiped, not only freed.
-fn push(buf: &mut Zeroizing<Vec<u8>>, more: &[u8]) {
+fn push(buf: &mut Vec<u8>, more: &[u8]) {
     let len = buf.len() + more.len();
     if len > buf.capacity() {
-        let mut new = Zeroizing::new(Vec::with_capacity(len.next_power_of_two().max(256)));
+        let mut new = Vec::with_capacity(len.next_power_of_two().max(256));
         new.extend_from_slice(buf);
-        *buf = new;
+        std::mem::replace(buf, new).zeroize();
     }
     buf.extend_from_slice(more);
+}
+
+/// A buffer in memory that is wiped, also when it grows.
+#[derive(Default)]
+pub struct Buffer(Zeroizing<Vec<u8>>);
+
+impl std::ops::Deref for Buffer {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Write for Buffer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        push(&mut self.0, buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// One line without its end; `None` at the end of the input.
@@ -87,42 +110,38 @@ pub fn text(bytes: &[u8]) -> io::Result<&str> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the input is not valid UTF-8"))
 }
 
-/// Standard output, line by line like `std`'s. What was written is wiped.
-pub struct Output(Zeroizing<Vec<u8>>);
+/// What waits for the end of its line. One buffer for the whole process, so
+/// that `println!` and the output of a command keep their order.
+static WAITING: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
-impl Output {
-    pub fn new() -> Self {
-        Self(Zeroizing::new(Vec::new()))
+/// Standard output, line by line like `std`'s. What was written is wiped.
+/// The first failure that is not a closed pipe is kept for
+/// [`crate::output::finish`] (ADR 0825).
+pub struct Output;
+
+fn write_out(waiting: &mut Vec<u8>) -> io::Result<()> {
+    static OUT: OnceLock<File> = OnceLock::new();
+    if waiting.is_empty() {
+        return Ok(());
     }
+    let r = own(&OUT, io::stdout()).and_then(|mut out| out.write_all(waiting));
+    // Wipes the whole capacity and empties it, also if nobody took it.
+    waiting.zeroize();
+    crate::output::keep(r)
 }
 
 impl Write for Output {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        push(&mut self.0, buf);
+        let mut waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
+        push(&mut waiting, buf);
         if buf.contains(&b'\n') {
-            self.flush()?;
+            write_out(&mut waiting)?;
         }
         Ok(buf.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        static OUT: OnceLock<File> = OnceLock::new();
-        if self.0.is_empty() {
-            return Ok(());
-        }
-        // What `print!` has written comes first.
-        let r = io::stdout()
-            .flush()
-            .and_then(|()| own(&OUT, io::stdout())?.write_all(&self.0));
-        // Wipes the whole capacity and empties it.
-        self.0.zeroize();
-        r
-    }
-}
-
-impl Drop for Output {
-    fn drop(&mut self) {
-        let _ = self.flush();
+        write_out(&mut WAITING.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
@@ -201,8 +220,7 @@ mod tests {
         let second = crate::term::read_line("").unwrap().unwrap();
         assert_eq!(second, "second line");
         let shown = crate::term::read_secret("").unwrap();
-        let mut out = Output::new();
-        writeln!(out, "value: {}", shown.expose()).unwrap();
+        writeln!(Output, "value: {}", shown.expose()).unwrap();
         // The control: the search does find what is there.
         assert!(in_memory(&secret(2)) > 0, "the search finds nothing");
         drop(shown);
