@@ -225,7 +225,7 @@ impl<'a> Stores<'a> {
         let current = |i: &AuditItem| i.fields.iter().any(|(f, x)| f == "password" && x == t);
         // An entry the password already had when it was the current one says
         // nothing about its last replacement.
-        let last = items().filter(|(_, i)| current(i)).last();
+        let last = items().rfind(|(_, i)| current(i));
         let before = last.map_or(&[][..], |(_, i)| &i.history);
         let after = last.map_or(0, |(n, _)| n + 1);
         items()
