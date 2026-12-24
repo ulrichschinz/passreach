@@ -254,7 +254,9 @@ def prepare(crate, how):
 
 def environment(extra):
     # As cargo-fuzz sets it for its own runs.
-    return {**os.environ, "ASAN_OPTIONS": "detect_odr_violation=0", **extra}
+    # Short allocation stacks: the address sanitizer keeps every different one
+    # for ever, and long runs of recursive parsers met the memory limit that way.
+    return {**os.environ, "ASAN_OPTIONS": "detect_odr_violation=0:malloc_context_size=2", **extra}
 
 
 @contextlib.contextmanager
