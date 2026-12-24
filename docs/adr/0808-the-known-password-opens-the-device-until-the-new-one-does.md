@@ -1,6 +1,6 @@
 # 0808 — The known password opens the device until the new one was typed there
 
-- Status: accepted; what counts as opening an envelope is in ADR 0816
+- Status: accepted; what counts as opening an envelope is in ADR 0816; what a browser keeps in its files is in ADR 0830 (proposed)
 - Date: 2026-12-23
 - Work package: `spec/protocol.md` §4.2, §5.6, §8.2; client (SCR-22)
 - Extends ADR 0722, 0726 and 0771, replaces decisions 1 and 2 of ADR 0805
@@ -44,7 +44,8 @@ out of reach.
 ## Consequences
 - **After an honest change the old password still opens each device that knew it**, with all
   current data, until the new one was entered there once. This holds for the copy of a disk
-  too. Whoever changes the password because somebody else knows it enters the new one on every
+  too. (Corrected by ADR 0830: in a browser the old password goes on opening the files of the
+  profile, and copies of them, also after the new one was entered there.) Whoever changes the password because somebody else knows it enters the new one on every
   device, or removes the device. The settings and the handbook say so.
 - The old password opens nothing at the server and on no device that joins later: for those
   only the anchored envelope counts.
