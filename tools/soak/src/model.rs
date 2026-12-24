@@ -388,15 +388,23 @@ impl Model {
                 let Some(old) = s.restored(op) else {
                     return false;
                 };
-                let mut new = old.fields.iter().filter(|(f, _)| *f == k.field);
-                new.all(|pair| {
-                    let later =
-                        |o: &&Op| o.id > op.id && o.client == op.client && o.item == op.item;
+                let later = |o: &&Op| o.id > op.id && o.client == op.client && o.item == op.item;
+                let traced = |pair: &(String, String)| {
                     let shows = |o: &Op| o.before.as_ref().is_some_and(|b| b.fields.contains(pair));
                     let has = |r: &Rev| r.item.as_ref().is_some_and(|i| i.body.contains(&pair.1));
                     self.ops.values().filter(later).any(shows)
                         || s.since(op).any(|r| r.author == op.client && has(r))
-                })
+                };
+                let mut new = old.fields.iter().filter(|(f, _)| *f == k.field);
+                // The content comes back in one write: a trace of another
+                // field will do, if only this change can have left it. A
+                // field that is again as in the base leaves none when it is
+                // merged with a change made elsewhere.
+                let known = |pair: &(String, String)| {
+                    let shown = op.before.as_ref().is_some_and(|b| b.fields.contains(pair));
+                    shown || s.in_base(op, &pair.1)
+                };
+                new.all(traced) || old.fields.iter().any(|p| !known(p) && traced(p))
             }
             _ => op.sets.iter().any(|(_, new)| trace(new)),
         }
@@ -857,6 +865,46 @@ mod tests {
     /// 20 entries with the values and times `from`, `from` + 1, ...
     fn twenty(from: u64) -> Vec<(u64, u64)> {
         (from..from + 20).map(|n| (n, n)).collect()
+    }
+
+    #[test]
+    fn a_kill_during_a_restore_leaves_a_trace_in_any_field() {
+        // Value 2 replaced 1, unsent; then revision 1 is brought back, killed.
+        // Another device replaced 1 as well: the merge takes its value.
+        let two = |name: u64, notes: u64| {
+            let fields = [("name", name), ("notes", notes)];
+            let fields: Fields = fields
+                .iter()
+                .map(|(f, n)| ((*f).to_owned(), token(*n)))
+                .collect();
+            AuditItem {
+                body: fields.iter().map(|(_, t)| t.clone()).collect(),
+                fields,
+                ..AuditItem::default()
+            }
+        };
+        let run = |conflict: Option<u64>| {
+            let mut m = saved("notes");
+            edit(&mut m, "a", 2, 2, "notes", 1, 2);
+            ack(&mut m, "a", 2);
+            let shown = two(12, 2);
+            let more = json!({"before": before(2, &shown), "seen": shown.fields, "restores": 1});
+            intent(&mut m, "a", 3, "revision", more);
+            m.event("a", &json!({"killed": true}));
+            edit(&mut m, "b", 4, 2, "notes", 1, 4);
+            ack(&mut m, "b", 4);
+            let mut now = two(12, 4);
+            now.body.extend(conflict.map(token));
+            let revs = [
+                ("a", two(11, 1)),
+                ("b", two(12, 1)),
+                ("b", two(12, 4)),
+                ("a", now.clone()),
+            ];
+            kinds(&mut m, &audit(now, &revs))
+        };
+        assert!(run(Some(11)).is_empty());
+        assert_eq!(run(None), ["lost-write"]);
     }
 
     #[test]
