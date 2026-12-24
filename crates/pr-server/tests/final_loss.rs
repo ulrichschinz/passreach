@@ -1767,25 +1767,35 @@ async fn run_in(seed: u64, restores: bool, steps: usize, o: &mut Out) {
         // The way out of the handbook: a kit the user has kept, with the
         // password of its time. The devices are told and were exported.
         let kits = known.1.lock().unwrap().clone();
-        'kits: for k in kits.iter().rev() {
-            for q in &known.0 {
-                let d = Dev::new(&s);
-                let n = d.client();
-                let l = n
-                    .onboarding()
-                    .login_with_emergency_kit(k.as_str().into(), q.as_str().into(), info("last"))
-                    .await;
-                if l.is_err() || n.sync().now().await.is_err() {
-                    continue;
-                }
-                let v = snaps(&n).await.unwrap();
-                o.log.push(format!("ONLY a kept kit signs in, with {q:?}"));
-                stuck.retain(|(told, _)| !told);
-                have.extend(tokens(&v));
-                devs.push(Mine::new(d, "last", n));
-                good.push((devs.len() - 1, v));
-                break 'kits;
+        let tries = kits
+            .iter()
+            .rev()
+            .flat_map(|k| known.0.iter().map(move |q| (k, q)));
+        for (k, q) in tries {
+            let d = Dev::new(&s);
+            let n = d.client();
+            let sign_in = || {
+                let (k, q) = (k.as_str().into(), q.as_str().into());
+                n.onboarding().login_with_emergency_kit(k, q, info("last"))
+            };
+            let mut l = sign_in().await;
+            if matches!(&l, Err(ClientError::Server { code }) if code == "Restoring") {
+                // It fits, but the restore phase is on, and no device in
+                // use can end it: the operator.
+                s.reopen_all();
+                o.log.push("the operator ended the phase for a kit".into());
+                l = sign_in().await;
             }
+            if l.is_err() || n.sync().now().await.is_err() {
+                continue;
+            }
+            let v = snaps(&n).await.unwrap();
+            o.log.push(format!("ONLY a kept kit signs in, with {q:?}"));
+            stuck.retain(|(told, _)| !told);
+            have.extend(tokens(&v));
+            devs.push(Mine::new(d, "last", n));
+            good.push((devs.len() - 1, v));
+            break;
         }
     }
     o.bad.extend(stuck.into_iter().map(|(_, t)| t));
