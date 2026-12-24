@@ -145,7 +145,11 @@ impl Domain {
         });
         kept.touched = ctx.now;
         let mut room = Ok(());
-        if !kept.holds(&c) {
+        if let Some((held, _)) = kept.commits.iter_mut().find(|(k, _)| k.hash == c.hash) {
+            // The same commit, but its signature is not checked yet: a wrong
+            // one must not stand in the way of the right one.
+            *held = c;
+        } else {
             let there = kept.commits.iter().map(|(_, r)| bytes(r)).sum::<u64>();
             let extra = there.saturating_add(bytes(&records));
             room = self.check_quota(account, extra, device, ctx);
