@@ -8,15 +8,20 @@
 
 import { useEffect, useState } from "preact/hooks";
 import { request } from "../shared/channel";
-import type { ClientError, Status } from "../shared/core";
+import { askedToWait } from "../shared/busy";
+import type { ClientError } from "../shared/core";
+import { askOrigins, serverOrigins } from "../shared/origins";
+import type { ShownStatus } from "../shared/protocol";
+import { webext } from "../shared/webext";
 import { groupSteps, reconcile, type Shown } from "../app/diag";
-import { Icon } from "../ui";
+import { Button, Icon } from "../ui";
 import { l10n } from "../app/boot";
 import { failureText, wasRemoved } from "../app/state";
 import { useAppText } from "../app/texts";
 import { Restored } from "./Restored";
 
 function errorText(t: ReturnType<typeof useAppText>, error: ClientError | undefined): string {
+  if (askedToWait(error)) return `${t("conn-busy-title")} ${t("conn-busy-body")}`;
   switch (error?.kind) {
     case "offline":
       return `${t("conn-offline-title")} ${t("conn-offline-body")}`;
@@ -35,7 +40,20 @@ function errorText(t: ReturnType<typeof useAppText>, error: ClientError | undefi
   }
 }
 
-export function Diagnosis({ status }: { status: Status }) {
+/** The account's server addresses the browser does not let this extension reach: the permission was refused or taken back. */
+function useBlocked(status: ShownStatus, demo: boolean): { origins: string[]; again: () => void } {
+  const [origins, setOrigins] = useState<string[]>([]);
+  const wanted = demo ? [] : serverOrigins(status.account?.serverUrls ?? []);
+  const look = () => {
+    const api = webext()?.permissions;
+    if (api === undefined || wanted.length === 0) return;
+    void api.contains({ origins: wanted }).then((has) => { setOrigins(has ? [] : wanted); }, () => undefined);
+  };
+  useEffect(look, [wanted.join(" "), status.connection]);
+  return { origins, again: look };
+}
+
+export function Diagnosis({ status, demo }: { status: ShownStatus; demo: boolean }) {
   const t = useAppText();
   const [checked, setChecked] = useState<Shown[] | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -50,6 +68,7 @@ export function Diagnosis({ status }: { status: Status }) {
       },
     );
   }, [status.trust.kind, status.connection]);
+  const blocked = useBlocked(status, demo);
   const steps = checked === undefined ? undefined : reconcile(checked, status);
   const word = (s: Shown): string => {
     if (s.step === "diag-step-vault" && (s.outcome === "ok" || s.outcome === "pending")) {
@@ -72,6 +91,25 @@ export function Diagnosis({ status }: { status: Status }) {
           <p class="pr-note">{status.trust.kind === "serverUntrusted" ? t("conn-rollback-body") : `${t("conn-identity-body")} ${t("conn-identity-help")}`}</p>
         </div>
       ) : null}
+      {blocked.origins.length === 0 ? null : (
+        <div class="pr-card" data-server-blocked="">
+          <p>{t("signin-permission")}</p>
+          <div class="pr-actions">
+            <Button
+              variant="filled"
+              onClick={() => {
+                // Straight from the click: the browser asks only then.
+                void askOrigins(blocked.origins)
+                  .then((granted) => (granted ? request("sync.now", {}) : undefined))
+                  .catch(() => undefined)
+                  .finally(blocked.again);
+              }}
+            >
+              {t("diag-allow")}
+            </Button>
+          </div>
+        </div>
+      )}
       {steps === undefined ? (
         <p class="pr-note">{error ?? t("common-loading")}</p>
       ) : (

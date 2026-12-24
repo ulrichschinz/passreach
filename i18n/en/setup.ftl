@@ -20,10 +20,11 @@ setup-step-quick = Quick unlock and import
 
 setup-server-intro = Paste the invitation link you received.
 setup-server-link-label = Invitation link
+setup-server-link-empty = Paste the invitation link first.
 setup-server-connect = Connect
 setup-server-link-unusable = { -brand-name } cannot use this link. Copy it again in full.
 setup-server-link-expired = This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one.
-setup-server-fingerprint-intro = This is your server’s fingerprint. Compare the four word groups with the ones the person who runs the server gave you.
+setup-server-fingerprint-intro = This is your server’s fingerprint. Compare the four groups in order with the fingerprint the person who runs the server gave you. It may be written there without gaps.
 setup-server-fingerprint-match = They match
 setup-server-fingerprint-mismatch = They do not match
 setup-server-mismatch-help = Then do not connect. Check the link and tell the person who runs the server.
@@ -75,6 +76,11 @@ pair-taken = Someone else used this link. Cancel adding the device on your other
 ## Revoke a device
 
 setup-pair-join = Join with a pairing code
+setup-pair-title = Sign in with a pairing link
+setup-pair-intro = Start on a device that is already signed in: vault, devices, “Add a device”. Paste the link it shows here.
+setup-pair-link = Pairing link
+setup-pair-link-empty = Paste the pairing link first.
+setup-pair-start = Pair
 setup-pair-compare = Does your other device show this safety number?
 device-pair-title = Add a device
 device-pair-body = On the new device, choose "Join with a pairing code" and enter this code. It works once, for 10 minutes.

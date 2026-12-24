@@ -11,6 +11,8 @@ export type SyncState =
   | { kind: "connected" }
   | { kind: "pending"; count: number }
   | { kind: "offline"; count?: number }
+  /** The server is there but asked this device for a pause (429). */
+  | { kind: "busy"; count?: number }
   | { kind: "conflicts"; count: number }
   /** The server was restored from a backup and waits until the user confirms that no device is missing; `count` changes wait with it. */
   | { kind: "restoring"; count: number }
@@ -156,6 +158,10 @@ export function StatusThread({ state, onOpen, onSync, onHelp, hints, notice = nu
           ? state.count !== undefined && state.count > 0
             ? t("status-offline-pending", { count: state.count })
             : t("status-offline")
+        : state.kind === "busy"
+          ? state.count !== undefined && state.count > 0
+            ? t("status-busy-pending", { count: state.count })
+            : t("status-busy")
           : state.kind === "conflicts"
             ? t("status-conflicts", { count: state.count })
           : state.kind === "restoring"

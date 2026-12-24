@@ -24,8 +24,8 @@ export interface LiveOptions {
   client: LiveClient;
   /** Whether `client` is still the client of this background. */
   current: () => boolean;
-  /** After every sync: its report, or undefined if it (or the stream) failed. */
-  done: (report?: unknown) => void;
+  /** After every sync: its report, or undefined and the error if it (or the stream) failed. */
+  done: (report?: unknown, error?: unknown) => void;
   /** First and longest pause after an error, in ms (doubling in between). */
   retry: number;
   retryMax: number;
@@ -73,9 +73,9 @@ export class Live {
           done(report);
           continue;
         }
-      } catch {
+      } catch (e) {
         if (!current()) return;
-        done();
+        done(undefined, e);
       }
       caughtUp = false;
       // Only a stream that lasted shows that all is well again: where one is

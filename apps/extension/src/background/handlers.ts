@@ -7,7 +7,7 @@
 // page needs one round trip).
 
 import type { ItemSummary, ItemView, Settings, Status } from "../shared/core";
-import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, OfferSite, Params, PopupData, Result, ReusedLogin, SaveOffer, ShownItem } from "../shared/protocol";
+import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, OfferSite, Params, PopupData, Result, ReusedLogin, SaveOffer, ShownItem, ShownStatus } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
 import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
@@ -36,6 +36,8 @@ export interface Context {
   api: WebExt;
   /** Called after anything that may change the status. */
   changed: (status: Status) => void;
+  /** The status as the pages show it (pushes.ts). */
+  shown: (status: Status) => ShownStatus;
   /** Demo switch: the page the popup shows when the active tab is no web page. */
   demoPage: { url: string | null };
   /** Submitted logins that wait for the user's answer (memory only, dropped on lock). */
@@ -328,7 +330,7 @@ export function createHandlers(ctx: Context): Handlers {
     "app.state": async () => {
       const s = c().status();
       const state: AppState = {
-        status: s,
+        status: ctx.shown(s),
         unlock: s.lock === "locked" ? await orUnsupported(() => c().unlockMethods(), { pin: false, platformKey: false }) : undefined,
         homeSeal: s.lock === "noAccount" ? undefined : c().homeSeal(96, true),
         demo: ctx.core.demo,
@@ -369,7 +371,7 @@ export function createHandlers(ctx: Context): Handlers {
       const s = c().status();
       const active = await activePage(ctx.api, demoUrl());
       const page = active === undefined ? undefined : pageInfo(active);
-      const data: PopupData = { status: s, page, hits: [], related: [], recent: [], save: undefined, saveMore: 0 };
+      const data: PopupData = { status: ctx.shown(s), page, hits: [], related: [], recent: [], save: undefined, saveMore: 0 };
       if (s.lock !== "unlocked") return data;
       const seen = new Set<string>();
       if (active !== undefined && page !== undefined) {

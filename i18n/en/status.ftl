@@ -15,6 +15,13 @@ status-offline-pending = offline — { $count ->
     [one] 1 change waits
    *[other] { $count } changes wait
 } for the server
+# The server is there but asked this device for a pause (429, docs/adr/0823).
+status-busy = server asks for a pause — changes will be sent later
+# $count (number) – changes that wait until then.
+status-busy-pending = server asks for a pause — { $count ->
+    [one] 1 change waits
+   *[other] { $count } changes wait
+}
 # $count (number) – items changed on two devices at once.
 status-conflicts = { $count ->
     [one] 1 conflict to check
@@ -48,6 +55,8 @@ diag-step-secure = Secure connection
 diag-step-identity = Server identity
 diag-step-login = Sign-in
 diag-step-vault = State of the vault
+# Button beside signin-permission: the browser then asks for access to the server.
+diag-allow = Allow access
 diag-ok = OK.
 diag-skipped = Not checked, because an earlier step did not work.
 diag-vault-current = Your vault is up to date.

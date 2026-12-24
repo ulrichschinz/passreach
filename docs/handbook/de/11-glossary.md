@@ -55,8 +55,8 @@ Anmeldeformular der aktuellen Webseite schreiben.
 **Fingerabdruck (fingerprint, server fingerprint).** Eine Kurzform des
 Identitätsschlüssels des Servers. Du bestätigst ihn beim Anlegen eines Kontos;
 danach merken ihn sich deine Geräte und lehnen einen Server mit einem anderen
-Schlüssel ab. Die Alpha zeigt ihn als Zeichenfolge mit 52 Zeichen; der Entwurf
-zeigt vier Wortgruppen.
+Schlüssel ab. Er hat 52 Zeichen; die Erweiterung zeigt sie in vier Gruppen
+zu 13.
 
 **Genesis.** Der erste Eintrag der Kontokette. Sein Hash verankert das Konto
 und ist Teil des Kit-Links.

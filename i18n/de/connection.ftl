@@ -31,6 +31,8 @@ conn-timeout-body = Die Verbindung zu { $host } kam nicht zustande. Vielleicht i
 conn-refused-title = Der Server nimmt keine Verbindung an.
 # $port (Text, keine Zahl, damit nichts gruppiert wird) – die Nummer am Ende der Server-Adresse.
 conn-refused-body = { $host } ist erreichbar, aber { -brand-name } antwortet dort nicht. Vielleicht läuft { -brand-name } auf dem Server gerade nicht, oder die Nummer am Ende der Adresse ({ $port }) stimmt nicht. Sag der Person Bescheid, die den Server betreibt.
+conn-busy-title = Der Server bittet um eine Pause.
+conn-busy-body = Er hat in kurzer Zeit zu viele Anfragen bekommen, zum Beispiel weil du oft hintereinander entsperrt hast. { -brand-name } versucht es von selbst wieder. Deine Änderungen bleiben auf diesem Gerät, bis sie gesendet sind.
 conn-server-error-title = Der Server hat einen Fehler gemeldet.
 conn-server-error-body = Versuche es in ein paar Minuten noch einmal. Deine Einträge auf diesem Gerät bleiben erhalten. Wenn es so bleibt, sag der Person Bescheid, die den Server betreibt.
 

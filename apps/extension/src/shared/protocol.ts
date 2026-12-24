@@ -135,8 +135,14 @@ export interface Concerns {
  */
 export type ExtMode = "comfort" | "strict";
 
+/** The client's status as the pages show it. */
+export type ShownStatus = Status & {
+  /** The server is there but asked for a pause (429): "offline" would name the wrong cause (ADR 0823). */
+  serverBusy?: true;
+};
+
 export interface AppState {
-  status: Status;
+  status: ShownStatus;
   /** Only when locked: which quick unlock methods exist (09 §6.1). */
   unlock: UnlockMethods | undefined;
   /** This device's home seal (Nacht colours), whenever an account exists. */
@@ -188,7 +194,7 @@ export type SaveOffer =
   | { kind: "already"; item: ShownItem; from: OfferSite };
 
 export interface PopupData {
-  status: Status;
+  status: ShownStatus;
   page: PageInfo | undefined;
   hits: ShownItem[];
   related: ShownItem[];
@@ -615,7 +621,7 @@ export interface Failure {
 export type Reply<T> = { ok: true; value: T } | { ok: false; failure: Failure };
 
 /** Pushed on the "events" port: the background's state changed. */
-export type Push = { kind: "status"; status: Status } | { kind: "items" };
+export type Push = { kind: "status"; status: ShownStatus } | { kind: "items" };
 
 // --- Parameter checks ----------------------------------------------------------
 // The background trusts no field of a message. Each parser returns the

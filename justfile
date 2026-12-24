@@ -448,6 +448,17 @@ ext-test: ext-build ext-browsers
     npm test || failed=1
     exit "$failed"
 
+# The first day on the build people get (ADR 0822): sign up, pairing, kit
+# sign-in and recovery with the real client and a real passreachd, without
+# PR_DEV_HOSTS, so that every way in must ask the browser for the server.
+# Leaves that build in dist; `just ext-test` builds the demo again.
+ext-first-day: ext-build-alpha ext-browsers
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build -p pr-server -p pr-cli --locked
+    cd {{ ext }}
+    PR_EXPECT_NORMAL=1 npx playwright test --project=ext-chromium --project=ext-firefox tests/ext/first-day.spec.ts
+
 # Rebuild on change and run the extension in a browser (firefox or chromium).
 ext-dev browser="firefox": ext-build
     #!/usr/bin/env bash
@@ -599,7 +610,7 @@ red-probe base="main":
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test test-release-server contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-real-endless wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test test-release-server contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-real-endless wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-first-day ext-test
     @echo "ci: all checks passed."
 
 # Refreshes the bundled Public Suffix List of pr-match (C-08) from its only

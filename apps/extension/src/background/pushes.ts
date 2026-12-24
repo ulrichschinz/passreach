@@ -11,8 +11,9 @@
 // (a greeting, an answer) tells it to all pages first (`status`), or a later
 // change back to the last one would be taken for no change.
 
-import type { Status } from "../shared/core";
-import type { Kind, Push, Reply } from "../shared/protocol";
+import { askedToWait } from "../shared/busy";
+import type { ClientError, Status } from "../shared/core";
+import type { Kind, Push, Reply, ShownStatus } from "../shared/protocol";
 import type { Port } from "../shared/webext";
 
 /** Requests after which the items may be different; reading ones never belong here. */
@@ -56,6 +57,8 @@ export class Pushes {
   readonly #ports = new Set<Pick<Port, "postMessage">>();
   /** The last status sent, as text. */
   #last: string | undefined;
+  /** The last sync failed because the server asked for a pause. */
+  #busy = false;
   /** A sync ended without a connection and may have brought something. */
   #unsure = false;
 
@@ -67,13 +70,19 @@ export class Pushes {
     this.#ports.delete(port);
   }
 
+  /** The status as the pages show it: no connection because the server asked for a pause is not "offline" (ADR 0823). */
+  shown(status: Status): ShownStatus {
+    return this.#busy && status.connection === "offline" ? { ...status, serverBusy: true } : status;
+  }
+
   /** The current status for a page that has just connected. */
-  greet(port: Pick<Port, "postMessage">, status: Status): void {
-    if (!this.status(status) && this.#ports.has(port)) port.postMessage({ kind: "status", status } satisfies Push);
+  greet(port: Pick<Port, "postMessage">, now: Status): void {
+    if (!this.status(now) && this.#ports.has(port)) port.postMessage({ kind: "status", status: this.shown(now) } satisfies Push);
   }
 
   /** Tells every page the status if it is a new one; whether it was. */
-  status(status: Status): boolean {
+  status(now: Status): boolean {
+    const status = this.shown(now);
     const text = JSON.stringify(status);
     if (text === this.#last) return false;
     this.#last = text;
@@ -82,12 +91,13 @@ export class Pushes {
   }
 
   /**
-   * After every sync: its report, or undefined if it failed. A failed one
+   * After every sync: its report, or undefined (and why) if it failed. A failed one
    * may have brought something before it failed (in the restore phase every
    * sync ends that way): with a server that answers that is told at once,
    * else with the next sync that works.
    */
-  synced(status: Status, report?: unknown): void {
+  synced(status: Status, report?: unknown, error?: ClientError): void {
+    this.#busy = report === undefined && askedToWait(error);
     this.status(status);
     // A locked page shows no items, and asks for them after the unlock.
     if (status.lock !== "unlocked") return;
@@ -106,7 +116,7 @@ export class Pushes {
    */
   answered(kind: unknown, reply: Reply<unknown>, status: Status): void {
     if (!reply.ok && REFUSED.has(reply.failure.code)) return;
-    if (kind === "sync.now") this.synced(status, reply.ok ? reply.value : undefined);
+    if (kind === "sync.now") this.synced(status, reply.ok ? reply.value : undefined, reply.ok ? undefined : reply.failure.error);
     else if (writes(kind)) this.items();
   }
 

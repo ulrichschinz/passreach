@@ -41,9 +41,9 @@ const bundle = `(() => {
 interface Login { uris: string[]; username?: string; password?: string }
 const fixtures = JSON.parse(readFileSync(join(sitesRoot, "fixtures.json"), "utf8")) as { logins: Record<string, Login> };
 
-interface Step { do: string; field?: string; css?: string; text?: string; key?: string; item?: string; frame?: string; shadow?: unknown }
+interface Step { do: string; field?: string; css?: string; text?: string; key?: string; item?: string; frame?: string; shadow?: string[] }
 interface Submit { id: string; existing: string; item?: string; steps: Step[]; detection: string; prompt: { type: string; username?: string; password?: string } }
-interface Field { id: string; css: string; frame?: string; shadow?: unknown }
+interface Field { id: string; css: string; frame?: string; shadow?: string[]; shadowMode?: string }
 interface Expectation { id: string; kind: string; render: string; fields?: Field[]; submit?: Submit[]; served: { origin: string; path: string } }
 interface Case { name: string; file: string; url: string; origin: string; fields: Field[]; submit: Submit }
 
@@ -56,10 +56,10 @@ function cases(): Case[] {
       if (!name.endsWith(".json")) continue;
       const e = JSON.parse(readFileSync(join(sites, host, name), "utf8")) as Expectation;
       if (e.render !== "static" || e.fields === undefined || e.submit === undefined) continue;
-      if (e.fields.some((f) => (f.frame ?? "top") !== "top" || f.shadow !== undefined)) continue;
+      if (e.fields.some((f) => (f.frame ?? "top") !== "top" || (f.shadow !== undefined && f.shadowMode !== "open"))) continue;
       for (const s of e.submit) {
-        if (!["form-submit", "button-click", "enter-key"].includes(s.detection)) continue;
-        if (!s.steps.every((st) => PLAYABLE.has(st.do) && st.frame === undefined && st.shadow === undefined)) continue;
+        if (!["form-submit", "button-click", "enter-key", "fetch", "field-removed"].includes(s.detection)) continue;
+        if (!s.steps.every((st) => PLAYABLE.has(st.do) && st.frame === undefined)) continue;
         out.push({ name: `${e.id} ${s.id}`, file: join(sites, host, e.served.path.replace(/^\//, "")), url: `${e.served.origin}${e.served.path}`, origin: e.served.origin, fields: e.fields, submit: s });
       }
     }
@@ -75,7 +75,7 @@ const KNOWN: Record<string, string> = {
   "banking.bank.test/maskiert": "masked password entry (one box per character) is not read yet",
   "community.forum.test/register": "sign-up form: the e-mail field wins over the username field",
   "kundenportal.stadtwerke.test/registrierung": "sign-up form: username choice (as above)",
-  "www.versand.test/konto-anlegen": "sign-up form: username choice (as above)",
+  "devhub.test/join": "sign-up form: the user name comes after the password, the e-mail field before it is taken",
   "www.airline.test/signin enter": "member number with Enter: the username is not found yet",
 };
 
@@ -116,11 +116,16 @@ async function click(page: Page, css: string): Promise<void> {
 }
 
 async function play(page: Page, c: Case, fills: FillRecords): Promise<void> {
-  const css = (field: string | undefined): string => c.fields.find((f) => f.id === field)?.css ?? `#${field ?? ""}`;
+  // Playwright's CSS looks into open shadow roots.
+  const inside = (shadow: string[] | undefined, css: string): string => [...(shadow ?? []), css].join(" ");
+  const css = (field: string | undefined): string => {
+    const f = c.fields.find((x) => x.id === field);
+    return f === undefined ? `#${field ?? ""}` : inside(f.shadow, f.css);
+  };
   for (const st of c.submit.steps) {
     if (st.do === "type") await page.locator(css(st.field)).first().fill(st.text ?? "");
     else if (st.do === "press") await page.locator(css(st.field)).first().press(st.key ?? "Enter");
-    else if (st.do === "click") await click(page, st.css ?? "");
+    else if (st.do === "click") await click(page, inside(st.shadow, st.css ?? ""));
     else if (st.do === "wait") await page.waitForTimeout(50);
     else if (st.do === "fill") {
       const item = fixtures.logins[st.item ?? ""];

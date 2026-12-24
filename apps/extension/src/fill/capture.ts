@@ -10,8 +10,13 @@
 // in one message. It adds nothing to the page, reads no answer and keeps
 // nothing: what the page can observe never depends on the vault
 // (rule prompt-no-oracle, spec/protocol.md §13; SCR-04 rule 6).
+//
+// Pages also send logins by a script, from a button that submits nothing, a
+// link or a plain box (ADR 0824). Such a click counts only after the user
+// typed into a password field of this page: a page cannot make an offer of
+// it with values that its own script put there.
 
-import { captureLogin } from "./detect";
+import { captureLogin, closestAcross, holdsPassword, notePasswords, scopeOfField, sendsByScript, typedPasswords } from "./detect";
 
 interface RuntimeLike {
   sendMessage(message: unknown): Promise<unknown> | undefined;
@@ -41,15 +46,23 @@ function report(scope: HTMLFormElement | Document): void {
 }
 
 // The page may clobber or replace these on its elements (DOM clobbering): use the prototypes'.
-// eslint-disable-next-line @typescript-eslint/unbound-method -- called with Reflect.apply
-const closest = Element.prototype.closest;
 // eslint-disable-next-line @typescript-eslint/unbound-method -- called with .call
 const getAttribute: (this: Element, name: string) => string | null = Element.prototype.getAttribute;
 const attr = (el: Element, name: string): string => getAttribute.call(el, name) ?? "";
-const closestOf = (el: Element, sel: string): Element | null => Reflect.apply(closest, el, [sel]) as Element | null;
+
+/** What the user really clicked or typed into: the window sees only the host of an open shadow root. */
+const innermost = (e: Event): EventTarget | null => e.composedPath()[0] ?? e.target;
+/** The password fields the user typed into (the elements, no values). */
+const typed = new WeakSet<HTMLInputElement>();
+let typedAny = false;
+
+/** The page may show a password as text any moment: remember its boxes while they are some. */
+function noteBoxes(e: Event): void {
+  for (const n of e.composedPath()) if (n instanceof Document || n instanceof ShadowRoot) notePasswords(n);
+}
 
 function scopeOf(el: Element | null): HTMLFormElement | Document {
-  const form = el === null ? null : closestOf(el, "form");
+  const form = el === null ? null : closestAcross(el, "form");
   return form instanceof HTMLFormElement ? form : document;
 }
 
@@ -75,17 +88,36 @@ if (runtime !== undefined && g.__passreachCapture !== true && window === window.
   window.addEventListener(
     "click",
     (e) => {
-      if (!e.isTrusted || !(e.target instanceof Element)) return;
-      const control = closestOf(e.target, "button, input, [role=button]");
+      const target = innermost(e);
+      if (!e.isTrusted || !(target instanceof Element)) return;
+      noteBoxes(e);
+      const control = closestAcross(target, "button, input, [role=button]");
       if (control !== null && isSubmitControl(control)) report(scopeOf(control));
+      else if (typedAny) {
+        const field = typedPasswords(document, (el) => typed.has(el)).find((el) => sendsByScript(document, target, el));
+        if (field !== undefined) report(scopeOfField(field, document));
+      }
+    },
+    true,
+  );
+  window.addEventListener(
+    "input",
+    (e) => {
+      const target = innermost(e);
+      if (!e.isTrusted || !(target instanceof HTMLInputElement)) return;
+      noteBoxes(e);
+      if (!holdsPassword(target)) return;
+      typed.add(target);
+      typedAny = true;
     },
     true,
   );
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!e.isTrusted || e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
-      report(scopeOf(e.target));
+      const target = innermost(e);
+      if (!e.isTrusted || e.key !== "Enter" || !(target instanceof HTMLInputElement)) return;
+      report(scopeOf(target));
     },
     true,
   );

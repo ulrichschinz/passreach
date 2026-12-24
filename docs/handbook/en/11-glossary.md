@@ -49,8 +49,8 @@ page, from the extension.
 
 **Fingerprint (server fingerprint).** A short form of the server's identity
 key. You confirm it when you create an account; afterwards your devices pin
-it and refuse a server with another key. The alpha shows it as a
-52-character string; the design shows four word groups.
+it and refuse a server with another key. It has 52
+characters; the extension shows them in four groups of 13.
 
 **Genesis.** The first entry of the account chain. Its hash anchors the
 account and is part of the kit link.

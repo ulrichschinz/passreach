@@ -58,8 +58,8 @@ Repeat master password:
    server's operator. Answer `y` only if it matches; anything else aborts
    (`aborted: fingerprint not confirmed`). `--yes` skips this question; use
    it only in scripts where you checked the fingerprint another way.
-   The design shows the fingerprint as four word groups; this version shows
-   the raw 52-character value.
+   The CLI shows the raw 52-character value, the extension the same value in
+   four groups of 13.
 2. **Choose a master password**, at least 8 characters, and type it twice.
    See [chapter 8](08-security-guide.md#a-good-master-password) for advice.
 3. The CLI creates your keys, registers the account and this device, and

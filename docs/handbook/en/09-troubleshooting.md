@@ -200,6 +200,7 @@ extension name the step that fails:
 | The server is not responding. | timeout |
 | The server does not accept connections. | the host answers, but nothing listens on the port |
 | The server reported an error. | the server answered with an error |
+| The server asks for a pause. | the server is there but got too many requests in a short time; PassReach tries again by itself |
 | The connection is not secure. | a TLS problem: expired certificate, wrong name, untrusted issuer, interception, outdated encryption |
 
 ## Extension: sign-in and setup
@@ -208,10 +209,11 @@ extension name the step that fails:
 |---|---|---|
 | This server needs the full kit link from your emergency kit (it starts with passreach:kit?). | only the Account Secret Key was entered | paste the full kit link |
 | Enter a server address starting with https://. | the server address is not an `http(s)://` address | enter `http://127.0.0.1:8787` (the text names https; local http works) |
-| PassReach needs your permission to reach this server. | the browser's permission request was declined | sign in again and allow access |
+| PassReach needs your permission to reach this server. | the browser's permission request was declined, or the access was taken back in the browser's settings | sign in or pair again and allow access; on a device that is set up, open **Check connection** and click **Allow access** |
 | That does not match. | wrong master password | type it again |
 | That did not work. Try again. | an error without its own text, for example the server is not reachable or the kit was rejected | check that the server runs and the kit link is complete |
 | This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one. | the invitation link was not accepted. This text also appears for a damaged link. Invitations are valid for 7 days; `passreach-admin invite create --expires-days` sets another time. | copy the link again in full; or ask for a new one |
+| Paste the invitation link first. / Paste the pairing link first. | the field is empty | paste the link; an invitation and a pairing link have a field of their own each |
 | PassReach cannot use this link. Copy it again in full. | the link is malformed | copy it again |
 | Your master password needs at least 8 characters. | too short | choose a longer one |
 | The passwords do not match. | the two entries differ | type them again |

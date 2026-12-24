@@ -30,6 +30,12 @@ test.beforeEach(async ({ driver: d }) => {
   for (const h of HOSTS) pages[h] = { body: `<!doctype html><title>${h}</title><h1>Welcome</h1>` };
   sites = await serve(pages);
   for (const h of HOSTS) pages[`${h}/login`] = { body: form("/in") };
+  // Shapes a script sends (ADR 0824): the password made visible, a shadow root, a box as the button.
+  const E = '<label>E-mail <input id="u" type="email" name="email"></label><label>Password <input id="p" type="password" name="pw"></label>';
+  pages[`${SHOP}/shown`] = { body: `<!doctype html><title>Login</title><form action="/in">${E}<button type="button" class="eye" onclick="p.type='text'">Show</button><button class="go">Sign in</button></form>` };
+  pages[`${SHOP}/box`] = { body: `<!doctype html><title>Login</title><form>${E}<div class="go" onclick="location='/in'">Sign in</div></form>` };
+  pages[`${SHOP}/script`] = { body: `<!doctype html><title>Login</title><form>${E}<button type="button" class="go" onclick="location='/in'">Sign in</button></form>` };
+  pages[`${SHOP}/shadow`] = { body: `<!doctype html><title>Login</title><x-l></x-l><script>document.querySelector("x-l").attachShadow({mode:"open"}).innerHTML=${JSON.stringify(`<form action="/in">${E}<button class="go">Sign in</button></form>`).replace(/<\//g, "<\\/")}</script>` };
   // This login ends on the shop's main host.
   pages[`${LOGIN}/moves`] = { body: form("/go") };
   pages[`${LOGIN}/go`] = { body: `<!doctype html><script>location.replace(${JSON.stringify(`${O(SHOP)}/home`)})</script>` };
@@ -44,7 +50,7 @@ test.afterEach(async () => {
 });
 
 /** Types into the form at `url` in the active web tab as a user does, sends it and waits for the page `end`. */
-async function submit(d: ExtDriver, url: string, values: Record<string, string>, end: string, tab?: number): Promise<number> {
+async function submit(d: ExtDriver, url: string, values: Record<string, string>, end: string, tab?: number, clicks: readonly string[] = ["button"]): Promise<number> {
   // Offers are read and answered in the popup, the other tab.
   if (!(await d.evaluate(() => location.pathname, null)).endsWith("popup.html")) await d.open("popup.html");
   const id = await openTab(d, url, tab);
@@ -55,16 +61,18 @@ async function submit(d: ExtDriver, url: string, values: Record<string, string>,
     const page = d.page?.context().pages().find((x) => x.url() === url);
     if (page === undefined) throw new Error(`no tab ${url}`);
     for (const [k, v] of Object.entries(values)) await page.fill(k, v);
-    await page.click("button");
+    for (const css of clicks) await page.click(css);
   } else {
     const own = (await m.command("WebDriver:GetWindowHandle")) as string;
     for (const handle of (await m.command("WebDriver:GetWindowHandles")) as string[]) {
       await m.command("WebDriver:SwitchToWindow", { handle, focus: false });
       if ((await m.command("WebDriver:GetCurrentURL")) === url) break;
     }
-    const element = async (value: string) => Object.values((await m.command("WebDriver:FindElement", { using: "css selector", value })) as Record<string, string>)[0];
+    // Also in the page's one open shadow root.
+    const element = async (css: string) =>
+      Object.values((await m.command("WebDriver:ExecuteScript", { script: "const s = arguments[0]; return document.querySelector(s) ?? document.querySelector('x-l').shadowRoot.querySelector(s);", args: [css] })) as Record<string, string>)[0];
     for (const [k, v] of Object.entries(values)) await m.command("WebDriver:ElementSendKeys", { id: await element(k), text: v });
-    await m.command("WebDriver:ElementClick", { id: await element("button") });
+    for (const css of clicks) await m.command("WebDriver:ElementClick", { id: await element(css) });
     await m.command("WebDriver:SwitchToWindow", { handle: own, focus: false });
   }
   await expect.poll(() => tabUrl(d, id), { timeout: 15_000 }).toContain(end);
@@ -234,3 +242,10 @@ test("the vault locks on its own: no submitted password stays", async ({ driver:
   expect(await send(d, "lock.password", { password: PW })).toMatchObject({ ok: true });
   expect((await popup(d)).offer).toBeUndefined();
 });
+
+for (const [shape, clicks] of Object.entries({ shown: [".eye", ".go"], box: [".go"], script: [".go"], shadow: [".go"] })) {
+  test(`a login on a page of the shape "${shape}" is offered with its user name, for its own site`, async ({ driver: d }) => {
+    await submit(d, `${O(SHOP)}/${shape}`, { "#u": "mara@example.test", "#p": "Typed-By-Hand-1" }, "/in", undefined, clicks);
+    expect(await popup(d)).toMatchObject({ offer: { kind: "save", username: "mara@example.test", from: { origin: O(SHOP), here: true } }, more: 0 });
+  });
+}

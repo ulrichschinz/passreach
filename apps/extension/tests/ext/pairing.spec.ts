@@ -102,7 +102,7 @@ test("pairing through the dialogs: the extension adds a CLI device, the CLI adds
       const q = page(other);
       await q.getByText("Join with a pairing code").first().click();
       await q.locator("input").last().fill(second);
-      await q.getByRole("button", { name: /Join|Next|Connect/ }).last().click();
+      await q.getByRole("button", { name: "Pair", exact: true }).click();
       await expect.poll(() => offering.text, { timeout: 30_000 }).toContain("Safety number:");
       await expect(q.getByText("Does your other device show this safety number?")).toBeVisible({ timeout: 20_000 });
       await q.getByRole("button", { name: "They match, add it" }).click();

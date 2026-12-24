@@ -65,8 +65,10 @@ Sign-in errors and their fixes are in
 ### Joining with a pairing code
 
 Instead of the kit link you can choose **Join with a pairing code** on the
-setup page and paste the link that a signed-in device shows
-([chapter 7](07-sync-and-devices.md#pairing-with-the-extension)).
+setup page. Paste the link that a signed-in device shows into the field
+**Pairing link** and click **Pair**
+([chapter 7](07-sync-and-devices.md#pairing-with-the-extension)). As at
+sign-in, the browser asks whether PassReach may access the server; allow it.
 
 ### Creating an account in the extension
 
@@ -386,9 +388,26 @@ most 20 offers wait, 5 of one site; after that an older one goes.
 PassReach notices logins you type only if you turn on **Settings →
 Filling → Offer to save new logins → Yes** and allow access to all sites.
 Otherwise it notices a submission only on a page it filled (the fill brings
-the capture script along). Not yet covered: masked per-character password
-boxes, logins inside frames and some sign-up forms (the e-mail field is
-taken as username).
+the capture script along).
+
+A login counts as submitted when the form is sent, when you press Enter in
+it, or when you click its button. The button may also be one that a script
+handles, a link or a plain box that says "Sign in" or the like; such a click
+counts only after you typed into the password field yourself. A password that
+you made visible and a form in an open shadow root (a part of the page with a
+structure of its own) are read too.
+
+Not noticed, so save these logins by hand:
+
+- passwords entered in one box per character,
+- logins inside frames and in closed shadow roots,
+- a page that swaps the password field for another one to show the password,
+  if the new field does not say that it holds a password,
+- links and boxes used as the button that carry only an icon or an unusual
+  text, or that stand before the password field.
+
+On some sign-up forms the e-mail address is taken as the username although
+the form also asks for a username; correct it on the card.
 
 ## Passkeys
 
@@ -661,6 +680,7 @@ The status line at the bottom of the popup and the vault view:
 | **N pending** | N changes on this device have not reached the server yet | they are sent by themselves; if the number stays, press **Sync now** |
 | **offline — N changes wait for the server** | the server cannot be reached and N changes are stored on this device | start the server; they are sent at the next sync |
 | **N conflicts to check** | an item was changed on two devices at once | open the item named above the list and choose **Keep current value** or **Use other value** |
+| **server asks for a pause — changes will be sent later** / **— N changes wait** | the server is there, but it got too many requests in a short time, for example because you unlocked many times in a row | nothing; PassReach tries again by itself, usually within a minute or a few; what you change waits on this device |
 | **offline — changes will be sent later** | the server cannot be reached | start the server; pending changes stay stored and are sent by themselves once it is back. A restarted browser shows the account locked and unlocks offline from the stored data |
 | **Server restored, waiting for your confirmation** | the server was restored from a backup and takes changes only after you have confirmed that no device is missing; what you change waits on this device | unlock PassReach once on each of your devices, then confirm on one of them under **Check connection** |
 | **Sending the restored server what it is missing** | the restored server lacks data that this device has; it is sent again | nothing |
@@ -684,7 +704,7 @@ unlocked; that is a cosmetic issue of the alpha.
 | `sidePanel` (Chromium) | the side panel |
 | `clipboardWrite` | to clear a copied value from the clipboard after the set time, also when the popup is closed |
 | `offscreen` (Chromium) | the hidden extension document that holds the clipboard timer (it closes itself after clearing) |
-| optional host access (`https://*/*`, `http://*/*`) | asked for at sign-in, for your server's address only; for all sites only when you turn on "Offer to save new logins" |
+| optional host access (`https://*/*`, `http://*/*`) | asked for at sign-in, pairing, sign-up and recovery, for your server's address only (**Check connection** offers **Allow access** if it is missing later); for all sites only when you turn on "Offer to save new logins" |
 | `http://127.0.0.1/*` and `https://*/*` at install | only in builds with `PR_DEV_HOSTS=1` |
 
 The extension declares no content scripts for all pages and no resources

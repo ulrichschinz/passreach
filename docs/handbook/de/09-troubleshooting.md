@@ -211,6 +211,7 @@ nennen den Schritt, der scheitert:
 | Der Server antwortet nicht. | Zeitüberschreitung |
 | Der Server nimmt keine Verbindung an. | der Rechner antwortet, aber auf dem Port lauscht nichts |
 | Der Server hat einen Fehler gemeldet. | der Server hat mit einem Fehler geantwortet |
+| Der Server bittet um eine Pause. | der Server ist da, hat aber in kurzer Zeit zu viele Anfragen bekommen; PassReach versucht es von selbst wieder |
 | Die Verbindung ist nicht sicher. | ein TLS-Problem: abgelaufenes Zertifikat, falscher Name, nicht vertrauenswürdiger Aussteller, abgefangene Verbindung, veraltete Verschlüsselung |
 
 ## Erweiterung: Anmeldung und Einrichtung
@@ -219,10 +220,11 @@ nennen den Schritt, der scheitert:
 |---|---|---|
 | Dieser Server braucht den ganzen Kit-Link aus deinem Notfallkit (beginnt mit passreach:kit?). | es wurde nur der Account Secret Key eingegeben | den vollständigen Kit-Link einfügen |
 | Gib eine Server-Adresse mit https:// ein. | die Server-Adresse ist keine `http(s)://`-Adresse | `http://127.0.0.1:8787` eingeben (der Text nennt https; lokales http funktioniert) |
-| PassReach braucht deine Erlaubnis, diesen Server zu erreichen. | die Anfrage des Browsers nach der Berechtigung wurde abgelehnt | erneut anmelden und den Zugriff erlauben |
+| PassReach braucht deine Erlaubnis, diesen Server zu erreichen. | die Anfrage des Browsers nach der Berechtigung wurde abgelehnt, oder der Zugriff wurde in den Einstellungen des Browsers zurückgenommen | erneut anmelden oder koppeln und den Zugriff erlauben; auf einem eingerichteten Gerät **Verbindung prüfen** öffnen und auf **Zugriff erlauben** klicken |
 | Das passt nicht. | falsches Master-Passwort | erneut eingeben |
 | Das hat nicht geklappt. Versuche es noch einmal. | ein Fehler ohne eigenen Text, zum Beispiel ist der Server nicht erreichbar oder das Kit wurde abgelehnt | prüfen, dass der Server läuft und der Kit-Link vollständig ist |
 | Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben. | der Einladungslink wurde nicht angenommen. Dieser Text erscheint auch bei einem beschädigten Link. Einladungen gelten 7 Tage; `passreach-admin invite create --expires-days` setzt eine andere Frist. | den Link noch einmal vollständig kopieren; oder um einen neuen bitten |
+| Füge zuerst den Einladungslink ein. / Füge zuerst den Kopplungslink ein. | das Feld ist leer | den Link einfügen; Einladung und Kopplung haben je ein eigenes Feld |
 | Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. | der Link ist fehlerhaft | erneut kopieren |
 | Das Master-Passwort braucht mindestens 8 Zeichen. | zu kurz | ein längeres wählen |
 | Die beiden Eingaben sind nicht gleich. | die beiden Eingaben unterscheiden sich | beide erneut eingeben |

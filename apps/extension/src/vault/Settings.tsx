@@ -15,6 +15,7 @@ import { MAX_IMPORT_BYTES, type DemoScenario, type ImportKind, type ImportOutcom
 import { Button, Field, InputField } from "../ui";
 import { l10n, languageChoice, setLanguageChoice, setThemeChoice, themeChoice, type LanguageChoice, type ThemeChoice } from "../app/boot";
 import { failureKind, failureText } from "../app/state";
+import { fingerprintGroups } from "../app/fingerprint";
 import { useAppText, type AppTextId } from "../app/texts";
 import { PasswordDialog } from "../app/PasswordDialog";
 import { fromBase64, toBase64 } from "./Attachments";
@@ -353,7 +354,7 @@ export function SettingsPage({ status, demo, say }: Props) {
         </Setting>,
         <Setting key="fp" label={t("settings-server-fingerprint")} words={[t("settings-server")]} query={query}>
           <ul class="pr-fingerprint">
-            {(status.account?.serverFingerprint ?? []).map((g, i) => (
+            {fingerprintGroups(status.account?.serverFingerprint ?? []).map((g, i) => (
               <li key={`${g}-${String(i)}`}>{g}</li>
             ))}
           </ul>

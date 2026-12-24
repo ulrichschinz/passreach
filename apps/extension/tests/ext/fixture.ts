@@ -17,6 +17,8 @@ export interface ExtOptions {
   extScheme: Scheme;
   /** Comma-separated host names served by the test itself (sites.ts). */
   extSites: string;
+  /** Comma-separated origin patterns the person allows when the extension asks (driver.ts, `allow`). */
+  extAllow: string;
 }
 
 export function extPort(parallelIndex: number): number {
@@ -29,8 +31,9 @@ export const test = base.extend<ExtOptions & { driver: ExtDriver }>({
   extLocale: ["de-DE", { option: true }],
   extScheme: ["dark", { option: true }],
   extSites: ["", { option: true }],
-  driver: async ({ extBrowser, extLocale, extScheme, extSites }, use, info) => {
-    const driver = await launch(extBrowser, { locale: extLocale, scheme: extScheme, port: extPort(info.parallelIndex), ...(extSites === "" ? {} : { sites: extSites.split(",") }) });
+  extAllow: ["", { option: true }],
+  driver: async ({ extBrowser, extLocale, extScheme, extSites, extAllow }, use, info) => {
+    const driver = await launch(extBrowser, { locale: extLocale, scheme: extScheme, port: extPort(info.parallelIndex), ...(extSites === "" ? {} : { sites: extSites.split(",") }), ...(extAllow === "" ? {} : { allow: extAllow.split(",") }) });
     try {
       await use(driver);
     } finally {

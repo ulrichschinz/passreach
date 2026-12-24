@@ -8,8 +8,7 @@
 
 import { useEffect, useRef, type Inputs } from "preact/hooks";
 import { subscribe } from "../shared/channel";
-import type { Status } from "../shared/core";
-import type { AppState } from "../shared/protocol";
+import type { AppState, ShownStatus } from "../shared/protocol";
 
 /** Runs `load` once at a time; any number of calls meanwhile are one more run afterwards. */
 export class Runs {
@@ -58,7 +57,7 @@ export class StateFollower {
   readonly #show: (state: AppState) => void;
   #state: AppState | undefined;
   /** The last status pushed while a request was under way. */
-  #heard: Status | undefined;
+  #heard: ShownStatus | undefined;
   #live = true;
 
   constructor(load: () => Promise<AppState>, show: (state: AppState) => void, failed: (e: unknown) => void) {
@@ -92,7 +91,7 @@ export class StateFollower {
     this.#runs.ask();
   }
 
-  pushed(status: Status): void {
+  pushed(status: ShownStatus): void {
     if (this.#runs.busy) {
       this.#heard = status;
       return;
