@@ -30,7 +30,8 @@ reader opens the store of every device, verifies all commits and compares:
   is what is on its disk;
 - every acknowledged value exists: in its item, the password history or a
   conflict entry, unless a change whose author saw it replaced it, or its item
-  was deleted for good. A change that was not acknowledged (its process was
+  was deleted for good. A replaced password leaves the history only when 20
+  entries that are not older push it out. A change that was not acknowledged (its process was
   killed) is an excuse only if its new value or its tombstone is there: after
   a kill, the old or the new value must exist;
 - an item only one device changed since the last checkpoint is exactly what

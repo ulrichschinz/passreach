@@ -9,7 +9,8 @@
 //!    that lost against a change made at the same time elsewhere must still
 //!    be on every device: in the item, its password history or its conflict
 //!    entries. Old revisions do not count: a device gets only the newest
-//!    one of each page, and keeps 10.
+//!    one of each page, and keeps 10. A replaced password may leave the
+//!    history once 20 entries that are not older push it out.
 //! 2. A change without an acknowledgement (its process was killed) excuses
 //!    nothing unless there is a trace of it: then its new value counts like
 //!    an acknowledged one, else the old value must still be there.
@@ -22,6 +23,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use crate::audit::{Audit, AuditItem, Rev};
+
+/// Entries a password history holds (`spec/protocol.md` §7.1).
+const HISTORY: usize = 20;
 
 type Fields = BTreeSet<(String, String)>;
 
@@ -202,6 +206,42 @@ impl<'a> Stores<'a> {
         let after = op.base + 1;
         item.into_iter()
             .flat_map(move |r| r.range(after..).map(|(_, r)| *r))
+    }
+
+    /// Whether the password history of `item` is full.
+    fn full(&self, item: &str) -> bool {
+        let home = self.items.get(item);
+        home.is_some_and(|i| i.history.len() >= HISTORY)
+    }
+
+    /// When the password `t` of `item` was last replaced, as the history of
+    /// a revision says; `None` if it is not known to have got there.
+    fn replaced_at(&self, item: &str, t: &str) -> Option<u64> {
+        let revs = self.revs.get(item)?;
+        let items = || {
+            revs.iter()
+                .filter_map(|(n, r)| Some((*n, r.item.as_ref()?)))
+        };
+        let current = |i: &AuditItem| i.fields.iter().any(|(f, x)| f == "password" && x == t);
+        // An entry the password already had when it was the current one says
+        // nothing about its last replacement.
+        let last = items().filter(|(_, i)| current(i)).last();
+        let before = last.map_or(&[][..], |(_, i)| &i.history);
+        let after = last.map_or(0, |(n, _)| n + 1);
+        items()
+            .filter(|(n, _)| *n >= after)
+            .flat_map(|(_, i)| &i.history)
+            .filter(|h| h.0 == t && !before.contains(h))
+            .map(|h| h.1)
+            .max()
+    }
+
+    /// Whether the limit of the password history accounts for the absence of
+    /// the password `t`: it was there, and 20 entries are not older.
+    fn pushed_out(&self, item: &str, t: &str) -> bool {
+        let history = self.items.get(item).map_or(&[][..], |i| &i.history);
+        let at = self.replaced_at(item, t);
+        self.full(item) && at.is_some_and(|at| history.iter().all(|h| h.1 >= at))
     }
 
     fn tombstone_since(&self, op: &Op, by: Option<&str>) -> bool {
@@ -428,13 +468,20 @@ impl Model {
                 k.client,
                 k.item.as_deref().unwrap_or("?")
             );
+            let id = k.item.as_deref().unwrap_or_default();
+            if k.field == "password" && s.pushed_out(id, t) {
+                continue;
+            }
             let kind = if accounted {
                 // Seen and replaced: may be gone, but a replaced password
-                // stays in the password history (20 entries).
-                let home = k.item.as_ref().and_then(|i| s.items.get(i));
+                // stays in the password history until the limit accounts for
+                // its absence. With a full history and no trace of it there
+                // the test cannot tell.
+                let home = s.items.get(id);
                 let edited = by.iter().any(|op| op.kind == "edit" || op.kind == "stale");
                 let deleted = by.iter().any(|op| op.kind == "delete");
-                let kept = home.is_some_and(|i| !i.deleted && i.history < 20);
+                let kept = home.is_some_and(|i| !i.deleted)
+                    && (!s.full(id) || s.replaced_at(id, t).is_some());
                 if k.field != "password" || !edited || deleted || !kept {
                     continue;
                 }
@@ -797,24 +844,71 @@ mod tests {
         assert!(kinds(&mut m, &audit(notes(&[4, 1]), &revs)).is_empty());
     }
 
+    /// An item with the password `now`; its history has `old` (value and
+    /// time).
+    fn password(now: u64, old: &[(u64, u64)]) -> AuditItem {
+        AuditItem {
+            body: old.iter().map(|h| h.0).chain([now]).map(token).collect(),
+            history: old.iter().map(|(n, time)| (token(*n), *time)).collect(),
+            ..item("password", &[now])
+        }
+    }
+
+    /// 20 entries with the values and times `from`, `from` + 1, ...
+    fn twenty(from: u64) -> Vec<(u64, u64)> {
+        (from..from + 20).map(|n| (n, n)).collect()
+    }
+
     #[test]
     fn a_replaced_password_stays_in_the_password_history() {
-        let password = |now: &[u64], history: usize| AuditItem {
-            body: now.iter().map(|n| token(*n)).collect(),
-            history,
-            ..item("password", &[2])
-        };
         let changed = || {
             let mut m = saved("password");
             edit(&mut m, "a", 2, 1, "password", 1, 2);
             ack(&mut m, "a", 2);
             m
         };
-        let revs = [("a", item("password", &[1])), ("a", password(&[1, 2], 1))];
-        assert!(kinds(&mut changed(), &audit(password(&[1, 2], 1), &revs)).is_empty());
-        let lost = audit(password(&[2], 0), &revs);
-        assert_eq!(kinds(&mut changed(), &lost), ["password-history"]);
-        assert!(kinds(&mut changed(), &audit(password(&[2], 20), &revs)).is_empty());
+        let there = password(2, &[(1, 50)]);
+        let revs = [("a", password(1, &[])), ("a", there.clone())];
+        assert!(kinds(&mut changed(), &audit(there, &revs)).is_empty());
+        let run = |old: &[(u64, u64)]| kinds(&mut changed(), &audit(password(2, old), &revs));
+        assert_eq!(run(&[]), ["password-history"]);
+        // 19 entries leave room for it, 20 newer ones do not.
+        assert_eq!(run(&twenty(100)[1..]), ["password-history"]);
+        assert!(run(&twenty(100)).is_empty());
+        // An older one is still there.
+        assert_eq!(run(&twenty(40)), ["password-history"]);
+    }
+
+    #[test]
+    fn a_password_brought_back_and_dropped_may_be_pushed_out() {
+        // Value 1 was replaced; device a brings it back and deletes the item,
+        // which yields to a change made elsewhere. Later 20 newer ones follow.
+        let run = |old: &[(u64, u64)], back_sent: bool| {
+            let mut m = saved("password");
+            edit(&mut m, "a", 2, 1, "password", 1, 2);
+            ack(&mut m, "a", 2);
+            let two = password(2, &[(1, 50)]);
+            let more = json!({"before": before(2, &two), "restores": 1});
+            intent(&mut m, "a", 3, "revision", more);
+            ack(&mut m, "a", 3);
+            delete(&mut m, "a", 4, 2, &password(1, &[(1, 50)]));
+            ack(&mut m, "a", 4);
+            let more = json!({"before": before(2, &two), "to": true});
+            intent(&mut m, "b", 5, "favorite", more);
+            ack(&mut m, "b", 5);
+            let mut revs = vec![("a", password(1, &[])), ("a", two)];
+            if back_sent {
+                // The entry from before says nothing about this one.
+                revs.push(("a", password(1, &[(1, 50)])));
+            }
+            let now = password(2, old);
+            revs.push(("b", now.clone()));
+            kinds(&mut m, &audit(now, &revs))
+        };
+        assert!(run(&[(1, 50)], false).is_empty());
+        assert!(run(&twenty(100), false).is_empty());
+        assert_eq!(run(&twenty(40), false), ["lost-value"]);
+        assert_eq!(run(&twenty(100), true), ["lost-value"]);
     }
 
     #[test]

@@ -36,8 +36,8 @@ pub struct AuditItem {
     pub body: BTreeSet<String>,
     /// Number of conflict entries.
     pub conflicts: usize,
-    /// Number of password history entries.
-    pub history: usize,
+    /// The password history: token and time of replacement.
+    pub history: Vec<(String, u64)>,
     /// In the trash.
     pub trashed: bool,
     /// In the archive.
@@ -273,7 +273,10 @@ fn audit_item(body: Option<&ItemBody>) -> Result<AuditItem, String> {
     };
     a.body = encoded(b)?;
     a.conflicts = b.conflicts.as_ref().map_or(0, Vec::len);
-    a.history = b.password_history.as_ref().map_or(0, Vec::len);
+    for h in b.password_history.iter().flatten() {
+        let token = tokens_in(h.value.expose().as_bytes()).into_iter().next();
+        a.history.push((token.unwrap_or_default(), h.replaced_at));
+    }
     a.trashed = b.trashed_at.flatten().is_some();
     a.archived = b.archived.unwrap_or_default();
     a.favorite = b.favorite.unwrap_or_default();
