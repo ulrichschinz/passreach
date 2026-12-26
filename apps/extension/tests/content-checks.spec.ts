@@ -194,3 +194,31 @@ test("a password made by PassReach and not saved yet is reported from a button t
     expect(await reported(page)).toEqual(["Made-Up-Pass-1!"]);
   }
 });
+
+test("a saved password that the user had filled into a field is not reported from a button that a script serves", async ({ page }) => {
+  await open(page, `<form><input id="u" type="email" autocomplete="username"><input id="n" type="password" autocomplete="current-password"><button type="button" id="b">Sign in</button></form>`);
+  await page.evaluate(fill);
+  await page.evaluate(capture);
+  // The same with typing first: the script looks at the passwords from then on.
+  for (const typing of [false, true]) {
+    if (typing) {
+      await page.fill("#n", "");
+      await page.click("#n");
+      await page.keyboard.type("Old-1");
+    }
+    await page.focus("#n");
+    expect(await command(page, { kind: "fill.field", origin: HERE, role: "password", value: "Saved-Pass-1!" })).toMatchObject({ filled: true });
+    await page.click("#b");
+    expect(await reported(page)).toEqual([]);
+  }
+});
+
+test("a password made by PassReach that the page cuts to its length is reported as the page has it", async ({ page }) => {
+  await open(page, `<form><input id="u" type="email" autocomplete="username"><input id="n" type="password" autocomplete="new-password" oninput="this.value=this.value.slice(0,8)"><button type="button" id="b">Save</button></form>`);
+  await page.evaluate(fill);
+  await page.evaluate(capture);
+  await page.focus("#n");
+  await command(page, { kind: "fill.field", origin: HERE, role: "password", value: "Made-Up-Pass-1!", repeat: true });
+  await page.click("#b");
+  expect(await reported(page)).toEqual(["Made-Up-"]);
+});

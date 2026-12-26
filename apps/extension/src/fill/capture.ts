@@ -55,10 +55,11 @@ const attr = (el: Element, name: string): string => getAttribute.call(el, name) 
 /** What the user really clicked or typed into: the window sees only the host of an open shadow root. */
 const innermost = (e: Event): EventTarget | null => e.composedPath()[0] ?? e.target;
 /**
- * The password fields the user typed into, each with a digest of its value
- * at the last key: no value is kept. The page cannot read this.
+ * The password fields the user typed into, each with digests of its value at
+ * the last key, as it was and without blanks around it: no value is kept.
+ * The page cannot read this.
  */
-const typed = new WeakMap<HTMLInputElement, string>();
+const typed = new WeakMap<HTMLInputElement, readonly string[]>();
 let typedAny = false;
 const salt = crypto.getRandomValues(new Uint32Array(2));
 /** A salted digest, to notice another value. Not a cryptographic one: those of the browser answer too late for a click. */
@@ -71,11 +72,17 @@ function digest(value: string): string {
 }
 /** `value` in `el` is the user's: typed, or made by PassReach at the user's word. */
 function noteTyped(el: HTMLInputElement, value = valueOf(el)): void {
-  typed.set(el, digest(value));
+  typed.set(el, [digest(value), digest(value.trim())]);
   typedAny = true;
+  // The page's own handlers run after this and may cut it to their length:
+  // the beginning of what the user typed is still the user's.
+  setTimeout(() => {
+    const now = valueOf(el);
+    if (now !== "" && now !== value && (value.startsWith(now) || value.trim().startsWith(now))) typed.set(el, [digest(now)]);
+  }, 0);
 }
-/** Whether a field still holds what the user typed into it. */
-const stillTyped = (el: HTMLInputElement): boolean => typed.get(el) === digest(valueOf(el));
+/** Whether a field still holds what the user typed into it, if only shortened at its ends. */
+const stillTyped = (el: HTMLInputElement): boolean => typed.get(el)?.includes(digest(valueOf(el))) === true;
 
 /** The page may show a password as text any moment: remember its boxes while they are some. */
 function noteBoxes(e: Event): void {

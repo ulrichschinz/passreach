@@ -454,7 +454,11 @@ Nicht bemerkt werden, speichere diese Logins also von Hand:
 - eine Seite, die das Passwortfeld zum Anzeigen gegen ein anderes austauscht,
   wenn das neue Feld nicht sagt, dass es ein Passwort enthält,
 - Links und Kästchen als Schaltfläche, die nur ein Symbol oder einen
-  ungewöhnlichen Text tragen oder vor dem Passwortfeld stehen.
+  ungewöhnlichen Text tragen oder vor dem Passwortfeld stehen,
+- eine Seite, die dein Passwort bei der Eingabe verändert, etwa nur die Ziffern
+  übrig lässt, und es mit einer Schaltfläche abschickt, die ein Skript bedient.
+  Entfernt die Seite nur Leerzeichen am Rand oder kürzt sie das Passwort bei der
+  Eingabe auf ihre Höchstlänge, bietet PassReach das gekürzte an.
 
 Bei manchen Registrierungsformularen gilt die E-Mail-Adresse als Benutzername,
 obwohl das Formular auch nach einem Benutzernamen fragt; korrigiere ihn auf der

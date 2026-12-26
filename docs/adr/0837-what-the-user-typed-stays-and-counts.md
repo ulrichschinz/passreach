@@ -25,6 +25,10 @@
    on a script's button reports a password only if one of these fields still holds it. A password
    that PassReach generated into the field counts too: it is not saved yet, and this offer is its
    way into the vault. The digest stays in the memory of the content script; no value is kept.
+   A value that the page only shortened counts as well: without the blanks at its ends at any
+   time, or cut at its end by the page's own handlers right after the input. The script looks
+   for that once, in the next task, and keeps the digest of the shorter value then. All a page
+   gains is an offer with the beginning of what the user typed.
 3. **Server addresses** with `*` in the host or with user info before an `@` are refused, for the
    permission and as the server's address. The address is checked as the browser reads it, so
    `%2A` and the full-width asterisk are refused as well.
@@ -34,8 +38,8 @@
   a page can still name another one, and the user sees it on the card.
 - A page can still put text into the password field before the user's next character; the value
   then counts. It can also submit a form by script. Both only set a badge that the user dismisses.
-- A page that rewrites the password after the last key (removes spaces, for example) gets no offer
-  from a script's button. Sending the form and Enter are not affected.
+- A page that rewrites the password after the last key in another way (keeps only its digits, for
+  example, or cuts it later) gets no offer from a script's button. Sending the form and Enter are not affected.
 - A page can use a click of the user in the login form, on a checkbox for example, to show the
   password. That is the price of show buttons without a word or in any language.
 - Other odd hosts name one server and stay allowed: a port is dropped (permissions have none), a
