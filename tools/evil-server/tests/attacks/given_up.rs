@@ -10,7 +10,7 @@ use pr_client::{
     TrustState, WasUnlocked,
 };
 use pr_evil_server::{Reply, attacks};
-use pr_format::{ErrorBody, Wire};
+use pr_format::{ErrorBody, ReconcileResponse, Wire};
 
 use crate::vault_keys::{begin, end, names, new_kit, restart};
 use crate::world::{Device, PW, World, ends, login};
@@ -180,4 +180,71 @@ async fn a_removed_device_on_a_server_set_back_wins_nothing() {
         d.sync().await.expect("sync");
         assert_eq!(names(d).await, mine);
     }
+}
+
+/// The others went on without a device, and it has noted that. The server is
+/// set back, says that it waits for nobody, and then keeps the commits to
+/// itself: that sync ended only half, and the note stays. Set back once more,
+/// the server gets nothing from the device in the restore phase.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sync_that_ended_half_does_not_remove_the_note() {
+    let mut w = World::new().await;
+    let (late, joined) = w.kit_login().await;
+    joined.unwrap();
+    let (old, joined) = w.kit_login().await;
+    joined.unwrap();
+    let id = old.client.devices().list().await.unwrap();
+    let id = id.into_iter().find(|d| d.this_device).unwrap().id;
+    for d in [&w.victim, &late] {
+        d.sync().await.unwrap();
+    }
+    w.backup();
+    add(&late, "From late").await;
+    late.sync().await.unwrap();
+    w.restore();
+    waits(&w.victim).await;
+    finish(&w.victim).await;
+    add(&w.victim, "From victim").await;
+    w.victim.sync().await.unwrap();
+    let devices = w.victim.client.devices();
+    let p = devices.stay_preview(Some(id.clone())).await.unwrap();
+    let stay = StayChoice {
+        head_seq: p.head_seq,
+        remaining: p.devices.into_iter().map(|d| d.device.id).collect(),
+    };
+    let revoke = devices.revoke(id, WasUnlocked::No, stay, proof());
+    revoke.await.expect("removed");
+    w.victim.sync().await.unwrap();
+    untrusted(&late).await;
+
+    w.restore();
+    let from = w.evil.history().len();
+    w.evil.attack(attacks::before(|req, _| {
+        if req.path().ends_with("/reconcile") {
+            let no = ReconcileResponse {
+                restoring: false,
+                k_auth_set: true,
+                recovery_auth_set: true,
+                phase: None,
+            };
+            return Some(Reply::new(200, no.encode().unwrap()));
+        }
+        let busy = ErrorBody {
+            code: "Busy".to_owned(),
+            detail: None,
+        };
+        (req.method == "GET" && req.path().ends_with("/commits"))
+            .then(|| Reply::new(503, busy.encode().unwrap()))
+    }));
+    assert!(late.sync().await.is_err());
+    assert!(w.evil.fired() > 1);
+    w.evil.honest();
+    // Every restore ends the sessions: the device asks about the phase anew.
+    w.restore();
+    for _ in 0..2 {
+        waits(&late).await;
+    }
+    let seen = w.seen_since(from);
+    let pushed = |r: &&String| r.starts_with("POST ") && r.ends_with("/commits");
+    assert_eq!(seen.iter().find(pushed), None);
 }
