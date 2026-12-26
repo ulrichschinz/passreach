@@ -2278,12 +2278,13 @@ async fn dead_branch(name: &str, b_first: bool, rotate: bool) {
     assert!(b.sync().now().await.is_err());
     s.restore_no(0);
     if b_first {
-        println!("b first {:?} {:?}", b.sync().now().await, b.status().trust);
+        assert!(b.sync().now().await.is_err());
     }
-    for i in 0..4 {
-        for (n, c) in [("a", &a), ("b", &b)] {
-            println!("{i} {n} {:?} {:?}", c.sync().now().await, c.status().trust);
-            println!("{i} {n} finish {:?}", end_phase_here(c).await);
+    // Whoever may go on does; the other one says here that it cannot yet.
+    for _ in 0..4 {
+        for c in [&a, &b] {
+            let _ = c.sync().now().await;
+            let _ = end_phase_here(c).await;
         }
     }
     for c in [&a, &b] {
