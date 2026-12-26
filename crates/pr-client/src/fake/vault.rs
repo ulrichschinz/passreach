@@ -761,12 +761,17 @@ impl Vault for FakeClient {
                 created_at: cur.created_at,
                 ..old
             };
-            if cur.password().map(|f| &f.value) != data.password().map(|f| &f.value)
-                && let Some(p) = cur.password()
-            {
-                data.password_history.insert(0, (p.value.clone(), s.now));
-                data.password_history.truncate(HISTORY_LIMIT);
+            let fields = cur.fields.iter();
+            for p in fields.filter(|f| f.kind == FieldKind::Password && !f.value.is_empty()) {
+                if !data
+                    .fields
+                    .iter()
+                    .any(|f| f.id == p.id && f.value == p.value)
+                {
+                    data.password_history.insert(0, (p.value.clone(), s.now));
+                }
             }
+            data.password_history.truncate(HISTORY_LIMIT);
             write(s, &id, data)
         })
     }
