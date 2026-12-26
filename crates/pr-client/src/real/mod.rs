@@ -1775,6 +1775,18 @@ impl RealClient {
     }
 
     async fn sync_once(&self) -> ClientResult<SyncReport> {
+        for _ in 0..2 {
+            if let Some(report) = self.sync_round().await? {
+                return Ok(report);
+            }
+        }
+        // The server says in turn that it waits and that it does not.
+        Err(chainstate::restoring())
+    }
+
+    /// `None` if the restore phase ended while this device kept its commits
+    /// to itself: they go there in a second round.
+    async fn sync_round(&self) -> ClientResult<Option<SyncReport>> {
         self.with_vaults(|_, _| Ok(()))?;
         self.follow_branch().await?;
         let note = match &self.storage {
@@ -1828,9 +1840,7 @@ impl RealClient {
             return Err(chainstate::restoring());
         }
         if !whole {
-            // The phase ended while this device kept its commits to itself:
-            // now they go there.
-            return Box::pin(self.sync_once()).await;
+            return Ok(None);
         }
         self.tend_vaults().await?;
         let mut pushed = self.push_vault(false).await?;
@@ -1859,7 +1869,7 @@ impl RealClient {
             a.last_sync = Some(synced_at);
             Ok(())
         })?;
-        Ok(report)
+        Ok(Some(report))
     }
 }
 

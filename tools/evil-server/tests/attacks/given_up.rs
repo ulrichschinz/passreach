@@ -5,14 +5,21 @@
 //! again (ADR 0838): it must not make a device send commits that would take
 //! the place of the others', drop anything, or show a kit that opens nothing.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+
 use pr_client::{
     AccessProof, Client, ClientError, DeviceId, ReanchorBlock, SecretString, StayChoice,
     TrustState, WasUnlocked,
 };
 use pr_evil_server::{Reply, attacks};
-use pr_format::{ErrorBody, ReconcileResponse, Wire};
+use pr_format::{
+    ChainAppendResponse, ChainHead, ChainListResponse, ErrorBody, ReconcileResponse, Wire,
+};
+use pr_vault::RecordContent;
 
-use crate::vault_keys::{begin, end, names, new_kit, restart};
+use crate::rogue::Rogue;
+use crate::vault_keys::{SETTINGS, begin, end, names, new_kit, restart};
 use crate::world::{Device, PW, World, ends, login};
 
 async fn add(d: &Device, name: &str) {
@@ -182,13 +189,11 @@ async fn a_removed_device_on_a_server_set_back_wins_nothing() {
     }
 }
 
-/// The others went on without a device, and it has noted that. The server is
-/// set back, says that it waits for nobody, and then keeps the commits to
-/// itself: that sync ended only half, and the note stays. Set back once more,
-/// the server gets nothing from the device in the restore phase.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_sync_that_ended_half_does_not_remove_the_note() {
-    let mut w = World::new().await;
+/// The others went on without a late device, which holds a commit nobody else
+/// has and has noted that it was given up. The commit is one of the account
+/// vault if `account`. Then the backup came back once more.
+async fn left_behind(w: &mut World, account: bool) -> Device {
+    let mut r = w.rogue().await;
     let (late, joined) = w.kit_login().await;
     joined.unwrap();
     let (old, joined) = w.kit_login().await;
@@ -199,13 +204,23 @@ async fn a_sync_that_ended_half_does_not_remove_the_note() {
         d.sync().await.unwrap();
     }
     w.backup();
-    add(&late, "From late").await;
+    if account {
+        write_settings(w, &mut r).await;
+    } else {
+        add(&late, "From late").await;
+    }
     late.sync().await.unwrap();
     w.restore();
     waits(&w.victim).await;
     finish(&w.victim).await;
     add(&w.victim, "From victim").await;
     w.victim.sync().await.unwrap();
+    if account {
+        // Another device: the first one has seen the lost line.
+        let mut r = w.rogue().await;
+        write_settings(w, &mut r).await;
+        w.victim.sync().await.unwrap();
+    }
     let devices = w.victim.client.devices();
     let p = devices.stay_preview(Some(id.clone())).await.unwrap();
     let stay = StayChoice {
@@ -216,18 +231,107 @@ async fn a_sync_that_ended_half_does_not_remove_the_note() {
     revoke.await.expect("removed");
     w.victim.sync().await.unwrap();
     untrusted(&late).await;
-
     w.restore();
+    late
+}
+
+/// An item of the account vault, which no client writes yet.
+async fn write_settings(w: &World, r: &mut Rogue) {
+    r.catch_up(w).await;
+    let content = RecordContent::Item(Box::new(r.sample("Settings")));
+    r.write(true, SETTINGS, r.epoch(), None, &content).await;
+}
+
+fn no_phase() -> Reply {
+    let no = ReconcileResponse {
+        restoring: false,
+        k_auth_set: true,
+        recovery_auth_set: true,
+        phase: None,
+    };
+    Reply::new(200, no.encode().unwrap())
+}
+
+fn pushes(seen: &[String]) -> usize {
+    let push = |r: &&String| r.starts_with("POST ") && r.ends_with("/commits");
+    seen.iter().filter(push).count()
+}
+
+/// The restore phase ends between the two questions of one sync. What the
+/// device had kept to itself is on the server when that sync ends, also if it
+/// is only in the account vault, which the user never sees.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sync_that_sees_the_phase_end_sends_what_it_kept() {
+    for account in [false, true] {
+        let mut w = World::new().await;
+        let late = left_behind(&mut w, account).await;
+        waits(&late).await;
+        let from = w.evil.history().len();
+        let asked = AtomicUsize::new(0);
+        w.evil.attack(attacks::before(move |req, _| {
+            let ask = req.path().ends_with("/reconcile");
+            (ask && asked.fetch_add(1, SeqCst) == 1).then(no_phase)
+        }));
+        late.sync().await.expect("sync");
+        assert!(pushes(&w.seen_since(from)) > 0, "account vault: {account}");
+    }
+}
+
+/// A server that lacks a chain entry anew in every round, and says in turn
+/// that it waits for the devices and that it does not. The sync ends all the
+/// same, after one repeat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_cannot_make_a_sync_repeat_without_end() {
+    let mut w = World::new().await;
+    let late = left_behind(&mut w, false).await;
+    waits(&late).await;
+    let chain = w.chain().await;
+    let top = chain.head_seq();
+    let lower = ChainHead {
+        seq: top - 1,
+        entry_hash: *chain.entry_hash(top - 1).unwrap(),
+    };
+    let behind = AtomicBool::new(true);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let n = asked.clone();
+    w.evil.attack(attacks::before(move |req, _| {
+        if req.is("GET", "/v1/account/chain", "") && behind.swap(false, SeqCst) {
+            let r = ChainListResponse {
+                entries: Vec::new(),
+                head: lower.clone(),
+            };
+            return Some(Reply::new(200, r.encode().unwrap()));
+        }
+        if req.path() == "/v1/account/restore" {
+            let r = ChainAppendResponse { seq: top };
+            return Some(Reply::new(200, r.encode().unwrap()));
+        }
+        if req.path().ends_with("/reconcile") && n.fetch_add(1, SeqCst) % 2 == 1 {
+            behind.store(true, SeqCst);
+            return Some(no_phase());
+        }
+        None
+    }));
+    let r = ends("a sync", late.sync()).await;
+    let waits = ClientError::Server {
+        code: "Restoring".to_owned(),
+    };
+    assert_eq!(r.err(), Some(waits));
+    assert_eq!(asked.load(SeqCst), 4);
+}
+
+/// The others went on without a device, and it has noted that. The server is
+/// set back, says that it waits for nobody, and then keeps the commits to
+/// itself: that sync ended only half, and the note stays. Set back once more,
+/// the server gets nothing from the device in the restore phase.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sync_that_ended_half_does_not_remove_the_note() {
+    let mut w = World::new().await;
+    let late = left_behind(&mut w, false).await;
     let from = w.evil.history().len();
     w.evil.attack(attacks::before(|req, _| {
         if req.path().ends_with("/reconcile") {
-            let no = ReconcileResponse {
-                restoring: false,
-                k_auth_set: true,
-                recovery_auth_set: true,
-                phase: None,
-            };
-            return Some(Reply::new(200, no.encode().unwrap()));
+            return Some(no_phase());
         }
         let busy = ErrorBody {
             code: "Busy".to_owned(),
@@ -244,7 +348,5 @@ async fn a_sync_that_ended_half_does_not_remove_the_note() {
     for _ in 0..2 {
         waits(&late).await;
     }
-    let seen = w.seen_since(from);
-    let pushed = |r: &&String| r.starts_with("POST ") && r.ends_with("/commits");
-    assert_eq!(seen.iter().find(pushed), None);
+    assert_eq!(pushes(&w.seen_since(from)), 0);
 }
