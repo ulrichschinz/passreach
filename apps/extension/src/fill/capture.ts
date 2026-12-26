@@ -75,10 +75,11 @@ function noteTyped(el: HTMLInputElement, value = valueOf(el)): void {
   typed.set(el, [digest(value), digest(value.trim())]);
   typedAny = true;
   // The page's own handlers run after this and may cut it to their length:
-  // the beginning of what the user typed is still the user's.
+  // the beginning of what the user typed is still the user's. Some put the
+  // old value back only for a moment, so the whole one counts on.
   setTimeout(() => {
     const now = valueOf(el);
-    if (now !== "" && now !== value && (value.startsWith(now) || value.trim().startsWith(now))) typed.set(el, [digest(now)]);
+    if (now !== "" && now !== value && (value.startsWith(now) || value.trim().startsWith(now))) typed.set(el, [...(typed.get(el) ?? []), digest(now)]);
   });
 }
 /** Whether a field still holds what the user typed into it, if only shortened at its ends. */

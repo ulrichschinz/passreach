@@ -201,6 +201,23 @@ for (const [name, [handler, pasted, want]] of Object.entries(REWRITTEN)) {
   });
 }
 
+/** The page puts something else into the field at each key, and the new value a little later. */
+const MOMENTS: Record<string, string> = {
+  "the old value first": "const n=this.value;this.value=window.before??'';setTimeout(()=>{window.before=n;this.value=n},30)",
+  "cut first": "const n=this.value;this.value=n.slice(0,4);setTimeout(()=>{this.value=n},30)",
+};
+for (const [name, handler] of Object.entries(MOMENTS)) {
+  test(`a password the page changes only for a moment is reported whole: ${name}`, async ({ page }) => {
+    await open(page, `<form>${E}<label>Kennwort <input id="p" type="password" oninput="${handler}"></label><button type="button" id="go">Anmelden</button></form>`);
+    await page.locator("#u").fill("neu@example.org");
+    await page.locator("#p").click();
+    await page.keyboard.type(PW, { delay: 80 });
+    await expect(page.locator("#p")).toHaveValue(PW);
+    await page.click("#go");
+    expect(await sent(page)).toEqual([{ username: "neu@example.org", password: PW, current: null }]);
+  });
+}
+
 test("a later shortening by the page is its own value, not the user's", async ({ page }) => {
   await open(page, `<form>${E}${P}<button type="button" id="go">Anmelden</button></form>`);
   await typeAll(page);
