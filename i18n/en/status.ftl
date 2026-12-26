@@ -104,7 +104,7 @@ late-done = { $count ->
     [one] This device syncs again. The changes to 1 item were brought over.
    *[other] This device syncs again. The changes to { $count } items were brought over.
 }
-late-block-keys = This is not possible here, because the keys of the account differ. Export your items on this device, sign in again with the current emergency kit and import the file there.
+late-block-keys = This is not possible here, because the keys of the account differ. Everything on this device stays readable. Export your items here, sign in again with the emergency kit that another device shows now, and import the file there. Did you renew the keys before the server was restored, and no kit works any more? Then the backup has to be restored once more, and this device has to be the first one you unlock. The handbook explains it in the chapter about the server.
 # $names (text) – names of the devices, separated by commas.
 late-block-devices = This device knows that these devices were removed, but the server lets them in again: { $names }. Remove them on another device first, then try again here.
 # $names (text) – names of the devices, separated by commas.

@@ -608,6 +608,42 @@ oder dieses Gerät entfernt wurde, sagt PassReach es. Dann bleibt der Weg über 
 4. Füge Anhänge von Hand hinzu; der Export enthält nur ihre Namen.
 5. Widerrufe das alte Gerät und lösche sein Datenverzeichnis, sobald alles da ist.
 
+#### Wenn du ein zweites Mal zurückspielst
+
+Jedes Zurückspielen setzt den Server erneut zurück. Was du dazwischen getan hast, haben
+dann nur deine Geräte, und es gelten dieselben Schritte wie nach dem ersten Mal. Die
+Reihenfolge ist jetzt wichtiger:
+
+1. **Vor** dem zweiten Zurückspielen, falls der Server noch läuft: Hol jedes Gerät zurück,
+   das zurückgeblieben ist (oben), und lass alle Geräte sich abgleichen.
+2. Entsperre danach zuerst das Gerät, das du **zuletzt** benutzt hast, also das, auf dem du
+   die Schlüssel erneuert, das Passwort geändert oder ein Gerät entfernt hast. Warte, bis
+   **Verbindung prüfen** oder `passreach after-restore` es als verbunden zeigt.
+3. Entsperre dann die anderen und bestätige am Ende, dass keines fehlt.
+
+Ein Gerät, ohne das du nach dem ersten Mal weitergemacht hast, behält, was nur es hat. Es
+wartet und sagt, dass es zurückgeblieben ist, sobald die anderen wieder da sind. Übernimm
+dann seine Änderungen.
+
+**Kein Gerät kommt weiter, und das neueste Notfallkit meldet nicht an.** Das geschieht, wenn
+du nach dem ersten Zurückspielen die Schlüssel erneuert hast und nach dem zweiten zuerst ein
+Gerät da war, das davon nichts wusste. Die Geräte mit den neuen Schlüsseln sagen dann, dass
+sich die Schlüssel des Kontos unterscheiden. Sie bleiben lesbar, und nichts darauf ist
+verloren. PassReach zeigt dort kein Kit an, das nichts öffnen würde. So kommst du heraus:
+
+1. Exportiere vorsichtshalber auf **jedem** Gerät (Schritt 1 oben).
+2. Lass alle Geräte gesperrt oder ihre Programme beendet und spiele dieselbe Sicherung noch
+   einmal zurück.
+3. Entsperre das Gerät mit dem neuesten Stand **zuerst**, warte, bis es verbunden ist, und
+   bestätige dort das Ende der Phase. Nenne die anderen als fehlend.
+4. Entsperre die anderen. Übernimm ihre Änderungen, oder nimm den Weg über die Datei, wenn
+   sie sagen, dass neue Schlüssel fehlen.
+5. Zeige das Notfallkit noch einmal an und probiere es aus, indem du dich damit anmeldest.
+
+Funktioniert das Gerät, das zuerst da war, und willst du lieber dort weitermachen, brauchst
+du kein weiteres Zurückspielen: Zeige das Notfallkit **auf diesem Gerät** an und hol die
+Einträge der anderen über eine Datei. Ändere danach die Schlüssel noch einmal.
+
 ## Den Server aktualisieren
 
 1. Beende den Server.

@@ -569,6 +569,39 @@ meanwhile or this device was removed, PassReach says so. Then the way is a file:
 4. Add attachments by hand; the export contains only their names.
 5. Revoke the old device, and delete its data directory once everything is there.
 
+#### If you restore a second time
+
+Each restore sets the server back again. What you did between the two is then only on
+your devices, and the same steps apply as after the first one. The order matters more now:
+
+1. **Before** the second restore, if the server still runs: bring every device over that
+   has fallen behind (above), and let all devices sync.
+2. After it, first unlock the device you used **last**, the one that has renewed the keys,
+   changed the password or removed a device. Wait until **Check connection** or
+   `passreach after-restore` shows it as connected.
+3. Then unlock the others, and confirm at the end that none is missing.
+
+A device you went on without after the first restore keeps what only it has. It waits, and
+says that it has fallen behind once the others are back. Then bring its changes over.
+
+**No device gets on, and the newest emergency kit does not sign in.** This happens if you
+renewed the keys after the first restore and, after the second one, a device came first that
+did not know it. The devices with the new keys then say that the keys of the account differ.
+They stay readable, and nothing on them is lost. PassReach does not show a kit there that
+would open nothing. To get out of it:
+
+1. Export on **every** device, as a precaution (step 1 above).
+2. Keep all devices locked, or their programs closed, and restore the same backup once more.
+3. Unlock the device with the newest state **first**, wait until it is connected, and confirm
+   the end of the phase there. Name the others as missing.
+4. Unlock the others. Bring their changes over, or, if they say that new keys are missing,
+   take the way with the file.
+5. Show the emergency kit again and try it out by signing in with it.
+
+If the device that came first works and you would rather go on there, you need no further
+restore: show the emergency kit **on that device**, and take the items of the others over
+with a file. Then change the keys again.
+
 ## Upgrading
 
 1. Stop the server.
