@@ -5,12 +5,12 @@ If your context starts fresh: read "Current state" first; the sections below it 
 
 States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 
-## Current state (2026-12-24): getting ready for real passwords
+## Current state (2026-12-26): getting ready for real passwords
 
-The release candidate is `integ/live-7`: `integ/live-6` with the fixes of its final review from six
-lanes (sectests, secrets, cli, ext, growth and core). Nothing is
-released. Before real passwords: the 24-hour soak
-(`just soak`) and long fuzzing (`just fuzz-long`). Clients and server must be updated together.
+The release candidate is `integ/live-8`: `integ/live-7` with the fixes of three independent checks and
+of the soak, from five lanes (soak, heal, kit, ext, stuck). Nothing is released. Long fuzzing is done
+(33 targets, one hour each, clean). Before real passwords: an independent check of the new parts and the
+24-hour soak (`just soak`) on the final commit. Clients and server must be updated together.
 
 - **Client storage and sync:** an acknowledged change is on disk before it is reported, and survives a lost answer, a key rotation elsewhere, a second process and a cut at any point (ADR 0720 to 0722). The device opens its own copy whatever the server does (ADR 0725, 0726). A new login never replaces a stored device (ADR 0727); password proofs are checked after a sync (ADR 0728).
 - **Restore phase** (spec §6.9, SCR-18, ADR 0765): server and client are done. After `passreachd restore` an account waits until every active device has stated its heads and the server holds them all. The restored server ends the sessions of the backup, so that every device signs in and states its heads.
@@ -36,7 +36,7 @@ released. Before real passwords: the 24-hour soak
 
 **Final review, step two (`integ/live-7`, 2026-12-24)**
 
-- **Emergency kit** (SCR-23, ADR 0818): the check value of the kit login names the password envelope it belongs to, and server and client refuse another one. A kit is shown only once it works. The spec has 149 structures, 267 valid and 1202 invalid vectors. A device that has forked may set the value as well: there is one right value per envelope, and client and server check the envelope (test `a_blocked_device_shows_a_kit_that_works`).
+- **Emergency kit** (SCR-23, ADR 0818): the check value of the kit login names the password envelope it belongs to, and server and client refuse another one. Every kit that is shown sets the kit login anew, and so does every removal without new keys (ADR 0836). If the server has not confirmed it, the kit says so and does not count as handed over. A hostile device that is still active can break the kit login again until it is removed. The spec has 149 structures, 267 valid and 1202 invalid vectors. A device that has forked may set the value as well: client and server check the envelope (test `a_blocked_device_shows_a_kit_that_works`).
 - **Restore:** a device without the account's newest keys is told to export (ADR 0819), and a restore upload never ends within a key rotation.
 - **Unlock time** (ADR 0828): signatures are checked once per device. About 0.2 s per 1000 changes ever made remain, because the stored history is still read in full; compaction is open. The first unlock after signing in, after new keys, and once for new changes checks their signatures (about 4 ms each in the extension).
 - **Popup time**, measured on a quiet machine, before and after the fixes alike: Chromium 116 to 122 ms and Firefox 141 to 144 ms warm (budget 150), 216 to 282 ms after a restart of the background (budget 600).
@@ -47,13 +47,21 @@ released. Before real passwords: the 24-hour soak
 - **Checked:** formatting, clippy (native and wasm32), the repository checks, `cargo deny`, `cargo audit` and `cargo vet`; the whole Rust workspace with all features, the attack tests, the doc tests, and the server as it is released; the vectors (native, Node, Chromium, Firefox), the browser store and the wasm builds; the extension's unit and page tests, all extension specs on the demo (normal and with access to the test sites) and on the real client in both browsers, and the first day; 96 fresh seeds of `final_loss.rs` with restored servers, 66 of them with new keys after every password change; five minutes of fuzzing for each target of the changed crates, and the planted bugs. Not run on this tree: the soak test, long fuzzing, coverage, the timing gates of `pr-crypto` (this join does not touch the crate; against `main` it has new labels and limits). The specs that need the demo vault do not run on the real client.
 - **Two tests that failed under load only:** `a_lock_during_an_unlock_wins` had a race of its own, now fixed; `growth.spec.ts` and `timing.spec.ts` measure times and pass on a quieter machine (600 changes added 0.11 s to an unlock in Chromium and 0.15 s in Firefox).
 
+**Checks of the release candidate (`integ/live-8`, 2026-12-26)**
+
+- **Two restores** (ADR 0838): a line the others have given up sends nothing to a restored server. Before, it could block the account for every device. Open: SCR-26, a way out in the app for accounts that are already stuck; until then restore once more and open the newest device first (handbook, chapter 3).
+- **Password history** (ADR 0834): rounds 7 and 9 of the 24-hour soak found a full history cut by position, not by time; fixed. The soak model now checks the times of history entries. Open: the 21st newest password still goes without a message.
+- **Healing** (ADR 0835): it asks for both vaults before it takes the server's history over, and unsent work keeps the base it was made on. The central rule of ADR 0832 has a test.
+- **Kit login** (ADR 0836): see "Emergency kit" above. Open: SCR-25, a removal that ends open enroll tokens and carries the new kit login in one step; until then an enroll token fetched before a "revoke only" still adds a device for up to five minutes. Remove devices with new keys.
+- **Extension** (ADR 0837): what the user typed stays after a fill, only what the user typed or had generated counts for a script's button, and one address asks for one server. The capture checks that could be removed unnoticed have tests.
+
 **Checked on `integ/live-6` (2026-12-24):** all Rust tests and the attack tests, clippy (native and
 wasm32), the vectors (native, Node, Chromium, Firefox), the wasm builds, the extension's unit tests and
 its browser tests in Chromium and Firefox on the demo and on the real client, `cargo deny` and
 the table of fuzz targets. Not run on this tree: the soak test, long fuzzing, the planted bugs, coverage.
 
 **For the owner to accept:** SCR-13 to SCR-16, SCR-18, SCR-20 to SCR-22 (SCR-19 is replaced by
-SCR-22; SCR-22 has an addendum), SCR-23 and SCR-24; ADR 0818, 0819, 0822 to 0828 and 0830 to 0833; the status of SCR-08
+SCR-22; SCR-22 has an addendum), SCR-23 and SCR-24; SCR-25 and SCR-26 (proposed, not built); ADR 0818, 0819, 0822 to 0828 and 0830 to 0838; the status of SCR-08
 and SCR-09 still reads "proposed". `unicode-normalization`, `tinyvec`, `rustix` and `linux-raw-sys` are cargo-vet exemptions, not audited. G0 is not declared.
 
 **Open besides the above**

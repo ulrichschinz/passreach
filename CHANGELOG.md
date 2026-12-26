@@ -77,6 +77,12 @@ Security
 - After a restore of the server, a device that no longer fits it could replace the check value of the emergency-kit login, and the newest kit was refused for good. The request now names the password envelope, and the server refuses any other one. Accounts that were hit are repaired the next time the master password is entered on a device that fits the server (SCR-23, ADR 0818).
 
 Fixed
+- After a server was restored twice with new keys or a removed device in between, a device the others had gone on without could block the account for everyone. It now keeps its changes to itself and brings them along when it joins. An emergency kit that the server would refuse in this state is no longer shown (ADR 0838).
+- An emergency kit could open nothing after another device had changed the kit login, and a device removed without new keys could still sign in with a value it had set. The kit login is now set again with every kit shown and after every removal; a kit the server has not confirmed says so (ADR 0836).
+- With a full password history (20 entries), a change or the return to an old version could drop one of the newest former passwords instead of the oldest. The oldest goes now (ADR 0834). Bringing back an old version keeps every password it replaces in the history, not only the first.
+- A damaged local store repairs itself only if the server has everything this device has seen in both vaults; a deletion or an older password set back and not yet sent survives the repair, and a full disk during a password change no longer ends in a state only a restart gets out of (ADR 0835).
+- Extension: the page's own "show password" button no longer empties a form that PassReach filled, and nothing you typed is ever cleared. A page cannot offer a password of its own through a script's button. A password generated into a field is offered for saving there too. Server addresses with * or user info are refused, so a prepared link cannot ask for access to all sites (ADR 0837).
+- The command line counts an emergency kit or recovery code as handed over only once it was written completely.
 - A device that never received the new keys of its account is told to export instead of being asked for a password that opens nothing (ADR 0819).
 - After a restore, a device whose newest key rotation could not go back to the server failed at every sync with an internal error.
 - The reminder to renew the keys after a password change was lost if another device had renewed them shortly before, and this device heard of it only during the change (ADR 0830).
