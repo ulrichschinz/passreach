@@ -485,6 +485,10 @@ What to do:
 3. If none is missing, confirm it there or with `passreach after-restore confirm`.
    After that all devices sync again.
 
+After the restore, lock and unlock the device on which you ended the phase once with the
+master password: until then, a device you had removed without new keys may still be able to
+sign in. If you ended the phase on the server, show the emergency kit on a device instead.
+
 What no device holds any more is lost.
 
 **A device in the list is gone** (lost, broken, or an enrolment that broke off)?

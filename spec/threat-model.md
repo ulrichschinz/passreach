@@ -180,9 +180,12 @@ signed against a pinned key (protocol §10.2, Z6).
    The emergency kit then opens nothing, and the device could sign in with that value after
    "revoke only" without knowing the password. So a client sets the right value again whenever
    it shows the kit and right after such a removal; if that is cut off, at the next master
-   password on any device. Until then the value of the removed device counts, and an
-   `enroll_token` it fetched before the removal is good for one helper for up to five minutes
-   (SCR-25 proposes to close both). A device that is still active can break the kit login again
+   password on any device. Until then the value of the removed device counts. The same window
+   opens if the server is restored from a backup that holds such a value: the removal comes
+   back with the devices, the value stays until the master password is typed on a device that
+   was connected during the restore phase, or until any device shows the kit. An `enroll_token`
+   that a device fetched before its removal is good for one helper for up to five minutes.
+   (SCR-25 covers these windows.) A device that is still active can break the kit login again
    at any time.
 10. **Session token not bound to the TLS channel:** whoever breaks TLS with a valid
     certificate can fetch ciphertext, but neither decrypt nor forge.

@@ -177,6 +177,39 @@ test("a password the page put in after the user typed is not reported from its b
   expect(await sent(page)).toEqual([]);
 });
 
+/** name → the page's handler on the password field, what is pasted, what is reported ("" for nothing). */
+const REWRITTEN: Record<string, [handler: string, pasted: string, sent: string]> = {
+  "blanks removed with each key": ['oninput="this.value=this.value.trim()"', ` ${PW} `, PW],
+  "blanks removed when the field is left": ['onblur="this.value=this.value.trim()"', ` ${PW} `, PW],
+  "cut to its length": ['oninput="this.value=this.value.slice(0,8)"', PW, PW.slice(0, 8)],
+  "cut to its length a moment later": ['oninput="queueMicrotask(()=>{this.value=this.value.slice(0,8)})"', PW, PW.slice(0, 8)],
+  "blanks removed and cut": ['oninput="this.value=this.value.trim().slice(0,8)"', ` ${PW}`, PW.slice(0, 8)],
+  // Not the user's any more: these stay without an offer.
+  "digits only": [String.raw`oninput="this.value=this.value.replace(/\D/g,'')"`, "ab12345678", ""],
+  "its end instead of its beginning": ['oninput="this.value=this.value.slice(-8)"', PW, ""],
+  "something added": ['oninput="this.value+=\'-Seite\'"', PW, ""],
+};
+for (const [name, [handler, pasted, want]] of Object.entries(REWRITTEN)) {
+  test(`a password the page rewrites, a script's button: ${name}`, async ({ page }) => {
+    await open(page, `<form>${E}<label>Kennwort <input id="p" type="password" ${handler}></label><button type="button" id="go">Anmelden</button></form>`);
+    await page.locator("#u").fill("neu@example.org");
+    await page.locator("#p").click();
+    // One input event for the whole text, as a paste makes it.
+    await page.keyboard.insertText(pasted);
+    await page.click("#go");
+    expect(await sent(page)).toEqual(want === "" ? [] : [{ username: "neu@example.org", password: want, current: null }]);
+  });
+}
+
+test("a later shortening by the page is its own value, not the user's", async ({ page }) => {
+  await open(page, `<form>${E}${P}<button type="button" id="go">Anmelden</button></form>`);
+  await typeAll(page);
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { const p = document.getElementById("p") as HTMLInputElement; p.value = p.value.slice(0, 6); });
+  await page.click("#go");
+  expect(await sent(page)).toEqual([]);
+});
+
 test("a new password the user typed is reported when the current one was filled in", async ({ page }) => {
   await open(page, `${CHANGE}<button type="button" id="go">Speichern</button></form>`);
   await page.evaluate((v) => { (document.getElementById("old") as HTMLInputElement).value = v; }, OLD);

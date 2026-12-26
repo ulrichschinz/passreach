@@ -6,8 +6,10 @@
 //! more, and whoever has the value gets in with it, also after "revoke only"
 //! (ADR 0836).
 
-use pr_client::{AccessProof, Client, ClientError, WasUnlocked};
+use pr_client::{AccessProof, Client, ClientError, TrustState, WasUnlocked};
 use pr_evil_server::{Reply, attacks};
+use pr_format::{ErrorBody, Wire};
+use std::sync::{Arc, Mutex};
 
 use crate::commits::throw_out;
 use crate::restored::{finish, waits};
@@ -188,5 +190,132 @@ async fn a_backup_with_a_wrong_value() {
     finish(&w.victim).await;
     // No kit is shown: the password of an unlock is enough.
     restart(&mut w.victim).await;
+    the_kit_opens(&w).await;
+}
+
+/// Two devices are removed one after the other. The value set after the
+/// first removal does not count any more after the second one: the next
+/// master password sets it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_removal_makes_the_note_stale() {
+    let mut w = World::new().await;
+    let (first, second) = (w.rogue().await, w.rogue().await);
+    show_kit(&w.victim).await.unwrap();
+    throw_out(&w, &first, WasUnlocked::No).await.unwrap();
+    set_own(&w, &second).await.unwrap();
+    cut(&w);
+    throw_out(&w, &second, WasUnlocked::No)
+        .await
+        .expect("removed");
+    assert!(own_value_opens(&w).await);
+    w.evil.honest();
+    w.victim.sync().await.unwrap();
+    restart(&mut w.victim).await;
+    the_kit_opens(&w).await;
+}
+
+/// The server says that the value does not fit its password envelope. That
+/// kit fails for sure, so it is not shown as one that was not checked, also
+/// by a device that had set the value before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kit_the_server_refuses_is_not_shown() {
+    let w = World::new().await;
+    show_kit(&w.victim).await.unwrap();
+    w.evil.attack(attacks::before(|req, _| {
+        let conflict = ErrorBody {
+            code: "ChainConflict".to_owned(),
+            detail: None,
+        };
+        (req.path() == "/v1/account/verifiers").then(|| Reply::new(409, conflict.encode().unwrap()))
+    }));
+    let refused = show_kit(&w.victim).await;
+    assert!(
+        matches!(&refused, Err(ClientError::InvalidState { reason }) if reason.contains("kit")),
+        "{refused:?}"
+    );
+    w.evil.honest();
+    show_kit(&w.victim).await.unwrap();
+    assert!(w.victim.client.kit_checked());
+}
+
+/// The backup holds the value of a device that was removed afterwards. The
+/// removal comes back in the restore phase, the value stays (threat model
+/// no. 9). The device on which the user ends the phase had set the right one
+/// before; that does not count any more, so its next unlock does it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_brings_the_value_of_a_removed_device_back() {
+    let mut w = World::new().await;
+    let r = w.rogue().await;
+    attacked(&w, &r).await;
+    w.backup();
+    throw_out(&w, &r, WasUnlocked::No).await.unwrap();
+    the_kit_opens(&w).await;
+    w.victim.sync().await.unwrap();
+    w.restore();
+    waits(&w.victim).await;
+    finish(&w.victim).await;
+    assert!(!w.chain().await.is_active(&r.device.device_id));
+    assert!(own_value_opens(&w).await, "nobody has typed the password");
+    restart(&mut w.victim).await;
+    the_kit_opens(&w).await;
+}
+
+/// A server that takes connections and answers nothing: the kit waits for it
+/// once, with the sync, and not again for the value. The same holds for a
+/// device that does not fit the server.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_server_is_asked_only_once() {
+    for forked in [false, true] {
+        let w = World::new().await;
+        show_kit(&w.victim).await.unwrap();
+        if forked {
+            w.attack("chain-head-forged");
+            w.victim.sync().await.unwrap_err();
+            let trust = w.victim.client.status().trust;
+            assert!(
+                matches!(trust, TrustState::ServerUntrusted { .. }),
+                "{trust:?}"
+            );
+        }
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&asked);
+        w.evil.attack(attacks::before(move |req, _| {
+            seen.lock().unwrap().push(req.path().to_owned());
+            let mut none = Reply::new(200, Vec::new());
+            none.hang_up = true;
+            Some(none)
+        }));
+        let take = || std::mem::take(&mut *asked.lock().unwrap());
+        assert_eq!(w.victim.sync().await.err(), Some(ClientError::Offline));
+        let sync = take();
+        assert!(!sync.is_empty());
+        show_kit(&w.victim).await.unwrap();
+        assert!(!w.victim.client.kit_checked());
+        assert_eq!(take(), sync, "forked: {forked}");
+        // It is asked again as soon as it answers.
+        w.evil.honest();
+        show_kit(&w.victim).await.unwrap();
+        assert!(w.victim.client.kit_checked());
+    }
+}
+
+/// Its silence is forgotten with the next unlock that reaches it: the value
+/// that is still due is set then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_is_back_gets_the_value() {
+    let w = World::new().await;
+    let r = w.rogue().await;
+    attacked(&w, &r).await;
+    cut(&w);
+    throw_out(&w, &r, WasUnlocked::No).await.expect("removed");
+    w.evil.attack(attacks::before(|_, _| {
+        let mut none = Reply::new(200, Vec::new());
+        none.hang_up = true;
+        Some(none)
+    }));
+    assert_eq!(w.victim.sync().await.err(), Some(ClientError::Offline));
+    w.evil.honest();
+    w.victim.client.lock().await.unwrap();
+    w.victim.unlock().await.unwrap();
     the_kit_opens(&w).await;
 }

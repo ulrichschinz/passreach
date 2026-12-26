@@ -276,6 +276,17 @@ impl RealClient {
         }
     }
 
+    /// Notes whether the server gave no answer in this exchange. What follows
+    /// at once need not wait for it a second time ([`Self::set_k_auth`]).
+    /// Unlike the connection of the status, the event stream does not change it.
+    pub(super) fn note_silence<T>(&self, r: &ClientResult<T>) {
+        let silent = matches!(
+            r,
+            Err(ClientError::Offline | ClientError::Connection { .. })
+        );
+        self.lock_inner().silent = silent;
+    }
+
     /// The account metadata as it is stored next to the chain.
     pub(super) fn saved_now(&self) -> ClientResult<persist::Saved> {
         self.with_account(|a| Ok(saved_of(a)))
@@ -913,14 +924,15 @@ impl RealClient {
     /// all honest devices send the same one. That is why a device that has
     /// forked may do it, and perhaps nobody else is left (ADR 0818). The
     /// request names the envelope, so that the server refuses the value if
-    /// another envelope arrives meanwhile (SCR-23).
+    /// another envelope arrives meanwhile (SCR-23). `Offline` at once if the
+    /// sync just before got no answer.
     pub(super) async fn set_k_auth(
         &self,
         k_auth: &pr_crypto::SymmetricKey,
         envelope: &Hash32,
     ) -> ClientResult<()> {
         let api = self.with_account(|a| Ok(a.api.clone()))?;
-        if !api.has_token() {
+        if !api.has_token() || self.lock_inner().silent {
             return Err(ClientError::Offline);
         }
         let server = self.server_chain(&api).await?.0;
@@ -954,6 +966,9 @@ impl RealClient {
     /// envelope than `envelope`: the account opens with another kit or
     /// password there. `false` if it does not answer.
     pub(super) async fn server_opens_otherwise(&self, envelope: &Hash32) -> bool {
+        if self.lock_inner().silent {
+            return false;
+        }
         let Ok(api) = self.with_account(|a| Ok(a.api.clone())) else {
             return false;
         };

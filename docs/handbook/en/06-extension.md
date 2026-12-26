@@ -407,7 +407,11 @@ Not noticed, so save these logins by hand:
 - a page that swaps the password field for another one to show the password,
   if the new field does not say that it holds a password,
 - links and boxes used as the button that carry only an icon or an unusual
-  text, or that stand before the password field.
+  text, or that stand before the password field,
+- a page that changes your password while you enter it, for example keeps only its
+  digits, and sends it with a button that a script handles. If the page only removes
+  spaces at the ends or cuts the password to its longest length while you enter it,
+  PassReach offers the shortened one.
 
 On some sign-up forms the e-mail address is taken as the username although
 the form also asks for a username; correct it on the card. If a site asks for a
