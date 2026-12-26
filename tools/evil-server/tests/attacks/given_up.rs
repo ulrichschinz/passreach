@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! A server that is set back to a time before new keys, once or again and
+//! again (ADR 0838): it must not make a device send commits that would take
+//! the place of the others', drop anything, or show a kit that opens nothing.
+
+use pr_client::{
+    AccessProof, Client, ClientError, DeviceId, ReanchorBlock, SecretString, StayChoice,
+    TrustState, WasUnlocked,
+};
+use pr_evil_server::{Reply, attacks};
+use pr_format::{ErrorBody, Wire};
+
+use crate::vault_keys::{begin, end, names, new_kit, restart};
+use crate::world::{Device, PW, World, ends, login};
+
+async fn add(d: &Device, name: &str) {
+    d.client.vault().create(login(name)).await.unwrap();
+}
+
+async fn waits(d: &Device) {
+    assert!(d.sync().await.is_err());
+    assert_eq!(d.client.status().trust, TrustState::Restoring);
+}
+
+/// The user of `d` ends the restore phase and gives up whoever is missing.
+async fn finish(d: &Device) {
+    let sync = d.client.sync();
+    let p = sync.restore_phase().await.unwrap().expect("a phase");
+    let lost = p.devices.iter().filter(|d| d.missing);
+    let lost = lost.map(|d| d.device.id.clone()).collect();
+    sync.finish_restore(p.head_seq, lost).await.expect("ended");
+}
+
+async fn untrusted(d: &Device) {
+    let r = d.sync().await;
+    assert!(
+        matches!(r, Err(ClientError::ServerUntrusted { .. })),
+        "{r:?}"
+    );
+}
+
+fn proof() -> AccessProof {
+    AccessProof::Password(PW.into())
+}
+
+async fn shows_no_kit(d: &Device) {
+    let kit = d.client.account().emergency_kit(proof()).await;
+    let e = kit.expect_err("a kit the server does not take");
+    let text = pr_client::real::message_of(&e).map(|m| m.id);
+    assert_eq!(text.as_deref(), Some("kit-not-yet"), "{e:?}");
+}
+
+/// The server shows a device the new keys but not the commits before them,
+/// and is then set back. The device cannot tell whether its own last commit
+/// is on the line of the others. It sends none, says so, keeps everything,
+/// and has it all once the others are back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_hides_commits_and_is_set_back_gets_none() {
+    let mut w = World::new().await;
+    let (mut d, joined) = w.kit_login().await;
+    joined.unwrap();
+    w.victim.sync().await.unwrap();
+    w.backup();
+    add(&d, "From d").await;
+    d.sync().await.unwrap();
+    w.victim.sync().await.unwrap();
+    add(&w.victim, "From victim").await;
+    w.victim.sync().await.unwrap();
+    begin(&mut w).await;
+    end(&w).await;
+    w.evil.attack(attacks::before(|req, _| {
+        let busy = ErrorBody {
+            code: "Busy".to_owned(),
+            detail: None,
+        };
+        (req.method == "GET" && req.path().ends_with("/commits"))
+            .then(|| Reply::new(503, busy.encode().unwrap()))
+    }));
+    assert!(d.sync().await.is_err());
+    assert!(w.evil.fired() > 0);
+    w.evil.honest();
+
+    w.restore();
+    let from = w.evil.history().len();
+    waits(&d).await;
+    finish(&d).await;
+    let mine = ["Bank", "From d", "Mail"];
+    for _ in 0..2 {
+        untrusted(&d).await;
+        shows_no_kit(&d).await;
+        restart(&mut d).await;
+        assert_eq!(names(&d).await, mine);
+    }
+    let seen = w.seen_since(from);
+    let pushed = |r: &&String| r.starts_with("POST ") && r.ends_with("/commits");
+    assert_eq!(seen.iter().find(pushed), None);
+
+    w.victim.sync().await.expect("brings everything back");
+    // Typing the password sets the check value the server lost.
+    new_kit(&mut w).await;
+    let (new, joined) = w.kit_login().await;
+    joined.expect("the kit works");
+    let all = ["Bank", "From d", "From victim", "Mail"];
+    for d in [&d, &w.victim, &new] {
+        d.sync().await.expect("sync");
+        assert_eq!(d.client.status().trust, TrustState::Ok);
+        assert_eq!(d.client.status().conflicts, 0);
+        assert_eq!(names(d).await, all);
+    }
+}
+
+/// The victim has removed a device and renewed the keys. Whoever runs the
+/// server sets it back, and the removed device goes on there as if nothing
+/// had happened. The victim neither follows nor drops anything, also when
+/// asked to bring its changes over with the password. Once the server is set
+/// back again, the removed device stays out, whoever comes first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_device_on_a_server_set_back_wins_nothing() {
+    let mut w = World::new().await;
+    let (other, joined) = w.kit_login().await;
+    joined.unwrap();
+    w.victim.sync().await.unwrap();
+    w.backup();
+    add(&w.victim, "From victim").await;
+    w.victim.sync().await.unwrap();
+    let devices = w.victim.client.devices();
+    let p = devices.stay_preview(None).await.unwrap();
+    let ids = p.devices.into_iter().map(|d| d.device);
+    let (own, gone): (Vec<_>, Vec<_>) = ids.partition(|d| d.this_device);
+    let id = |v: Vec<pr_client::Device>| -> Vec<DeviceId> { v.into_iter().map(|d| d.id).collect() };
+    let stay = StayChoice {
+        head_seq: p.head_seq,
+        remaining: id(own),
+    };
+    let gone = id(gone).remove(0);
+    let revoke = devices.revoke(gone, WasUnlocked::Yes, stay, proof());
+    revoke.await.expect("removed");
+    new_kit(&mut w).await;
+    end(&w).await;
+
+    w.restore();
+    waits(&other).await;
+    finish(&other).await;
+    add(&other, "Planted").await;
+    other.sync().await.unwrap();
+    let mine = ["Bank", "From victim", "Mail"];
+    for _ in 0..2 {
+        untrusted(&w.victim).await;
+        let sync = w.victim.client.sync();
+        let p = sync.reanchor_preview().await.unwrap();
+        assert_eq!(p.block, Some(ReanchorBlock::KeysDiffer));
+        let join = ends("bring over", sync.reanchor(SecretString::from(PW))).await;
+        assert!(join.is_err());
+        shows_no_kit(&w.victim).await;
+        restart(&mut w.victim).await;
+        assert_eq!(names(&w.victim).await, mine);
+    }
+
+    w.restore();
+    waits(&w.victim).await;
+    finish(&w.victim).await;
+    w.victim.sync().await.expect("sync");
+    assert!(other.sync().await.is_err());
+    // Typing the password sets the check value the server lost.
+    new_kit(&mut w).await;
+    let (new, joined) = w.kit_login().await;
+    joined.expect("the kit works again");
+    for d in [&w.victim, &new] {
+        d.sync().await.expect("sync");
+        assert_eq!(names(d).await, mine);
+    }
+}

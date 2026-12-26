@@ -488,6 +488,8 @@ impl RealClient {
     /// kit login may be closed, or still belong to an older password (ADR
     /// 0818). A device that does not fit the server shows the kit all the
     /// same: it may be the only one left, and its status says what is wrong.
+    /// But not if the server's chain names another password envelope: nobody
+    /// gets in with this kit then (ADR 0838).
     pub(super) async fn emergency_kit_impl(
         &self,
         proof: AccessProof,
@@ -498,7 +500,12 @@ impl RealClient {
             let _ = self.sync_in_gate().await;
             drop(self.prove(proof, true).await?);
             let envelope = self.with_account(|a| Ok(*a.chain.pw_envelope_hash()))?;
-            if self.fits_server() && !self.k_auth_noted(&envelope).await {
+            let refused = if self.fits_server() {
+                !self.k_auth_noted(&envelope).await
+            } else {
+                self.server_opens_otherwise(&envelope).await
+            };
+            if refused {
                 return Err(ClientError::InvalidState {
                     reason: KIT_NOT_YET.to_owned(),
                 });

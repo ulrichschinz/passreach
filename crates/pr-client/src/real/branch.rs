@@ -78,8 +78,26 @@ impl RealClient {
     /// commits of it that this device has verified and stored. Only a server
     /// that lost those commits can have such a chain. `DeviceRemoved`: it
     /// removes this device, which may hold something of its own
-    /// ([`nothing_left_behind`]).
+    /// ([`nothing_left_behind`]). Such a refusal is noted on the disk: the
+    /// server may lose that chain ([`Self::holds_back`]).
     pub(super) async fn cuts_off(
+        &self,
+        local: &ChainState,
+        next: &ChainState,
+        own: &Id16,
+    ) -> ClientResult<Option<UntrustedReason>> {
+        let why = self.why_cut_off(local, next, own).await?;
+        if let (Some(_), Some(storage)) = (why, &self.storage)
+            && !storage.given_up().await.unwrap_or(false)
+        {
+            // A full disk must not keep the device from opening; it is noted
+            // the next time then.
+            let _ = storage.note_given_up(true).await;
+        }
+        Ok(why)
+    }
+
+    async fn why_cut_off(
         &self,
         local: &ChainState,
         next: &ChainState,

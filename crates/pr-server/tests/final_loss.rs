@@ -2241,3 +2241,84 @@ async fn a_late_device_leaves_the_kit_alone() {
     println!("a says {:?}", d.reopen_with(P3).await.unwrap().status());
     assert!(out.iter().all(Result::is_ok), "{out:?}");
 }
+
+/// Seed 700013 in small. The same backup is restored twice. After the first
+/// time the owner goes on without b, whose last change is on a line of its
+/// own, and may renew the keys. After the second one b comes first or later.
+/// Whoever comes first: in the end every device has everything, and the kit
+/// shown last signs in (ADR 0838).
+async fn dead_branch(name: &str, b_first: bool, rotate: bool) {
+    let mut s = Server::start(name);
+    let a = Dev::new(&s).client();
+    let kit = a
+        .onboarding()
+        .create_account(&s.invite, PW.into(), info("a"))
+        .await
+        .unwrap();
+    let b = Dev::new(&s).client();
+    b.onboarding()
+        .login_with_emergency_kit(kit.link.clone(), PW.into(), info("b"))
+        .await
+        .unwrap();
+    for c in [&a, &b, &a] {
+        c.sync().now().await.unwrap();
+    }
+    s.backup_no(0);
+    b.vault().create(login("from b", "pwb")).await.unwrap();
+    b.sync().now().await.unwrap();
+    s.restore_no(0);
+    a.vault().create(login("from a", "pwa")).await.unwrap();
+    end_phase_here(&a).await.expect("a phase").unwrap();
+    if rotate {
+        rotate_keys(&a, pw_proof(PW)).await.unwrap();
+        a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+        a.account().confirm_rotation_kit().await.unwrap();
+    }
+    a.sync().now().await.unwrap();
+    assert!(b.sync().now().await.is_err());
+    s.restore_no(0);
+    if b_first {
+        println!("b first {:?} {:?}", b.sync().now().await, b.status().trust);
+    }
+    for i in 0..4 {
+        for (n, c) in [("a", &a), ("b", &b)] {
+            println!("{i} {n} {:?} {:?}", c.sync().now().await, c.status().trust);
+            println!("{i} {n} finish {:?}", end_phase_here(c).await);
+        }
+    }
+    for c in [&a, &b] {
+        if c.sync().reanchor_preview().await.unwrap().needed {
+            c.sync().reanchor(PW.into()).await.unwrap();
+        }
+    }
+    for c in [&a, &b, &a] {
+        c.sync().now().await.unwrap();
+    }
+    let kit = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    let new = Dev::new(&s).client();
+    new.onboarding()
+        .login_with_emergency_kit(kit.link, PW.into(), info("new"))
+        .await
+        .unwrap();
+    new.sync().now().await.unwrap();
+    for c in [&a, &b, &new] {
+        let list = c.vault().list(ListFilter::default()).await.unwrap();
+        let names: BTreeSet<String> = list.into_iter().map(|i| i.name).collect();
+        assert_eq!(names, ["from a", "from b"].map(String::from).into());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dead_branch_comes_first_after_new_keys() {
+    dead_branch("d1", true, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dead_branch_comes_later_after_new_keys() {
+    dead_branch("d2", false, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dead_branch_comes_first_same_keys() {
+    dead_branch("d3", true, false).await;
+}

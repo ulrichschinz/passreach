@@ -24,6 +24,7 @@ mod damaged;
 mod encoding;
 mod envelopes;
 mod false_urk;
+mod given_up;
 mod identity;
 mod last_revision;
 mod local_copy;

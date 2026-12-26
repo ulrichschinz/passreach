@@ -129,12 +129,12 @@ impl RealClient {
         Ok(commits.last().map(|(n, _)| *n).or(at))
     }
 
-    /// `r`, the end of a pull, does not end the sync if the server cannot
-    /// take back the chain entries this device has ([`Self::owes_entries`]):
-    /// what does not depend on them still goes there.
+    /// `r`, the end of a pull, does not end the sync if this device keeps its
+    /// commits to itself ([`Self::holds_back`]): the other vault is still
+    /// read, and the end of the sync judges.
     pub(super) fn unless_owed(&self, r: ClientResult<(u32, u32)>) -> ClientResult<(u32, u32)> {
         match r {
-            Err(e) if restored::is_restoring(&e) && self.owes_entries() => Ok((0, 0)),
+            Err(e) if restored::is_restoring(&e) && self.holds_back() => Ok((0, 0)),
             r => r,
         }
     }
@@ -143,6 +143,15 @@ impl RealClient {
     /// device does not have.
     pub(super) fn owes_entries(&self) -> bool {
         self.lock_inner().owes_entries
+    }
+
+    /// The others went on without what this device has, or may have done so:
+    /// it owes entries and cannot tell, or it has refused their chain before
+    /// and the server has lost it since. Sent to a restored server, its
+    /// commits would take the place of theirs for good (ADR 0838).
+    pub(super) fn holds_back(&self) -> bool {
+        let g = self.lock_inner();
+        g.owes_entries || g.given_up
     }
 }
 
