@@ -1089,31 +1089,28 @@ fn kept_revision(r: &Replica, id: &ItemId, revision: u64) -> ClientResult<Option
 /// An old revision's content written as a new revision: the content
 /// (name, fields, addresses, tags, notes, flags) comes back; the item's
 /// place (trash, archive), attachments, passkeys, conflicts, creation time
-/// and password history stay current. A password that the restore replaces
-/// goes into the password history, so nothing is lost.
+/// and password history stay current. Every password that the restore
+/// replaces or takes away with its field goes into the password history, as
+/// with an edit, so nothing is lost.
 pub(super) fn restored_body(cur: ItemBody, old: ItemBody, now: u64) -> ClientResult<ItemBody> {
     let mut history = cur.password_history.clone().unwrap_or_default();
-    let pw = |b: &ItemBody| {
-        b.fields
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .find(|f| is_kind(f, KnownKind::Password))
-            .and_then(|f| match &f.value {
-                pr_format::FieldValue::Text(t) if !t.expose().is_empty() => Some(t.clone()),
-                _ => None,
-            })
-    };
-    if let Some(cur_pw) = pw(&cur)
-        && pw(&old).as_ref() != Some(&cur_pw)
-    {
-        let replaced = PasswordHistoryEntry {
-            value: cur_pw,
-            replaced_at: now,
-            unknown: Default::default(),
-        };
-        remember_passwords(&mut history, vec![replaced]).map_err(internal)?;
+    let back = old.fields.as_deref().unwrap_or_default();
+    let mut replaced = Vec::new();
+    for f in cur.fields.as_deref().unwrap_or_default() {
+        let stays = |b: &Field| b.field_id == f.field_id && b.value == f.value;
+        if is_kind(f, KnownKind::Password)
+            && let pr_format::FieldValue::Text(value) = &f.value
+            && !value.expose().is_empty()
+            && !back.iter().any(stays)
+        {
+            replaced.push(PasswordHistoryEntry {
+                value: value.clone(),
+                replaced_at: now,
+                unknown: Default::default(),
+            });
+        }
     }
+    remember_passwords(&mut history, replaced).map_err(internal)?;
     Ok(ItemBody {
         trashed_at: cur.trashed_at,
         archived: cur.archived,

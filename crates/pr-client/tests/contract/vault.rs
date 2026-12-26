@@ -536,6 +536,37 @@ fn history_lists_revisions_and_restores() {
 }
 
 #[test]
+fn an_old_revision_keeps_every_password_it_replaces() {
+    let c = unlocked();
+    let draft = ItemDraft {
+        template: "login".into(),
+        name: "Two passwords".into(),
+        fields: ["Password", "Admin"]
+            .map(|label| FieldDraft::new(FieldKind::Password, label, "old"))
+            .into(),
+        ..ItemDraft::default()
+    };
+    let v1 = block_on(c.vault().create(draft)).unwrap();
+    let mut d = draft_of(&v1);
+    for (f, value) in d.fields.iter_mut().zip(["new-1", "new-2"]) {
+        f.value = FieldInput::Set(value.into());
+    }
+    block_on(c.vault().update(v1.summary.id.clone(), v1.revision, d)).unwrap();
+    let v3 = block_on(c.vault().restore_revision(v1.summary.id, v1.revision)).unwrap();
+    let kept: Vec<String> = v3
+        .password_history
+        .iter()
+        .map(|h| {
+            let value = block_on(c.vault().reveal(h.handle.clone())).unwrap();
+            value.expose().to_owned()
+        })
+        .collect();
+    for value in ["new-1", "new-2"] {
+        assert!(kept.iter().any(|k| k == value), "{value}: {kept:?}");
+    }
+}
+
+#[test]
 fn attachments_round_trip() {
     let c = unlocked();
     let id = item(&*c, "News").id;

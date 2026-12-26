@@ -20,8 +20,8 @@ import { useAppText, type AppTextId } from "../app/texts";
 import { PasswordDialog } from "../app/PasswordDialog";
 import { fromBase64, toBase64 } from "./Attachments";
 import { StayList } from "./Devices";
-import { printKit, saveKit } from "./kit";
-import type { EmergencyKit, StayChoice } from "../shared/core";
+import { printKit, saveKit, type ShownKit } from "./kit";
+import type { StayChoice } from "../shared/core";
 import type { Say } from "./Shell";
 
 const LOCK_MINUTES = [1, 5, 15, 30, 60] as const;
@@ -806,7 +806,7 @@ function ChangePassword({ say, onKnown }: { say: Say; onKnown: () => void }) {
 function KitSetting({ say }: { say: Say }) {
   const t = useAppText();
   const [asking, setAsking] = useState(false);
-  const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
+  const [kit, setKit] = useState<ShownKit | undefined>(undefined);
   return (
     <div class="pr-kit">
       <p class="pr-note">{t("kit-intro")}</p>
@@ -828,6 +828,7 @@ function KitSetting({ say }: { say: Say }) {
             <Field label={t("setup-kit-secret")} value={kit.secretKey} secret mono />
             <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
           </div>
+          {kit.checked === false ? <p class="pr-note">{t("kit-unchecked")}</p> : null}
           <div class="pr-setting__options">
             <Button
               variant="ruled"
@@ -888,7 +889,7 @@ function RotateSetting({ say, renew, onRenew }: { say: Say; renew: boolean; onRe
   const [stay, setStay] = useState<StayChoice | undefined>(undefined);
   /** Counts up when the list of devices has to be loaded again. */
   const [round, setRound] = useState(0);
-  const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
+  const [kit, setKit] = useState<ShownKit | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   /** New keys were wanted with a password change and are not there yet (ADR 0830). */
   const [due, setDue] = useState(false);
@@ -932,6 +933,7 @@ function RotateSetting({ say, renew, onRenew }: { say: Say; renew: boolean; onRe
           <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
         </div>
       ) : null}
+      {kit?.checked === false ? <p class="pr-note">{t("kit-unchecked")}</p> : null}
       <div class="pr-setting__options">
         {open === null || open.outdated ? (
           <Button
@@ -970,9 +972,20 @@ function RotateSetting({ say, renew, onRenew }: { say: Say; renew: boolean; onRe
             >
               {t("setup-kit-save")}
             </Button>
-            <Button variant="filled" busy={busy} onClick={() => void confirm()}>
-              {t("rotate-kit-confirm")}
-            </Button>
+            {kit.checked === false ? (
+              <Button
+                variant="filled"
+                onClick={() => {
+                  setAsking("kit");
+                }}
+              >
+                {t("kit-show")}
+              </Button>
+            ) : (
+              <Button variant="filled" busy={busy} onClick={() => void confirm()}>
+                {t("rotate-kit-confirm")}
+              </Button>
+            )}
           </>
         )}
       </div>

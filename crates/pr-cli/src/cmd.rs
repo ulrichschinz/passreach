@@ -588,7 +588,13 @@ pub fn init(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         kit.server_fingerprint.join(" ")
     );
     say!(ctx, "  Account Secret Key:  {}", kit.secret_key.expose());
-    say!(ctx, "  Kit link:            {}", kit.link.expose());
+    let link = zeroize::Zeroizing::new(format!("  Kit link:            {}", kit.link.expose()));
+    hand_over(ctx, &link).map_err(|e| {
+        format!(
+            "the account is created, but its emergency kit could not be shown: {e}. \
+             `passreach kit` shows it again."
+        )
+    })?;
     say!(ctx, "");
     say!(
         ctx,
@@ -944,6 +950,7 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         stay,
         AccessProof::Password(pw.clone()),
     ))?;
+    let mut kit = Ok(());
     if out.rotation_started {
         say!(
             ctx,
@@ -951,7 +958,7 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             shown(&d.name)
         );
         let file = args.value("out");
-        finish_rotation(ctx, pw, file, yes && file.is_some())?;
+        kit = finish_rotation(ctx, pw, file, yes && file.is_some());
         if !out.change_passwords.is_empty() {
             say!(
                 ctx,
@@ -974,7 +981,7 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             "A recovery code is set up: if it was ever typed on that device, replace it."
         );
     }
-    Ok(())
+    kit
 }
 
 /// `pair start | pair join [--link-file PATH]`: device pairing
@@ -2322,6 +2329,24 @@ pub(crate) fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<Stri
     t
 }
 
+/// Writes what nobody can do without. An error, also of a closed pipe, says
+/// that nobody has it (ADR 0836).
+fn hand_over(ctx: &mut Ctx<'_>, text: &str) -> std::io::Result<()> {
+    writeln!(ctx.out, "{text}")?;
+    ctx.out.flush()
+}
+
+/// The kit as text, with a word on it if the server has not confirmed that
+/// it opens the account (ADR 0836), and whether it has.
+fn shown_kit(kit: &pr_client::EmergencyKit) -> (zeroize::Zeroizing<String>, bool) {
+    let checked = crate::backend::live().is_none_or(|c| c.kit_checked());
+    let mut text = kit_text(kit);
+    if !checked {
+        text.push_str(&format!("\n{}\n", tr("kit-unchecked")));
+    }
+    (text, checked)
+}
+
 /// `kit [--out <path>]`: the emergency kit again, on screen or as a file.
 pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &["out"])?;
@@ -2330,7 +2355,7 @@ pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         .client
         .account()
         .emergency_kit(AccessProof::Password(pw)))?;
-    let text = kit_text(&kit);
+    let (text, checked) = shown_kit(&kit);
     match args.value("out") {
         Some(path) => {
             write_new_private(path, text.as_bytes())
@@ -2340,6 +2365,9 @@ pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 "Emergency kit written to {path}. Print it, then delete the file: it holds \
                  your Account Secret Key."
             );
+            if !checked {
+                say!(ctx, "{}", tr("kit-unchecked"));
+            }
         }
         None => say!(ctx, "{}", text.as_str()),
     }
@@ -2348,13 +2376,15 @@ pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 
 /// After the keys were rotated: the new emergency kit, then the user's
 /// confirmation that it is printed or saved (`spec/protocol.md` §8.1),
-/// which finishes the rotation (`rotation_end`).
+/// which finishes the rotation (`rotation_end`). Only a kit that was written
+/// and that the server has confirmed counts (ADR 0836); until then the
+/// rotation stays open, and the reminder with it.
 fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: bool) -> R<()> {
     let kit = api(ctx
         .client
         .account()
         .emergency_kit(AccessProof::Password(pw)))?;
-    let text = kit_text(&kit);
+    let (text, checked) = shown_kit(&kit);
     say!(
         ctx,
         "Your keys have changed, so you need a new emergency kit. Print or save it now. \
@@ -2371,7 +2401,20 @@ fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: 
                 "New emergency kit written to {path}. Print it, then delete the file."
             );
         }
-        None => say!(ctx, "{}", text.as_str()),
+        None => hand_over(ctx, &text).map_err(|e| {
+            format!(
+                "the new emergency kit could not be shown: {e}. Your keys have changed all the \
+                 same, so the old kit no longer opens your account. Show the new one with \
+                 `passreach kit`, then finish with `passreach rotate confirm-kit`."
+            )
+        })?,
+    }
+    if !checked {
+        return Err(format!(
+            "{} The key rotation stays open until you confirm the new kit: `passreach kit`, \
+             then `passreach rotate confirm-kit`.",
+            tr("kit-unchecked")
+        ));
     }
     let confirmed = yes
         || term::confirm("Is the new emergency kit printed or saved?", false).map_err(io_err)?;
@@ -2538,8 +2581,12 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 .client
                 .account()
                 .create_recovery_code(AccessProof::Password(pw)))?;
-            say!(ctx, "{}", *recovery_code_text(code.expose(), had));
-            Ok(())
+            hand_over(ctx, &recovery_code_text(code.expose(), had)).map_err(|e| {
+                format!(
+                    "the new recovery code could not be shown: {e}. Nobody has it, and an older \
+                     one no longer works. Create another one: `passreach recovery-code create`."
+                )
+            })
         }
         Some("remove" | "rm") => {
             ensure_unlocked(ctx)?;

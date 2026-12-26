@@ -637,7 +637,7 @@ calling device has verified itself, and whether the account is still in the rest
 Fields 2 and 3 are present in every answer and say whether the server holds the verifiers
 for the kit login and the recovery login; a client sets a missing `k_auth` with
 `PUT /v1/account/verifiers` at the next master password it sees, whatever that is asked for,
-and shows no emergency kit before that (SCR-23, ADR 0818). It does not report a
+and shows no emergency kit as one that works before that (SCR-23, ADR 0818, ADR 0836). It does not report a
 recovery code without a verifier as set up. `phase` is present exactly while `restoring`
 is `true`: the devices still missing and, if the backup states it, when it was made.
 `finish_without` ends the phase on behalf of a person (`protocol.md` §6.9); it counts only

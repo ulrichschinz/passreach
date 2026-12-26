@@ -261,6 +261,47 @@ async fn a_full_password_history_loses_its_oldest_entry() {
     }
 }
 
+/// An old revision replaces every password of the item, or takes it away
+/// with its field. All of them go into the history, as with an edit; the one
+/// that stays as it is does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_revision_keeps_every_password_it_replaces() {
+    let t = two().await;
+    let password_field =
+        |label: &str, value: &str| FieldDraft::new(FieldKind::Password, label, value);
+    let shown = t.get(&t.a).await;
+    t.save(&t.a, &shown, |d| {
+        d.fields.push(password_field("Admin", "admin-1"));
+        d.fields.push(password_field("Backup", "backup-1"));
+    })
+    .await;
+    t.a.sync().now().await.unwrap();
+    let v = t.get(&t.a).await;
+    let first = v.revision;
+    let v = t
+        .save(&t.a, &v, |d| {
+            set(d, 1, "login-2");
+            set(d, d.fields.len() - 2, "admin-2");
+            d.fields.push(password_field("New", "new-1"));
+        })
+        .await;
+    let had = v.password_history.len();
+    let v =
+        t.a.vault()
+            .restore_revision(t.id.clone(), first)
+            .await
+            .unwrap();
+    let mut kept = Vec::new();
+    for h in &v.password_history {
+        let value = t.a.vault().reveal(h.handle.clone()).await.unwrap();
+        kept.push(value.expose().to_owned());
+    }
+    for value in ["login-2", "admin-2", "new-1"] {
+        assert!(kept.iter().any(|k| k == value), "{value}: {kept:?}");
+    }
+    assert_eq!(kept.len(), had + 3, "{kept:?}");
+}
+
 /// The form was opened before a remote change arrived: both changes stay.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_form_opened_before_a_remote_change_keeps_that_change() {

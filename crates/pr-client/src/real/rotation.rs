@@ -201,7 +201,7 @@ impl RealClient {
         // ADR 0126: the master password, before anything changes. After the
         // sync, because the new envelope is sealed under it: if it was
         // changed on another device, the old one must not come back.
-        let old = self
+        let (old, _) = self
             .open_to_remove(proof, |d| stay.remaining.iter().all(|r| r.to_bytes() != *d))
             .await?;
         self.rotate_in_gate(&password, &old, None, &stay).await

@@ -35,4 +35,8 @@ test("kit text has title, warning, all lines and the password line", () => {
   expect(text).toContain("<setup-kit-secret>: ABCD-EFGH\n");
   expect(text).toContain("<kit-page-link>: passreach:kit?u=x&f=y&a=z&g=w&k=v\n");
   expect(text).toContain("<kit-page-password>: ____");
+  expect(text).not.toContain("<kit-unchecked>");
+  expect(kitText({ ...kit, checked: true }, t)).toBe(text);
+  // Not a word that it works if the server has not confirmed it (ADR 0836).
+  expect(kitText({ ...kit, checked: false }, t)).toContain("<kit-page-warning>\n\n<kit-unchecked>\n");
 });

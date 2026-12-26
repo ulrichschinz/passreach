@@ -498,7 +498,7 @@ export interface Api {
   /** Whether the user wanted new keys with a password change and the account does not have them yet (ADR 0830). */
   "account.newKeysDue": [Empty, boolean];
   /** The emergency kit again, for printing (master password). */
-  "account.kit": [{ password: string }, EmergencyKit];
+  "account.kit": [{ password: string }, EmergencyKit & { checked: boolean }];
   /** Key rotation on demand (R-02, `08` §4.8; master password): re-encrypts the vault. */
   "account.rotate": [{ stay: StayChoice; password: string }, RotationProgress];
   /** The new kit of the open rotation is printed or saved: finishes it (`rotation_end`). */

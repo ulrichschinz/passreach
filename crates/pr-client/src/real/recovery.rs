@@ -354,13 +354,15 @@ impl RealClient {
     /// [`Self::open_with_password`] for a removal of devices. If one that is
     /// `leaving` has put the current envelope in place, that one does not
     /// count: a device could otherwise keep itself from being removed (ADR
-    /// 0805).
+    /// 0805). Also says whether the password is the one of the current
+    /// envelope: only then does the `k_auth` fit the kit login.
     pub(super) async fn open_to_remove(
         &self,
         proof: AccessProof,
         leaving: impl Fn(&pr_format::Id16) -> bool,
-    ) -> ClientResult<Unlocked> {
+    ) -> ClientResult<(Unlocked, bool)> {
         let r = self.open_with_password(proof.clone()).await;
+        let r = r.map(|u| (u, true));
         let (Err(ClientError::WrongPassword { .. }), AccessProof::Password(password)) = (&r, proof)
         else {
             return r;
@@ -372,7 +374,8 @@ impl RealClient {
         if !own_work {
             return r;
         }
-        self.open_replaced(&password).await?.map_or(r, Ok)
+        let known = self.open_replaced(&password).await?;
+        known.map_or(r, |u| Ok((u, false)))
     }
 
     /// Changes the master password: opens the anchored envelope with `old`
@@ -486,8 +489,11 @@ impl RealClient {
     ///
     /// Not before the server takes that password with it: after a restore the
     /// kit login may be closed, or still belong to an older password (ADR
-    /// 0818). A device that does not fit the server shows the kit all the
-    /// same: it may be the only one left, and its status says what is wrong.
+    /// 0818), and any device of the account may have put a value of its own
+    /// there (ADR 0836). So it is set anew each time, whatever was noted. If
+    /// the server cannot be asked, a device that has set it before shows the
+    /// kit all the same, and so does one that does not fit the server: it may
+    /// be the only one left. [`Self::kit_checked`] then says `false`.
     pub(super) async fn emergency_kit_impl(
         &self,
         proof: AccessProof,
@@ -496,9 +502,11 @@ impl RealClient {
             let _pass = self.sync_gate.enter().await;
             // The server may have been restored since the last sync.
             let _ = self.sync_in_gate().await;
-            drop(self.prove(proof, true).await?);
+            let unlocked = self.prove(proof, true).await?;
             let envelope = self.with_account(|a| Ok(*a.chain.pw_envelope_hash()))?;
-            if self.fits_server() && !self.k_auth_noted(&envelope).await {
+            let set = self.set_k_auth(&unlocked.k_auth, &envelope).await;
+            self.lock_inner().kit_checked = set.is_ok();
+            if set.is_err() && self.fits_server() && !self.k_auth_noted(&envelope).await {
                 return Err(ClientError::InvalidState {
                     reason: KIT_NOT_YET.to_owned(),
                 });
@@ -527,6 +535,14 @@ impl RealClient {
         self.log_local(crate::SecurityEventKind::EmergencyKitShown, None);
         self.flush_security_log().await?;
         Ok(kit)
+    }
+
+    /// Whether the server took the master password for the kit that was shown
+    /// last ([`Account::emergency_kit`]) while it was shown. If not, nobody
+    /// knows whether that kit opens the account now, and the interfaces say
+    /// so next to it (ADR 0836). Not part of the client API (frozen).
+    pub fn kit_checked(&self) -> bool {
+        self.lock_inner().kit_checked
     }
 
     pub(super) fn has_recovery_code_now(&self) -> ClientResult<bool> {
@@ -887,15 +903,22 @@ mod tests {
             assert_eq!(sign_in().await, Ok(()));
         }
         c.lock_inner().trust = TrustState::Ok;
-        // The server says that it has none, and then cannot be reached.
-        c.note_k_auth(None).await;
+        // The value is there, and then the server cannot be reached: nobody
+        // knows whether another device has changed it since.
+        c.account().emergency_kit(proof()).await.unwrap();
+        assert!(c.kit_checked());
         mock.stop().await;
+        assert!(c.account().emergency_kit(proof()).await.is_ok());
+        assert!(!c.kit_checked());
+        // The server had said that it has none.
+        c.note_k_auth(None).await;
         let e = c.account().emergency_kit(proof()).await.unwrap_err();
         let id = super::super::message_of(&e).map(|m| m.id);
         assert_eq!(id.as_deref(), Some("kit-not-yet"), "{e:?}");
         // One that fits no server any more is perhaps the only one left.
         c.lock_inner().trust = forked;
         assert!(c.account().emergency_kit(proof()).await.is_ok());
+        assert!(!c.kit_checked());
     }
 
     /// A chain without the envelope it names: the unlock fetches that one.

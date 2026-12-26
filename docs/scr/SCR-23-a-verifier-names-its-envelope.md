@@ -28,10 +28,18 @@ The server compares them with the envelopes it holds in the step that stores the
 Another envelope → `409 ChainConflict`; nothing changes. No error code is new. No client sends
 `recovery_auth` here so far; the field closes the same gap before one does.
 
+**What this does not do (ADR 0836):** the server cannot check that the value belongs to the
+envelope. An active device of the account that names the present envelope can still store any
+value, close the kit login with it, and sign in with it later. The clients answer that: they set
+the value again with every kit they show and after every removal of a device.
+
+`spec/protocol.md` §6.9 said that a client whose chain has forked must not send a value. That
+was the first version of ADR 0818 and is corrected: it may, for the envelope the server holds.
+
 ## Vectors
 Three more invalid ones; `spec_manifest::PINNED`: 149 structures, 267 valid, 1202 invalid.
 
 ## Compatibility
 Server and clients are updated together, as before. A server of this version refuses the old
-request (`BadRequest`), so an old client can no longer do the damage; an older server refuses
+request (`BadRequest`), so an honest old client can no longer do the damage; an older server refuses
 the new one, and the client then says that the kit would not work yet.

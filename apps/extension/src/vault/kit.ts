@@ -11,6 +11,9 @@ import { fontSizes, line, print as printTokens, timer } from "../../../../design
 
 type T = (id: AppTextId) => string;
 
+/** A kit as it is shown. `checked: false`: the server has not confirmed that it opens the account now, and the sheet says so (ADR 0836). */
+export type ShownKit = EmergencyKit & { checked?: boolean };
+
 /** The kit's lines as label/value pairs, in the order of the sheet. */
 export function kitLines(kit: EmergencyKit, t: T): [string, string][] {
   return [
@@ -23,15 +26,16 @@ export function kitLines(kit: EmergencyKit, t: T): [string, string][] {
 }
 
 /** The kit as plain text (the file the CLI's `kit --out` writes, translated). */
-export function kitText(kit: EmergencyKit, t: T): string {
+export function kitText(kit: ShownKit, t: T): string {
   const lines = [t("kit-page-title"), "", t("kit-page-warning"), ""];
+  if (kit.checked === false) lines.push(t("kit-unchecked"), "");
   for (const [label, value] of kitLines(kit, t)) lines.push(`${label}: ${value}`);
   lines.push("", `${t("kit-page-password")}: ______________________________`, "");
   return lines.join("\n");
 }
 
 /** Opens the kit as a sheet in a new window and starts printing. */
-export function printKit(kit: EmergencyKit, t: T): boolean {
+export function printKit(kit: ShownKit, t: T): boolean {
   const w = window.open("", "_blank");
   if (w === null) return false;
   const d = w.document;
@@ -49,7 +53,7 @@ export function printKit(kit: EmergencyKit, t: T): boolean {
   h1.textContent = t("kit-page-title");
   const warn = d.createElement("p");
   warn.className = "warn";
-  warn.textContent = t("kit-page-warning");
+  warn.textContent = [t("kit-page-warning"), ...(kit.checked === false ? [t("kit-unchecked")] : [])].join(" ");
   const dl = d.createElement("dl");
   for (const [label, value] of [...kitLines(kit, t), [t("kit-page-password"), ""] as [string, string]]) {
     const dt = d.createElement("dt");
@@ -66,7 +70,7 @@ export function printKit(kit: EmergencyKit, t: T): boolean {
 }
 
 /** Offers the kit as a text file download. */
-export function saveKit(kit: EmergencyKit, t: T): void {
+export function saveKit(kit: ShownKit, t: T): void {
   const blob = new Blob([kitText(kit, t)], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

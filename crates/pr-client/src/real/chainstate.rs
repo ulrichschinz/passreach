@@ -231,6 +231,24 @@ enum Upload {
     Stale,
 }
 
+/// See [`kit_mark`].
+pub(super) type KitMark = [u8; 64];
+
+/// What the note of a kit login that this device has set holds: the password
+/// envelope, and the chain entry that removed a device last (zeros without
+/// one). Until then that device could put a value of its own there, so the
+/// note does not outlive it, whoever removed it and wherever that was cut
+/// off (ADR 0836).
+pub(super) fn kit_mark(envelope: &Hash32, chain: &ChainState) -> KitMark {
+    let left = chain.devices().filter_map(|d| d.inactive_from()).max();
+    let entry = left.and_then(|seq| chain.entry_hash(seq));
+    let mut mark = [0; 64];
+    let (of_envelope, of_removal) = mark.split_at_mut(32);
+    of_envelope.copy_from_slice(envelope);
+    of_removal.copy_from_slice(entry.unwrap_or(&[0; 32]));
+    mark
+}
+
 impl RealClient {
     pub(super) fn set_trust(&self, t: TrustState) {
         self.lock_inner().trust = t;
@@ -842,8 +860,9 @@ impl RealClient {
     /// Whenever the master password has opened the password envelope with the
     /// hash `envelope`: sets the verifier of the emergency-kit login, unless
     /// this device has done so and knows of no reason to repeat it: a restore
-    /// upload drops it (ADR 0122), and an older version let a late device
-    /// overwrite it (ADR 0818). A device that does not fit the server may not
+    /// upload drops it (ADR 0122), an older version let a late device
+    /// overwrite it (ADR 0818), and a device removed since may have put one of
+    /// its own there (ADR 0836). A device that does not fit the server may not
     /// hear that the value is gone, so it always sets it. Best effort,
     /// repeated the next time.
     pub(super) async fn renew_k_auth(&self, k_auth: &pr_crypto::SymmetricKey, envelope: &Hash32) {
@@ -852,23 +871,27 @@ impl RealClient {
         }
     }
 
-    /// Whether this device knows that the kit login takes the password of
-    /// this envelope.
+    /// Whether this device has set the kit login for the password of this
+    /// envelope since the last device was removed. A device that is still
+    /// active can have changed it all the same (ADR 0836).
     pub(super) async fn k_auth_noted(&self, envelope: &Hash32) -> bool {
+        let Ok(mark) = self.with_account(|a| Ok(kit_mark(envelope, &a.chain))) else {
+            return false;
+        };
         match &self.storage {
-            Some(s) => s.k_auth_noted(envelope).await.unwrap_or(false),
-            None => self.lock_inner().k_auth_set.as_ref() == Some(envelope),
+            Some(s) => s.k_auth_noted(&mark).await.unwrap_or(false),
+            None => self.lock_inner().k_auth_set == Some(mark),
         }
     }
 
     /// Sets the verifier of the emergency-kit login, only for the envelope
     /// the server has now. `k_auth` has to come from opening exactly that
     /// envelope: it follows from the same root as the key that opened it, so
-    /// there is one right value, whoever sends it. That is why a device that
-    /// has forked may do it, and perhaps nobody else is left (ADR 0818). The
+    /// all honest devices send the same one. That is why a device that has
+    /// forked may do it, and perhaps nobody else is left (ADR 0818). The
     /// request names the envelope, so that the server refuses the value if
     /// another envelope arrives meanwhile (SCR-23).
-    async fn set_k_auth(
+    pub(super) async fn set_k_auth(
         &self,
         k_auth: &pr_crypto::SymmetricKey,
         envelope: &Hash32,
@@ -887,20 +910,20 @@ impl RealClient {
             })
         };
         let known = match &r {
-            Ok(()) => Some(envelope),
+            Ok(()) => Some(kit_mark(envelope, &server)),
             Err(SyncError::Api { status: 409, .. }) => None,
             Err(_) => return r.map_err(sync_err),
         };
-        self.note_k_auth(known).await;
+        self.note_k_auth(known.as_ref()).await;
         r.map_err(sync_err)
     }
 
-    /// Notes for which password envelope the kit login's verifier is set.
+    /// Notes for what the kit login's verifier is set ([`kit_mark`]).
     /// `None`: it has to be set again when the password is typed next.
-    pub(super) async fn note_k_auth(&self, envelope: Option<&Hash32>) {
+    pub(super) async fn note_k_auth(&self, mark: Option<&KitMark>) {
         match &self.storage {
-            Some(s) => drop(s.note_k_auth(envelope).await),
-            None => self.lock_inner().k_auth_set = envelope.copied(),
+            Some(s) => drop(s.note_k_auth(mark).await),
+            None => self.lock_inner().k_auth_set = mark.copied(),
         }
     }
 

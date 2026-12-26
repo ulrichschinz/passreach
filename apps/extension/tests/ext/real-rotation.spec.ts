@@ -86,6 +86,31 @@ test("the reminder of the new kit outlives a removal", async ({ driver: d }) => 
     await d.open("vault.html#settings");
     await expect.poll(rotate, { timeout: 15_000 }).toBe(true);
     expect(await body(d)).not.toContain("The key change is not finished");
+
+    // A kit is said to work only while the server confirms it (ADR 0836).
+    const shown = async () => (await send(d, "account.kit", { password: PASSWORD })).value as { checked: boolean };
+    expect((await shown()).checked).toBe(true);
+    server.kill();
+    expect((await shown()).checked).toBe(false);
+    const press = (label: string) =>
+      d.evaluate((l: string) => {
+        const b = [...document.querySelectorAll("button")].filter((x) => x.textContent === l).pop();
+        b?.click();
+        return b !== undefined;
+      }, label);
+    expect(await press("Show emergency kit")).toBe(true);
+    const typed = () =>
+      d.evaluate((pw: string) => {
+        const box = document.querySelector<HTMLInputElement>("dialog input[type=password]");
+        if (box === null) return false;
+        box.value = pw;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      }, PASSWORD);
+    await expect.poll(typed).toBe(true);
+    // The one in the dialog comes last.
+    expect(await press("Show emergency kit")).toBe(true);
+    await expect.poll(() => body(d), { timeout: 30_000 }).toContain("The server has not confirmed that this emergency kit opens your account now");
   } finally {
     child?.kill();
     rmSync(dir, { recursive: true, force: true });
