@@ -17,8 +17,8 @@ vault. On sign-up forms with a repeat field the user name was lost.
    autocomplete token and its name say so. The token alone is not enough.
 2. **Open shadow roots** are searched for fields and events. Closed ones stay closed.
 3. **Buttons of a script.** A click on something that submits nothing counts only if all hold:
-   the event is trusted; the user typed into this password field with trusted `input` events; the
-   control comes after the field; the form has no visible submit button; and the control is
+   the event is trusted; the password is still the one the user typed with trusted `input` events
+   (ADR 0837); the control comes after the field; the form has no visible submit button; and the control is
    either a button of that form or says that it sends ("Sign in", "Weiter" and the like). Labels
    for a forgotten password, another way in, a generator or help never count.
 4. Two equal new passwords are a sign-up, and its user name is reported.
@@ -27,8 +27,9 @@ vault. On sign-up forms with a repeat field the user name was lost.
    value is kept in the page.
 
 ## Consequences
-- A page cannot make an offer through rule 3 with values of its own script. It can still submit
-  a form by script (`requestSubmit`), as before; that sets the same badge.
+- A page cannot make an offer through rule 3 with a password that its script put in after the
+  user's last input; the user name may be the page's (ADR 0837). It can still submit a form by
+  script (`requestSubmit`), as before; that sets the same badge.
 - A wrong guess costs a `+` badge that the user dismisses.
 - Not noticed: one box per character, frames, closed shadow roots, fields that are replaced by an
   unnamed one, controls without a clear label or before the field. The handbook lists them.

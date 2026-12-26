@@ -42,7 +42,7 @@ interface World {
 }
 
 /** Opens `body` on HERE with the test's runtime API in every frame. */
-async function open(page: Page, body: string, frame = ""): Promise<void> {
+async function open(page: Page, body: string, frame = "", headers: Record<string, string> = {}): Promise<void> {
   await page.addInitScript((id) => {
     const w: World = { listeners: [], reported: [] };
     const runtime = { id, onMessage: { addListener: (cb: World["listeners"][number]) => void w.listeners.push(cb) }, sendMessage: (m: World["reported"][number]) => { w.reported.push(m); return Promise.resolve(null); } };
@@ -50,7 +50,7 @@ async function open(page: Page, body: string, frame = ""): Promise<void> {
   }, ID);
   await page.route("**/*", (route) => {
     const path = new URL(route.request().url()).pathname;
-    return route.fulfill({ contentType: "text/html", body: `<!doctype html><title>t</title>${path === "/frame" ? frame : path === "/" ? body : ""}` });
+    return route.fulfill({ contentType: "text/html", headers, body: `<!doctype html><title>t</title>${path === "/frame" ? frame : path === "/" ? body : ""}` });
   });
   await page.goto(`${HERE}/`);
 }
@@ -163,4 +163,34 @@ test("a login submitted in a frame is not reported", async ({ page }) => {
   await frame.fill("#p", "Typed-1");
   await frame.click("#b");
   expect(await frame.evaluate(() => (globalThis as unknown as { world: World }).world.reported.length)).toBe(0);
+});
+
+test("a login submitted in a sandboxed document is not reported: it has the host's address, not its origin", async ({ page }) => {
+  for (const [policy, want] of [["sandbox allow-scripts allow-forms", []], ["sandbox allow-scripts allow-forms allow-same-origin", ["Typed-1"]]] as const) {
+    await open(page, LOOSE, "", { "content-security-policy": policy });
+    await page.evaluate(capture);
+    await page.fill("#p", "Typed-1");
+    await page.click("#b");
+    expect(await reported(page), policy).toEqual(want);
+  }
+});
+
+test("a password made by PassReach and not saved yet is reported from a button that a script serves", async ({ page }) => {
+  const button = `<button type="button" id="b">Save</button>`;
+  const change = `<form><input id="o" type="password" autocomplete="current-password"><input id="n" type="password" autocomplete="new-password"><input id="r" type="password" autocomplete="new-password">${button}</form>`;
+  const signUp = `<form><input id="u" type="email" autocomplete="username"><input id="n" type="password" autocomplete="new-password">${button}</form>`;
+  for (const body of [change, signUp]) {
+    await open(page, body);
+    await page.evaluate(fill);
+    await page.evaluate(capture);
+    // Only the current password is typed; on the sign-up page nothing is.
+    if (body === change) {
+      await page.click("#o");
+      await page.keyboard.type("Old-1");
+    }
+    await page.focus("#n");
+    expect(await command(page, { kind: "fill.field", origin: HERE, role: "password", value: "Made-Up-Pass-1!", repeat: true })).toMatchObject({ filled: true });
+    await page.click("#b");
+    expect(await reported(page)).toEqual(["Made-Up-Pass-1!"]);
+  }
 });

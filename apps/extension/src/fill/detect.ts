@@ -973,14 +973,19 @@ export function fillDocument(top: Document, username: string | undefined, passwo
   const pageOrigin = framed ? originAt(top, docUrl(top)) : undefined;
   const blocked = [f.password, f.username].flatMap((el) => (el === undefined ? [] : foreignTargets(doc, el, pageOrigin, options.targets)));
   if (blocked.length > 0) return { ...out, blocked: Array.from(new Set(blocked)) };
+  // What is already there is not ours: the user typed it, or the page brought it.
+  const ours = (el: HTMLInputElement, value: string): HTMLInputElement[] => (valueOf(el) === value ? [] : [el]);
+  const written: HTMLInputElement[] = [];
   if (f.username !== undefined && username !== undefined && username !== "") {
+    written.push(...ours(f.username, username));
     setValue(f.username, username);
     out.username = true;
   }
   if (f.password !== undefined && password !== undefined && password !== "") {
+    written.push(...ours(f.password, password));
     setValue(f.password, password);
     out.password = true;
-    guardType(f.password, f.username);
+    guardType(f.password, written);
   }
   return framed ? { ...out, frame: "same-origin" } : out;
 }
@@ -1022,7 +1027,7 @@ export function fillNewPassword(doc: Document, password: string, targets: readon
   const blocked = [head, ...(user === undefined ? [] : [user])].flatMap((el) => foreignTargets(doc, el, undefined, targets));
   if (blocked.length > 0) return { filled: 0, blocked: Array.from(new Set(blocked)) };
   for (const f of fields) setValue(f, password);
-  guardType(head, user);
+  guardType(head, [head]);
   const name = user?.value.trim() ?? "";
   return name === "" ? { filled: fields.length } : { filled: fields.length, username: name };
 }
@@ -1089,28 +1094,81 @@ export function crossOriginFrames(top: Document): string[] {
   return out;
 }
 
+/** Types of input that are pressed, not typed into. */
+const PRESSED = new Set(["button", "submit", "image", "reset", "checkbox", "radio"]);
+
+/**
+ * Whether a click on `target` may ask the page to show the password
+ * `field`: it is no field to type in, does not send the form, and stands
+ * with the field (in its form; without one, in a box around both) or says
+ * that it shows something.
+ */
+function mayShow(target: Element, field: HTMLInputElement): boolean {
+  if (target.localName === "textarea" || target.localName === "select" || (isInput(target) && !PRESSED.has(target.type))) return false;
+  const control = closestAcross(target, "button, input, a, [role=button], [role=link]") ?? target;
+  // The value of a checkbox says nothing, its label does.
+  const label = isInput(control) && (control.type === "checkbox" || control.type === "radio") ? hints(control).trim() : labelOf(control);
+  if (SIGN_IN_LABEL.test(label) || SEND_LABEL.test(label)) return false;
+  if (label !== "" && TOGGLE_LABEL.test(label)) return true;
+  const form = formOf(field);
+  // A click on a box around the field is none on something beside it.
+  const { parent } = treeOrder(chain(field), chain(target));
+  if (parent === undefined) return false;
+  return form !== null ? contains(form, parent) : parent.localName !== "body" && parent.localName !== "html";
+}
+
 /**
  * A page that turns the filled password field into a text field (or
- * another type) after the fill would show or read the password as text
- * (ADR 0207: a password goes only into type=password). For 10 s after a
- * fill, such a change clears the filled values again.
+ * another type) by itself shows the password on the screen (ADR 0207: a
+ * password goes only into type=password). For 10 s after a fill, such a
+ * change clears again what the fill wrote (`written`). The user's own
+ * click on the page's "show password" clears nothing, and nothing the user
+ * typed is ever cleared (ADR 0837).
  */
-function guardType(password: HTMLInputElement, username: HTMLInputElement | undefined): void {
-  const clear = () => {
-    setValue(password, "");
-    if (username !== undefined) setValue(username, "");
+function guardType(password: HTMLInputElement, written: readonly HTMLInputElement[]): void {
+  const ours = new Set(written);
+  const view = password.ownerDocument.defaultView ?? window;
+  // From the window a field in a closed shadow root cannot be told from its host: listen in its root too.
+  const places: EventTarget[] = [view, password.getRootNode()];
+  let clickedAt = -Infinity;
+  let shown = false;
+  const onTyped = (e: Event) => {
+    if (!e.isTrusted) return;
+    for (const n of e.composedPath()) ours.delete(n as HTMLInputElement);
+  };
+  const onPressed = (e: Event) => {
+    const target = e.composedPath()[0] as Element | undefined;
+    const key = (e as KeyboardEvent).key as string | undefined;
+    if (key !== undefined && key !== "Enter" && key !== " ") return;
+    if (e.isTrusted && target?.nodeType === 1 && mayShow(target, password)) clickedAt = performance.now();
+  };
+  const pressing = ["pointerdown", "click", "keydown"];
+  for (const p of places) {
+    p.addEventListener("input", onTyped, true);
+    for (const type of pressing) p.addEventListener(type, onPressed, true);
+  }
+  const stop = () => {
+    observer.disconnect();
+    for (const p of places) {
+      p.removeEventListener("input", onTyped, true);
+      for (const type of pressing) p.removeEventListener(type, onPressed, true);
+    }
   };
   const check = () => {
-    if (password.type !== "password") {
-      clear();
-      observer.disconnect();
+    if (password.type === "password") {
+      shown = false;
+      return;
     }
+    // The page may take a second to answer the click.
+    shown ||= performance.now() - clickedAt <= 1000;
+    // A password the user typed is the user's to show, and a user name alone gives nothing away.
+    if (shown || !ours.has(password)) return;
+    stop();
+    for (const el of ours) setValue(el, "");
   };
   const observer = new MutationObserver(check);
   observer.observe(password, { attributes: true, attributeFilter: ["type"] });
-  setTimeout(() => {
-    observer.disconnect();
-  }, 10_000);
+  setTimeout(stop, 10_000);
   check();
 }
 
@@ -1173,7 +1231,7 @@ export function fillOtp(doc: Document, code: string, targets: readonly string[] 
 
 // eslint-disable-next-line @typescript-eslint/unbound-method -- captured before the page can replace it, called with .call
 const valueGetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.get;
-const valueOf = (el: HTMLInputElement): string => (valueGetter !== undefined ? String(valueGetter.call(el) as unknown) : el.value);
+export const valueOf = (el: HTMLInputElement): string => (valueGetter !== undefined ? String(valueGetter.call(el) as unknown) : el.value);
 
 /** What a submitted form gives the save prompt: never compared with the vault here. */
 export interface CapturedForm {

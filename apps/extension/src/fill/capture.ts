@@ -12,26 +12,28 @@
 // (rule prompt-no-oracle, spec/protocol.md §13; SCR-04 rule 6).
 //
 // Pages also send logins by a script, from a button that submits nothing, a
-// link or a plain box (ADR 0824). Such a click counts only after the user
-// typed into a password field of this page: a page cannot make an offer of
-// it with values that its own script put there.
+// link or a plain box (ADR 0824). Such a click counts only for a password
+// that is still what the user typed or had PassReach make up: a page cannot
+// make an offer of it with one that its own script put there (ADR 0837).
+// The user name is the page's word, as everywhere: many pages set it.
 
-import { captureLogin, closestAcross, holdsPassword, notePasswords, scopeOfField, sendsByScript, typedPasswords } from "./detect";
+import { captureLogin, closestAcross, holdsPassword, notePasswords, scopeOfField, sendsByScript, typedPasswords, valueOf } from "./detect";
 
 interface RuntimeLike {
   sendMessage(message: unknown): Promise<unknown> | undefined;
 }
 
-const g = globalThis as { browser?: { runtime?: RuntimeLike }; chrome?: { runtime?: RuntimeLike }; __passreachCapture?: boolean };
+const g = globalThis as { browser?: { runtime?: RuntimeLike }; chrome?: { runtime?: RuntimeLike }; __passreachCapture?: boolean; __passreachMade?: (el: HTMLInputElement, value: string) => void };
 const runtime = g.browser?.runtime ?? g.chrome?.runtime;
 
 /** One report per submission: a click and the submit it causes are one. */
 let last = { key: "", at: 0 };
 
-function report(scope: HTMLFormElement | Document): void {
+/** Reports what `scope` holds; with `allowed` only if it holds for the password. */
+function report(scope: HTMLFormElement | Document, allowed?: (password: string) => boolean): void {
   if (runtime === undefined) return;
   const found = captureLogin(document, scope);
-  if (found === undefined) return;
+  if (found === undefined || allowed?.(found.password) === false) return;
   const key = `${found.username ?? ""}\u0000${found.password}`;
   const now = Date.now();
   if (key === last.key && now - last.at < 2000) return;
@@ -52,9 +54,28 @@ const attr = (el: Element, name: string): string => getAttribute.call(el, name) 
 
 /** What the user really clicked or typed into: the window sees only the host of an open shadow root. */
 const innermost = (e: Event): EventTarget | null => e.composedPath()[0] ?? e.target;
-/** The password fields the user typed into (the elements, no values). */
-const typed = new WeakSet<HTMLInputElement>();
+/**
+ * The password fields the user typed into, each with a digest of its value
+ * at the last key: no value is kept. The page cannot read this.
+ */
+const typed = new WeakMap<HTMLInputElement, string>();
 let typedAny = false;
+const salt = crypto.getRandomValues(new Uint32Array(2));
+/** A salted digest, to notice another value. Not a cryptographic one: those of the browser answer too late for a click. */
+function digest(value: string): string {
+  return Array.from(salt, (seed) => {
+    let h = seed;
+    for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 0x01000193) ^ (h >>> 15);
+    return (h >>> 0).toString(16);
+  }).join("-");
+}
+/** `value` in `el` is the user's: typed, or made by PassReach at the user's word. */
+function noteTyped(el: HTMLInputElement, value = valueOf(el)): void {
+  typed.set(el, digest(value));
+  typedAny = true;
+}
+/** Whether a field still holds what the user typed into it. */
+const stillTyped = (el: HTMLInputElement): boolean => typed.get(el) === digest(valueOf(el));
 
 /** The page may show a password as text any moment: remember its boxes while they are some. */
 function noteBoxes(e: Event): void {
@@ -77,6 +98,7 @@ function isSubmitControl(el: Element): boolean {
 // submitted there is a login of that host.
 if (runtime !== undefined && g.__passreachCapture !== true && window === window.top && window.origin === location.origin) {
   g.__passreachCapture = true;
+  g.__passreachMade = noteTyped; // for field.ts: a password it made up
   // Capture phase on the window: the page cannot stop it before us.
   window.addEventListener(
     "submit",
@@ -94,8 +116,10 @@ if (runtime !== undefined && g.__passreachCapture !== true && window === window.
       const control = closestAcross(target, "button, input, [role=button]");
       if (control !== null && isSubmitControl(control)) report(scopeOf(control));
       else if (typedAny) {
-        const field = typedPasswords(document, (el) => typed.has(el)).find((el) => sendsByScript(document, target, el));
-        if (field !== undefined) report(scopeOfField(field, document));
+        const mine = typedPasswords(document, stillTyped);
+        const field = mine.find((el) => sendsByScript(document, target, el));
+        // The form may hold more passwords than the one typed: what is reported must be one of the user's.
+        if (field !== undefined) report(scopeOfField(field, document), (password) => mine.some((el) => valueOf(el) === password));
       }
     },
     true,
@@ -106,9 +130,7 @@ if (runtime !== undefined && g.__passreachCapture !== true && window === window.
       const target = innermost(e);
       if (!e.isTrusted || !(target instanceof HTMLInputElement)) return;
       noteBoxes(e);
-      if (!holdsPassword(target)) return;
-      typed.add(target);
-      typedAny = true;
+      if (holdsPassword(target)) noteTyped(target);
     },
     true,
   );

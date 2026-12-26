@@ -338,6 +338,9 @@ of their own.
   request for a new password, the popup asks "Is this a login?". Clear
   registration forms get no stored password. Forms that delete an account are filled
   only if you clicked into their password field first.
+- **"Show password" on the page:** your click on it leaves the form as it is.
+  If a page shows the filled password by itself within ten seconds, PassReach
+  takes out again what it filled; what you typed yourself stays.
 
 If nothing was filled, the popup says "No login field found on this page.
 Nothing was filled." or "Not filled: this page does not safely match the
@@ -390,10 +393,10 @@ Filling → Offer to save new logins → Yes** and allow access to all sites.
 Otherwise it notices a submission only on a page it filled (the fill brings
 the capture script along).
 
-A login counts as submitted when the form is sent, when you press Enter in
-it, or when you click its button. The button may also be one that a script
-handles, a link or a plain box that says "Sign in" or the like; such a click
-counts only after you typed into the password field yourself. A password that
+A login counts as submitted when the form is sent, when you press Enter in it,
+or when you click its button. The button may also be one that a script handles,
+a link or a plain box that says "Sign in" or the like; such a click counts only
+if the password is the one you typed or had PassReach generate. A password that
 you made visible and a form in an open shadow root (a part of the page with a
 structure of its own) are read too.
 

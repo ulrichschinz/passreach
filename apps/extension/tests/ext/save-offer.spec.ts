@@ -10,7 +10,7 @@
 import { click, devHosts, jump, reloadPage, send, waitFor, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
 import { PW, unlockedVault, type World } from "./daily-world";
-import { addLogin, openTab, serve, STORED, type Pages, type Sites } from "./sites";
+import { addLogin, openTab, serve, STORED, valuesIn, type Pages, type Sites } from "./sites";
 
 const SHOP = "www.laden-save.test";
 const LOGIN = "konto.laden-save.test";
@@ -51,11 +51,22 @@ test.afterEach(async () => {
 
 /** Types into the form at `url` in the active web tab as a user does, sends it and waits for the page `end`. */
 async function submit(d: ExtDriver, url: string, values: Record<string, string>, end: string, tab?: number, clicks: readonly string[] = ["button"]): Promise<number> {
+  const id = await show(d, url, tab);
+  await act(d, url, values, clicks);
+  await expect.poll(() => tabUrl(d, id), { timeout: 15_000 }).toContain(end);
+  return id;
+}
+/** Opens `url` beside the popup page; its tab. */
+async function show(d: ExtDriver, url: string, tab?: number): Promise<number> {
   // Offers are read and answered in the popup, the other tab.
   if (!(await d.evaluate(() => location.pathname, null)).endsWith("popup.html")) await d.open("popup.html");
   const id = await openTab(d, url, tab);
   // The capture script comes with document_idle.
   await new Promise((ok) => setTimeout(ok, 400));
+  return id;
+}
+/** Types and clicks in the web tab at `url` as a user does. */
+async function act(d: ExtDriver, url: string, values: Record<string, string>, clicks: readonly string[]): Promise<void> {
   const m = d.marionette;
   if (m === undefined) {
     const page = d.page?.context().pages().find((x) => x.url() === url);
@@ -75,8 +86,6 @@ async function submit(d: ExtDriver, url: string, values: Record<string, string>,
     for (const css of clicks) await m.command("WebDriver:ElementClick", { id: await element(css) });
     await m.command("WebDriver:SwitchToWindow", { handle: own, focus: false });
   }
-  await expect.poll(() => tabUrl(d, id), { timeout: 15_000 }).toContain(end);
-  return id;
 }
 const tabUrl = (d: ExtDriver, id: number) =>
   d.evaluate(async (id) => {
@@ -249,3 +258,19 @@ for (const [shape, clicks] of Object.entries({ shown: [".eye", ".go"], box: [".g
     expect(await popup(d)).toMatchObject({ offer: { kind: "save", username: "mara@example.test", from: { origin: O(SHOP), here: true } }, more: 0 });
   });
 }
+
+test("the page's own show button leaves what was filled and typed (ADR 0837)", async ({ driver: d }) => {
+  const id = await addLogin(d, "Shop", O(SHOP));
+  const url = `${O(SHOP)}/shown`;
+  const tab = await show(d, url);
+  const values = async () => [...(await valuesIn(d, tab, "#u")), ...(await valuesIn(d, tab, "#p"))];
+  expect(await send(d, "fill.item", { id, confirm: "none", page: { origin: O(SHOP), tabId: tab } })).toMatchObject({ value: { outcome: "filled" } });
+  const [user = "", ...rest] = await values();
+  expect(rest).toEqual([STORED]);
+  await act(d, url, { "#u": "x" }, [".eye"]);
+  await new Promise((ok) => setTimeout(ok, 300));
+  const after = await values();
+  expect(after[1]).toBe(STORED);
+  expect(after[0]).toContain("x");
+  expect(after[0]).not.toBe(user);
+});

@@ -152,6 +152,70 @@ test("a page cannot report by itself: neither its clicks nor values the user did
   expect(await sent(page)).toMatchObject([{ password: `${PW}!` }]);
 });
 
+test("a password the page put in after the user typed is not reported from its button (ADR 0837)", async ({ page }) => {
+  const set = (id: string, value: string) => page.evaluate(([id, value]) => { (document.getElementById(id) as HTMLInputElement).value = value; }, [id, value] as const);
+  await open(page, `<form>${E}${P}<div id="box">Anmelden</div></form><form><button type="button" id="go">Weiter</button></form>`);
+  await page.locator("#p").click();
+  await page.keyboard.type("x");
+  await set("u", "falle@example.org");
+  await set("p", "Wert-der-Seite-1");
+  await page.click("#box");
+  expect(await sent(page)).toEqual([]);
+  // The next key makes the value the user's again.
+  await page.locator("#p").press("ControlOrMeta+a");
+  await page.keyboard.type(PW);
+  await page.click("#box");
+  expect(await sent(page)).toEqual([{ username: "falle@example.org", password: PW, current: null }]);
+
+  // The user typed the current password; the new one is the page's.
+  await open(page, `${CHANGE}<button type="button" id="go">Speichern</button></form>`);
+  await page.locator("#old").click();
+  await page.keyboard.type(OLD);
+  await set("p", "Wert-der-Seite-1");
+  await set("p2", "Wert-der-Seite-1");
+  await page.click("#go");
+  expect(await sent(page)).toEqual([]);
+});
+
+test("a new password the user typed is reported when the current one was filled in", async ({ page }) => {
+  await open(page, `${CHANGE}<button type="button" id="go">Speichern</button></form>`);
+  await page.evaluate((v) => { (document.getElementById("old") as HTMLInputElement).value = v; }, OLD);
+  for (const css of ["#p", "#p2"]) {
+    await page.locator(css).click();
+    await page.keyboard.type(PW);
+  }
+  await page.click("#go");
+  expect(await sent(page)).toEqual([{ username: null, password: PW, current: OLD }]);
+});
+
+test("a click reports only the form whose password the user typed", async ({ page }) => {
+  await open(page, `<form>${E}${P}</form><form><label>Kennwort <input id="x" type="password" value="Wert-der-Seite-1"></label><button type="button" id="go">Mehr</button></form>`);
+  await typeAll(page);
+  await page.click("#go");
+  expect(await sent(page)).toEqual([]);
+});
+
+test("the button nearer to the field is the one that sends", async ({ page }) => {
+  await open(page, `<form><div>${E}${P}<button type="button" id="near">Los</button></div><button type="button" id="far">Mehr</button></form>`);
+  await typeAll(page);
+  await page.click("#far");
+  expect(await sent(page)).toEqual([]);
+  await page.click("#near");
+  expect(await sent(page)).toMatchObject([{ password: PW }]);
+});
+
+test("a short code shown before the password is not taken for the user name", async ({ page }) => {
+  // At most four characters: no password to save, and no name either.
+  await open(page, `<form><label>Login-PIN <input id="u" type="password" name="login_pin" maxlength="4"></label><button type="button" id="eye" onclick="u.type='text'">Anzeigen</button>${P}<button id="go">Weiter</button></form>`);
+  await page.locator("#u").click();
+  await page.keyboard.type("4711");
+  await page.click("#eye");
+  await page.locator("#p").click();
+  await page.keyboard.type(PW);
+  await page.click("#go");
+  expect(await sent(page)).toEqual([{ username: null, password: PW, current: null }]);
+});
+
 test("a visible text field is no password because of a wrong token", async ({ page }) => {
   await open(page, `<form><label>Benutzername <input id="u" name="user" autocomplete="new-password"></label>${P}<button id="go">Anmelden</button></form>`);
   await typeAll(page);
@@ -171,6 +235,15 @@ test("a shown password is never taken for the user name, and a short code is no 
   await page.click("#eye");
   await page.click("#go");
   expect(await sent(page)).toEqual([]);
+});
+
+test("a password shown alone in its form is no user name of a first step", async ({ page }) => {
+  await open(page, `<form aria-label="Login"><label>Login-Kennung <input id="p" type="password" name="login" maxlength="4"></label>${EYE}<button id="go">Weiter</button></form>`);
+  await page.locator("#p").click();
+  await page.keyboard.type("1234");
+  await page.click("#eye");
+  await page.click("#go");
+  expect(await page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent)).toEqual([]);
 });
 
 test("nothing is reported from a frame", async ({ page }) => {

@@ -380,6 +380,10 @@ jeweils als eigene Website.
   Anmeldung?“. Klare Registrierungen bekommen kein gespeichertes Passwort.
   Formulare, die ein Konto löschen, füllt PassReach nur, wenn du vorher in ihr
   Passwortfeld geklickt hast.
+- **„Passwort anzeigen“ auf der Seite:** Dein Klick darauf lässt das Formular,
+  wie es ist. Zeigt eine Seite das gefüllte Passwort binnen zehn Sekunden von
+  selbst an, nimmt PassReach wieder heraus, was es gefüllt hat; was du selbst
+  getippt hast, bleibt stehen.
 
 Wurde nichts gefüllt, sagt das Popup „Auf dieser Seite wurde kein
 Anmeldefeld gefunden. Nichts wurde ausgefüllt.“ oder „Nicht ausgefüllt: Diese
@@ -438,10 +442,10 @@ es gefüllt hat (das Füllen bringt das Skript mit).
 Ein Login gilt als abgeschickt, wenn das Formular gesendet wird, wenn du darin
 Enter drückst oder wenn du auf seine Schaltfläche klickst. Das kann auch eine
 Schaltfläche sein, die ein Skript bedient, ein Link oder ein einfaches Kästchen
-mit „Anmelden“ oder Ähnlichem; ein solcher Klick zählt nur, wenn du vorher
-selbst in das Passwortfeld getippt hast. Auch ein sichtbar gemachtes Passwort
-und ein Formular in einem offenen Shadow Root (einem Teil der Seite mit eigenem
-Aufbau) werden gelesen.
+mit „Anmelden“ oder Ähnlichem; ein solcher Klick zählt nur, wenn du das Passwort
+selbst getippt oder von PassReach hast erzeugen lassen. Auch ein sichtbar
+gemachtes Passwort und ein Formular in einem offenen Shadow Root (einem Teil
+der Seite mit eigenem Aufbau) werden gelesen.
 
 Nicht bemerkt werden, speichere diese Logins also von Hand:
 

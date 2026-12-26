@@ -8,17 +8,45 @@
 
 import { webext } from "./webext";
 
+/**
+ * Whether an address names one server and nothing else. "*" is a legal
+ * character of a host in a URL, but in a permission pattern it stands for
+ * every host; and what stands before an "@" looks like the host and is not
+ * (ADR 0837).
+ */
+const oneServer = (u: URL): boolean => !u.hostname.includes("*") && u.username === "" && u.password === "";
+
 /** The origin pattern of one server address, or undefined if not allowed. */
 export function originPattern(url: string): string | undefined {
   try {
     const u = new URL(url.trim());
-    if (u.protocol === "https:" && u.hostname !== "") return `https://${u.hostname}/*`;
+    if (!oneServer(u)) return undefined;
+    if (u.protocol === "https:") return `https://${u.hostname}/*`;
     // Plain http only to loopback (the manifest's CSP allows nothing else).
     if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return `http://${u.hostname}/*`;
     return undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Checks a server address the user typed: https (or http only for
+ * localhost / 127.0.0.1, for the mock server), no credentials, no query.
+ * Returns the origin form, or undefined.
+ */
+export function normaliseServerUrl(raw: string): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return undefined;
+  }
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return undefined;
+  if (!oneServer(u) || u.search !== "" || u.hash !== "") return undefined;
+  const path = u.pathname.replace(/\/+$/, "");
+  return `${u.origin}${path}`;
 }
 
 /** The origin patterns of the `u=` server list of a passreach: link (invite, kit, pair). */

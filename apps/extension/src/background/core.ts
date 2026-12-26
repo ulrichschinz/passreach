@@ -203,22 +203,3 @@ export async function readServerUrl(api: WebExt): Promise<string | undefined> {
   const v = (await api.storage.local.get(SERVER_KEY))[SERVER_KEY];
   return typeof v === "string" && v !== "" ? v : undefined;
 }
-
-/**
- * Checks a server address the user typed: https (or http only for
- * localhost / 127.0.0.1, for the mock server), no credentials, no query.
- * Returns the origin form, or undefined.
- */
-export function normaliseServerUrl(raw: string): string | undefined {
-  let u: URL;
-  try {
-    u = new URL(raw.trim());
-  } catch {
-    return undefined;
-  }
-  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
-  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return undefined;
-  if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") return undefined;
-  const path = u.pathname.replace(/\/+$/, "");
-  return `${u.origin}${path}`;
-}

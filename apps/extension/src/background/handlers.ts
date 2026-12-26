@@ -9,7 +9,7 @@
 import type { ItemSummary, ItemView, Settings, Status } from "../shared/core";
 import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, OfferSite, Params, PopupData, Result, ReusedLogin, SaveOffer, ShownItem, ShownStatus } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
-import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
+import { parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
 import type { ClipboardClearer } from "./clipboard";
 import { fillItem, generateAndFill, relationTo, siteOf } from "./fill";
@@ -20,6 +20,7 @@ import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, 
 import type { Held, HeldLogins } from "./held";
 import { neverRead } from "../shared/damaged";
 import { CAPTURE_MS } from "../shared/limits";
+import { normaliseServerUrl } from "../shared/origins";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
 
