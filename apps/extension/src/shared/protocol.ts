@@ -523,8 +523,8 @@ export interface Api {
   /** What the status alone does not tell (ADR 0805, 0808). */
   "app.concerns": [Empty, Concerns];
   "sync.now": [Empty, SyncReport];
-  /** After the server was restored from a backup (SCR-20): the devices it waits for, or whether this device was left behind. */
-  "restored.look": [Empty, { phase: RestorePhase | null; late: ReanchorPreview | null }];
+  /** After the server was restored from a backup (SCR-20): the devices it waits for and whether this one keeps something to itself (ADR 0838), or whether this device was left behind. */
+  "restored.look": [Empty, { phase: RestorePhase | null; keeps: boolean; late: ReanchorPreview | null }];
   /** The user has confirmed that no device is missing except the `lost` ones; `headSeq` as shown. */
   "restored.finish": [{ headSeq: number; lost: string[] }, null];
   /** This device joins the others again and brings its changes along; the number of items. */

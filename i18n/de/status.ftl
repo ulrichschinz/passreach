@@ -78,10 +78,10 @@ restored-backup-at = Die Sicherung ist vom { $date }.
 restored-backup-unknown = Die Sicherung enthält keine Angabe, wann sie gemacht wurde.
 restored-devices = Geräte, die der Server kennt
 restored-connected = verbunden
-restored-missing = noch nicht vollständig: einmal entsperren, während es online ist, und dort nachsehen, ob es zurückgeblieben ist
+restored-missing = noch nicht vollständig: einmal entsperren, während es online ist, und dort nachsehen, was es sagt
 restored-this-device = dieses Gerät
 # $name (text) – Name des Geräts.
-restored-lost = Ohne „{ $name }“ weitermachen: Ich habe es nicht mehr, oder es kann seine Änderungen nicht übernehmen.
+restored-lost = Ohne „{ $name }“ weitermachen: Ich habe es nicht mehr, oder es wird nicht vollständig.
 restored-ask = Hast du nach dieser Sicherung noch ein Gerät hinzugefügt?
 restored-ask-body = So ein Gerät kennt der Server nicht, deshalb steht es nicht in der Liste. Entsperre es zuerst und warte, bis es hier auftaucht. Ein Gerät, das du jetzt vergisst, bleibt lesbar, gleicht sich aber nicht mehr ab, bis du dort seine Änderungen übernimmst.
 restored-ask-check = Es kam kein Gerät dazu, oder es steht jetzt in der Liste
@@ -92,7 +92,9 @@ restored-done = Bestätigt. Deine Geräte gleichen sich wieder ab.
 restored-keys-gone = Der Server wartet nicht mehr auf andere Geräte, aber dieses Gerät kommt nicht weiter. Es weiß, dass die Schlüssel des Kontos geändert wurden, und nur ein fehlendes Gerät könnte die neuen zurückbringen. Alles auf diesem Gerät bleibt lesbar. Exportiere deine Einträge hier. Melde dann ein neues Gerät an, mit dem Notfallkit und dem Master-Passwort, die galten, als die Sicherung gemacht wurde, und importiere die Datei dort. Hast du dieses Notfallkit nicht mehr, importiere die Datei in ein neues Konto. Taucht das fehlende Gerät doch noch auf, entsperre es, bevor du auf einem anderen Gerät etwas änderst.
 # Die Verbindung brach ab, oder die Liste hat sich geändert, nachdem dieses Gerät etwas gesendet hatte.
 restored-maybe-sent = Der Server hat es nicht bestätigt und wartet noch. Änderungen dieses Geräts können aber schon auf dem Server sein. Ein Gerät, ohne das du gerade weitermachen wolltest, kann sich dann vielleicht nicht mehr anschließen. Prüfe die Verbindung, sieh dir die Liste noch einmal an und bestätige erneut.
-restored-remove-next = Ist eines dieser Geräte endgültig weg? Dann entferne es aus der Geräteliste. Könnte es noch einmal auftauchen, lass es in der Liste: Es kann seine Änderungen nur übernehmen, solange es nicht entfernt wurde. Danach kannst du sie dort nur noch exportieren.
+restored-remove-next = Ist eines dieser Geräte endgültig weg? Dann entferne es aus der Geräteliste. Hast du es noch, oder könnte es wieder auftauchen, lass es in der Liste und entsperre es: Es kann seine Änderungen nur übernehmen, solange es nicht entfernt wurde. Danach kannst du sie dort nur noch exportieren.
+# Auf einem Gerät, das etwas für sich behält, während der Server wartet (docs/adr/0838).
+restored-keeps = Dieses Gerät hält etwas zurück, was dem Server fehlt, weil andere Geräte vielleicht ohne es weitergemacht haben. Entsperre zuerst das Gerät, das du zuletzt benutzt hast. Hast du es nicht mehr, mach ohne es weiter, hier oder auf einem anderen Gerät. Andere Geräte nennen dieses hier dann „noch nicht vollständig“: Auch dort kannst du ohne es weitermachen. Es behält alles, was es hat. Nach deiner Bestätigung gleicht es sich wieder ab oder sagt, was zu tun ist.
 restored-link = Dein Server wurde aus einer Sicherung wiederhergestellt. Prüfe, ob ein Gerät fehlt.
 
 ## Ein Gerät, ohne das die anderen weitergemacht haben.

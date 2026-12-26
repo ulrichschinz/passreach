@@ -489,11 +489,20 @@ After the restore, lock and unlock the device on which you ended the phase once 
 master password: until then, a device you had removed without new keys may still be able to
 sign in. If you ended the phase on the server, show the emergency kit on a device instead.
 
-**A device stays "not complete yet" although you have unlocked it?** Look at what it says
-itself. If it has fallen behind, bring its changes over there (see below); after that it
-counts as connected. If that is not possible, or it waits for a device you no longer have,
-go on without it as described next. It keeps everything it has. A device that only waits
-for another one counts as connected; the other one is the one to unlock.
+**A device stays "not complete yet" although you have unlocked it?** Then it has something
+the server lacks. Look on that device under **Check connection** or with
+`passreach after-restore` at what it says:
+
+- **It has fallen behind:** bring its changes over there (see below); after that it counts
+  as connected. If that is not possible, go on without it as described below.
+- **It is holding something back:** it waits for devices that may have gone on without it.
+  Unlock the device you used last. If you no longer have that one, go on without it. If two
+  devices are holding something back, each names the other: confirm on one of them, and go on
+  without the other one there as well.
+
+A device you go on without in this way keeps everything it has. Unlock it once more after you
+have confirmed: it syncs again or says what to do. Do not remove it from the device list, or
+it can no longer bring its changes over.
 
 What no device holds any more is lost.
 
@@ -596,7 +605,8 @@ your devices, and the same steps apply as after the first one. The order matters
 3. Then unlock the others, and confirm at the end that none is missing.
 
 A device you went on without after the first restore keeps what only it has. It waits, and
-says that it has fallen behind once the others are back. Then bring its changes over.
+says that it has fallen behind once the others are back. Until then the others call it "not
+complete yet". Then bring its changes over.
 
 **The device you used last is gone for good, and you had renewed the keys on it.** The others
 can then wait for keys that nobody can bring back. PassReach says so when you confirm without

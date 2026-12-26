@@ -397,7 +397,8 @@ which are not complete yet. `confirm` asks for each of those whether to go on wi
 it, then whether a device was added after the backup, and after that lets them all
 sync again. `--lost` answers the first question for one device (name or ID), `--yes`
 the second; if a device is not complete yet that you did not name, the command changes
-nothing. `bring-over` brings back a device the others went on
+nothing. If the device you run it on is holding something back itself, it says so below the
+list. `bring-over` brings back a device the others went on
 without: it asks for the master password of the other devices and takes along
 everything that only this device has.
 

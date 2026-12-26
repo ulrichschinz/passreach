@@ -423,7 +423,8 @@ kennt und welche noch nicht vollständig sind. `confirm` fragt für jedes davon,
 ohne dieses Gerät weitergehen soll, dann, ob nach der Sicherung ein Gerät dazukam, und
 lässt danach alle wieder abgleichen. `--lost` beantwortet die erste Frage für ein Gerät
 (Name oder ID), `--yes` die zweite; ist dann noch ein Gerät nicht vollständig, das du
-nicht genannt hast, ändert der Befehl nichts. `bring-over` holt ein Gerät zurück, ohne das die anderen
+nicht genannt hast, ändert der Befehl nichts. Hält das Gerät, auf dem du den Befehl
+ausführst, selbst etwas zurück, steht das unter der Liste. `bring-over` holt ein Gerät zurück, ohne das die anderen
 weitergemacht haben: Es fragt nach dem Master-Passwort der anderen Geräte und
 übernimmt alles, was nur dieses Gerät hat.
 

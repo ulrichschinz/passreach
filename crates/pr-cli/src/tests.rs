@@ -45,7 +45,7 @@ fn ls_search_get_on_sample_vault() {
 }
 
 /// SCR-20: who is missing is shown, nobody is given up unasked, and after
-/// the confirmation the removal of the lost devices is next.
+/// the confirmation the removal of those that are gone for good is next.
 #[test]
 fn after_restore_names_the_missing_devices() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
@@ -71,10 +71,10 @@ fn after_restore_names_the_missing_devices() {
     assert!(refused.contains(missing[0]), "{refused}");
     let lost: String = missing.iter().map(|n| format!(" --lost '{n}'")).collect();
     let out = run(&fake, &format!("after-restore confirm --yes{lost}")).unwrap();
-    assert!(
-        out.contains(&format!("devices revoke \"{}\"", missing[0])),
-        "{out}"
-    );
+    // Not by name: a device that is only incomplete is to stay.
+    let (_, after) = out.split_once("Confirmed.").unwrap();
+    assert!(after.contains("devices revoke DEVICE"), "{out}");
+    assert!(!after.contains(missing[0]), "{out}");
     let out = run(&fake, "after-restore").unwrap();
     assert!(out.contains("as usual"), "{out}");
 }
