@@ -51,7 +51,7 @@ of the soak, from five lanes (soak, heal, kit, ext, stuck). Nothing is released.
 
 - **Two restores** (ADR 0838): a line the others have given up sends nothing to a restored server. Before, it could block the account for every device. Open: SCR-26, a way out in the app for accounts that are already stuck; until then restore once more and open the newest device first (handbook, chapter 3).
 - **Password history** (ADR 0834): rounds 7 and 9 of the 24-hour soak found a full history cut by position, not by time; fixed. The soak model now checks the times of history entries. Open: the 21st newest password still goes without a message.
-- **Healing** (ADR 0835): it asks for both vaults before it takes the server's history over, and unsent work keeps the base it was made on. The central rule of ADR 0832 has a test.
+- **Healing** (ADR 0835): it asks for both vaults before it takes the server's history over, and unsent work keeps the base it was made on. The central rule of ADR 0832 has a test. Known limit: if a user undoes a change of another device that the server has lost, and that device joins later, its change counts as new again, without a conflict entry (ADR 0832).
 - **Kit login** (ADR 0836): see "Emergency kit" above. Open: SCR-25, a removal that ends open enroll tokens and carries the new kit login in one step; until then an enroll token fetched before a "revoke only" still adds a device for up to five minutes. Remove devices with new keys.
 - **Extension** (ADR 0837): what the user typed stays after a fill, only what the user typed or had generated counts for a script's button, and one address asks for one server. The capture checks that could be removed unnoticed have tests.
 
