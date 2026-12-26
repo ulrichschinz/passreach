@@ -108,8 +108,8 @@ devices asked for each other, and the phase could be ended only by declaring one
   the devices with the newer keys stay readable and say that the keys differ. The user takes
   their items over with a file, or restores once more and opens the newer device first.
 - Outside the restore phase the note has no effect: nobody can be asked there whose line counts.
-  `passreachd restore` always starts the phase. A server set back without a phase therefore gets
-  the commits, and the note goes with that.
+  `passreachd restore` always starts the phase. A server that is set back without a phase, or that denies the phase
+  when the device asks in a session, therefore gets the commits, and the note goes with that.
 - Two devices that have both extended the chain on lines of their own have no older and newer
   side. Whoever comes first goes on, as before, and has working keys and a working kit.
 - A hostile server that shows an entry, hides its commits and goes back gets no commits. It
@@ -122,7 +122,8 @@ devices asked for each other, and the phase could be ended only by declaring one
 - Tests: `a_given_up_line_*`, `a_device_that_never_heard_of_the_new_keys_comes_first` and the
   tests from `devices_that_wait_are_not_missing_and_need_not_join` on in
   `crates/pr-server/tests/restored_server.rs`, `dead_branch_*` in
-  `crates/pr-server/tests/final_loss.rs`, `tools/evil-server/tests/attacks/given_up.rs`.
+  `crates/pr-server/tests/final_loss.rs`, `tools/evil-server/tests/attacks/given_up.rs`. Each part
+  of decisions 2 and 3 above and of "Who is missing" was removed once, and a test failed.
 - Rejected for decision 1: remembering that a fork was seen, and sending otherwise. The connection may break
   between the chain and the commits; then the device has seen no fork, and one upload is enough
   to block the account.

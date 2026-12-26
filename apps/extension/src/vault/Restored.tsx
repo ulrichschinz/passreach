@@ -7,7 +7,7 @@
 // connection"; nothing is shown while the server is trusted.
 
 import { useEffect, useState } from "preact/hooks";
-import { request } from "../shared/channel";
+import { request, RequestFailed } from "../shared/channel";
 import type { ReanchorPreview, RestorePhase, Status } from "../shared/core";
 import { l10n } from "../app/boot";
 import { PasswordDialog } from "../app/PasswordDialog";
@@ -89,6 +89,11 @@ function Phase({ phase, onLook, onDone }: { phase: RestorePhase; onLook: () => v
       await request("restored.finish", { headSeq: phase.headSeq, lost: ids });
       onDone(ids.length === 0 ? t("restored-done") : `${t("restored-done")} ${t("restored-remove-next")}`);
     } catch (e) {
+      // The phase is over, but this device cannot go on (ADR 0838): the text stays when this card goes.
+      if (e instanceof RequestFailed && e.failure.message?.id === "restored-keys-gone") {
+        onDone(failureText(l10n, e));
+        return;
+      }
       setError(failureText(l10n, e));
       // The list has changed: the answers were for another one.
       if (failureKind(e) === "devicesChanged") {

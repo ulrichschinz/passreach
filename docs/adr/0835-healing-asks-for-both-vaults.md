@@ -70,7 +70,8 @@ Removing them one at a time changes no result, for these reasons:
   `an_entry_the_disk_refused_is_no_dead_end`, `a_chain_read_at_the_start_with_a_full_disk_is_no_dead_end`,
   `*_on_the_lost_line_counts`, `a_longer_line_in_memory_gives_way_to_the_disk`,
   `commits_of_a_removed_device_do_not_hinder_healing`, `commits_the_disk_refused_are_sent_again`,
-  `a_removal_never_hides_commits_only_the_memory_holds`.
+  `a_removal_never_hides_commits_only_the_memory_holds`. `healing_keeps_what_is_saved_meanwhile`:
+  a change made during healing is not replaced by an older one from the disk.
 - `a_late_page_does_not_move_the_stored_head_back` in `crates/pr-client/src/real/outbox.rs`.
 - Every fix and every rule above that is not a second barrier was removed once; at least one of
   these tests or of ADR 0832 failed each time.
