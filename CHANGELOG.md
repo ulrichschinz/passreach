@@ -87,6 +87,7 @@ Fixed
 - A second program whose disk had been full could undo a deletion, or turn a new password into a conflict entry, after a server restore (ADR 0835).
 - Extension: the page's own "show password" button no longer empties a form that PassReach filled, and nothing you typed is ever cleared. A page cannot offer a password of its own through a script's button. A password generated into a field is offered for saving there too. Server addresses with * or user info are refused, so a prepared link cannot ask for access to all sites (ADR 0837).
 - The command line counts an emergency kit or recovery code as handed over only once it was written completely.
+- Extension: a page that loads just while the vault locks shows the lock, not an error.
 - Extension: a password that a page only shortens while it is entered (blanks at the ends removed, or cut to its longest length) is offered for saving when a button handled by a script sends it (ADR 0837).
 - CLI: if the new emergency kit cannot be confirmed right after a key renewal, the message also says that the keys have changed, that the old kit no longer opens the account, and which commands finish the renewal.
 - Emergency kit: if the server does not answer, the kit no longer waits for it a second time (ADR 0836).

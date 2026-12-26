@@ -168,6 +168,18 @@ test("a lock the client made on its own drops what waits to be saved", async () 
   await expect.poll(waiting).toBe(false);
 });
 
+test("a page that loads while the vault locks gets the lock, not an error", async () => {
+  await start();
+  for (let turns = 0; turns < 40; turns += 1) {
+    await b.unlocked();
+    const asked = b.value("vault", "app.state");
+    for (let i = 0; i < turns; i += 1) await Promise.resolve();
+    await b.clientLocks();
+    await asked;
+    expect(await b.value("vault", "app.state")).toMatchObject({ status: { lock: "locked" } });
+  }
+});
+
 // --- The event port -----------------------------------------------------
 
 test("only the extension's own pages get the event port", async () => {

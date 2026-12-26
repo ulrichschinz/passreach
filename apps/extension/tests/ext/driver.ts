@@ -228,7 +228,10 @@ export async function waitReady(d: ExtDriver, timeoutMs = 15000): Promise<string
   for (;;) {
     const ready = await d.evaluate(() => document.body.dataset["ready"] ?? "", null).catch(() => "");
     if (ready !== "") return ready;
-    if (Date.now() > until) throw new Error("page not ready in time");
+    if (Date.now() > until) {
+      const where = await d.evaluate(() => `${location.href} text=${document.body.innerText.slice(0, 200)}`, null).catch((e: unknown) => String(e));
+      throw new Error(`page not ready in time: ${where}`);
+    }
     await new Promise((ok) => setTimeout(ok, 25));
   }
 }

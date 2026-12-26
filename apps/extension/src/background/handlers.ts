@@ -327,20 +327,31 @@ export function createHandlers(ctx: Context): Handlers {
     }
     return null;
   };
+  const appState = async (): Promise<AppState> => {
+    const s = c().status();
+    const state: AppState = {
+      status: ctx.shown(s),
+      unlock: s.lock === "locked" ? await orUnsupported(() => c().unlockMethods(), { pin: false, platformKey: false }) : undefined,
+      homeSeal: s.lock === "noAccount" ? undefined : c().homeSeal(96, true),
+      demo: ctx.core.demo,
+      since: STARTED,
+      mode: await readMode(),
+      ...(s.lock === "locked" && ctx.lockedBy?.value !== undefined ? { lockedBy: ctx.lockedBy.value } : {}),
+      saveWaiting: ctx.held.size > 0 || (s.lock === "unlocked" && (await orUnsupported(() => c().pendingSaveList(), [])).length > 0),
+    };
+    return state;
+  };
   return {
     "app.state": async () => {
-      const s = c().status();
-      const state: AppState = {
-        status: ctx.shown(s),
-        unlock: s.lock === "locked" ? await orUnsupported(() => c().unlockMethods(), { pin: false, platformKey: false }) : undefined,
-        homeSeal: s.lock === "noAccount" ? undefined : c().homeSeal(96, true),
-        demo: ctx.core.demo,
-        since: STARTED,
-        mode: await readMode(),
-        ...(s.lock === "locked" && ctx.lockedBy?.value !== undefined ? { lockedBy: ctx.lockedBy.value } : {}),
-        saveWaiting: ctx.held.size > 0 || (s.lock === "unlocked" && (await orUnsupported(() => c().pendingSaveList(), [])).length > 0),
-      };
-      return state;
+      for (;;) {
+        const before = c().status().lock;
+        try {
+          return await appState();
+        } catch (e) {
+          // A lock or the end of the account came in between: then what is now.
+          if (c().status().lock === before) throw e;
+        }
+      }
     },
     "lock.password": async ({ password }) => {
       const s = await c().unlockWithPassword(password);
