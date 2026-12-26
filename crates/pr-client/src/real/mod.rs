@@ -505,6 +505,9 @@ struct Inner {
     /// Head of the account chain on disk (its bootstrap pages reach it);
     /// `None` if unknown.
     stored_head: Option<pr_format::ChainHead>,
+    /// The bootstrap pages of the chain in memory if the disk did not take
+    /// them. A server that lost its entries gets them from here (ADR 0835).
+    unsaved_boot: Vec<Vec<u8>>,
     /// When "confirm again" was last answered (Unix seconds); dropped on
     /// lock.
     confirmed_at: Option<u64>,
@@ -539,6 +542,7 @@ impl Default for Inner {
             trust: TrustState::Ok,
             connection: Connection::Online,
             stored_head: None,
+            unsaved_boot: Vec::new(),
             confirmed_at: None,
             kept_outbox: std::collections::HashMap::new(),
             pairings: std::collections::HashMap::new(),
@@ -691,6 +695,7 @@ impl RealClient {
         let start = chainstate::choose(local, server, &pin)?;
         let (chain, pw_env, key_env, pages) = start.boot;
         let mut stored_head = Some(chain.head());
+        let mut unsaved_boot = Vec::new();
         if start.from_server {
             let head = chain.head();
             saved.head_seq = head.seq;
@@ -707,6 +712,7 @@ impl RealClient {
                     .is_err()
             {
                 stored_head = None;
+                unsaved_boot = pages;
             }
         }
         let last_sync = storage.load_last_sync().await?;
@@ -716,6 +722,7 @@ impl RealClient {
         }
         g.trust = start.trust;
         g.stored_head = stored_head;
+        g.unsaved_boot = unsaved_boot;
         g.account = Some(AccountState {
             api,
             urls: saved.urls,

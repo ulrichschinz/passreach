@@ -193,6 +193,14 @@ impl VaultDisk {
                 .is_none_or(|h| line.commit_hash_at(h.counter) == Some(h.commit_hash))
     }
 
+    /// All this device has seen of the vault is part of `line`: what its
+    /// replica `r` holds, or the stored head that one does not reach.
+    pub(super) fn seen_in(&self, r: &Replica, line: &Replica) -> bool {
+        self.known_head(r).is_some_and(|head| {
+            head.is_none_or(|h| line.commit_hash_at(h.counter) == Some(h.commit_hash))
+        })
+    }
+
     /// The counter of the stored head if `line` has it.
     pub(super) fn stored_in(&self, line: &Replica) -> Option<u64> {
         self.head
@@ -525,6 +533,16 @@ fn replay_all(
     commits?
         .mark(r.state().head()?.counter, chain)
         .filter(|new| Some(new) != mark)
+}
+
+/// The changes in `rows`, the stored outbox of a vault, oldest first. Rows
+/// that do not open and the commit in flight are left out.
+pub(super) fn waiting(rows: &Entries, device: &DeviceKeys, account_id: &Id16) -> Vec<OutboxEntry> {
+    rows.iter()
+        .filter(|(key, _)| key.len() == ROW_LEN)
+        .filter_map(|(key, value)| local_seal::open(device, account_id, key, value))
+        .filter_map(|plain| OutboxEntry::decode(plain.expose()))
+        .collect()
 }
 
 /// Brings the replica to what the disk holds. Returns a write that spares
@@ -929,5 +947,30 @@ mod tests {
         };
         assert_eq!(decode_head(&encode_head(&h)), Some(h));
         assert_eq!(decode_head(&[2; 41]), None);
+    }
+
+    /// A page that waited for the disk while another process stored newer
+    /// ones is written, but the stored head stays: it is the proof of what
+    /// this device has seen (`spec/protocol.md` §6.4).
+    #[test]
+    fn a_late_page_does_not_move_the_stored_head_back() {
+        let head = |counter| VaultHead {
+            counter,
+            commit_hash: [6; 32],
+        };
+        let write = |stored: Option<VaultHead>| {
+            let ops = page_ops(&[7; 16], vec![(head(5), vec![1])], stored.as_ref());
+            let count = |t: Table| {
+                let puts = ops
+                    .iter()
+                    .filter(|op| matches!(op, StoreOp::Put { table, .. } if *table == t));
+                puts.count()
+            };
+            (count(Table::Commits), count(Table::Meta))
+        };
+        assert_eq!(write(Some(head(8))), (1, 0));
+        assert_eq!(write(Some(head(5))), (1, 0));
+        assert_eq!(write(Some(head(4))), (1, 1));
+        assert_eq!(write(None), (1, 1));
     }
 }

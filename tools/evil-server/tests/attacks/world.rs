@@ -177,7 +177,7 @@ impl Platform for Slots {
 /// A client with its own storage that can be restarted.
 pub struct Device {
     pub client: Arc<RealClient>,
-    store: Arc<MemoryStore>,
+    pub store: Arc<MemoryStore>,
     slots: Arc<Slots>,
 }
 

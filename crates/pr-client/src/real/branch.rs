@@ -15,7 +15,7 @@
 
 use pr_account::{ChainState, DeviceRecord};
 use pr_format::{CommitsResponse, Id16, VaultHead, Wire};
-use pr_vault::{OutboxEntry, Replica, commit_hash};
+use pr_vault::{OutboxEntry, RecordContent, Replica, commit_hash};
 
 use super::{RealClient, Vaults, chainstate, internal, keys, mend, outbox};
 use crate::*;
@@ -23,9 +23,20 @@ use crate::*;
 /// Rounds of losing against another process before giving up.
 const MAX_ROUNDS: usize = 5;
 
+/// The content of an item on the branch `new`, if that is an older revision
+/// `old` has as well: the last one both branches share. The user has seen it
+/// and changed what came after it, so nothing speaks against the change.
+fn shared(new: &Replica, old: &Replica, id: &Id16) -> Option<RecordContent> {
+    let now = new.item(id)?.history().last()?;
+    let known = old.item(id)?.history().any(|h| h == now);
+    let content = RecordContent::Item(Box::new(now.1.clone()));
+    (known && new.current(id) == Some(&content)).then_some(content)
+}
+
 /// Lays the changes of `old` that `new`, a replica of another branch, does
-/// not have (`has` by item and stamp) on it. The content each was made on is
-/// the base of the merge there; its revision number means nothing there.
+/// not have (`has` by item and stamp) on it. The base of the merge there is
+/// the content both branches share, or else the one each change was made on;
+/// its revision number means nothing there.
 pub(super) fn lay_on(new: &mut Replica, old: &Replica, has: impl Fn(&Id16, u64) -> bool) {
     let mut entries = Vec::new();
     for (id, _) in old.pending().filter(|(id, stamp)| !has(id, *stamp)) {
@@ -49,6 +60,7 @@ pub(super) fn lay_on(new: &mut Replica, old: &Replica, has: impl Fn(&Id16, u64) 
                     }
                 }
                 None => OutboxEntry {
+                    base: shared(new, old, id).or(e.base),
                     base_revision: None,
                     reseal_to: None,
                     seen: None,
@@ -293,6 +305,7 @@ impl RealClient {
             a.key_envelope = key;
             a.branch = now;
             g.stored_head = Some(head);
+            g.unsaved_boot = Vec::new();
             return Ok(true);
         }
         Err(internal("the local store is busy"))

@@ -510,14 +510,14 @@ impl RealClient {
                         opened = server.1.clone();
                         kit_login = kit(&unlocked, &server);
                     }
-                    self.join(&api, server, unlocked.urk, &own_chain, generation)
+                    self.join(&api, server, unlocked.urk, &own_chain, generation, false)
                         .await?
                 }
                 Err(e) if !is_restoring(&e) => return Err(e),
                 _ => 0,
             }
         } else {
-            self.join(&api, server, unlocked.urk, &own_chain, generation)
+            self.join(&api, server, unlocked.urk, &own_chain, generation, false)
                 .await?
         };
         // The password was typed here for this very envelope (ADR 0808).
@@ -690,7 +690,8 @@ impl RealClient {
     }
 
     /// Takes the server's chain and vaults over and lays this device's own
-    /// changes on them. Returns how many items those are.
+    /// changes on them. Returns how many items those are. `unasked`: nobody
+    /// has agreed to it ([`Self::regain`]).
     async fn join(
         &self,
         api: &Api,
@@ -698,6 +699,7 @@ impl RealClient {
         urk: Urk,
         own: &ChainState,
         generation: u64,
+        unasked: bool,
     ) -> ClientResult<u32> {
         let (chain, pw, key, pages) = server;
         let (device_id, account_id, known) =
@@ -747,6 +749,7 @@ impl RealClient {
                     &mut slot,
                     generation,
                     &from,
+                    unasked,
                 )
                 .await?
             {
@@ -761,8 +764,9 @@ impl RealClient {
     /// page of another line in the place of one. If the server's history,
     /// verified from its first commit, contains the stored head, nothing the
     /// device has seen is missing there: it takes that history and lays on
-    /// it what the pages hold beside it, as [`Self::join`] does. `false` if
-    /// that is not so; then nothing has changed.
+    /// it what the pages hold beside it, as [`Self::join`] does. That has to
+    /// hold for both vaults, or a fork of the intact one would come along
+    /// unasked (ADR 0835). `false` if it is not so; then nothing has changed.
     pub(super) async fn regain(&self) -> ClientResult<bool> {
         let generation = self.cut.generation();
         let (api, own, urk) = self.with_vaults(|v, a| {
@@ -777,7 +781,7 @@ impl RealClient {
         if server.0.head() != own.head() || self.blocked(&server.0, false).await?.is_some() {
             return Ok(false);
         }
-        match self.join(&api, server, urk, &own, generation).await {
+        match self.join(&api, server, urk, &own, generation, true).await {
             Ok(_) => Ok(true),
             Err(ClientError::ServerUntrusted { .. }) => Ok(false),
             Err(e) => Err(e),
@@ -803,6 +807,7 @@ impl RealClient {
         )>,
         generation: u64,
         from: &Option<Vec<u8>>,
+        unasked: bool,
     ) -> ClientResult<Option<u32>> {
         let mut name = vec![0u8; 16];
         pr_crypto::random_bytes(&mut name).map_err(internal)?;
@@ -822,7 +827,10 @@ impl RealClient {
         for (personal, side) in [(false, &sides[0]), (true, &sides[1])] {
             let vault_id = *side.replica.state().vault_id();
             let mut local = Vec::new();
+            let mut unsent = pr_store::Entries::new();
             if let Some(storage) = &self.storage {
+                let rows = storage.store.scan(Table::Outbox, &vault_id).await;
+                unsent = rows.map_err(internal)?;
                 let rows = storage.store.scan(Table::Commits, &vault_id).await;
                 for (key, page) in rows.map_err(internal)? {
                     local.extend(CommitsResponse::decode(&page).ok());
@@ -837,11 +845,38 @@ impl RealClient {
                 if !d.owes_nothing_beyond(&side.replica) || self.storage.is_none() {
                     return Err(untrusted(UntrustedReason::Rollback));
                 }
+                if unasked && !d.seen_in(r, &side.replica) {
+                    return Err(untrusted(UntrustedReason::Rollback));
+                }
                 local.extend(d.unwritten_pages());
-                let entries = own_changes(r, &local, fork_of(r, &side.replica), &side.replica);
-                let n = u32::try_from(entries.len()).unwrap_or(u32::MAX);
                 let mut replica = side.replica.clone();
-                let _ = replica.absorb(entries, None);
+                let mut lay = |r: &Replica| {
+                    let entries = own_changes(r, &local, fork_of(r, &side.replica), &side.replica);
+                    let ids: BTreeSet<Id16> = entries.iter().map(|e| e.item_id).collect();
+                    let _ = replica.absorb(entries, None);
+                    ids
+                };
+                let laid = if d.owes() {
+                    // The disk's unsent changes were made on the server's
+                    // branch, perhaps beyond the point up to which this
+                    // replica follows it. From the fork on, a deletion or a
+                    // value set back would lose against a change the user had
+                    // seen: they go with their own base on what the commits
+                    // here hold (ADR 0835).
+                    let mut waiting = outbox::waiting(&unsent, device, account_id);
+                    waiting.retain(|e| !r.is_unsaved(&e.item_id));
+                    let mut sent = r.clone();
+                    for e in &waiting {
+                        sent.forget_pending(&e.item_id);
+                    }
+                    let mut laid = lay(&sent);
+                    laid.extend(waiting.iter().map(|e| e.item_id));
+                    let _ = replica.absorb(waiting, None);
+                    laid
+                } else {
+                    lay(r)
+                };
+                let n = u32::try_from(laid.len()).unwrap_or(u32::MAX);
                 let (plan, disk) = outbox::replace(&replica, d, &side.pages, device, account_id)?;
                 let stamp: Vec<(Id16, u64)> = r.pending().map(|(id, s)| (*id, s)).collect();
                 Ok((plan, replica, disk, stamp, n))
