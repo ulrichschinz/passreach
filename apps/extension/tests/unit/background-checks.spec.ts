@@ -6,6 +6,7 @@
 // flows, where a second line of defence hides a missing first one.
 
 import { expect, test } from "@playwright/test";
+import { CAPTURE_MS } from "../../src/shared/limits";
 import { Background } from "./background";
 
 let b: Background;
@@ -113,6 +114,28 @@ test("the user name of a login's first step stays with its site", async () => {
   await capture("https://two.test/user", 7, 0, "mara@two", "");
   await capture("https://two.test/password", 7, 0, null, "Typed-3");
   expect(await offered()).toMatchObject({ kind: "save", username: "mara@two" });
+});
+
+test("the user name of a login's first step is forgotten after its time", async () => {
+  await start();
+  b.tab = { id: 7, url: "https://one.test/" };
+  const now = Date.now;
+  let ahead = 0;
+  Date.now = () => now() + ahead;
+  try {
+    for (const [wait, username] of [[CAPTURE_MS - 10_000, "mara@one"], [CAPTURE_MS + 1000, undefined]] as const) {
+      await capture("https://one.test/user", 7, 0, "mara@one", "");
+      ahead += wait;
+      await capture("https://one.test/password", 7, 0, null, `Typed-${String(wait)}`);
+      // A clock that jumps locks the vault; what was submitted since then still waits.
+      await b.value("vault", "lock.password", { password: "correct horse battery staple" });
+      const { save } = await b.value<{ save?: { kind: string; username?: string } }>("popup", "popup.open");
+      expect(save).toMatchObject({ kind: "save" });
+      expect(save?.username, String(wait)).toBe(username);
+    }
+  } finally {
+    Date.now = now;
+  }
 });
 
 // --- The lock -----------------------------------------------------------

@@ -26,6 +26,17 @@ export function fits(el: Element | null, role: FieldRole): el is HTMLInputElemen
 }
 
 /**
+ * Tells the capture script (capture.ts), if it runs in this document, that
+ * PassReach made up the password `value` for `el`. It is not saved yet: the save
+ * offer is its only way into the vault, so it counts like one the user
+ * typed (ADR 0837). Both scripts share a world of their own, which the page
+ * cannot reach.
+ */
+function noteMade(el: HTMLInputElement, value: string): void {
+  (globalThis as { __passreachMade?: (el: HTMLInputElement, value: string) => void }).__passreachMade?.(el, value);
+}
+
+/**
  * Writes `value` into the focused field if it fits `role`; reports whether
  * it did, or in `blocked` the foreign origins the form would send it to
  * (`targets`: those the background accepted).
@@ -36,6 +47,7 @@ export function fillFocused(doc: Document, role: FieldRole, value: string, repea
   const blocked = foreignTargets(doc, el, undefined, targets);
   if (blocked.length > 0) return { filled: false, blocked };
   setValue(el, value);
+  if (repeat) noteMade(el, value);
   // A new password: the form's empty "repeat" field gets it too (sign-up, change).
   if (repeat && el.form !== null) {
     for (const other of Array.from(el.form.elements)) {
