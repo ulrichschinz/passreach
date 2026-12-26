@@ -34,7 +34,8 @@ reader opens the store of every device, verifies all commits and compares:
   old revision replaced, leaves the history only when 20 entries that are not
   older push it out. A change that was not acknowledged (its process was
   killed) is an excuse only if its new value or its tombstone is there: after
-  a kill, the old or the new value must exist;
+  a kill, the old or the new value must exist. A client killed while it goes
+  back to an old revision reports after its restart what it has of the item;
 - an item only one device changed since the last checkpoint is exactly what
   these changes make of it (values, trash, archive, favourite), worked out by
   the test and not read back from the client;

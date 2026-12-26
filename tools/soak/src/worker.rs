@@ -267,6 +267,9 @@ struct Worker {
     live: Arc<AtomicBool>,
     /// The trust states seen during syncs, until the parent asks.
     trust: Mutex<BTreeSet<String>>,
+    /// Names the change while the client goes back to an old revision, so
+    /// that it can say after a kill what became of it.
+    restoring: PathBuf,
 }
 
 /// An item as the device shows it; `committed` is the revision the device
@@ -329,6 +332,7 @@ impl Worker {
             net: mode,
             live: Arc::new(AtomicBool::new(false)),
             trust: Mutex::default(),
+            restoring: dir.join("restoring"),
         })
     }
 
@@ -532,9 +536,14 @@ impl Worker {
                 let rev = old[(pick >> 8) as usize % old.len()];
                 let more = json!({"item": item.as_str(), "before": before, "restores": rev});
                 intent(&kind, &none, &seen, more);
+                let _ = std::fs::write(&self.restoring, format!("{id} {}", item.as_str()));
                 let write = vault.restore_revision(item.clone(), rev);
                 drop(steady);
-                Box::pin(async move { write.await.map(|_| ()) })
+                Box::pin(async move {
+                    let r = write.await.map(|_| ());
+                    let _ = std::fs::remove_file(&self.restoring);
+                    r
+                })
             }
             other => {
                 let gone = if other == "delete" { &seen } else { &none };
@@ -567,6 +576,31 @@ impl Worker {
             r => r?,
         }
         Ok(Some(self.after(id, &item).await))
+    }
+
+    /// After a kill during the return to an old revision: what the device
+    /// shows now and whether that is an unsent change (see `committed`).
+    async fn reopened(&self) -> ClientResult<()> {
+        let Ok(text) = std::fs::read_to_string(&self.restoring) else {
+            return Ok(());
+        };
+        if let Some((id, item)) = text.split_once(' ') {
+            let _steady = self.steady();
+            let vault = self.client.vault();
+            for s in self.list(&[ListView::All, ListView::Archive]).await? {
+                if s.id.as_str() == item {
+                    let v = vault.get(s.id.clone()).await?;
+                    let seen = self.seen(&v).await?;
+                    let shown = shown_json(&v, self.committed(&v).await?, &seen);
+                    emit(
+                        &json!({"reopened": {"id": id.parse::<u64>().unwrap_or_default(),
+                                 "item": shown, "unsent": v.revision >= 1 << 52}}),
+                    );
+                }
+            }
+        }
+        let _ = std::fs::remove_file(&self.restoring);
+        Ok(())
     }
 
     async fn in_trash(&self, item: &ItemId) -> ClientResult<bool> {
@@ -655,6 +689,7 @@ impl Worker {
                 }
                 let offline = s.connection == Connection::Offline;
                 let s = self.client.unlock_with_password(pw()).await?;
+                self.reopened().await?;
                 Ok(json!({"pending": s.pending_writes, "offline": offline}))
             }
             "net" => {

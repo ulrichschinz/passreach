@@ -83,6 +83,9 @@ struct Op {
     to: bool,
     /// The revision that is brought back.
     restores: u64,
+    /// After a kill during the return to an old revision: the item as the
+    /// device showed it when it was open again, if that was not sent yet.
+    unsent: Option<Shown>,
     acknowledged: bool,
 }
 
@@ -275,6 +278,11 @@ impl Model {
             self.intent(client, &line["intent"]);
         } else if line["done"]["id"].is_u64() {
             self.done(&line["done"]);
+        } else if line["reopened"]["unsent"] == true {
+            let id = line["reopened"]["id"].as_u64().unwrap_or_default();
+            if let Some(op) = self.ops.get_mut(&id) {
+                op.unsent = Shown::of_line(&line["reopened"]["item"]);
+            }
         } else if line["push"].is_array() {
             // The next push: the client took in the last answer.
             self.settle(client);
@@ -309,6 +317,7 @@ impl Model {
             sets: pairs(&i["sets"]).collect(),
             to: i["to"] == true,
             restores: i["restores"].as_u64().unwrap_or_default(),
+            unsent: None,
             acknowledged: false,
         };
         for (field, t) in &op.sets {
@@ -388,6 +397,12 @@ impl Model {
                 let Some(old) = s.restored(op) else {
                     return false;
                 };
+                // The device has the old content as an unsent change. If it
+                // had lost its unsent changes, it would show the committed
+                // content, which can be the same, but as sent.
+                if op.unsent.as_ref().is_some_and(|i| i.fields == old.fields) {
+                    return true;
+                }
                 let later = |o: &&Op| o.id > op.id && o.client == op.client && o.item == op.item;
                 let traced = |pair: &(String, String)| {
                     let shows = |o: &Op| o.before.as_ref().is_some_and(|b| b.fields.contains(pair));
@@ -889,6 +904,33 @@ mod tests {
     /// 20 entries with the values and times `from`, `from` + 1, ...
     fn twenty(from: u64) -> Vec<(u64, u64)> {
         (from..from + 20).map(|n| (n, n)).collect()
+    }
+
+    #[test]
+    fn a_kill_during_a_restore_of_the_base_shows_after_the_restart() {
+        // Value 2 replaced 1, unsent; the return to revision 1, the base,
+        // is killed. Another device writes 3.
+        let run = |shown: u64, unsent: bool| {
+            let mut m = saved("notes");
+            edit(&mut m, "a", 2, 1, "notes", 1, 2);
+            ack(&mut m, "a", 2);
+            let two = notes(&[2]);
+            let more = json!({"before": before(1, &two), "seen": two.fields, "restores": 1});
+            intent(&mut m, "a", 3, "revision", more);
+            m.event("a", &json!({"killed": true}));
+            let item = before(1, &notes(&[shown]));
+            let line = json!({"id": 3, "item": item, "unsent": unsent});
+            m.event("a", &json!({"reopened": line}));
+            edit(&mut m, "b", 4, 1, "notes", 1, 3);
+            ack(&mut m, "b", 4);
+            let revs = [("a", notes(&[1])), ("b", notes(&[3]))];
+            kinds(&mut m, &audit(notes(&[3]), &revs))
+        };
+        assert!(run(1, true).is_empty());
+        // The device lost its unsent changes, or the restore was not saved
+        // and the merge lost value 2.
+        assert_eq!(run(1, false), ["lost-write"]);
+        assert_eq!(run(2, true), ["lost-write"]);
     }
 
     #[test]
