@@ -528,6 +528,9 @@ struct Inner {
     k_auth_set: Option<chainstate::KitMark>,
     /// [`RealClient::kit_checked`].
     kit_checked: bool,
+    /// The last sync, or the start after the last unlock, got no answer
+    /// ([`RealClient::note_silence`]).
+    silent: bool,
     /// [`RealClient::owes_entries`], as of the last look at the chain.
     owes_entries: bool,
     /// The server is in the restore phase, and the others had gone on without
@@ -551,6 +554,7 @@ impl Default for Inner {
             recovery_auth_set: None,
             k_auth_set: None,
             kit_checked: false,
+            silent: false,
             owes_entries: false,
             given_up: false,
         }
@@ -1223,6 +1227,7 @@ impl RealClient {
         }
         .await;
         self.note_outcome(&online);
+        self.note_silence(&online);
         if online == Ok(true) {
             self.set_trust(TrustState::Restoring);
         }
@@ -1706,6 +1711,7 @@ impl RealClient {
     async fn sync_in_gate(&self) -> ClientResult<SyncReport> {
         let r = self.sync_retry().await;
         self.note_outcome(&r);
+        self.note_silence(&r);
         r
     }
 

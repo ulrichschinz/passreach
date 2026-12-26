@@ -2374,6 +2374,11 @@ pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+/// What to do if the kit of a key rotation did not reach the user.
+const KIT_IS_DUE: &str = "Your keys have changed all the same, so the old kit no longer opens \
+     your account. Show the new one with `passreach kit`, then finish with \
+     `passreach rotate confirm-kit`.";
+
 /// After the keys were rotated: the new emergency kit, then the user's
 /// confirmation that it is printed or saved (`spec/protocol.md` §8.1),
 /// which finishes the rotation (`rotation_end`). Only a kit that was written
@@ -2383,7 +2388,8 @@ fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: 
     let kit = api(ctx
         .client
         .account()
-        .emergency_kit(AccessProof::Password(pw)))?;
+        .emergency_kit(AccessProof::Password(pw)))
+    .map_err(|e| format!("{e} {KIT_IS_DUE}"))?;
     let (text, checked) = shown_kit(&kit);
     say!(
         ctx,
@@ -2401,13 +2407,8 @@ fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: 
                 "New emergency kit written to {path}. Print it, then delete the file."
             );
         }
-        None => hand_over(ctx, &text).map_err(|e| {
-            format!(
-                "the new emergency kit could not be shown: {e}. Your keys have changed all the \
-                 same, so the old kit no longer opens your account. Show the new one with \
-                 `passreach kit`, then finish with `passreach rotate confirm-kit`."
-            )
-        })?,
+        None => hand_over(ctx, &text)
+            .map_err(|e| format!("the new emergency kit could not be shown: {e}. {KIT_IS_DUE}"))?,
     }
     if !checked {
         return Err(format!(

@@ -13,7 +13,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 
 use pr_client::real::invite_link;
-use pr_mock_server::server::{Config, MockServer, ResponseSigner};
+use pr_mock_server::server::{Config, ForcedError, MockServer, ResponseSigner};
 
 const PW: &str = "correct horse battery staple";
 
@@ -85,6 +85,24 @@ impl Bench {
         let o = self.run(args, stdin);
         assert!(o.status.success(), "{args:?}: {o:?}");
         String::from_utf8(o.stdout).unwrap()
+    }
+
+    /// The server does not take the value of the kit login, or does again.
+    fn refuse_kit_login(&self, refuse: bool) {
+        let (_, mock) = self.server.as_ref().unwrap();
+        mock.faults(|f| {
+            f.forced.clear();
+            if refuse {
+                f.forced.push(ForcedError {
+                    code: "Unavailable",
+                    count: u32::MAX,
+                    path_prefix: Some("/v1/account/verifiers".to_owned()),
+                    method: None,
+                    unsigned: false,
+                    retry_after: None,
+                });
+            }
+        });
     }
 
     /// The server goes away.
@@ -368,6 +386,60 @@ fn a_kit_nobody_got_is_not_confirmed() {
     open(NEW);
     let create = ["recovery-code", "create", "--yes"];
     lost(&create, &format!("{NEW}\n{NEW}\n"), closed_pipe());
+}
+
+/// What the CLI says if the server does not confirm a kit (ADR 0836): on the
+/// kit itself and next to a file. Such a kit does not finish a key rotation,
+/// and if there is none yet, the user hears what has changed and what to do.
+#[test]
+fn a_kit_the_server_does_not_confirm() {
+    const DOUBT: &str = "has not confirmed that this emergency kit opens your account now";
+    let b = Bench::new("unconfirmed");
+    let twice = format!("{PW}\n{PW}\n");
+    let open = |text: &str| {
+        let state = b.ok(&["rotate", "status"], &format!("{PW}\n"));
+        assert!(state.contains(text), "{state}");
+    };
+    let path = |name: &str| b.dir.join(name).to_str().unwrap().to_owned();
+    let kit = b.ok(&["kit"], &twice);
+    assert!(kit.contains("Kit link:") && !kit.contains(DOUBT), "{kit}");
+
+    b.refuse_kit_login(true);
+    let kit = b.ok(&["kit"], &twice);
+    assert!(kit.contains("Kit link:") && kit.contains(DOUBT), "{kit}");
+    let file = path("kit.txt");
+    let said = b.ok(&["kit", "--out", &file], &twice);
+    assert!(said.contains(DOUBT), "{said}");
+    assert!(std::fs::read_to_string(&file).unwrap().contains(DOUBT));
+
+    // New keys, and this device has never set the value for them.
+    let file = path("new.txt");
+    let o = b.run(&["rotate", "--yes", "--out", &file], &twice);
+    let text = String::from_utf8(o.stderr).unwrap();
+    assert_eq!(o.status.code(), Some(1), "{text}");
+    for part in [
+        "old kit no longer opens your account",
+        "`passreach kit`",
+        "`passreach rotate confirm-kit`",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(!std::path::Path::new(&file).exists());
+    open("waits for the new emergency kit");
+
+    // It has set the value now, but the server does not confirm it again.
+    b.refuse_kit_login(false);
+    b.ok(&["kit"], &twice);
+    b.refuse_kit_login(true);
+    let o = b.run(&["rotate", "--yes", "--out", &file], &twice);
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+    assert!(std::fs::read_to_string(&file).unwrap().contains(DOUBT));
+    open("waits for the new emergency kit");
+
+    b.refuse_kit_login(false);
+    let again = path("again.txt");
+    b.ok(&["rotate", "--yes", "--out", &again], &twice);
+    open("No key rotation is open");
 }
 
 /// Neither a command nor the session may leave its memory in a core file.
