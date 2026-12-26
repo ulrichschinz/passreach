@@ -527,6 +527,9 @@ struct Inner {
     kit_checked: bool,
     /// [`RealClient::owes_entries`], as of the last look at the chain.
     owes_entries: bool,
+    /// The server is in the restore phase, and the others had gone on without
+    /// this device before ([`RealClient::holds_back`]).
+    given_up: bool,
 }
 
 impl Default for Inner {
@@ -545,6 +548,7 @@ impl Default for Inner {
             k_auth_set: None,
             kit_checked: false,
             owes_entries: false,
+            given_up: false,
         }
     }
 }

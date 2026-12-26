@@ -91,6 +91,10 @@ const META_NEW_KEYS_DUE: &[u8] = b"new-keys-due";
 /// 0818, 0836). Older versions wrote the first half only, which counts for
 /// nothing any more.
 const META_K_AUTH_SET: &[u8] = b"k-auth-set";
+/// Present once this device has refused a chain that continues its own,
+/// because the others had gone on without its commits (ADR 0838). Gone when
+/// it joins them, or when the user decides for its line.
+const META_GIVEN_UP: &[u8] = b"given-up";
 const VERSION: u8 = 1;
 /// The row `account`. 1 was the format before SCR-22, whose accounts nothing
 /// can use any more (ADR 0804).
@@ -704,6 +708,23 @@ impl Storage {
         Ok(noted.map_err(internal)?.as_deref() == Some(&mark[..]))
     }
 
+    /// Notes, or no longer does, that the others went on without what this
+    /// device has.
+    pub async fn note_given_up(&self, given_up: bool) -> ClientResult<()> {
+        let (table, key) = (Table::Meta, META_GIVEN_UP.to_vec());
+        let op = if given_up {
+            let value = vec![VERSION];
+            StoreOp::Put { table, key, value }
+        } else {
+            StoreOp::Delete { table, key }
+        };
+        self.store.commit(vec![op]).await.map_err(internal)
+    }
+
+    pub async fn given_up(&self) -> ClientResult<bool> {
+        Ok(self.meta(META_GIVEN_UP).await?.is_some())
+    }
+
     /// Notes (or, with `None`, clears) that the keys of `epoch` are to be
     /// replaced.
     pub async fn set_new_keys_due(&self, epoch: Option<u32>) -> ClientResult<()> {
@@ -923,6 +944,10 @@ impl Storage {
             table: Table::Meta,
             key: META_BRANCH.to_vec(),
             value: branch.to_vec(),
+        });
+        ops.push(StoreOp::Delete {
+            table: Table::Meta,
+            key: META_GIVEN_UP.to_vec(),
         });
         Ok(ops)
     }

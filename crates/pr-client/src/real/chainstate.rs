@@ -419,7 +419,19 @@ impl RealClient {
     ///
     /// A server that has something else at one of these positions is not
     /// judged here: the pull that follows proves the fork.
+    ///
+    /// Also says anew whether this device [`Self::holds_back`].
     pub(super) async fn state_heads(&self) -> ClientResult<bool> {
+        let restoring = self.ask_phase().await?;
+        let given_up = match &self.storage {
+            Some(s) if restoring => s.given_up().await?,
+            _ => false,
+        };
+        self.lock_inner().given_up = given_up;
+        Ok(restoring)
+    }
+
+    async fn ask_phase(&self) -> ClientResult<bool> {
         if !self.with_account(|a| Ok(a.api.heads_due()))? {
             return Ok(false);
         }
@@ -925,6 +937,17 @@ impl RealClient {
             Some(s) => drop(s.note_k_auth(mark).await),
             None => self.lock_inner().k_auth_set = mark.copied(),
         }
+    }
+
+    /// Whether the server answers with a chain that names another password
+    /// envelope than `envelope`: the account opens with another kit or
+    /// password there. `false` if it does not answer.
+    pub(super) async fn server_opens_otherwise(&self, envelope: &Hash32) -> bool {
+        let Ok(api) = self.with_account(|a| Ok(a.api.clone())) else {
+            return false;
+        };
+        let server = self.server_chain(&api).await;
+        server.is_ok_and(|s| s.0.pw_envelope_hash() != envelope)
     }
 
     /// Whether nothing says that this device and the server have gone

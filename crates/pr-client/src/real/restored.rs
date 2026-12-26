@@ -214,8 +214,9 @@ impl RealClient {
             Err(ClientError::Server { code }) if code == chainstate::RESTORING => {}
             Err(e) => return Err(e),
         }
-        // What this one cannot bring back is no reason to wait for it.
-        let owes = self.owes_entries();
+        // What this one cannot bring back, or keeps to itself, is no reason to
+        // wait for it.
+        let owes = self.holds_back();
         self.with_account(|a| {
             let devices = a.chain.devices().filter(|d| d.is_active());
             Ok(Some(RestorePhase {
@@ -253,6 +254,16 @@ impl RealClient {
         {
             return Err(restoring());
         }
+        let given_up = self.lock_inner().given_up;
+        if let (Some(storage), true) = (&self.storage, given_up) {
+            // The user goes on without the devices that had gone on without
+            // this one: what it has counts, and goes there now (ADR 0838).
+            storage.note_given_up(false).await?;
+            match self.sync_in_gate().await {
+                Err(e) if !is_restoring(&e) => return Err(e),
+                _ => {}
+            }
+        }
         let Some((api, mut req)) = self.heads()? else {
             return Err(restoring());
         };
@@ -268,7 +279,16 @@ impl RealClient {
                 without.extend(waiting.into_iter().flatten().filter(removed));
                 Ok(())
             })?;
-            req.chain_head = api.account().await.map_err(sync_err)?.chain_head;
+            let server = api.account().await.map_err(sync_err)?;
+            req.chain_head = server.chain_head;
+            // Its own commits stay here as well, and nobody waits for them.
+            for v in server.vaults {
+                if let Some(h) = req.vault_heads.0.get_mut(&v.vault_id)
+                    && h.counter > v.head.counter
+                {
+                    *h = v.head;
+                }
+            }
         }
         req.finish_without = Some(without.into_iter().collect());
         let answer = api.reconcile(&req).await.map_err(sync_err)?;

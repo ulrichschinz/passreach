@@ -91,7 +91,8 @@ impl RealClient {
     ///
     /// # Errors
     /// `ServerUntrusted` for a head that is not an ancestor; `Restoring` if
-    /// this device lacks a record another device may have.
+    /// this device lacks a record another device may have, or if the others
+    /// may have gone on without it ([`Self::holds_back`]).
     pub(super) async fn reupload(&self, personal: bool, server: &VaultHead) -> ClientResult<()> {
         let (api, vault_id, local, ancestry) = self.with_vaults(|v, a| {
             let r = if personal { &v.personal } else { &v.account };
@@ -103,6 +104,7 @@ impl RealClient {
         match ancestry {
             Ancestry::Same => return Ok(()),
             Ancestry::Restoring => return Err(restoring()),
+            Ancestry::ServerBehind if self.holds_back() => return Err(restoring()),
             Ancestry::ServerBehind => {}
         }
         self.set_trust(TrustState::ServerBehind);

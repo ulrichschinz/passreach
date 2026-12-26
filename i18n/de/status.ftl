@@ -104,7 +104,7 @@ late-done = { $count ->
     [one] Dieses Gerät gleicht sich wieder ab. Die Änderungen an 1 Eintrag wurden übernommen.
    *[other] Dieses Gerät gleicht sich wieder ab. Die Änderungen an { $count } Einträgen wurden übernommen.
 }
-late-block-keys = Das geht hier nicht, weil sich die Schlüssel des Kontos unterscheiden. Exportiere deine Einträge auf diesem Gerät, melde es mit dem aktuellen Notfallkit neu an und importiere die Datei dort.
+late-block-keys = Das geht hier nicht, weil sich die Schlüssel des Kontos unterscheiden. Alles auf diesem Gerät bleibt lesbar. Exportiere deine Einträge hier, melde es mit dem Notfallkit neu an, das ein anderes Gerät jetzt anzeigt, und importiere die Datei dort. Hattest du die Schlüssel erneuert, bevor der Server wiederhergestellt wurde, und kein Kit funktioniert mehr? Dann muss die Sicherung noch einmal zurückgespielt werden, und dieses Gerät musst du als erstes entsperren. Das Handbuch erklärt es im Kapitel über den Server.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
 late-block-devices = Dieses Gerät weiß, dass diese Geräte entfernt wurden, der Server lässt sie aber wieder zu: { $names }. Entferne sie zuerst auf einem anderen Gerät und versuche es dann hier noch einmal.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.

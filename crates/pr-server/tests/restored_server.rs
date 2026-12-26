@@ -3780,10 +3780,11 @@ async fn a_removal_whose_commits_nobody_has_is_a_fork_without_a_phase() {
     assert_eq!(content(&n).await, items(&["one", "from-a"]));
 }
 
-/// While A waits for the commits of B, what it has itself is on the server
-/// for the others already.
+/// While A waits for the commits of B, it sends none of its own: it cannot
+/// tell whether B went on from them or without them (ADR 0838). Once B is
+/// back, everything is there.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_device_that_owes_a_removal_sends_what_it_has() {
+async fn a_device_that_owes_a_removal_waits_with_what_it_has() {
     let mut s = Server::start("owes");
     let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
     let (a, kit) = account(&da, &s).await;
@@ -3809,7 +3810,8 @@ async fn a_device_that_owes_a_removal_sends_what_it_has() {
     s.own_restore();
     waits(&a).await;
     waits(&c).await;
-    assert_eq!(content(&c).await, items(&["one", "from-a"]));
+    assert_eq!(content(&c).await, items(&["one"]));
+    assert_eq!(content(&a).await, items(&["one", "from-a"]));
     // B comes after all, and nothing is lost.
     waits(&b).await;
     waits(&a).await;
@@ -5455,4 +5457,393 @@ async fn the_reminder_for_new_keys_knows_a_renewal_elsewhere() {
     drop(b);
     let b = db.reopen_with(PW3).await.unwrap();
     assert!(b.new_keys_due().await.unwrap());
+}
+
+// ------------------- a line the others gave up and new keys (ADR 0838) --
+
+/// What the others did after they had gone on without B.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Since {
+    NewKeys,
+    Removal,
+    RemovalAndNewKeys,
+}
+
+/// B and C have each saved something of their own, the backup came back, and
+/// A went on without them: with an item of its own, and with an entry that
+/// names the heads of its line. B has heard of that entry. `kit` is the
+/// present one.
+struct GivenUp {
+    /// What B and C say once A is back.
+    fork: ClientError,
+    s: Server,
+    da: Dev,
+    db: Dev,
+    a: Arc<RealClient>,
+    b: Arc<RealClient>,
+    c: Arc<RealClient>,
+    kit: EmergencyKit,
+}
+
+/// The commits a device has sent.
+fn sent(d: &Dev) -> usize {
+    let log = d.net.log.lock().unwrap();
+    let push = |l: &&String| l.starts_with("POST ") && l.ends_with("/commits");
+    log.iter().filter(push).count()
+}
+
+async fn given_up(name: &str, since: Since) -> GivenUp {
+    let mut s = Server::start(name);
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, mut kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    let c = join(&Dev::new(), &kit, "c").await;
+    drop(join(&Dev::new(), &kit, "old-phone").await);
+    add(&a, "one").await;
+    sync_all(&[&a, &b, &c]).await;
+    s.own_backup();
+    // Each one after a restore of its own, so that none of them has the other's.
+    add(&c, "from-c").await;
+    c.sync().now().await.unwrap();
+    s.own_restore();
+    add(&b, "from-b").await;
+    assert_eq!(b.sync().now().await.err(), Some(chain_restoring()));
+    finish(&b, &["a", "c", "old-phone"]).await.unwrap();
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b", "c", "old-phone"]).await.unwrap();
+    add(&a, "from-a").await;
+    a.sync().now().await.unwrap();
+    match since {
+        Since::NewKeys => {
+            rotate_keys(&a, pw_proof(PW)).await.unwrap();
+            kit = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+            a.account().confirm_rotation_kit().await.unwrap();
+        }
+        Since::Removal => revoke(&a, "old-phone").await,
+        Since::RemovalAndNewKeys => {
+            revoke_with(&a, "old-phone", WasUnlocked::Yes, PW).await;
+            kit = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+            a.account().confirm_rotation_kit().await.unwrap();
+        }
+    }
+    a.sync().now().await.unwrap();
+    // A chain that ends a device before commits they hold they do not take.
+    let fork = ClientError::ServerUntrusted {
+        reason: match since {
+            Since::NewKeys => UntrustedReason::CommitFork,
+            _ => UntrustedReason::CommitAfterRevoke,
+        },
+    };
+    for late in [&b, &c] {
+        assert_eq!(late.sync().now().await.err().as_ref(), Some(&fork));
+    }
+    GivenUp {
+        fork,
+        s,
+        da,
+        db,
+        a,
+        b,
+        c,
+        kit,
+    }
+}
+
+fn chain_restoring() -> ClientError {
+    ClientError::Server {
+        code: "Restoring".to_owned(),
+    }
+}
+
+impl GivenUp {
+    /// The backup comes back once more, and the devices A had gone on without
+    /// are there first. They wait and send nothing; A brings the account back.
+    async fn once_more(&mut self) {
+        self.s.own_restore();
+        let before = sent(&self.db);
+        for _ in 0..2 {
+            waits(&self.b).await;
+            waits(&self.c).await;
+        }
+        assert_eq!(sent(&self.db), before);
+        // It does not ask for itself; A is the one to unlock.
+        let p = phase(&self.b).await;
+        assert!(missing(&p).contains(&"a") && !missing(&p).contains(&"b"));
+        self.b = self.db.reopen().await;
+        waits(&self.b).await;
+        assert_eq!(sent(&self.db), before);
+        let _ = self.a.sync().now().await;
+        for late in [&self.b, &self.c] {
+            assert_eq!(late.sync().now().await.err().as_ref(), Some(&self.fork));
+        }
+    }
+
+    /// The user ends the phase at A, B and C join, and every device has
+    /// everything. The kit shown last opens the account for a new one.
+    async fn all_there(self, mut want: BTreeSet<(String, String)>) {
+        let lost = ["b", "c", "old-phone"];
+        finish(&self.a, &lost).await.unwrap();
+        self.a.sync().now().await.unwrap();
+        for (late, mine) in [(&self.b, "from-b"), (&self.c, "from-c")] {
+            let p = late.sync().reanchor_preview().await.unwrap();
+            assert_eq!((p.needed, p.block), (true, None));
+            let r = late.sync().reanchor(SecretString::from(PW)).await.unwrap();
+            assert_eq!(r.carried_over, 1);
+            want.extend(items(&[mine]));
+        }
+        sync_all(&[&self.a, &self.b, &self.c]).await;
+        let new = join(&Dev::new(), &self.kit, "new").await;
+        new.sync().now().await.unwrap();
+        let again = self.da.reopen().await;
+        again.sync().now().await.unwrap();
+        for c in [&self.a, &self.b, &self.c, &new, &again] {
+            assert_eq!(content(c).await, want);
+            assert_eq!(c.status().conflicts, 0);
+        }
+    }
+}
+
+/// The same backup comes back again and again, and the devices the others had
+/// gone on without are always there first. Their commits must not take the
+/// place of those the new keys are built on: nobody could ever put these back
+/// then, and no device and no kit would open the account any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_given_up_line_sends_nothing_after_new_keys() {
+    let mut g = given_up("givenkeys", Since::NewKeys).await;
+    for _ in 0..3 {
+        g.once_more().await;
+    }
+    g.all_there(items(&["one", "from-a"])).await;
+}
+
+/// The same with a removal in the place of new keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_given_up_line_sends_nothing_after_a_removal() {
+    let mut g = given_up("givenrm", Since::Removal).await;
+    for _ in 0..2 {
+        g.once_more().await;
+    }
+    g.all_there(items(&["one", "from-a"])).await;
+}
+
+/// A removal with new keys. B and C do not even take the chain over, and
+/// have other keys afterwards: they cannot join, but keep what they have, and
+/// the account stays open.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_given_up_line_sends_nothing_after_a_removal_with_new_keys() {
+    let mut g = given_up("givenrmkeys", Since::RemovalAndNewKeys).await;
+    for _ in 0..2 {
+        g.once_more().await;
+    }
+    finish(&g.a, &["b", "c"]).await.unwrap();
+    for (late, mine) in [(&g.b, "from-b"), (&g.c, "from-c")] {
+        let p = late.sync().reanchor_preview().await.unwrap();
+        assert_eq!((p.needed, p.block), (true, Some(ReanchorBlock::KeysDiffer)));
+        assert_eq!(content(late).await, items(&["one", mine]));
+    }
+    let kit = g.a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    assert_eq!(kit.link.expose(), g.kit.link.expose());
+    let new = join(&Dev::new(), &kit, "new").await;
+    sync_all(&[&g.a, &new]).await;
+    assert_eq!(content(&new).await, items(&["one", "from-a"]));
+}
+
+/// A does not come back, and the user at B says so. Then what B has counts:
+/// it goes to the server, and B is a device like any other again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_given_up_line_counts_once_the_user_says_so() {
+    let mut g = given_up("givenback", Since::RemovalAndNewKeys).await;
+    g.s.own_restore();
+    waits(&g.b).await;
+    waits(&g.b).await;
+    finish(&g.b, &["a", "c", "old-phone"]).await.unwrap();
+    add(&g.b, "later").await;
+    sync_all(&[&g.b]).await;
+    let kit = g.b.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    let new = join(&Dev::new(), &kit, "new").await;
+    assert_eq!(content(&new).await, items(&["one", "from-b", "later"]));
+    // It is no line anybody gave up any more: the next restore finds B ready.
+    g.s.own_restore();
+    let before = sent(&g.db);
+    waits(&g.b).await;
+    assert!(sent(&g.db) > before);
+}
+
+/// An older and a newer backup come back in turn. The newer one has the new
+/// keys already.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_given_up_line_sends_nothing_to_an_older_or_a_newer_backup() {
+    let mut g = given_up("giventurn", Since::NewKeys).await;
+    let (now, old, new) = (g.s.path("backup"), g.s.path("old"), g.s.path("new"));
+    std::fs::rename(&now, &old).unwrap();
+    let (data, key) = (g.s.path("data"), g.s.path("key"));
+    let args = ["backup", "--data", &data, "--key", &key, "--out", &new];
+    g.s.tool(&args);
+    add(&g.a, "later").await;
+    g.a.sync().now().await.unwrap();
+    for from in [&old, &new, &old] {
+        std::fs::copy(from, &now).unwrap();
+        if from == &old {
+            g.once_more().await;
+            continue;
+        }
+        g.s.own_restore();
+        let before = sent(&g.db);
+        for late in [&g.b, &g.c] {
+            assert_eq!(late.sync().now().await.err().as_ref(), Some(&g.fork));
+        }
+        assert_eq!(sent(&g.db), before);
+        waits(&g.a).await;
+    }
+    g.all_there(items(&["one", "from-a", "later"])).await;
+}
+
+/// A brings the new keys back, and its connection goes after every single
+/// upload. B is there in between each time, also in a new process, and still
+/// sends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_given_up_line_waits_whenever_the_other_one_is_cut_off() {
+    let mut g = given_up("givencut", Since::NewKeys).await;
+    let mut cut = 1;
+    loop {
+        g.s.own_restore();
+        let before = sent(&g.db);
+        waits(&g.b).await;
+        *g.da.net.cut_in.lock().unwrap() = Some(cut);
+        let _ = g.a.sync().now().await;
+        let done = g.da.net.cut_in.lock().unwrap().take().is_some();
+        g.da.net.set(Fault::Offline);
+        assert!(g.b.sync().now().await.is_err());
+        g.b = g.db.reopen().await;
+        assert!(g.b.sync().now().await.is_err());
+        assert_eq!(sent(&g.db), before, "cut {cut}");
+        g.da.net.set(Fault::None);
+        waits(&g.a).await;
+        if done {
+            break;
+        }
+        cut += 1;
+    }
+    assert!(cut > 3, "{cut}");
+    g.all_there(items(&["one", "from-a"])).await;
+}
+
+/// B saved something and was not opened again until the same backup had come
+/// back twice. It knows nothing of the new keys, so it brings its change back
+/// like any other device, and A cannot take the server's side: it has other
+/// keys. A stays readable and shows no kit that would open nothing; the
+/// account goes on at B. If the user wants the side of A, the backup comes
+/// back once more, and A is opened first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_never_heard_of_the_new_keys_comes_first() {
+    let mut s = Server::start("unaware");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, old_kit) = account(&da, &s).await;
+    let b = join(&db, &old_kit, "b").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &b]).await;
+    s.own_backup();
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b"]).await.unwrap();
+    add(&a, "from-a").await;
+    a.sync().now().await.unwrap();
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
+    let kit = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+    a.sync().now().await.unwrap();
+
+    s.own_restore();
+    waits(&b).await;
+    assert_eq!(a.sync().now().await.err(), Some(CHAIN_FORK));
+    let p = a.sync().reanchor_preview().await.unwrap();
+    assert_eq!((p.needed, p.block), (true, Some(ReanchorBlock::KeysDiffer)));
+    let refused = a.account().emergency_kit(pw_proof(PW)).await.err();
+    let refused = refused.expect("a kit that opens nothing");
+    let text = pr_client::real::message_of(&refused).map(|m| m.id);
+    assert_eq!(text.as_deref(), Some("kit-not-yet"));
+    assert_eq!(
+        content(&*da.reopen().await).await,
+        items(&["one", "from-a"])
+    );
+    // Nobody is locked out: B goes on, with a kit that works.
+    finish(&b, &["a"]).await.unwrap();
+    let theirs = b.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    let new = join(&Dev::new(), &theirs, "new").await;
+    assert_eq!(content(&new).await, items(&["one", "from-b"]));
+
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b"]).await.unwrap();
+    a.sync().now().await.unwrap();
+    let again = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    assert_eq!(again.link.expose(), kit.link.expose());
+    let new = join(&Dev::new(), &kit, "new").await;
+    assert_eq!(content(&new).await, items(&["one", "from-a"]));
+    // The grant of B went with the backup: it says so and can be exported.
+    assert!(b.sync().now().await.is_err());
+    assert_eq!(content(&b).await, items(&["one", "from-b"]));
+}
+
+/// Both devices have made new keys, each on a line of its own, and the backup
+/// comes back once more. Neither line is older. Whoever comes first goes on
+/// with keys and a kit that work; the other one keeps its items readable,
+/// says that the keys differ, and shows no kit.
+async fn new_keys_on_both_sides(name: &str, b_first: bool) {
+    let mut s = Server::start(name);
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, old_kit) = account(&da, &s).await;
+    let b = join(&db, &old_kit, "b").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &b]).await;
+    s.own_backup();
+    let mut kits = Vec::new();
+    for (c, other, mine) in [(&a, "b", "from-a"), (&b, "a", "from-b")] {
+        s.own_restore();
+        waits(c).await;
+        finish(c, &[other]).await.unwrap();
+        add(c, mine).await;
+        c.sync().now().await.unwrap();
+        rotate_keys(c, pw_proof(PW)).await.unwrap();
+        kits.push(c.account().emergency_kit(pw_proof(PW)).await.unwrap());
+        c.account().confirm_rotation_kit().await.unwrap();
+        c.sync().now().await.unwrap();
+    }
+    s.own_restore();
+    let (first, late, other, mine, theirs) = if b_first {
+        (&b, &a, "a", "from-b", "from-a")
+    } else {
+        (&a, &b, "b", "from-a", "from-b")
+    };
+    let _ = first.sync().now().await;
+    finish(first, &[other]).await.unwrap();
+    first.sync().now().await.unwrap();
+    assert!(late.sync().now().await.is_err());
+    let p = late.sync().reanchor_preview().await.unwrap();
+    assert_eq!(p.block, Some(ReanchorBlock::KeysDiffer));
+    assert_eq!(content(late).await, items(&["one", theirs]));
+    assert!(matches!(
+        late.account().emergency_kit(pw_proof(PW)).await,
+        Err(ClientError::InvalidState { .. })
+    ));
+    // The newest kit of the line that goes on is still the one that opens.
+    first.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    let new = join(&Dev::new(), &kits[usize::from(b_first)], "new").await;
+    new.sync().now().await.unwrap();
+    for c in [first, &new] {
+        assert_eq!(content(c).await, items(&["one", mine]));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_keys_on_both_sides_and_the_first_one_is_there_first() {
+    new_keys_on_both_sides("bothkeys1", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_keys_on_both_sides_and_the_second_one_is_there_first() {
+    new_keys_on_both_sides("bothkeys2", true).await;
 }

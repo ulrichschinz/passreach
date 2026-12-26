@@ -493,7 +493,9 @@ impl RealClient {
     /// there (ADR 0836). So it is set anew each time, whatever was noted. If
     /// the server cannot be asked, a device that has set it before shows the
     /// kit all the same, and so does one that does not fit the server: it may
-    /// be the only one left. [`Self::kit_checked`] then says `false`.
+    /// be the only one left. [`Self::kit_checked`] then says `false`. But not
+    /// if the server's chain names another password envelope: nobody gets in
+    /// with this kit then (ADR 0838).
     pub(super) async fn emergency_kit_impl(
         &self,
         proof: AccessProof,
@@ -506,7 +508,12 @@ impl RealClient {
             let envelope = self.with_account(|a| Ok(*a.chain.pw_envelope_hash()))?;
             let set = self.set_k_auth(&unlocked.k_auth, &envelope).await;
             self.lock_inner().kit_checked = set.is_ok();
-            if set.is_err() && self.fits_server() && !self.k_auth_noted(&envelope).await {
+            let refused = if self.fits_server() {
+                set.is_err() && !self.k_auth_noted(&envelope).await
+            } else {
+                self.server_opens_otherwise(&envelope).await
+            };
+            if refused {
                 return Err(ClientError::InvalidState {
                     reason: KIT_NOT_YET.to_owned(),
                 });
