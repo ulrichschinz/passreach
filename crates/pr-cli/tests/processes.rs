@@ -326,6 +326,50 @@ fn a_full_disk_behind_the_output_is_an_error() {
     assert!(text.contains("output is not complete"), "{text}");
 }
 
+/// A new kit or recovery code counts as handed over only if it was written
+/// (ADR 0836): neither a full disk nor a closed pipe confirms the kit.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kit_nobody_got_is_not_confirmed() {
+    const NEW: &str = "another master password";
+    let b = Bench::new("kit");
+    b.ok(&["add", "Forum"], &format!("{PW}\nsecret-forum\n"));
+    b.ok(&["unlock"], &format!("{PW}\n"));
+    let full = || {
+        let f = std::fs::OpenOptions::new().write(true).open("/dev/full");
+        Stdio::from(f.unwrap())
+    };
+    let lost = |args: &[&str], input: &str, out: Stdio| {
+        let mut c = b.command(args);
+        c.stdout(out);
+        let o = finish(c, input);
+        let text = String::from_utf8(o.stderr).unwrap();
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {text}");
+        assert!(text.contains("could not be shown"), "{args:?}: {text}");
+    };
+    // The password also starts the session anew: new keys end it.
+    let open = |pw: &str| {
+        let text = b.ok(&["rotate", "status"], &format!("{pw}\n"));
+        assert!(text.contains("waits for the new emergency kit"), "{text}");
+        b.ok(&["unlock"], &format!("{pw}\n"));
+        let kit = b.ok(&["kit"], &format!("{pw}\n{pw}\n"));
+        assert!(kit.contains("Kit link:"), "{kit}");
+        b.ok(&["rotate", "confirm-kit", "--yes"], &format!("{pw}\n"));
+        let text = b.ok(&["rotate", "status"], &format!("{pw}\n"));
+        assert!(text.contains("No key rotation is open"), "{text}");
+    };
+    for out in [full(), closed_pipe()] {
+        lost(&["rotate", "--yes"], &format!("{PW}\n{PW}\n"), out);
+        open(PW);
+    }
+    // "yes": somebody else may know the old password.
+    let input = format!("{PW}\n{PW}\n{NEW}\nyes\nyes\nyes\n");
+    lost(&["passwd"], &input, closed_pipe());
+    open(NEW);
+    let create = ["recovery-code", "create", "--yes"];
+    lost(&create, &format!("{NEW}\n{NEW}\n"), closed_pipe());
+}
+
 /// Neither a command nor the session may leave its memory in a core file.
 #[cfg(target_os = "linux")]
 #[test]

@@ -203,7 +203,9 @@ kit-intro = Show your emergency kit again to print it or save it. It holds your 
 kit-show = Show emergency kit
 kit-hide = Hide
 # After a restore of the server, before it takes the present master password with the kit (docs/adr/0818).
-kit-not-yet = This emergency kit would not open your account yet: the server does not accept your present master password with it. Check the connection, let your devices sync, and if the server was restored, finish that first. Then show the kit again.
+kit-not-yet = The server has not confirmed that this emergency kit opens your account with your present master password. Check the connection, let your devices sync, and if the server was restored, finish that first. Then show the kit again.
+# Next to a kit that is shown although the server could not be asked, or this device does not fit it (docs/adr/0836).
+kit-unchecked = The server has not confirmed that this emergency kit opens your account now. Keep it, and keep an older one too. Show the kit again once this device is connected and reports no problem.
 kit-page-title = { -brand-name } emergency kit
 kit-page-warning = Keep this sheet somewhere safe. With your master password it signs you in on a new device. Anyone holding this sheet and your master password can open your vault.
 kit-page-link = Kit link

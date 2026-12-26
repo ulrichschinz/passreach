@@ -1008,8 +1008,11 @@ Clients keep their verified commits (without old records) and chain entries for 
   `PUT /v1/account/verifiers` (session token): a fresh `k_auth` after asking for the
   master password, and `recovery_auth` only if the user re-enters the recovery code.
   Each names the envelope it belongs to, and the server **MUST** refuse it if it holds
-  another one (SCR-23). A client whose chain has forked from the server's, or that does not
-  trust the server, **MUST NOT** send one: all other devices depend on it.
+  another one (SCR-23). A client sends one only for the envelope the server holds and only from
+  opening that very envelope, also if its own chain has forked: perhaps nobody else is left.
+  The server cannot check the value itself. Any active device can store a wrong one, so a
+  client **MUST** set it again whenever it shows the emergency kit and after it has removed a
+  device without new keys, whatever it remembers of an earlier time (SCR-23, ADR 0836).
   Until then kit login (old verifier) and identity login stay closed: on accepting an
   upload with a `pw_envelope_hash` or `identity_rotate` the server deletes the `k_auth`
   verifier, and with a `recovery_set`, `recovery_revoke` or `identity_rotate` the

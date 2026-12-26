@@ -551,6 +551,17 @@ impl WasmClient {
         false
     }
 
+    /// Whether the server confirmed the kit that `emergencyKit` gave out
+    /// last (ADR 0836). Not part of the client API (frozen).
+    #[wasm_bindgen(js_name = kitChecked)]
+    pub fn kit_checked(&self) -> bool {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        if let Some(live) = &self.live {
+            return live.kit_checked();
+        }
+        true
+    }
+
     /// The items that hold `password` in a password field, for the reuse
     /// warning of a submitted login (`spec/protocol.md` §13). Reveals and
     /// logs nothing. Not part of the client API (frozen, ADR 0719).

@@ -25,6 +25,7 @@ mod encoding;
 mod envelopes;
 mod false_urk;
 mod identity;
+mod kit_value;
 mod last_revision;
 mod local_copy;
 mod lost_answers;

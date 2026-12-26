@@ -520,9 +520,11 @@ struct Inner {
     /// Whether the server holds the verifier of a recovery login, as far as
     /// it has said so.
     recovery_auth_set: Option<bool>,
-    /// Without storage: the password envelope for which this client has set
-    /// the verifier of the kit login ([`RealClient::note_k_auth`]).
-    k_auth_set: Option<pr_format::Hash32>,
+    /// Without storage: for what this client has set the verifier of the kit
+    /// login ([`RealClient::note_k_auth`]).
+    k_auth_set: Option<chainstate::KitMark>,
+    /// [`RealClient::kit_checked`].
+    kit_checked: bool,
     /// [`RealClient::owes_entries`], as of the last look at the chain.
     owes_entries: bool,
 }
@@ -541,6 +543,7 @@ impl Default for Inner {
             phase: None,
             recovery_auth_set: None,
             k_auth_set: None,
+            kit_checked: false,
             owes_entries: false,
         }
     }

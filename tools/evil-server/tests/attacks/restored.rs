@@ -16,7 +16,7 @@ use crate::vault_keys::{
 use crate::world::{Device, PW, World, ends, login};
 
 /// A sync in the restore phase: refused without a fault of anyone.
-async fn waits(d: &Device) {
+pub async fn waits(d: &Device) {
     let restoring = ClientError::Server {
         code: "Restoring".to_owned(),
     };
@@ -25,7 +25,7 @@ async fn waits(d: &Device) {
 }
 
 /// The user of `d` ends the restore phase and gives up whoever is missing.
-async fn finish(d: &Device) {
+pub async fn finish(d: &Device) {
     let sync = d.client.sync();
     let p = sync.restore_phase().await.unwrap().expect("a phase");
     let lost = p.devices.iter().filter(|d| d.missing);

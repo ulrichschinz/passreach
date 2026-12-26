@@ -175,7 +175,15 @@ signed against a pinned key (protocol §10.2, Z6).
    user once entered the recovery code on it) and `IK_sig` can enrol a helper through the
    identity login **even of an honest server**; “revoke only” therefore also offers
    `recovery_revoke` and a new code, and the next rotation leaves out every device added
-   after that revocation unless the user confirms it.
+   after that revocation unless the user confirms it. **(updated, SCR-23, ADR 0836)** While it
+   is active, a device can also store a `k_auth` of its own choice: the server cannot check it.
+   The emergency kit then opens nothing, and the device could sign in with that value after
+   "revoke only" without knowing the password. So a client sets the right value again whenever
+   it shows the kit and right after such a removal; if that is cut off, at the next master
+   password on any device. Until then the value of the removed device counts, and an
+   `enroll_token` it fetched before the removal is good for one helper for up to five minutes
+   (SCR-25 proposes to close both). A device that is still active can break the kit login again
+   at any time.
 10. **Session token not bound to the TLS channel:** whoever breaks TLS with a valid
     certificate can fetch ciphertext, but neither decrypt nor forge.
 11. **(updated) Recovery code and rotation** (ADR 0116, 0118): after a rotation the honest

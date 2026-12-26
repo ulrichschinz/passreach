@@ -17,6 +17,7 @@ use pr_format::{
 };
 use pr_store::{Guard, Store, StoreOp, Table};
 
+use super::chainstate::KitMark;
 use super::internal;
 use crate::platform::Platform;
 use crate::{ClientError, ClientResult};
@@ -85,8 +86,10 @@ const META_REKEY_PENDING: &[u8] = b"rekey-pending/";
 /// The epoch whose keys the user wants replaced, because somebody else may
 /// know the master password (ADR 0830). Done once the chain has a newer one.
 const META_NEW_KEYS_DUE: &[u8] = b"new-keys-due";
-/// `H(password envelope)` for which this device has set the server's
-/// emergency-kit verifier, as far as it knows still in place (ADR 0818).
+/// For what this device has set the server's emergency-kit verifier
+/// ([`super::chainstate::kit_mark`]), as far as it knows still in place (ADR
+/// 0818, 0836). Older versions wrote the first half only, which counts for
+/// nothing any more.
 const META_K_AUTH_SET: &[u8] = b"k-auth-set";
 const VERSION: u8 = 1;
 /// The row `account`. 1 was the format before SCR-22, whose accounts nothing
@@ -679,26 +682,26 @@ impl Storage {
             .collect())
     }
 
-    /// Notes for which password envelope the kit login's verifier was set;
-    /// `None`: it has to be set again.
-    pub async fn note_k_auth(&self, envelope: Option<&Hash32>) -> ClientResult<()> {
+    /// Notes for what the kit login's verifier was set; `None`: it has to be
+    /// set again.
+    pub async fn note_k_auth(&self, mark: Option<&KitMark>) -> ClientResult<()> {
         let key = META_K_AUTH_SET.to_vec();
         let table = Table::Meta;
-        let op = match envelope {
-            Some(hash) => StoreOp::Put {
+        let op = match mark {
+            Some(mark) => StoreOp::Put {
                 table,
                 key,
-                value: hash.to_vec(),
+                value: mark.to_vec(),
             },
             None => StoreOp::Delete { table, key },
         };
         self.store.commit(vec![op]).await.map_err(internal)
     }
 
-    /// Whether the kit login's verifier was set for this password envelope.
-    pub async fn k_auth_noted(&self, envelope: &Hash32) -> ClientResult<bool> {
+    /// Whether the kit login's verifier was set for exactly this.
+    pub async fn k_auth_noted(&self, mark: &KitMark) -> ClientResult<bool> {
         let noted = self.store.get(Table::Meta, META_K_AUTH_SET).await;
-        Ok(noted.map_err(internal)?.as_deref() == Some(&envelope[..]))
+        Ok(noted.map_err(internal)?.as_deref() == Some(&mark[..]))
     }
 
     /// Notes (or, with `None`, clears) that the keys of `epoch` are to be
