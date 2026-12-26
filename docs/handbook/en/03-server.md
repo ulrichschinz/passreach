@@ -481,9 +481,15 @@ What to do:
    know them and cannot name them.
 2. On one device open **Check connection** in the extension (the notice at the top
    of the vault leads there), or run `passreach after-restore`. You see when the
-   backup was made, which devices the server knows and which one is still missing.
-3. If none is missing, confirm it there or with `passreach after-restore confirm`.
+   backup was made, which devices the server knows and which one is not complete yet.
+3. If all are connected, confirm it there or with `passreach after-restore confirm`.
    After that all devices sync again.
+
+**A device stays "not complete yet" although you have unlocked it?** Look at what it says
+itself. If it has fallen behind, bring its changes over there (see below); after that it
+counts as connected. If that is not possible, or it waits for a device you no longer have,
+go on without it as described next. It keeps everything it has. A device that only waits
+for another one counts as connected; the other one is the one to unlock.
 
 What no device holds any more is lost.
 
@@ -550,6 +556,10 @@ You enter the master password your other devices use. The device joins them agai
 takes along what only it has. If an item was changed on both sides, PassReach shows
 both values.
 
+**The kit of a device that has fallen behind** may need another password than the present
+one, because the server still has the one from the time of the backup. PassReach then writes
+next to the kit when that password was set. It does not show a kit that opens nothing.
+
 PassReach may name devices that you had removed and that the server lets in again,
 because the removal was lost with the backup. Remove them once more on another device,
 then try again. If such a device has already written something on the restored server,
@@ -583,6 +593,18 @@ your devices, and the same steps apply as after the first one. The order matters
 
 A device you went on without after the first restore keeps what only it has. It waits, and
 says that it has fallen behind once the others are back. Then bring its changes over.
+
+**The device you used last is gone for good, and you had renewed the keys on it.** The others
+can then wait for keys that nobody can bring back. PassReach says so when you confirm without
+that device. Restoring once more does not help here. Export on every device you still have,
+then sign in with the emergency kit and the master password **from the time of the backup**
+and import the files (steps 1 to 5 above). If you no longer have that kit, import them into a
+new account. If you had not renewed the keys, just confirm without that device: the others
+then go on with what they have.
+
+**The confirmation failed.** If PassReach says that changes may already be on the server, the
+device had sent them before the connection broke. Look at the list again and confirm once
+more, on the same device.
 
 **No device gets on, and the newest emergency kit does not sign in.** This happens if you
 renewed the keys after the first restore and, after the second one, a device came first that

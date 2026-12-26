@@ -78,16 +78,20 @@ restored-backup-at = Die Sicherung ist vom { $date }.
 restored-backup-unknown = Die Sicherung enthält keine Angabe, wann sie gemacht wurde.
 restored-devices = Geräte, die der Server kennt
 restored-connected = verbunden
-restored-missing = fehlt noch: einmal entsperren, während es online ist
+restored-missing = noch nicht vollständig: einmal entsperren, während es online ist, und dort nachsehen, ob es zurückgeblieben ist
 restored-this-device = dieses Gerät
 # $name (text) – Name des Geräts.
-restored-lost = „{ $name }“ habe ich nicht mehr. Ohne dieses Gerät weitermachen.
+restored-lost = Ohne „{ $name }“ weitermachen: Ich habe es nicht mehr, oder es kann seine Änderungen nicht übernehmen.
 restored-ask = Hast du nach dieser Sicherung noch ein Gerät hinzugefügt?
 restored-ask-body = So ein Gerät kennt der Server nicht, deshalb steht es nicht in der Liste. Entsperre es zuerst und warte, bis es hier auftaucht. Ein Gerät, das du jetzt vergisst, bleibt lesbar, gleicht sich aber nicht mehr ab, bis du dort seine Änderungen übernimmst.
 restored-ask-check = Es kam kein Gerät dazu, oder es steht jetzt in der Liste
 restored-finish = Bestätigen, dass kein Gerät fehlt
 restored-refresh = Noch einmal prüfen
 restored-done = Bestätigt. Deine Geräte gleichen sich wieder ab.
+# Kein Erfolg: Dieses Gerät weiß von neueren Schlüsseln, die nur ein verlorenes Gerät hatte.
+restored-keys-gone = Der Server wartet nicht mehr auf andere Geräte, aber dieses Gerät kommt nicht weiter. Es weiß, dass die Schlüssel des Kontos geändert wurden, und nur ein fehlendes Gerät könnte die neuen zurückbringen. Alles auf diesem Gerät bleibt lesbar. Exportiere deine Einträge hier. Melde dann ein neues Gerät an, mit dem Notfallkit und dem Master-Passwort, die galten, als die Sicherung gemacht wurde, und importiere die Datei dort. Hast du dieses Notfallkit nicht mehr, importiere die Datei in ein neues Konto. Taucht das fehlende Gerät doch noch auf, entsperre es, bevor du auf einem anderen Gerät etwas änderst.
+# Die Verbindung brach ab, oder die Liste hat sich geändert, nachdem dieses Gerät etwas gesendet hatte.
+restored-maybe-sent = Der Server hat es nicht bestätigt und wartet noch. Änderungen dieses Geräts können aber schon auf dem Server sein. Ein Gerät, ohne das du gerade weitermachen wolltest, kann sich dann vielleicht nicht mehr anschließen. Prüfe die Verbindung, sieh dir die Liste noch einmal an und bestätige erneut.
 restored-remove-next = Ist eines dieser Geräte endgültig weg? Dann entferne es aus der Geräteliste. Könnte es noch einmal auftauchen, lass es in der Liste: Es kann seine Änderungen nur übernehmen, solange es nicht entfernt wurde. Danach kannst du sie dort nur noch exportieren.
 restored-link = Dein Server wurde aus einer Sicherung wiederhergestellt. Prüfe, ob ein Gerät fehlt.
 
@@ -104,7 +108,7 @@ late-done = { $count ->
     [one] Dieses Gerät gleicht sich wieder ab. Die Änderungen an 1 Eintrag wurden übernommen.
    *[other] Dieses Gerät gleicht sich wieder ab. Die Änderungen an { $count } Einträgen wurden übernommen.
 }
-late-block-keys = Das geht hier nicht, weil sich die Schlüssel des Kontos unterscheiden. Alles auf diesem Gerät bleibt lesbar. Exportiere deine Einträge hier, melde es mit dem Notfallkit neu an, das ein anderes Gerät jetzt anzeigt, und importiere die Datei dort. Hattest du die Schlüssel erneuert, bevor der Server wiederhergestellt wurde, und kein Kit funktioniert mehr? Dann muss die Sicherung noch einmal zurückgespielt werden, und dieses Gerät musst du als erstes entsperren. Das Handbuch erklärt es im Kapitel über den Server.
+late-block-keys = Das geht hier nicht, weil sich die Schlüssel des Kontos unterscheiden. Alles auf diesem Gerät bleibt lesbar. Exportiere deine Einträge hier, melde es mit dem Notfallkit neu an, das ein anderes Gerät jetzt anzeigt, und importiere die Datei dort. Hattest du die Schlüssel erneuert, bevor der Server wiederhergestellt wurde, und kein Kit funktioniert mehr? Hast du sie auf diesem Gerät erneuert, muss die Sicherung noch einmal zurückgespielt werden, und dieses Gerät musst du als erstes entsperren. Ist das Gerät mit den neuesten Schlüsseln weg, melde dich mit dem Notfallkit und dem Master-Passwort aus der Zeit der Sicherung an, oder erstelle ein neues Konto, und importiere die Datei dort. Das Handbuch erklärt es im Kapitel über den Server.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.
 late-block-devices = Dieses Gerät weiß, dass diese Geräte entfernt wurden, der Server lässt sie aber wieder zu: { $names }. Entferne sie zuerst auf einem anderen Gerät und versuche es dann hier noch einmal.
 # $names (text) – Namen der Geräte, durch Kommas getrennt.

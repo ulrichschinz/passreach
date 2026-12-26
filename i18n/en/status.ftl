@@ -78,16 +78,20 @@ restored-backup-at = The backup was made on { $date }.
 restored-backup-unknown = The backup does not say when it was made.
 restored-devices = Devices the server knows
 restored-connected = connected
-restored-missing = still missing: unlock it once while it is online
+restored-missing = not complete yet: unlock it once while it is online, and look there whether it has fallen behind
 restored-this-device = this device
 # $name (text) – name of the device.
-restored-lost = I no longer have “{ $name }”. Go on without this device.
+restored-lost = Go on without “{ $name }”: I no longer have it, or it cannot bring its changes over.
 restored-ask = Did you add another device after the backup was made?
 restored-ask-body = The server does not know such a device, so it is not in the list. Unlock it first and wait until it shows up here. A device you forget now stays readable, but it no longer syncs until you bring its changes over there.
 restored-ask-check = No device was added later, or it is in the list now
 restored-finish = Confirm that no device is missing
 restored-refresh = Check again
 restored-done = Confirmed. Your devices sync again.
+# Not a success: this device knows of newer keys that only a lost device had.
+restored-keys-gone = The server no longer waits for other devices, but this device cannot go on. It knows that the keys of the account were changed, and only a missing device could bring the new ones back. Everything on this device stays readable. Export your items here. Then sign in as a new device, with the emergency kit and the master password that were valid when the backup was made, and import the file there. If you no longer have that kit, import the file into a new account. Should the missing device turn up, unlock it before you change anything on another device.
+# The connection broke, or the list has changed, after this device had sent something.
+restored-maybe-sent = The server has not confirmed it, so it still waits. Changes of this device may already be on the server, though. A device you have just gone on without may not be able to join any more. Check the connection, look at the list again and confirm once more.
 restored-remove-next = Is one of these devices gone for good? Then remove it from the device list. If it could still turn up, leave it in the list: it can bring its changes over only as long as it was not removed. After that you can only export them there.
 restored-link = Your server was restored from a backup. Check whether a device is missing.
 
@@ -104,7 +108,7 @@ late-done = { $count ->
     [one] This device syncs again. The changes to 1 item were brought over.
    *[other] This device syncs again. The changes to { $count } items were brought over.
 }
-late-block-keys = This is not possible here, because the keys of the account differ. Everything on this device stays readable. Export your items here, sign in again with the emergency kit that another device shows now, and import the file there. Did you renew the keys before the server was restored, and no kit works any more? Then the backup has to be restored once more, and this device has to be the first one you unlock. The handbook explains it in the chapter about the server.
+late-block-keys = This is not possible here, because the keys of the account differ. Everything on this device stays readable. Export your items here, sign in again with the emergency kit that another device shows now, and import the file there. Did you renew the keys before the server was restored, and no kit works any more? If you renewed them on this device, the backup has to be restored once more, and this device has to be the first one you unlock. If the device with the newest keys is gone, sign in with the emergency kit and the master password from the time of the backup, or create a new account, and import the file there. The handbook explains it in the chapter about the server.
 # $names (text) – names of the devices, separated by commas.
 late-block-devices = This device knows that these devices were removed, but the server lets them in again: { $names }. Remove them on another device first, then try again here.
 # $names (text) – names of the devices, separated by commas.

@@ -9,10 +9,20 @@ import type { EmergencyKit } from "../shared/core";
 import type { AppTextId } from "../app/texts";
 import { fontSizes, line, print as printTokens, timer } from "../../../../design/dist/tokens";
 
-type T = (id: AppTextId) => string;
+type T = (id: AppTextId, args?: Record<string, string>) => string;
 
-/** A kit as it is shown. `checked: false`: the server has not confirmed that it opens the account now, and the sheet says so (ADR 0836). */
-export type ShownKit = EmergencyKit & { checked?: boolean };
+/**
+ * A kit as it is shown. `checked: false`: the server has not confirmed that it opens the account now, and the sheet says so (ADR 0836).
+ * `passwordSet`: it does so only with another master password, set at that time (as the user reads it, ADR 0838).
+ */
+export type ShownKit = EmergencyKit & { checked?: boolean; passwordSet?: string | undefined };
+
+/** What has to stand next to a kit the server has not confirmed. */
+export function kitDoubt(kit: ShownKit, t: T): string | undefined {
+  if (kit.checked !== false) return undefined;
+  if (kit.passwordSet === undefined) return t("kit-unchecked");
+  return t("kit-older-password", { date: kit.passwordSet });
+}
 
 /** The kit's lines as label/value pairs, in the order of the sheet. */
 export function kitLines(kit: EmergencyKit, t: T): [string, string][] {
@@ -28,7 +38,8 @@ export function kitLines(kit: EmergencyKit, t: T): [string, string][] {
 /** The kit as plain text (the file the CLI's `kit --out` writes, translated). */
 export function kitText(kit: ShownKit, t: T): string {
   const lines = [t("kit-page-title"), "", t("kit-page-warning"), ""];
-  if (kit.checked === false) lines.push(t("kit-unchecked"), "");
+  const doubt = kitDoubt(kit, t);
+  if (doubt !== undefined) lines.push(doubt, "");
   for (const [label, value] of kitLines(kit, t)) lines.push(`${label}: ${value}`);
   lines.push("", `${t("kit-page-password")}: ______________________________`, "");
   return lines.join("\n");
@@ -53,7 +64,7 @@ export function printKit(kit: ShownKit, t: T): boolean {
   h1.textContent = t("kit-page-title");
   const warn = d.createElement("p");
   warn.className = "warn";
-  warn.textContent = [t("kit-page-warning"), ...(kit.checked === false ? [t("kit-unchecked")] : [])].join(" ");
+  warn.textContent = [t("kit-page-warning"), kitDoubt(kit, t) ?? ""].join(" ").trim();
   const dl = d.createElement("dl");
   for (const [label, value] of [...kitLines(kit, t), [t("kit-page-password"), ""] as [string, string]]) {
     const dt = d.createElement("dt");

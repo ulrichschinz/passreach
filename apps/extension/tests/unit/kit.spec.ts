@@ -39,4 +39,9 @@ test("kit text has title, warning, all lines and the password line", () => {
   expect(kitText({ ...kit, checked: true }, t)).toBe(text);
   // Not a word that it works if the server has not confirmed it (ADR 0836).
   expect(kitText({ ...kit, checked: false }, t)).toContain("<kit-page-warning>\n\n<kit-unchecked>\n");
+  // Another password belongs to it: the sheet names it (ADR 0838).
+  const named = (id: string, args?: Record<string, string>) => `<${id}${args?.["date"] ?? ""}>`;
+  const older = kitText({ ...kit, checked: false, passwordSet: " 1 May" }, named);
+  expect(older).toContain("<kit-page-warning>\n\n<kit-older-password 1 May>\n");
+  expect(older).not.toContain("<kit-unchecked>");
 });
