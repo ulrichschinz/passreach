@@ -419,11 +419,11 @@ passreach after-restore bring-over
 Nur nach dem Zurückspielen einer Server-Sicherung
 ([Kapitel 3](03-server.md#was-ein-zurückspielen-für-die-clients-bedeutet)).
 Ohne Unterbefehl zeigt es, von wann die Sicherung ist, welche Geräte der Server
-kennt und welche noch fehlen. `confirm` fragt für jedes fehlende Gerät, ob du es
-nicht mehr hast, dann, ob nach der Sicherung ein Gerät dazukam, und lässt danach
-alle wieder abgleichen. `--lost` beantwortet die erste Frage für ein Gerät (Name
-oder ID), `--yes` die zweite; fehlt dann noch ein Gerät, das du nicht genannt hast,
-ändert der Befehl nichts. `bring-over` holt ein Gerät zurück, ohne das die anderen
+kennt und welche noch nicht vollständig sind. `confirm` fragt für jedes davon, ob es
+ohne dieses Gerät weitergehen soll, dann, ob nach der Sicherung ein Gerät dazukam, und
+lässt danach alle wieder abgleichen. `--lost` beantwortet die erste Frage für ein Gerät
+(Name oder ID), `--yes` die zweite; ist dann noch ein Gerät nicht vollständig, das du
+nicht genannt hast, ändert der Befehl nichts. `bring-over` holt ein Gerät zurück, ohne das die anderen
 weitergemacht haben: Es fragt nach dem Master-Passwort der anderen Geräte und
 übernimmt alles, was nur dieses Gerät hat.
 

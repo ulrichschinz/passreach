@@ -120,7 +120,7 @@ test("a person sees who is missing and confirms without the lost device", async 
     expect(await names(d)).toContain("Waiting");
     const shown = await text(d, "phase");
     expect(shown).toMatch(/The backup was made on .*\d{4}/);
-    expect(shown).toContain("old laptop: still missing");
+    expect(shown).toContain("old laptop: not complete yet");
     expect(shown).toContain("Did you add another device after the backup was made?");
 
     // Neither answer alone is enough.
@@ -286,7 +286,7 @@ test("the only device left, which the restored server does not know, brings ever
     expect(await text(d, "note")).toContain("The server has everything from this device again.");
     // The phase is still to be confirmed, without the old device.
     await panel(d, "phase");
-    expect(await text(d, "phase")).toContain("first: still missing");
+    expect(await text(d, "phase")).toContain("first: not complete yet");
     expect(await names(d)).toEqual(expect.arrayContaining(["One", "Only here"]));
   } finally {
     await w.close();

@@ -393,11 +393,11 @@ passreach after-restore bring-over
 Only after a server backup was restored
 ([chapter 3](03-server.md#what-a-restore-means-for-clients)). Without a
 subcommand it shows when the backup was made, which devices the server knows and
-which are still missing. `confirm` asks for every missing device whether you no
-longer have it, then whether a device was added after the backup, and after that
-lets them all sync again. `--lost` answers the first question for one device (name
-or ID), `--yes` the second; if a device is still missing that you did not name, the
-command changes nothing. `bring-over` brings back a device the others went on
+which are not complete yet. `confirm` asks for each of those whether to go on without
+it, then whether a device was added after the backup, and after that lets them all
+sync again. `--lost` answers the first question for one device (name or ID), `--yes`
+the second; if a device is not complete yet that you did not name, the command changes
+nothing. `bring-over` brings back a device the others went on
 without: it asks for the master password of the other devices and takes along
 everything that only this device has.
 
