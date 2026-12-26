@@ -85,6 +85,10 @@ Fixed
 - A second program whose disk had been full could undo a deletion, or turn a new password into a conflict entry, after a server restore (ADR 0835).
 - Extension: the page's own "show password" button no longer empties a form that PassReach filled, and nothing you typed is ever cleared. A page cannot offer a password of its own through a script's button. A password generated into a field is offered for saving there too. Server addresses with * or user info are refused, so a prepared link cannot ask for access to all sites (ADR 0837).
 - The command line counts an emergency kit or recovery code as handed over only once it was written completely.
+- Extension: a password that a page only shortens while it is entered (blanks at the ends removed, or cut to its longest length) is offered for saving when a button handled by a script sends it (ADR 0837).
+- CLI: if the new emergency kit cannot be confirmed right after a key renewal, the message also says that the keys have changed, that the old kit no longer opens the account, and which commands finish the renewal.
+- Emergency kit: if the server does not answer, the kit no longer waits for it a second time (ADR 0836).
+- Handbook and threat model: after a restore, a device that was removed without new keys before may be able to sign in until one device was locked and unlocked with the master password (threat model no. 9, SCR-25).
 - A device that never received the new keys of its account is told to export instead of being asked for a password that opens nothing (ADR 0819).
 - After a restore, a device whose newest key rotation could not go back to the server failed at every sync with an internal error.
 - The reminder to renew the keys after a password change was lost if another device had renewed them shortly before, and this device heard of it only during the change (ADR 0830).
