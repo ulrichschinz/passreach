@@ -3430,15 +3430,9 @@ async fn a_page_of_before_a_restore_replaces_none_of_after() {
     }
 }
 
-/// A version before ADR 0832 has left such a disk. The server's history
-/// contains the stored head, so the next sync fetches what is missing, and
-/// what the wrong page holds is kept as well.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_disk_that_contradicts_itself_heals() {
-    let (s, da, db, [a, b, p2], _) = two_lines("contradiction").await;
-    drop(p2);
-    drop(b);
-    // The page with `lost` in the place of a page of B with the same number.
+/// The page of A, on the line the server lost, in the place of the page of B
+/// with the same number, as a version before ADR 0832 could leave it.
+async fn put_wrong_page(da: &Dev, db: &Dev) {
     let of_a = da.store.scan(Table::Commits, &[]).await.unwrap();
     let of_b = db.store.scan(Table::Commits, &[]).await.unwrap();
     let (key, value) = of_a
@@ -3448,6 +3442,17 @@ async fn a_disk_that_contradicts_itself_heals() {
     let table = Table::Commits;
     let put = StoreOp::Put { table, key, value };
     db.store.commit(vec![put]).await.unwrap();
+}
+
+/// A version before ADR 0832 has left such a disk. The server's history
+/// contains the stored head, so the next sync fetches what is missing, and
+/// what the wrong page holds is kept as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disk_that_contradicts_itself_heals() {
+    let (s, da, db, [a, b, p2], _) = two_lines("contradiction").await;
+    drop(p2);
+    drop(b);
+    put_wrong_page(&da, &db).await;
     db.net.set(Fault::Offline);
     assert_eq!(content(&*db.reopen().await).await, items(&["one", "lost"]));
     db.net.set(Fault::None);
@@ -3465,6 +3470,626 @@ async fn a_disk_that_contradicts_itself_heals() {
     assert_eq!(content(&a).await, all);
     assert_eq!(a.status().conflicts, 0);
     drop(s);
+}
+
+// ------------------------------------- healing and the disk (ADR 0835) --
+
+/// B as `a_disk_that_contradicts_itself_heals` leaves it, but `one` got
+/// another password on the present line, and the user did `work` offline
+/// before the page was replaced. B is online again and has healed.
+async fn healed_with<F: Future<Output = ()>>(
+    name: &str,
+    work: impl FnOnce(Arc<RealClient>, ItemId, ItemId) -> F,
+) -> (Server, Arc<RealClient>) {
+    let (s, da, db, [_a, b, p2], _) = two_lines(name).await;
+    drop(p2);
+    let list = b.vault().list(ListFilter::default()).await.unwrap();
+    let id = |n: &str| list.iter().find(|i| i.name == n).unwrap().id.clone();
+    let (one, newer) = (id("one"), id("newer"));
+    set_password(&b, &one, "one-2").await;
+    b.sync().now().await.unwrap();
+    db.net.set(Fault::Offline);
+    work(b.clone(), one, newer).await;
+    drop(b);
+    put_wrong_page(&da, &db).await;
+    let b = db.reopen().await;
+    assert!(!content(&b).await.contains(&("new".into(), "new".into())));
+    db.net.set(Fault::None);
+    b.sync().now().await.unwrap();
+    assert!(
+        content(&b)
+            .await
+            .is_superset(&items(&["mine", "new", "lost"]))
+    );
+    (s, b)
+}
+
+async fn delete(c: &RealClient, id: ItemId) {
+    c.vault().trash(id.clone()).await.unwrap();
+    c.vault().delete_forever(id).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn healing_keeps_an_unsent_deletion_of_a_changed_item() {
+    let (_s, b) = healed_with("healdel", |b, one, _| async move { delete(&b, one).await }).await;
+    let all = items(&["mine", "new", "newer", "lost"]);
+    assert_eq!(content(&b).await, all);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn healing_keeps_an_unsent_deletion_of_a_new_item() {
+    let (_s, b) = healed_with(
+        "healdeln",
+        |b, _, newer| async move { delete(&b, newer).await },
+    )
+    .await;
+    let mut all = items(&["mine", "new", "lost"]);
+    all.insert(("one".into(), "one-2".into()));
+    assert_eq!(content(&b).await, all);
+}
+
+/// The user has set the password back to the one before.
+#[tokio::test(flavor = "multi_thread")]
+async fn healing_keeps_an_unsent_value_set_back() {
+    let (_s, b) = healed_with("healback", |b, one, _| async move {
+        set_password(&b, &one, "one").await;
+    })
+    .await;
+    let all = items(&["one", "mine", "new", "newer", "lost"]);
+    assert_eq!((content(&b).await, b.status().conflicts), (all, 0));
+}
+
+/// A new value the user made of what the disk lacks now simply counts,
+/// without a conflict entry.
+#[tokio::test(flavor = "multi_thread")]
+async fn healing_keeps_unsent_edits() {
+    let (_s, b) = healed_with("healedit", |b, one, newer| async move {
+        set_password(&b, &one, "one-3").await;
+        set_password(&b, &newer, "newer-2").await;
+        add(&b, "offline").await;
+    })
+    .await;
+    let mut all = items(&["mine", "new", "lost", "offline"]);
+    all.insert(("one".into(), "one-3".into()));
+    all.insert(("newer".into(), "newer-2".into()));
+    assert_eq!((content(&b).await, b.status().conflicts), (all, 0));
+}
+
+/// The wrong page itself changes the item that the user has changed offline:
+/// both values are kept, one of them as a conflict entry.
+#[tokio::test(flavor = "multi_thread")]
+async fn healing_drops_no_value_of_the_wrong_page() {
+    let mut s = Server::start("healboth");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let one = add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    s.own_backup();
+    set_password(&a, &one, "a2").await;
+    a.sync().now().await.unwrap();
+    s.own_restore();
+    waits(&b).await;
+    finish(&b, &["a"]).await.unwrap();
+    for n in ["new", "newer"] {
+        add(&b, n).await;
+        b.sync().now().await.unwrap();
+    }
+    db.net.set(Fault::Offline);
+    set_password(&b, &one, "b2").await;
+    drop(b);
+    put_wrong_page(&da, &db).await;
+    db.net.set(Fault::None);
+    let b = db.reopen().await;
+    b.sync().now().await.unwrap();
+    assert!(content(&b).await.is_superset(&items(&["new", "newer"])));
+    let c = b.conflicts().list().await.unwrap();
+    assert_eq!(c.len(), 1);
+}
+
+/// The disk is damaged, and the server's account chain has forked: a new
+/// password of B was lost, and A went on with another entry. Healing does not
+/// take a forked chain over unasked.
+#[tokio::test(flavor = "multi_thread")]
+async fn healing_takes_over_no_forked_chain() {
+    let (mut s, _da, db, [a, b, p2], _) = two_lines("healfork").await;
+    drop(p2);
+    a.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    sync_all(&[&b, &a]).await;
+    db.net.set(Fault::Offline);
+    add(&b, "offline").await;
+    let rows = db.store.scan(Table::Outbox, &[]).await.unwrap();
+    let personal = rows[0].0[..16].to_vec();
+    db.net.set(Fault::None);
+    sync_all(&[&b, &a]).await;
+    for old in ["key", "backup"] {
+        std::fs::remove_file(s.path(old)).unwrap();
+    }
+    s.own_backup();
+    change_password(&b, PW, PW2).await;
+    drop(b);
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b"]).await.unwrap();
+    a.devices().rename_this_device("first").await.unwrap();
+    let kit = a.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    join(&Dev::new(), &kit, "c").await;
+    drop(a);
+    // The stored head stays in the server's history; only a page before it
+    // is gone.
+    let pages = db.store.scan(Table::Commits, &[]).await.unwrap();
+    let vault = db.store.scan(Table::Commits, &personal).await.unwrap();
+    assert!(vault.len() < pages.len());
+    let (key, _) = vault[vault.len() - 2].clone();
+    let table = Table::Commits;
+    let gone = vec![StoreOp::Delete { table, key }];
+    db.store.commit(gone).await.unwrap();
+    let b = db.reopen_with(PW2).await.unwrap();
+    assert_eq!(b.sync().now().await.err(), Some(CHAIN_FORK));
+    let p = b.sync().reanchor_preview().await.unwrap();
+    assert_eq!((p.needed, p.block), (true, None));
+    b.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    sync_all(&[&b]).await;
+    let all = items(&["one", "mine", "new", "newer", "lost", "offline"]);
+    assert_eq!(content(&b).await, all);
+}
+
+/// While a rotation is open, the disk does not heal: the keys are about to
+/// change. It heals once the rotation has ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn healing_waits_for_the_end_of_a_rotation() {
+    let (_s, da, db, [a, b, p2], _) = two_lines("healrot").await;
+    drop((b, p2));
+    put_wrong_page(&da, &db).await;
+    a.sync().reanchor(SecretString::from(PW)).await.unwrap();
+    sync_all(&[&a]).await;
+    rotate_keys(&a, pw_proof(PW)).await.unwrap();
+    let branch = async || db.store.get(Table::Meta, b"branch").await.unwrap();
+    let before = branch().await;
+    let b = db.reopen().await;
+    let r = b.sync().now().await;
+    assert!(
+        matches!(r, Err(ClientError::ServerUntrusted { .. })),
+        "{r:?}"
+    );
+    assert_eq!(branch().await, before);
+    a.account().confirm_rotation_kit().await.unwrap();
+    a.sync().now().await.unwrap();
+    sync_all(&[&b, &a]).await;
+    let all = items(&["one", "mine", "new", "newer", "lost"]);
+    for c in [&a, &b, &db.reopen().await] {
+        assert_eq!(content(c).await, all);
+        assert_eq!(c.status().conflicts, 0);
+    }
+}
+
+/// Between the page that was replaced and the stored head stand commits of a
+/// device that was removed since. B had stored them before; they do not keep
+/// it from healing.
+#[tokio::test(flavor = "multi_thread")]
+async fn commits_of_a_removed_device_do_not_hinder_healing() {
+    let (_s, da, db, [a, b, p2], _) = two_lines("healgone").await;
+    drop((a, p2));
+    let kit = b.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    let c = join(&Dev::new(), &kit, "c").await;
+    add(&c, "from-c").await;
+    sync_all(&[&c, &b]).await;
+    revoke(&b, "c").await;
+    b.sync().now().await.unwrap();
+    drop(b);
+    put_wrong_page(&da, &db).await;
+    let b = db.reopen().await;
+    b.sync().now().await.unwrap();
+    let all = items(&["one", "mine", "new", "newer", "from-c", "lost"]);
+    assert_eq!(content(&b).await, all);
+}
+
+/// The second process of `two_lines` has seen more commits than the disk has
+/// now. The disk counts all the same, at the first save.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_longer_line_in_memory_gives_way_to_the_disk() {
+    let mut s = Server::start("longer");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    let full = Arc::new(AtomicBool::new(false));
+    let p2 = db
+        .reopen_on(Arc::new(Full(db.store.clone(), full.clone())))
+        .await;
+    s.own_backup();
+    for name in ["lost-1", "lost-2", "lost-3"] {
+        add(&a, name).await;
+        a.sync().now().await.unwrap();
+    }
+    full.store(true, SeqCst);
+    assert!(p2.sync().now().await.is_err());
+    s.own_restore();
+    waits(&b).await;
+    finish(&b, &["a"]).await.unwrap();
+    add(&b, "new").await;
+    b.sync().now().await.unwrap();
+    full.store(false, SeqCst);
+    db.net.set(Fault::Offline);
+    add(&p2, "later").await;
+    let want = items(&["one", "new", "later"]);
+    assert_eq!(content(&p2).await, want);
+    assert_eq!(content(&*db.reopen().await).await, want);
+}
+
+/// As `two_lines`, but the second process also changed the master password
+/// while its disk was full. Its account chain is newer than the stored one,
+/// so it may not simply read the disk anew, and the rule that no page goes
+/// beside the stored head is all that protects the disk (ADR 0832). Here C
+/// goes on, and the first process cannot send `mine`, so the only other copy
+/// of it is its row in the outbox. `forked`: the chain goes on as well.
+async fn own_entry_beside_the_disk(name: &str, forked: bool) {
+    let mut s = Server::start(name);
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    let c = join(&Dev::new(), &kit, "c").await;
+    sync_all(&[&a, &b, &c]).await;
+    let full = Arc::new(AtomicBool::new(false));
+    let p2 = db
+        .reopen_on(Arc::new(Full(db.store.clone(), full.clone())))
+        .await;
+    s.own_backup();
+    add(&a, "lost").await;
+    a.sync().now().await.unwrap();
+    db.net.set(Fault::Offline);
+    add(&p2, "mine").await;
+    db.net.set(Fault::None);
+    full.store(true, SeqCst);
+    assert!(p2.sync().now().await.is_err());
+    let (from, to) = (SecretString::from(PW), SecretString::from(PW2));
+    assert!(p2.account().change_password(from, to).await.is_err());
+    s.own_restore();
+    waits(&c).await;
+    finish(&c, &["a", "b"]).await.unwrap();
+    if forked {
+        join(&Dev::new(), &kit, "d").await;
+    }
+    for name in ["new", "newer"] {
+        add(&c, name).await;
+        c.sync().now().await.unwrap();
+    }
+    db.net.no_push.store(true, SeqCst);
+    assert!(b.sync().now().await.is_err());
+    drop(b);
+    full.store(false, SeqCst);
+    db.net.set(Fault::Offline);
+    add(&p2, "later").await;
+    let want = items(&["one", "mine", "new", "newer", "later"]);
+    assert_eq!(content(&*db.reopen().await).await, want);
+
+    db.net.set(Fault::None);
+    db.net.no_push.store(false, SeqCst);
+    let r = p2.sync().now().await;
+    let (mut all, mut pw) = (want, PW2);
+    if forked {
+        assert_eq!(r.err(), Some(CHAIN_FORK));
+        assert!(p2.sync().reanchor_preview().await.unwrap().needed);
+        p2.sync().reanchor(SecretString::from(PW)).await.unwrap();
+        // Only the memory of this process still had it.
+        all.extend(items(&["lost"]));
+        pw = PW;
+    } else {
+        r.unwrap();
+    }
+    sync_all(&[&p2, &c]).await;
+    for c in [&p2, &c, &db.reopen_with(pw).await.unwrap()] {
+        assert_eq!(content(c).await, all);
+        assert_eq!(c.status().conflicts, 0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_with_a_newer_chain_spares_the_disk() {
+    own_entry_beside_the_disk("beside", false).await;
+}
+
+/// The chain has forked as well: "Bring changes over" takes what only the
+/// memory holds along.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_with_a_forked_chain_spares_the_disk() {
+    own_entry_beside_the_disk("besidefork", true).await;
+}
+
+/// A nearly full disk: while the flag is set, it refuses writes to the table
+/// whose keys start like this, and takes the others.
+struct Nearly(Arc<MemoryStore>, AtomicBool, Table, &'static [u8]);
+
+impl Nearly {
+    fn refuses(&self, ops: &[StoreOp]) -> bool {
+        let hit = |op: &StoreOp| {
+            matches!(op, StoreOp::Put { table, key, .. }
+                if *table == self.2 && key.starts_with(self.3))
+        };
+        self.1.load(SeqCst) && ops.iter().any(hit)
+    }
+}
+
+impl Store for Nearly {
+    fn get(
+        &self,
+        table: Table,
+        key: &[u8],
+    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, pr_store::StoreError>> {
+        self.0.get(table, key)
+    }
+    fn scan(
+        &self,
+        table: Table,
+        prefix: &[u8],
+    ) -> BoxFuture<'_, Result<pr_store::Entries, pr_store::StoreError>> {
+        self.0.scan(table, prefix)
+    }
+    fn commit(&self, ops: Vec<StoreOp>) -> BoxFuture<'_, Result<(), pr_store::StoreError>> {
+        if self.refuses(&ops) {
+            return Box::pin(async { Err(pr_store::StoreError::Full) });
+        }
+        self.0.commit(ops)
+    }
+    fn commit_if(
+        &self,
+        guard: pr_store::Guard,
+        ops: Vec<StoreOp>,
+    ) -> BoxFuture<'_, Result<bool, pr_store::StoreError>> {
+        if self.refuses(&ops) {
+            return Box::pin(async { Err(pr_store::StoreError::Full) });
+        }
+        self.0.commit_if(guard, ops)
+    }
+}
+
+/// What an own chain entry is that the disk refused.
+#[derive(Clone, Copy, Debug)]
+enum Entry {
+    Password,
+    /// The removal of a device: it names commits of B the server loses.
+    Removal,
+}
+
+/// The server takes an entry of B, whose disk is full, and is restored to the
+/// time before; the others go on. Once there is space again, B sends the
+/// entry from its memory or joins the others, without a restart. It used to
+/// say `Restoring` until the program was ended, and to refuse to join.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_the_disk_refused_is_no_dead_end() {
+    for entry in [Entry::Password, Entry::Removal] {
+        let mut s = Server::start(&format!("refused{entry:?}"));
+        let (da, db) = (Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &s).await;
+        join(&Dev::new(), &kit, "old-phone").await;
+        add(&a, "one").await;
+        a.sync().now().await.unwrap();
+        drop(join(&db, &kit, "b").await);
+        let flag = AtomicBool::new(false);
+        let store = Arc::new(Nearly(db.store.clone(), flag, Table::Meta, b"boot/"));
+        let b = db.reopen_on(store.clone()).await;
+        sync_all(&[&a, &b]).await;
+        s.own_backup();
+        add(&b, "mine").await;
+        b.sync().now().await.unwrap();
+        let old = b.devices().list().await.unwrap();
+        let old = old.into_iter().find(|d| d.name == "old-phone").unwrap().id;
+        let stay = everyone(&b, Some(&old)).await.unwrap();
+        store.1.store(true, SeqCst);
+        match entry {
+            Entry::Password => {
+                let (from, to) = (SecretString::from(PW), SecretString::from(PW2));
+                assert!(b.account().change_password(from, to).await.is_err());
+            }
+            Entry::Removal => {
+                let r = b.devices().revoke(old, WasUnlocked::No, stay, pw_proof(PW));
+                assert!(r.await.is_err());
+            }
+        }
+        s.own_restore();
+        waits(&a).await;
+        finish(&a, &["b", "old-phone"]).await.unwrap();
+        for name in ["new", "newer"] {
+            add(&a, name).await;
+            a.sync().now().await.unwrap();
+        }
+        store.1.store(false, SeqCst);
+        add(&b, "later").await;
+
+        let r = b.sync().now().await;
+        assert!(
+            matches!(r, Err(ClientError::ServerUntrusted { .. })),
+            "{entry:?}: {r:?}"
+        );
+        let p = b.sync().reanchor_preview().await.unwrap();
+        assert!(p.needed, "{entry:?}");
+        let mut pw = PW2;
+        if matches!(entry, Entry::Removal) {
+            // The way out it names.
+            let names = vec!["old-phone".to_owned()];
+            assert_eq!(p.block, Some(ReanchorBlock::RemovedDevices { names }));
+            revoke(&a, "old-phone").await;
+            pw = PW;
+        }
+        b.sync().reanchor(SecretString::from(pw)).await.unwrap();
+        sync_all(&[&b, &a]).await;
+        let all = items(&["one", "mine", "new", "newer", "later"]);
+        let again = db.reopen_with(pw).await.unwrap();
+        for c in [&a, &b, &again] {
+            assert_eq!(content(c).await, all, "{entry:?}");
+            assert_eq!(c.status().conflicts, 0);
+        }
+        let new = try_join(&Dev::new(), &kit, "new", pw).await.unwrap();
+        let list = new.devices().list().await.unwrap();
+        let gone = list.iter().find(|d| d.name == "old-phone").unwrap().revoked;
+        assert_eq!(gone, matches!(entry, Entry::Removal));
+    }
+}
+
+/// The same with an entry of another device: B starts while its disk is full
+/// and has the entry in memory only. That device does not come back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chain_read_at_the_start_with_a_full_disk_is_no_dead_end() {
+    let mut s = Server::start("fullstart");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let c = join(&Dev::new(), &kit, "c").await;
+    drop(join(&db, &kit, "b").await);
+    add(&a, "one").await;
+    sync_all(&[&a, &c]).await;
+    s.own_backup();
+    change_password(&a, PW, PW2).await;
+    drop(a);
+    let full = Arc::new(AtomicBool::new(true));
+    let store = Arc::new(Full(db.store.clone(), full.clone()));
+    let b = RealClient::with_storage(db.net.clone(), store, db.slots.clone());
+    b.load().await.unwrap();
+    let pw = SecretString::from(PW2);
+    b.unlock_with_password(pw).await.unwrap();
+    s.own_restore();
+    waits(&c).await;
+    finish(&c, &["a", "b"]).await.unwrap();
+    add(&c, "new").await;
+    c.sync().now().await.unwrap();
+    full.store(false, SeqCst);
+    sync_all(&[&b, &c]).await;
+    assert_eq!(content(&b).await, items(&["one", "new"]));
+    // Whoever types the password next sets the kit login again (ADR 0122).
+    b.lock().await.unwrap();
+    let pw = SecretString::from(PW2);
+    b.unlock_with_password(pw).await.unwrap();
+    let new = try_join(&Dev::new(), &kit, "new", PW2).await.unwrap();
+    assert_eq!(content(&new).await, items(&["one", "new"]));
+}
+
+/// The second process holds a change of A only in memory, and the server lost
+/// it. What the user does to that item there still counts on the line of the
+/// disk, which has the item as it was before that change: neither a deletion nor
+/// a new value loses against that older state.
+async fn on_the_lost_line(name: &str, deletes: bool) {
+    let mut s = Server::start(name);
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let one = add(&a, "one").await;
+    a.sync().now().await.unwrap();
+    let b = join(&db, &kit, "b").await;
+    let full = Arc::new(AtomicBool::new(false));
+    let p2 = db
+        .reopen_on(Arc::new(Full(db.store.clone(), full.clone())))
+        .await;
+    s.own_backup();
+    set_password(&a, &one, "a2").await;
+    a.sync().now().await.unwrap();
+    full.store(true, SeqCst);
+    assert!(p2.sync().now().await.is_err());
+    s.own_restore();
+    waits(&b).await;
+    finish(&b, &["a"]).await.unwrap();
+    for n in ["new", "newer"] {
+        add(&b, n).await;
+        b.sync().now().await.unwrap();
+    }
+    full.store(false, SeqCst);
+    db.net.set(Fault::Offline);
+    let mut want = items(&["new", "newer"]);
+    if deletes {
+        p2.vault().trash(one.clone()).await.unwrap();
+        let v = p2.vault().get(one.clone()).await.unwrap();
+        assert!(v.summary.trashed_at.is_some(), "back in the list");
+        p2.vault().delete_forever(one).await.unwrap();
+    } else {
+        set_password(&p2, &one, "p2").await;
+        want.insert(("one".into(), "p2".into()));
+    }
+    assert_eq!(content(&p2).await, want);
+    db.net.set(Fault::None);
+    sync_all(&[&p2, &b]).await;
+    for c in [&p2, &b, &db.reopen().await] {
+        assert_eq!(content(c).await, want);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletion_on_the_lost_line_counts() {
+    on_the_lost_line("lostdel", true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_on_the_lost_line_counts() {
+    on_the_lost_line("lostedit", false).await;
+}
+
+/// B has a change of A in memory only, because its disk is full, and the
+/// server lost it. B brings it back from there; A is not needed.
+#[tokio::test(flavor = "multi_thread")]
+async fn commits_the_disk_refused_are_sent_again() {
+    let mut s = Server::start("memsend");
+    let db = Dev::new();
+    let (a, kit) = account(&Dev::new(), &s).await;
+    let c = join(&Dev::new(), &kit, "c").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &c]).await;
+    drop(join(&db, &kit, "b").await);
+    let full = Arc::new(AtomicBool::new(false));
+    let store = Arc::new(Full(db.store.clone(), full.clone()));
+    let b = db.reopen_on(store).await;
+    s.own_backup();
+    add(&a, "from-a").await;
+    a.sync().now().await.unwrap();
+    drop(a);
+    full.store(true, SeqCst);
+    assert!(b.sync().now().await.is_err());
+    let seen = b.vault().list(ListFilter::default()).await.unwrap();
+    assert_eq!(seen.len(), 2);
+    s.own_restore();
+    let _ = b.sync().now().await;
+    waits(&c).await;
+    finish(&c, &["a"]).await.unwrap();
+    assert_eq!(content(&c).await, items(&["one", "from-a"]));
+}
+
+/// B has a commit of the old phone in memory only. The server lost it, and the
+/// others removed the phone before it. B does not take over the chain that
+/// makes it refuse that commit, although its disk knows nothing of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_never_hides_commits_only_the_memory_holds() {
+    let mut s = Server::start("memcut");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let old = join(&Dev::new(), &kit, "old-phone").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &old]).await;
+    drop(join(&db, &kit, "b").await);
+    let store = Arc::new(Nearly(
+        db.store.clone(),
+        AtomicBool::new(false),
+        Table::Commits,
+        b"",
+    ));
+    let b = db.reopen_on(store.clone()).await;
+    s.own_backup();
+    add(&old, "from-old").await;
+    old.sync().now().await.unwrap();
+    drop(old);
+    store.1.store(true, SeqCst);
+    assert!(b.sync().now().await.is_err());
+    let seen = items(&["one", "from-old"]);
+    assert_eq!(content(&b).await, seen);
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b", "old-phone"]).await.unwrap();
+    revoke(&a, "old-phone").await;
+    let cut = ClientError::ServerUntrusted {
+        reason: UntrustedReason::CommitAfterRevoke,
+    };
+    assert_eq!(b.sync().now().await.err(), Some(cut));
+    store.1.store(false, SeqCst);
+    let _ = b.sync().now().await;
+    db.net.set(Fault::Offline);
+    assert_eq!(content(&*db.reopen().await).await, seen);
 }
 
 /// B was removed, and a restore has lost the removal. B is in use again then

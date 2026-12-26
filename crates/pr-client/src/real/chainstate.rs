@@ -264,7 +264,9 @@ impl RealClient {
     }
 
     pub(super) fn set_stored_head(&self, head: Option<ChainHead>) {
-        self.lock_inner().stored_head = head;
+        let mut g = self.lock_inner();
+        g.stored_head = head;
+        g.unsaved_boot = Vec::new();
     }
 
     /// Whether the chain in memory is the one on disk.
@@ -643,7 +645,8 @@ impl RealClient {
     /// password envelope if they replaced it. They are on disk before the
     /// change is reported as done: a server restored right afterwards gets
     /// them back from here, and a restart does not go back behind them
-    /// (`spec/protocol.md` §6.9, ADR 0725).
+    /// (`spec/protocol.md` §6.9, ADR 0725). If the disk refuses them, the
+    /// caller reports that, and they stay in memory for such a server.
     pub(super) async fn take_own(
         &self,
         next: ChainState,
@@ -659,9 +662,13 @@ impl RealClient {
             Ok(())
         })?;
         if let Some(storage) = &self.storage {
-            storage
+            let saved = storage
                 .save_chain(&self.saved_now()?, pages, Vec::new())
-                .await?;
+                .await;
+            if saved.is_err() {
+                pages.clone_into(&mut self.lock_inner().unsaved_boot);
+            }
+            saved?;
             self.set_stored_head(Some(head));
         }
         Ok(())
@@ -707,7 +714,11 @@ impl RealClient {
         }
         let mut entries = Vec::new();
         let mut last = None;
-        for bytes in storage.load_boot().await? {
+        let mut boot = self.lock_inner().unsaved_boot.clone();
+        if boot.is_empty() || self.chain_is_stored()? {
+            boot = storage.load_boot().await?;
+        }
+        for bytes in boot {
             let page = BootstrapResponse::decode(&bytes).map_err(internal)?;
             entries.extend(
                 page.chain
@@ -717,7 +728,7 @@ impl RealClient {
             );
             last = Some(page);
         }
-        // Own entries that did not reach the disk copy yet cannot be sent.
+        // Only a copy that reaches the head of the chain can be sent.
         let complete = entries.last().is_some_and(|e| {
             chain.entry_hash(e.entry().seq) == Some(&pr_crypto::h(e.hash_input()))
                 && e.entry().seq == chain.head_seq()
