@@ -7,8 +7,8 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 
 ## Current state (2026-12-26): getting ready for real passwords
 
-The release candidate is `integ/live-8`: `integ/live-7` with the fixes of three independent checks and
-of the soak, from five lanes (soak, heal, kit, ext, stuck). Nothing is released. Long fuzzing is done
+The release candidate is `integ/live-8`: `integ/live-7` with the fixes of five independent checks and
+of the soak. Nothing is released. Long fuzzing is done
 (33 targets, one hour each, clean). Before real passwords: an independent check of the new parts and the
 24-hour soak (`just soak`) on the final commit. Clients and server must be updated together.
 
@@ -49,7 +49,7 @@ of the soak, from five lanes (soak, heal, kit, ext, stuck). Nothing is released.
 
 **Checks of the release candidate (`integ/live-8`, 2026-12-26)**
 
-- **Two restores** (ADR 0838): a line the others have given up sends nothing to a restored server. Before, it could block the account for every device. Open: SCR-26, a way out in the app for accounts that are already stuck; until then restore once more and open the newest device first (handbook, chapter 3).
+- **Two restores** (ADR 0838): a line the others have given up sends nothing to a restored server. Before, it could block the account for every device. Open: SCR-26, a way out in the app for accounts that are already stuck; until then restore once more and open the newest device first (handbook, chapter 3). The note of a given-up line goes as soon as a sync has found the device in order. Known limits: a server set back without a restore phase, or one that denies it, gets the commits of a device the others went on without; after new keys and the final loss of the newest device the way on is export and a new sign-in.
 - **Password history** (ADR 0834): rounds 7 and 9 of the 24-hour soak found a full history cut by position, not by time; fixed. The soak model now checks the times of history entries. Open: the 21st newest password still goes without a message.
 - **Healing** (ADR 0835): it asks for both vaults before it takes the server's history over, and unsent work keeps the base it was made on. The central rule of ADR 0832 has a test. Known limit: if a user undoes a change of another device that the server has lost, and that device joins later, its change counts as new again, without a conflict entry (ADR 0832).
 - **Kit login** (ADR 0836): see "Emergency kit" above. Open: SCR-25, a removal that ends open enroll tokens and carries the new kit login in one step; until then an enroll token fetched before a "revoke only" still adds a device for up to five minutes. Remove devices with new keys. After a restore of a backup made before a "revoke only", the kit login value of the removed device counts until the master password is typed on a device that was connected in the restore phase, or a device shows the kit.
