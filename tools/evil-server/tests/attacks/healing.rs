@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use pr_client::{Client, SecretString, SyncApi, TrustState, UntrustedReason, Vault};
+use pr_client::{Client, SecretString, TrustState, UntrustedReason};
 use pr_evil_server::{Attack, History, Reply, Request, attacks};
 use pr_format::{
     CommitPushRequest, CommitPushResponse, CommitsResponse, Id16, Record, SignedCommit, VaultHead,
