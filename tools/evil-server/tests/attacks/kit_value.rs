@@ -298,3 +298,24 @@ async fn a_silent_server_is_asked_only_once() {
         assert!(w.victim.client.kit_checked());
     }
 }
+
+/// Its silence is forgotten with the next unlock that reaches it: the value
+/// that is still due is set then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_is_back_gets_the_value() {
+    let w = World::new().await;
+    let r = w.rogue().await;
+    attacked(&w, &r).await;
+    cut(&w);
+    throw_out(&w, &r, WasUnlocked::No).await.expect("removed");
+    w.evil.attack(attacks::before(|_, _| {
+        let mut none = Reply::new(200, Vec::new());
+        none.hang_up = true;
+        Some(none)
+    }));
+    assert_eq!(w.victim.sync().await.err(), Some(ClientError::Offline));
+    w.evil.honest();
+    w.victim.client.lock().await.unwrap();
+    w.victim.unlock().await.unwrap();
+    the_kit_opens(&w).await;
+}
