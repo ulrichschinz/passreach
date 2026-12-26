@@ -79,7 +79,7 @@ function noteTyped(el: HTMLInputElement, value = valueOf(el)): void {
   setTimeout(() => {
     const now = valueOf(el);
     if (now !== "" && now !== value && (value.startsWith(now) || value.trim().startsWith(now))) typed.set(el, [digest(now)]);
-  }, 0);
+  });
 }
 /** Whether a field still holds what the user typed into it, if only shortened at its ends. */
 const stillTyped = (el: HTMLInputElement): boolean => typed.get(el)?.includes(digest(valueOf(el))) === true;
