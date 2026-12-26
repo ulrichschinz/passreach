@@ -40,6 +40,16 @@ A new kit was also taken for handed over although its output had been lost: `rot
    here, unlike in ADR 0825 item 3. The same holds for a new recovery code and for the kit of
    `init`.
 
+## A restore brings the value back
+A backup may hold the value of a device that was removed with "revoke only" afterwards. The
+devices bring the removal back, but not the right value: they do not keep it, it follows from the
+master password. Until that is typed, the removed device can sign in and add a helper. The note
+of item 4 does not stand in the way: every device that hears of the restore phase deletes it, so
+its next unlock with the master password sets the value. A device that did not connect before the
+phase ended (somebody ended it elsewhere, or on the server with `accounts reopen`) keeps its
+note; there only showing the kit does it (item 1). The handbook says so. New keys leave no such value, because
+it belongs to the password envelope. SCR-25 proposes to close the window on the server.
+
 ## Not done: the server drops the value with a removal
 The frozen API would have room for it, because the answer of `reconcile` can already say that
 there is no value. But if the removal is cut off right after it, the server would refuse the
@@ -54,7 +64,11 @@ both in one step instead.
   the kit then works again without a new one.
 - "Revoke only" leaves two ways in: with a master password the device has seen, and for five
   minutes with a token it had fetched right before the removal (threat model no. 9).
-- Showing a kit costs two requests more.
+- Showing a kit costs two requests more, but no second wait: if the sync just before got no
+  answer, the server is not asked for the value.
+- If the kit after a key renewal cannot be confirmed, the CLI also says that the keys have changed
+  and which commands finish the renewal.
 - Tests: `tools/evil-server/tests/attacks/kit_value.rs` (attack, cut, replaced password, backup
-  with a wrong value), `the_kit_login_is_repaired_and_never_broken`,
-  `a_kit_nobody_got_is_not_confirmed`, `apps/extension/tests/unit/kit.spec.ts`.
+  with a wrong value, restore after a removal, silent server), `the_kit_login_is_repaired_and_never_broken`,
+  `a_kit_nobody_got_is_not_confirmed`, `a_kit_the_server_does_not_confirm`,
+  `apps/extension/tests/unit/kit.spec.ts`, `apps/extension/tests/kit-sheet.spec.ts`.

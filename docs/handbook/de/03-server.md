@@ -518,6 +518,11 @@ So gehst du vor:
 3. Fehlt keins, bestätige es dort oder mit `passreach after-restore confirm`. Danach
    gleichen sich alle Geräte wieder ab.
 
+Sperre nach der Wiederherstellung das Gerät, auf dem du die Phase beendet hast, und
+entsperre es einmal mit dem Master-Passwort: Bis dahin kann sich ein Gerät, das du ohne neue
+Schlüssel entfernt hattest, vielleicht noch anmelden. Hast du die Phase auf dem Server
+beendet, zeige stattdessen auf einem Gerät das Notfallkit an.
+
 Was kein Gerät mehr hat, ist verloren.
 
 **Ein Gerät in der Liste hast du nicht mehr** (verloren, kaputt, oder ein
