@@ -209,7 +209,11 @@ jobs:
       - run: just crypto-diff
         if: steps.crypto.outputs.long != 'false'
       - run: just crypto-timing
+        id: timing
         if: steps.crypto.outputs.long != 'false'
+      - name: Say what failed
+        if: failure() && steps.timing.conclusion == 'failure'
+        run: python3 tools/ci/test-failures.py target/crypto-timing.log
       # docs/05 §2.5: 5 minutes per fuzz target.
       - run: just crypto-fuzz 300
         if: steps.crypto.outputs.long != 'false'

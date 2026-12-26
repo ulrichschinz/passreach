@@ -337,7 +337,8 @@ crypto-diff:
 # A crossing of the harness control fails the run: the harness is biased.
 crypto-timing n="100000":
     uptime
-    PR_CRYPTO_TIMING_N={{ n }} cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture
+    mkdir -p target
+    PR_CRYPTO_TIMING_N={{ n }} bash -o pipefail -c 'cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture 2>&1 | tee target/crypto-timing.log'
     uptime
 
 # No branch and no address depends on a secret (ADR 0702): the optimised code
