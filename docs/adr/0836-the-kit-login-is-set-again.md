@@ -47,8 +47,8 @@ master password. Until that is typed, the removed device can sign in and add a h
 of item 4 does not stand in the way: every device that hears of the restore phase deletes it, so
 its next unlock with the master password sets the value. A device that did not connect before the
 phase ended (somebody ended it elsewhere, or on the server with `accounts reopen`) keeps its
-note; there only showing the kit does it (item 1). The handbook says so. New keys leave no such value, because
-it belongs to the password envelope. SCR-25 proposes to close the window on the server.
+note; there only showing the kit does it (item 1). The handbook says so. New keys leave no such
+value, because it belongs to the password envelope. SCR-25 names what the server could do.
 
 ## Not done: the server drops the value with a removal
 The frozen API would have room for it, because the answer of `reconcile` can already say that
@@ -69,6 +69,7 @@ both in one step instead.
 - If the kit after a key renewal cannot be confirmed, the CLI also says that the keys have changed
   and which commands finish the renewal.
 - Tests: `tools/evil-server/tests/attacks/kit_value.rs` (attack, cut, replaced password, backup
-  with a wrong value, restore after a removal, silent server), `the_kit_login_is_repaired_and_never_broken`,
-  `a_kit_nobody_got_is_not_confirmed`, `a_kit_the_server_does_not_confirm`,
+  with a wrong value, restore after a removal, silent server),
+  `the_kit_login_is_repaired_and_never_broken`, `a_kit_nobody_got_is_not_confirmed`,
+  `a_kit_the_server_does_not_confirm`,
   `apps/extension/tests/unit/kit.spec.ts`, `apps/extension/tests/kit-sheet.spec.ts`.

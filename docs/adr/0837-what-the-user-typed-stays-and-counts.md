@@ -39,7 +39,8 @@
 - A page can still put text into the password field before the user's next character; the value
   then counts. It can also submit a form by script. Both only set a badge that the user dismisses.
 - A page that rewrites the password after the last key in another way (keeps only its digits, for
-  example, or cuts it later) gets no offer from a script's button. Sending the form and Enter are not affected.
+  example, or cuts it later) gets no offer from a script's button. Sending the form and Enter are
+  not affected.
 - A page can use a click of the user in the login form, on a checkbox for example, to show the
   password. That is the price of show buttons without a word or in any language.
 - Other odd hosts name one server and stay allowed: a port is dropped (permissions have none), a
