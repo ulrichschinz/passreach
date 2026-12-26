@@ -207,10 +207,13 @@ vet:
     cargo vet --locked --manifest-path crates/pr-crypto/fuzz/Cargo.toml
     cargo vet --locked --manifest-path crates/pr-format/fuzz/Cargo.toml
 
+# Without the attack tests and the tests that cut or lock at every single step:
+# they walk the same lines hundreds of times and took CI over its 90 minutes.
+# `just test` runs them all; the limits below hold without them.
 # Line coverage; writes coverage/lcov.info and prints a summary.
 coverage:
     mkdir -p coverage target
-    bash -o pipefail -c 'cargo llvm-cov nextest --workspace --all-features --locked --no-fail-fast --lcov --output-path coverage/lcov.info 2>&1 | tee target/test-part.log'
+    bash -o pipefail -c 'cargo llvm-cov nextest --workspace --exclude pr-evil-server --all-features --locked --no-fail-fast --lcov --output-path coverage/lcov.info -E "not binary(real_lock_steps)" 2>&1 | tee target/test-part.log'
     cargo llvm-cov report --summary-only
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-i18n 85
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-crypto/src 90

@@ -6,3 +6,8 @@
 [[profile.default.overrides]]
 filter = "test(=many_sources_together_exhaust_the_signing_budget)"
 threads-required = "num-test-threads"
+
+# It measures how fast a store opens: other tests beside it would count too.
+[[profile.default.overrides]]
+filter = "test(=loading_50000_records_takes_under_a_second)"
+threads-required = "num-test-threads"
