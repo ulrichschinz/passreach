@@ -5787,3 +5787,63 @@ async fn a_device_that_never_heard_of_the_new_keys_comes_first() {
     assert!(b.sync().now().await.is_err());
     assert_eq!(content(&b).await, items(&["one", "from-b"]));
 }
+
+/// Both devices have made new keys, each on a line of its own, and the backup
+/// comes back once more. Neither line is older. Whoever comes first goes on
+/// with keys and a kit that work; the other one keeps its items readable,
+/// says that the keys differ, and shows no kit.
+async fn new_keys_on_both_sides(name: &str, b_first: bool) {
+    let mut s = Server::start(name);
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, old_kit) = account(&da, &s).await;
+    let b = join(&db, &old_kit, "b").await;
+    add(&a, "one").await;
+    sync_all(&[&a, &b]).await;
+    s.own_backup();
+    let mut kits = Vec::new();
+    for (c, other, mine) in [(&a, "b", "from-a"), (&b, "a", "from-b")] {
+        s.own_restore();
+        waits(c).await;
+        finish(c, &[other]).await.unwrap();
+        add(c, mine).await;
+        c.sync().now().await.unwrap();
+        rotate_keys(c, pw_proof(PW)).await.unwrap();
+        kits.push(c.account().emergency_kit(pw_proof(PW)).await.unwrap());
+        c.account().confirm_rotation_kit().await.unwrap();
+        c.sync().now().await.unwrap();
+    }
+    s.own_restore();
+    let (first, late, other, mine, theirs) = if b_first {
+        (&b, &a, "a", "from-b", "from-a")
+    } else {
+        (&a, &b, "b", "from-a", "from-b")
+    };
+    let _ = first.sync().now().await;
+    finish(first, &[other]).await.unwrap();
+    first.sync().now().await.unwrap();
+    assert!(late.sync().now().await.is_err());
+    let p = late.sync().reanchor_preview().await.unwrap();
+    assert_eq!(p.block, Some(ReanchorBlock::KeysDiffer));
+    assert_eq!(content(late).await, items(&["one", theirs]));
+    assert!(matches!(
+        late.account().emergency_kit(pw_proof(PW)).await,
+        Err(ClientError::InvalidState { .. })
+    ));
+    // The newest kit of the line that goes on is still the one that opens.
+    first.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    let new = join(&Dev::new(), &kits[usize::from(b_first)], "new").await;
+    new.sync().now().await.unwrap();
+    for c in [first, &new] {
+        assert_eq!(content(c).await, items(&["one", mine]));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_keys_on_both_sides_and_the_first_one_is_there_first() {
+    new_keys_on_both_sides("bothkeys1", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_keys_on_both_sides_and_the_second_one_is_there_first() {
+    new_keys_on_both_sides("bothkeys2", true).await;
+}
