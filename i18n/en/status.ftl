@@ -78,10 +78,10 @@ restored-backup-at = The backup was made on { $date }.
 restored-backup-unknown = The backup does not say when it was made.
 restored-devices = Devices the server knows
 restored-connected = connected
-restored-missing = not complete yet: unlock it once while it is online, and look there whether it has fallen behind
+restored-missing = not complete yet: unlock it once while it is online, and see what it says there
 restored-this-device = this device
 # $name (text) – name of the device.
-restored-lost = Go on without “{ $name }”: I no longer have it, or it cannot bring its changes over.
+restored-lost = Go on without “{ $name }”: I no longer have it, or it cannot become complete.
 restored-ask = Did you add another device after the backup was made?
 restored-ask-body = The server does not know such a device, so it is not in the list. Unlock it first and wait until it shows up here. A device you forget now stays readable, but it no longer syncs until you bring its changes over there.
 restored-ask-check = No device was added later, or it is in the list now
@@ -92,7 +92,9 @@ restored-done = Confirmed. Your devices sync again.
 restored-keys-gone = The server no longer waits for other devices, but this device cannot go on. It knows that the keys of the account were changed, and only a missing device could bring the new ones back. Everything on this device stays readable. Export your items here. Then sign in as a new device, with the emergency kit and the master password that were valid when the backup was made, and import the file there. If you no longer have that kit, import the file into a new account. Should the missing device turn up, unlock it before you change anything on another device.
 # The connection broke, or the list has changed, after this device had sent something.
 restored-maybe-sent = The server has not confirmed it, so it still waits. Changes of this device may already be on the server, though. A device you have just gone on without may not be able to join any more. Check the connection, look at the list again and confirm once more.
-restored-remove-next = Is one of these devices gone for good? Then remove it from the device list. If it could still turn up, leave it in the list: it can bring its changes over only as long as it was not removed. After that you can only export them there.
+restored-remove-next = Is one of these devices gone for good? Then remove it from the device list. If you still have it, or it could turn up, leave it in the list and unlock it: it can bring its changes over only as long as it was not removed. After that you can only export them there.
+# On a device that keeps something to itself while the server waits (docs/adr/0838).
+restored-keeps = This device is holding back something the server lacks, because other devices may have gone on without it. Unlock the device you used last first. If you no longer have it, go on without it, here or on another device. Other devices then call this one “not complete yet”: there you can go on without it as well. It keeps everything it has. After you confirm, it syncs again or says what to do.
 restored-link = Your server was restored from a backup. Check whether a device is missing.
 
 ## A device the others went on without.

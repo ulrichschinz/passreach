@@ -162,6 +162,7 @@ export const APP_IDS = [
   "restored-refresh",
   "restored-done",
   "restored-remove-next",
+  "restored-keeps",
   "restored-link",
   "late-title",
   "late-body",

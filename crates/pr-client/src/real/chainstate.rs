@@ -233,7 +233,7 @@ enum Upload {
 
 /// What [`RealClient::server_opens_with`] says.
 pub(super) enum OpensWith {
-    /// The master password this device knows.
+    /// The master password that was typed.
     This,
     /// The one set at this time (Unix seconds).
     Other(u64),
@@ -444,19 +444,13 @@ impl RealClient {
     /// A server that has something else at one of these positions is not
     /// judged here: the pull that follows proves the fork.
     ///
-    /// Also says anew whether this device [`Self::holds_back`]. If so, it
-    /// states only what the server has: nobody has to wait for the rest, or
-    /// to call this device lost (ADR 0838).
+    /// Also says anew whether this device [`Self::holds_back`]. It states
+    /// what it has then too: the others see that something is not back yet
+    /// (ADR 0838).
     pub(super) async fn state_heads(&self) -> ClientResult<bool> {
-        self.state_heads_as(true).await
-    }
-
-    /// [`Self::state_heads`]. `shared: false`: with all this device has, so
-    /// that the server takes the commits an entry names.
-    async fn state_heads_as(&self, shared: bool) -> ClientResult<bool> {
-        let given_up = shared && self.is_given_up().await?;
-        let restoring = self.ask_phase(shared, given_up).await?;
-        // Looked at again: another process may have noted it just now.
+        let restoring = self.ask_phase().await?;
+        // Looked at after the answer: another process may have noted it just
+        // now.
         let given_up = restoring && self.is_given_up().await?;
         self.lock_inner().given_up = given_up;
         Ok(restoring)
@@ -471,23 +465,15 @@ impl RealClient {
         }
     }
 
-    async fn ask_phase(&self, shared: bool, given_up: bool) -> ClientResult<bool> {
+    async fn ask_phase(&self) -> ClientResult<bool> {
         if !self.with_account(|a| Ok(a.api.heads_due()))? {
             return Ok(false);
         }
         self.take_stored_chain().await?;
-        let Some((api, mut req)) = self.heads()? else {
+        let Some((api, req)) = self.heads()? else {
             // The server says itself whether it takes a change.
             return Ok(false);
         };
-        let owes = shared && self.owes_entries();
-        if given_up || owes {
-            let server = api.account().await.map_err(sync_err)?;
-            // Somebody has to stay on the list as long as entries are owed.
-            if !owes || self.waits_for_the_signer(&server)? {
-                self.only_shared(&mut req, &server)?;
-            }
-        }
         match api.reconcile(&req).await {
             Err(SyncError::Api { status: 409, .. }) => Ok(true),
             r => {
@@ -835,7 +821,7 @@ impl RealClient {
                 if self.heads()?.is_none() {
                     return Err(restoring());
                 }
-                self.state_heads_as(false).await?;
+                self.state_heads().await?;
             }
             let n = self.send_named_commits(api, &entries, known).await?;
             if n < entries.len() {
@@ -998,30 +984,38 @@ impl RealClient {
         }
     }
 
-    /// Which password opens the account with the kit of this device, whose
-    /// chain names the password envelope `envelope`, as far as the server
-    /// answers.
-    pub(super) async fn server_opens_with(&self, envelope: &Hash32) -> OpensWith {
+    /// Which password opens the account with the kit of this device, as far
+    /// as the server answers. `typed` opens the password envelope `envelope`
+    /// this device knows. The server may have another one with the same
+    /// password.
+    pub(super) async fn server_opens_with(
+        &self,
+        typed: &SecretString,
+        envelope: &Hash32,
+    ) -> OpensWith {
         if self.lock_inner().silent {
             return OpensWith::Unknown;
         }
         let Ok(api) = self.with_account(|a| Ok(a.api.clone())) else {
             return OpensWith::Unknown;
         };
-        let Ok((server, ..)) = self.server_chain(&api).await else {
+        let Ok(boot) = self.server_chain(&api).await else {
             return OpensWith::Unknown;
         };
+        let server = &boot.0;
         let same_keys =
             self.with_account(|a| Ok(a.chain.key_envelope_hash() == server.key_envelope_hash()));
         if server.pw_envelope_hash() == envelope {
             OpensWith::This
-        } else if same_keys == Ok(true) {
+        } else if same_keys != Ok(true) {
             // The Account Secret Key changes only with the keys.
-            let set = super::recovery::password_change(&server);
+            OpensWith::Nothing
+        } else if self.open_server_envelope(&boot, typed).await.is_ok() {
+            OpensWith::This
+        } else {
+            let set = super::recovery::password_change(server);
             let first = || server.events().first().cloned();
             OpensWith::Other(set.or_else(first).map_or(0, |e| e.time))
-        } else {
-            OpensWith::Nothing
         }
     }
 

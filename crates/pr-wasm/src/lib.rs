@@ -574,6 +574,17 @@ impl WasmClient {
         None
     }
 
+    /// Whether this device keeps something to itself while a restored server
+    /// waits for the devices (ADR 0838). Not part of the client API (frozen).
+    #[wasm_bindgen(js_name = holdsBack)]
+    pub fn holds_back(&self) -> bool {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        if let Some(live) = &self.live {
+            return live.holds_back();
+        }
+        false
+    }
+
     /// The items that hold `password` in a password field, for the reuse
     /// warning of a submitted login (`spec/protocol.md` §13). Reveals and
     /// logs nothing. Not part of the client API (frozen, ADR 0719).

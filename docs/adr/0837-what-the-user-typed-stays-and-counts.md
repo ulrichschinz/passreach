@@ -27,7 +27,8 @@
    way into the vault. The digest stays in the memory of the content script; no value is kept.
    A value that the page only shortened counts as well: without the blanks at its ends at any
    time, or cut at its end by the page's own handlers right after the input. The script looks
-   for that once, in the next task, and keeps the digest of the shorter value then. All a page
+   for that once, in the next task, and keeps the digest of the shorter value then,
+   next to that of the whole one: some pages change the field only for a moment. All a page
    gains is an offer with the beginning of what the user typed.
 3. **Server addresses** with `*` in the host or with user info before an `@` are refused, for the
    permission and as the server's address. The address is checked as the browser reads it, so

@@ -36,7 +36,8 @@ since the keys differ, and the newest emergency kit opened nothing.
      on without it any more. It may have got there without joining, because the user ended the
      phase on another device of the same line.
    - *It does not go too early.* A sync during which the phase ends is run again, because the
-     device may still have commits of its own that it had kept back. Every refusal writes a new
+     device may still have commits of its own that it had kept back. It is run again only once:
+     a server that says in turn that it waits and that it does not gets `Restoring`. Every refusal writes a new
      random value, and a sync removes only the value it found when it began: what another process
      has refused since stays noted. A restore ends every session, so no sync begun before it
      ends in order after it with anything still to ask. A hostile server gains nothing: to make
@@ -52,9 +53,10 @@ since the keys differ, and the newest emergency kit opened nothing.
    nothing there, and the answer is the one of ADR 0818: the kit would not open the account yet.
    With the same key envelope but another password envelope the kit is right, because the Account
    Secret Key changes only with the keys, and it needs the password of that envelope. A blocked
-   device can be the only one left, so the kit is shown, marked as not confirmed, with the time
-   that password was set (`kit-older-password`, `RealClient::kit_password_set`). The device
-   cannot try it out, because it does not know that password. If the server does not answer,
+   device can be the only one left, so the kit is shown, marked as not confirmed. The device
+   tries the typed password on the server's envelope, which may be another one with the same
+   password. If it does not open it, the time that password was set stands next to the kit
+   (`kit-older-password`, `RealClient::kit_password_set`). If the server does not answer,
    nothing changes.
 4. **An account that is stuck already gets going by one more restore**, with the device that has
    the newest state first. The handbook says so. A way out in the app needs a server that
@@ -74,26 +76,33 @@ there it can take one of two ways, and both are closed:
 SCR-26 proposes the missing rule. It is not built.
 
 ## Who is missing
-A device that holds back states in `reconcile` only the heads the server has on its line. All of
-them are heads it has verified, as `spec/protocol.md` §6.9 asks. Before, it stated its own, the
-server lacked them, and every other device called it missing although it was connected: two such
-devices asked for each other, and the phase could be ended only by declaring one of them lost.
+While the phase is on, a device always states what it really has, also when it holds its commits
+back or owes entries (`spec/protocol.md` §6.9). As long as the server lacks something of it, the
+others list it as "not complete yet", although it is connected.
 
-- What it keeps to itself is then named by no other device. The device itself says that it waits,
-  and after the phase that it has fallen behind.
-- A device that owes entries does this only while the server waits for a device that signed one
-  of them. If the server does not know that device, nothing else on the list would say that
-  something is missing, and the one that waits stays there.
-- Before it uploads the commits an entry names it states its own heads, or the server would
-  refuse them.
-- A device that finds a fork during the phase is still "not complete", because the server lacks
-  what it stated. The texts say to look at that device, and no longer that it is lost.
+- **Rejected: stating only what the server has.** An earlier version of this decision did so,
+  because two connected devices with the same line, whose newest device is gone, each name the
+  other one, and the phase can be ended only without it. But the server keeps the last statement
+  of a device. If the device comes first and the others then bring their line back, it has
+  fallen behind, and the others called it connected although it alone had an acknowledged
+  change. A device that had only the note could not say either that it waits for one the server
+  does not know.
+- **Words solve that case.** The list says "not complete yet" and to look at the device itself.
+  There the device says that it is holding something back (`restored-keeps`,
+  `RealClient::holds_back`), whom to unlock, and that the user can go on without it if that one
+  is gone. The device left out so keeps everything. If it has the same line, it is in order
+  after its next sync; otherwise it says that it has fallen behind and can join.
+- Nothing suggests removing a device that is only incomplete: it could no longer join. The CLI
+  therefore no longer prints a removal command with its name.
+- Only for the end itself a device that owes entries states the heads the server has: the server
+  asks whether it holds all this device has stated, and the device keeps the rest.
 
 ## Consequences
 - A device that is merely behind waits with its own commits too, until another device brings the
   entry back. Before, it sent them at once. Nothing is lost by that; the others see them later.
 - The user can still end the phase on such a device. The server asks whether it holds all the
-  device has stated; the device then states only what the server has, because it keeps the rest.
+  device has stated; one that owes entries then states only what the server has, because it
+  keeps the rest, and one with the note sends what it has before.
 - If the only device that has the commits never comes back, the user ends the phase without it,
   as before (ADR 0797, decision 6). After a removal the others can then go on: a device with the
   note sends its line, one that owes the entry joins what the server has.
@@ -120,7 +129,7 @@ devices asked for each other, and the phase could be ended only by declaring one
   followed its own line would need the ones it keeps back, so all the second vault can show is a
   fork. For a device that owes entries it matters, and there it has tests.
 - Tests: `a_given_up_line_*`, `a_device_that_never_heard_of_the_new_keys_comes_first` and the
-  tests from `devices_that_wait_are_not_missing_and_need_not_join` on in
+  tests from `devices_that_wait_go_on_without_each_other_and_need_not_join` on in
   `crates/pr-server/tests/restored_server.rs`, `dead_branch_*` in
   `crates/pr-server/tests/final_loss.rs`, `tools/evil-server/tests/attacks/given_up.rs`. Each part
   of decisions 2 and 3 above and of "Who is missing" was removed once, and a test failed.

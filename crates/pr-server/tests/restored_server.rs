@@ -6622,11 +6622,12 @@ impl Store for OnNote {
 }
 
 /// B and C have the same changes, and A went on without them and is gone now.
-/// Both wait, and neither calls the other one missing. The user goes on
-/// without A. C is in order then without joining anybody: at the next restore
-/// it brings back what only it has.
+/// Both wait, and each calls the other one not complete yet, for the server
+/// lacks what it has. The user goes on without A and without C. C is in order
+/// then without joining anybody: at the next restore it brings back what only
+/// it has.
 #[tokio::test(flavor = "multi_thread")]
-async fn devices_that_wait_are_not_missing_and_need_not_join() {
+async fn devices_that_wait_go_on_without_each_other_and_need_not_join() {
     let mut s = Server::start("notejoin");
     let (da, db, dc) = (Dev::new(), Dev::new(), Dev::new());
     let (a, kit) = account(&da, &s).await;
@@ -6654,13 +6655,18 @@ async fn devices_that_wait_are_not_missing_and_need_not_join() {
         waits(late).await;
         assert!(missing(&phase(late).await).contains(&"a"));
     }
-    for late in [&b, &c] {
-        assert_eq!(missing(&phase(late).await), ["a", "old-phone"]);
+    for (late, other) in [(&b, "c"), (&c, "b")] {
+        assert_eq!(missing(&phase(late).await), ["a", other, "old-phone"]);
+        // It says so itself, as the list tells the user to look there.
+        assert!(late.holds_back());
     }
-    finish(&b, &["a", "old-phone"]).await.unwrap();
+    let r = finish(&b, &["a", "old-phone"]).await;
+    assert_eq!(r.err(), Some(ClientError::DevicesChanged));
+    finish(&b, &["a", "c", "old-phone"]).await.unwrap();
     assert!(note(&dc).await.is_some());
     sync_all(&[&b, &c]).await;
     assert_eq!((note(&db).await, note(&dc).await), (None, None));
+    assert!(!b.holds_back() && !c.holds_back());
 
     for old in ["key", "backup"] {
         std::fs::remove_file(s.path(old)).unwrap();
@@ -6681,18 +6687,18 @@ async fn devices_that_wait_are_not_missing_and_need_not_join() {
 }
 
 /// The same with new keys, which B and C have heard of and cannot bring back.
-/// A is on the list and can. The one who asks is a device that has heard of
-/// nothing.
+/// A is on the list and can.
 #[tokio::test(flavor = "multi_thread")]
-async fn devices_that_owe_new_keys_are_not_missing() {
+async fn devices_that_owe_new_keys_are_not_complete() {
     let mut g = given_up("owemiss", Since::NewKeys).await;
     g.s.own_restore();
     for _ in 0..2 {
         waits(&g.b).await;
         waits(&g.c).await;
     }
-    for late in [&g.b, &g.c] {
-        assert_eq!(missing(&phase(late).await), ["a", "old-phone"]);
+    for (late, other) in [(&g.b, "c"), (&g.c, "b")] {
+        assert_eq!(missing(&phase(late).await), ["a", other, "old-phone"]);
+        assert!(late.holds_back());
     }
     let _ = g.a.sync().now().await;
     for late in [&g.b, &g.c] {
@@ -6709,8 +6715,7 @@ async fn devices_that_owe_new_keys_are_not_missing() {
 
 /// N came after the backup, removed the old phone and is away. The server does not
 /// know it, and B, which owes its entries, cannot bring back that it exists.
-/// So B stays on the list: else nothing there would say that something is
-/// missing.
+/// Only that B is on the list says that something is missing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_device_that_waits_for_an_unknown_one_stays_on_the_list() {
     let mut s = Server::start("oweunknown");
@@ -6747,6 +6752,90 @@ async fn a_device_that_waits_for_an_unknown_one_stays_on_the_list() {
         c.sync().now().await.unwrap();
         assert_eq!(content(c).await, items(&["one", "from-n"]));
     }
+}
+
+/// B and C have fallen behind, and only they have what they saved. After the
+/// next restore they are there first and state that the server lacks it. So
+/// they are on the list at A, although they are connected, and the end needs
+/// a word about them.
+async fn fallen_behind_is_on_the_list(name: &str, since: Since) -> GivenUp {
+    let mut g = given_up(name, since).await;
+    g.once_more().await;
+    waits(&g.a).await;
+    g.b = g.db.reopen().await;
+    assert_eq!(g.b.sync().now().await.err().as_ref(), Some(&g.fork));
+    let p = phase(&g.a).await;
+    assert!(missing(&p).starts_with(&["b", "c"]), "{:?}", missing(&p));
+    let r = finish(&g.a, &["old-phone"]).await;
+    assert_eq!(r.err(), Some(ClientError::DevicesChanged));
+    g
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_behind_a_removal_is_on_the_list_though_it_came_first() {
+    let g = fallen_behind_is_on_the_list("listrm", Since::Removal).await;
+    g.all_there(items(&["one", "from-a"])).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_behind_new_keys_is_on_the_list_though_it_came_first() {
+    let g = fallen_behind_is_on_the_list("listkeys", Since::NewKeys).await;
+    g.all_there(items(&["one", "from-a"])).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_behind_a_removal_with_new_keys_is_on_the_list_though_it_came_first() {
+    let g = fallen_behind_is_on_the_list("listrmkeys", Since::RemovalAndNewKeys).await;
+    // It can only export: the user goes on without it, and it keeps all.
+    finish(&g.a, &["b", "c"]).await.unwrap();
+    assert!(g.b.sync().now().await.is_err());
+    assert_eq!(content(&g.b).await, items(&["one", "from-b"]));
+}
+
+/// N signed in with the kit after the first restore, removed the old phone and
+/// is away. The server does not know it after the second one, and A has heard
+/// of nothing. B has refused the chain of N: that B is on the list is the only
+/// sign that something is missing.
+async fn behind_an_unknown_one(name: &str, was: WasUnlocked) {
+    let mut s = Server::start(name);
+    let (da, db, dn) = (Dev::new(), Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    drop(join(&Dev::new(), &kit, "old-phone").await);
+    add(&a, "one").await;
+    sync_all(&[&a, &b]).await;
+    s.own_backup();
+    add(&b, "from-b").await;
+    b.sync().now().await.unwrap();
+    s.own_restore();
+    waits(&a).await;
+    finish(&a, &["b", "old-phone"]).await.unwrap();
+    a.sync().now().await.unwrap();
+    da.net.set(Fault::Offline);
+    let n = join(&dn, &kit, "n").await;
+    add(&n, "from-n").await;
+    n.sync().now().await.unwrap();
+    revoke_with(&n, "old-phone", was, PW).await;
+    assert!(b.sync().now().await.is_err());
+    assert!(note(&db).await.is_some());
+    da.net.set(Fault::None);
+    s.own_restore();
+    for x in [&b, &a, &b, &a] {
+        waits(x).await;
+    }
+    assert_eq!(missing(&phase(&a).await), ["b", "old-phone"]);
+    let r = finish(&a, &["old-phone"]).await;
+    assert_eq!(r.err(), Some(ClientError::DevicesChanged));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_behind_an_unknown_one_is_on_the_list_after_a_removal() {
+    behind_an_unknown_one("unknownrm", WasUnlocked::No).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_behind_an_unknown_one_is_on_the_list_after_new_keys() {
+    behind_an_unknown_one("unknownkeys", WasUnlocked::Yes).await;
 }
 
 /// Outside a restore phase nobody can be asked whose line counts, and the
@@ -6945,29 +7034,33 @@ async fn a_given_up_line_keeps_unsent_work_after_a_removal() {
 async fn an_end_that_was_not_confirmed_changes_nothing_or_says_so() {
     let mut g = given_up("notecut", Since::RemovalAndNewKeys).await;
     add(&g.b, "more").await;
-    g.s.own_restore();
-    waits(&g.b).await;
-    let mut unsent = 0;
-    for cut in 1.. {
-        let p = phase(&g.b).await;
-        let gone = p.devices.iter().filter(|d| d.missing);
-        let gone: Vec<_> = gone.map(|d| d.device.id.clone()).collect();
-        let before = sent(&g.db);
-        *g.db.net.cut_all_in.lock().unwrap() = Some(cut);
-        let r = g.b.sync().finish_restore(p.head_seq, gone).await;
-        *g.db.net.cut_all_in.lock().unwrap() = None;
-        g.db.net.set(Fault::None);
-        assert!(r.is_err(), "cut {cut}");
-        if sent(&g.db) > before {
-            assert_eq!(text_of(&r).as_deref(), Some("restored-maybe-sent"));
-            break;
-        }
-        assert_ne!(text_of(&r).as_deref(), Some("restored-maybe-sent"));
+    // The second time after another restore: what an earlier try has sent is
+    // gone, and nothing says that it is there.
+    for _ in 0..2 {
+        g.s.own_restore();
         waits(&g.b).await;
-        assert_eq!(sent(&g.db), before, "cut {cut}");
-        unsent += 1;
+        let mut unsent = 0;
+        for cut in 1.. {
+            let p = phase(&g.b).await;
+            let gone = p.devices.iter().filter(|d| d.missing);
+            let gone: Vec<_> = gone.map(|d| d.device.id.clone()).collect();
+            let before = sent(&g.db);
+            *g.db.net.cut_all_in.lock().unwrap() = Some(cut);
+            let r = g.b.sync().finish_restore(p.head_seq, gone).await;
+            *g.db.net.cut_all_in.lock().unwrap() = None;
+            g.db.net.set(Fault::None);
+            assert!(r.is_err(), "cut {cut}");
+            if sent(&g.db) > before {
+                assert_eq!(text_of(&r).as_deref(), Some("restored-maybe-sent"));
+                break;
+            }
+            assert_ne!(text_of(&r).as_deref(), Some("restored-maybe-sent"));
+            waits(&g.b).await;
+            assert_eq!(sent(&g.db), before, "cut {cut}");
+            unsent += 1;
+        }
+        assert!(unsent > 5, "{unsent}");
     }
-    assert!(unsent > 5, "{unsent}");
     finish(&g.b, &["a", "c", "old-phone"]).await.unwrap();
     assert_eq!(note(&g.db).await, None);
     sync_all(&[&g.b]).await;
@@ -7050,4 +7143,34 @@ async fn a_blocked_device_says_which_password_its_kit_needs() {
     b.sync().reanchor(SecretString::from(PW)).await.unwrap();
     b.account().emergency_kit(pw_proof(PW)).await.unwrap();
     assert_eq!((b.kit_checked(), b.kit_password_set()), (true, None));
+}
+
+/// The same, but A has set a new password and then the old one again: the
+/// server's envelope is another one with the same password. The kit works with
+/// what was typed, so nothing is said of another password.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kit_with_the_same_password_again_names_no_other_one() {
+    let mut s = Server::start("kitsame");
+    let (da, db) = (Dev::new(), Dev::new());
+    let (a, kit) = account(&da, &s).await;
+    let b = join(&db, &kit, "b").await;
+    drop(join(&Dev::new(), &kit, "old-phone").await);
+    add(&a, "one").await;
+    sync_all(&[&a, &b]).await;
+    s.own_backup();
+    add(&a, "from-a").await;
+    a.sync().now().await.unwrap();
+    revoke(&a, "old-phone").await;
+    change_password(&a, PW, PW2).await;
+    change_password(&a, PW2, PW).await;
+    drop(a);
+    *db.net.cut_after.lock().unwrap() = Some("/commits");
+    assert!(b.sync().now().await.is_err());
+    db.net.set(Fault::None);
+    s.own_restore();
+    waits(&b).await;
+    finish(&b, &["a", "old-phone"]).await.unwrap();
+    let shown = b.account().emergency_kit(pw_proof(PW)).await.unwrap();
+    assert_eq!((b.kit_checked(), b.kit_password_set()), (false, None));
+    try_join(&Dev::new(), &shown, "new", PW).await.unwrap();
 }

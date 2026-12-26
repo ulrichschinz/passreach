@@ -610,11 +610,11 @@ export function createHandlers(ctx: Context): Handlers {
     "restored.look": async () => {
       try {
         const phase = (await c().syncRestorePhase()) ?? null;
-        return { phase, late: null };
+        return { phase, keeps: phase !== null && c().holdsBack(), late: null };
       } catch (e) {
         const late = await c().syncReanchorPreview().catch(() => undefined);
         if (late?.needed !== true) throw e;
-        return { phase: null, late };
+        return { phase: null, keeps: false, late };
       } finally {
         status(c().status());
       }

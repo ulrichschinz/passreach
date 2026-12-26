@@ -126,6 +126,10 @@ fn show(ctx: &mut Ctx<'_>, p: &RestorePhase) {
             shown(&d.device.name)
         );
     }
+    if crate::backend::live().is_some_and(|c| c.holds_back()) {
+        say!(ctx, "");
+        say!(ctx, "{}", tr("restored-keeps"));
+    }
     say!(ctx, "");
     say!(ctx, "{}", tr("restored-ask"));
     say!(ctx, "{}", tr("restored-ask-body"));
@@ -166,19 +170,12 @@ fn confirm(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if !yes && !term::confirm(&format!("{}?", tr("restored-ask-check")), false).map_err(io_err)? {
         return Err("nothing was changed: unlock that device first".to_owned());
     }
-    let gone: Vec<String> = p
-        .devices
-        .iter()
-        .filter(|d| d.missing)
-        .map(|d| shown(&d.device.name))
-        .collect();
     api(ctx.client.sync().finish_restore(p.head_seq, lost))?;
     say!(ctx, "{}", tr("restored-done"));
-    if !gone.is_empty() {
+    if p.devices.iter().any(|d| d.missing) {
+        // Not by name: one that is only incomplete is to stay.
         say!(ctx, "{}", tr("restored-remove-next"));
-        for name in gone {
-            say!(ctx, "  passreach devices revoke \"{name}\"");
-        }
+        say!(ctx, "  passreach devices revoke DEVICE");
     }
     Ok(())
 }

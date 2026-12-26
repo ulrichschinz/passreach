@@ -494,8 +494,8 @@ impl RealClient {
     /// the server cannot be asked, a device that has set it before shows the
     /// kit all the same, and so does one that does not fit the server: it may
     /// be the only one left. [`Self::kit_checked`] then says `false`. If the
-    /// server's chain names another password envelope there, the kit opens
-    /// the account only with that password, and [`Self::kit_password_set`]
+    /// typed password does not open the server's envelope there, the kit opens
+    /// the account only with another one, and [`Self::kit_password_set`]
     /// says which one it is; if it names other keys, the kit opens nothing
     /// and is not shown (ADR 0838).
     pub(super) async fn emergency_kit_impl(
@@ -506,14 +506,17 @@ impl RealClient {
             let _pass = self.sync_gate.enter().await;
             // The server may have been restored since the last sync.
             let _ = self.sync_in_gate().await;
-            let unlocked = self.prove(proof, true).await?;
+            let unlocked = self.prove(proof.clone(), true).await?;
+            let AccessProof::Password(typed) = &proof else {
+                return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
+            };
             let envelope = self.with_account(|a| Ok(*a.chain.pw_envelope_hash()))?;
             let set = self.set_k_auth(&unlocked.k_auth, &envelope).await;
             let mut other = None;
             let refused = if self.fits_server() {
                 set.is_err() && !self.k_auth_noted(&envelope).await
             } else {
-                match self.server_opens_with(&envelope).await {
+                match self.server_opens_with(typed, &envelope).await {
                     OpensWith::Nothing => true,
                     OpensWith::Other(at) => {
                         other = Some(at);

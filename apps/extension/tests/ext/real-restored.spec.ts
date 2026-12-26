@@ -208,6 +208,56 @@ async function joinFirst(w: World, d: ExtDriver): Promise<void> {
 
 const page = (d: ExtDriver) => d.evaluate(() => document.body.innerText, null);
 
+test("a device that holds changes back says so, and goes on without the others (ADR 0838)", async ({ driver: d }) => {
+  test.setTimeout(240_000);
+  const w = new World();
+  try {
+    const kit = await firstDevice(w);
+    writeFileSync(join(w.dir, "kit"), kit);
+    w.cli("old", ["login", "--kit-file", join(w.dir, "kit"), "--device-name", "old laptop"]);
+    await signIn(d, kit, PASSWORD);
+    await d.open("vault.html");
+    expect((await send(d, "sync.now", {})).ok).toBe(true);
+    const own = ((await send(d, "devices.list", {})).value as { id: string; thisDevice: boolean }[]).find((x) => x.thisDevice)?.id ?? "";
+    w.cli("first", ["sync"]);
+    w.backup();
+    expect((await send(d, "vault.create", { draft: draft("Only here") })).ok).toBe(true);
+    expect((await send(d, "sync.now", {})).ok).toBe(true);
+    // The others go on without this device, which is locked, and remove another one; the same backup comes back again.
+    expect((await send(d, "lock.lock", {})).ok).toBe(true);
+    await w.restore();
+    w.cli("first", ["after-restore", "confirm", "--yes", "--lost", own.slice(0, 8), "--lost", "old laptop"]);
+    w.cli("first", ["add", "Two", "--username", "u"], "pw\n");
+    w.cli("first", ["sync"]);
+    w.cli("first", ["devices", "revoke", "old laptop", "--keep", own.slice(0, 8), "--revoke-only", "--yes"], `${PASSWORD}\n`);
+    await d.open("vault.html");
+    expect((await send(d, "lock.password", { password: PASSWORD })).ok).toBe(true);
+    const refused = await send(d, "sync.now", {});
+    expect(refused.failure?.code, JSON.stringify(refused)).toBe("ServerUntrusted");
+    await w.restore();
+
+    await send(d, "sync.now", {});
+    await d.open("vault.html#diagnosis");
+    await panel(d, "keeps");
+    expect(await text(d, "keeps")).toContain("This device is holding back something the server lacks");
+    expect(await text(d, "phase")).toContain("first: not complete yet");
+    await click(d, '[data-restored="sure"] input');
+    // Both boxes, one after the other.
+    for (let n = 1; n <= 2; n++) {
+      await click(d, '[data-restored="lost"] input:not(:checked)');
+      await waitFor(d, (k) => document.querySelectorAll('[data-restored="lost"] input:checked').length === k, n);
+    }
+    await waitFor(d, () => document.querySelector<HTMLButtonElement>('[data-restored="finish"] button')?.disabled === false, null);
+    await click(d, '[data-restored="finish"] button');
+    await panel(d, "note");
+    expect(await text(d, "note")).toContain("leave it in the list and unlock it");
+    expect((await send(d, "sync.now", {})).ok).toBe(true);
+    expect(await names(d)).toEqual(expect.arrayContaining(["One", "Only here"]));
+  } finally {
+    await w.close();
+  }
+});
+
 test("a late device that was removed without any restore opens, says why and exports", async ({ driver: d }) => {
   test.setTimeout(180_000);
   const w = new World();

@@ -519,11 +519,20 @@ So gehst du vor:
 3. Sind alle verbunden, bestätige es dort oder mit `passreach after-restore confirm`.
    Danach gleichen sich alle Geräte wieder ab.
 
-**Ein Gerät bleibt „noch nicht vollständig“, obwohl du es entsperrt hast?** Sieh nach, was
-es selbst sagt. Ist es zurückgeblieben, übernimm dort seine Änderungen (siehe unten); danach
-gilt es als verbunden. Geht das nicht, oder wartet es auf ein Gerät, das du nicht mehr hast,
-mach ohne es weiter, wie im nächsten Absatz beschrieben. Es behält alles, was es hat. Ein
-Gerät, das nur auf ein anderes wartet, gilt als verbunden; entsperren musst du das andere.
+**Ein Gerät bleibt „noch nicht vollständig“, obwohl du es entsperrt hast?** Dann hat es
+etwas, was dem Server fehlt. Sieh auf diesem Gerät unter **Verbindung prüfen** oder mit
+`passreach after-restore` nach, was es sagt:
+
+- **Es ist zurückgeblieben:** Übernimm dort seine Änderungen (siehe unten); danach gilt es
+  als verbunden. Geht das nicht, mach ohne es weiter, wie unten beschrieben.
+- **Es hält etwas zurück:** Es wartet auf Geräte, die vielleicht ohne es weitergemacht haben.
+  Entsperre das Gerät, das du zuletzt benutzt hast. Hast du es nicht mehr, mach ohne es
+  weiter. Halten zwei Geräte etwas zurück, nennt jedes das andere: Bestätige auf einem davon
+  und mach dort auch ohne das andere weiter.
+
+Ein Gerät, ohne das du so weitermachst, behält alles, was es hat. Entsperre es nach der
+Bestätigung noch einmal: Es gleicht sich wieder ab oder sagt, was zu tun ist. Entferne es
+nicht aus der Geräteliste, sonst kann es seine Änderungen nicht mehr übernehmen.
 
 Sperre nach der Wiederherstellung das Gerät, auf dem du die Phase beendet hast, und
 entsperre es einmal mit dem Master-Passwort: Bis dahin kann sich ein Gerät, das du ohne neue
@@ -638,8 +647,8 @@ Reihenfolge ist jetzt wichtiger:
 3. Entsperre dann die anderen und bestätige am Ende, dass keines fehlt.
 
 Ein Gerät, ohne das du nach dem ersten Mal weitergemacht hast, behält, was nur es hat. Es
-wartet und sagt, dass es zurückgeblieben ist, sobald die anderen wieder da sind. Übernimm
-dann seine Änderungen.
+wartet und sagt, dass es zurückgeblieben ist, sobald die anderen wieder da sind. Die anderen
+nennen es so lange „noch nicht vollständig“. Übernimm dann seine Änderungen.
 
 **Das zuletzt benutzte Gerät ist endgültig weg, und du hattest darauf die Schlüssel
 erneuert.** Die anderen warten dann vielleicht auf Schlüssel, die niemand mehr zurückbringen

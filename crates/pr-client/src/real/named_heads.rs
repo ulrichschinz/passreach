@@ -151,14 +151,15 @@ impl RealClient {
     /// The others went on without what this device has, or may have done so:
     /// it owes entries and cannot tell, or it has refused their chain before
     /// and the server has lost it since. Sent to a restored server, its
-    /// commits would take the place of theirs for good (ADR 0838).
-    pub(super) fn holds_back(&self) -> bool {
+    /// commits would take the place of theirs for good (ADR 0838). As of the
+    /// last sync. Not part of the client API (frozen).
+    pub fn holds_back(&self) -> bool {
         let g = self.lock_inner();
         g.owes_entries || g.given_up
     }
 
-    /// `req` with no more than the server has, for a device that keeps the
-    /// rest to itself.
+    /// `req` with no more than the server has: with that a device that owes
+    /// entries can end the restore phase, and keeps the rest to itself.
     pub(super) fn only_shared(
         &self,
         req: &mut ReconcileRequest,
@@ -177,20 +178,6 @@ impl RealClient {
                 }
             }
             Ok(())
-        })
-    }
-
-    /// Whether the server waits for a device that has signed one of the
-    /// entries this one owes: the one that can bring them back.
-    pub(super) fn waits_for_the_signer(&self, server: &AccountResponse) -> ClientResult<bool> {
-        let phase = self.lock_inner().phase.clone();
-        let waiting = phase.map(|p| p.waiting).unwrap_or_default();
-        self.with_account(|a| {
-            let owed = a.chain.events().iter();
-            let mut signers = owed
-                .filter(|e| e.seq > server.chain_head.seq)
-                .filter_map(|e| e.signer);
-            Ok(signers.any(|id| id != a.device_id && waiting.contains(&id)))
         })
     }
 }

@@ -21,6 +21,7 @@ function when(epochSecs: number): string {
 
 export function Restored({ status }: { status: Status }) {
   const [phase, setPhase] = useState<RestorePhase | null>(null);
+  const [keeps, setKeeps] = useState(false);
   const [late, setLate] = useState<ReanchorPreview | null>(null);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [tick, setTick] = useState(0);
@@ -36,6 +37,7 @@ export function Restored({ status }: { status: Status }) {
       (r) => {
         if (!live) return;
         setPhase(r.phase);
+        setKeeps(r.keeps);
         setLate(r.late);
       },
       () => {
@@ -67,13 +69,13 @@ export function Restored({ status }: { status: Status }) {
           {note}
         </p>
       )}
-      {phase !== null ? <Phase phase={phase} onLook={look} onDone={done} /> : null}
+      {phase !== null ? <Phase phase={phase} keeps={keeps} onLook={look} onDone={done} /> : null}
       {late !== null ? <Late late={late} behind={waits} onDone={done} /> : null}
     </>
   );
 }
 
-function Phase({ phase, onLook, onDone }: { phase: RestorePhase; onLook: () => void; onDone: (text: string) => void }) {
+function Phase({ phase, keeps, onLook, onDone }: { phase: RestorePhase; keeps: boolean; onLook: () => void; onDone: (text: string) => void }) {
   const t = useAppText();
   const [lost, setLost] = useState<string[]>([]);
   const [sure, setSure] = useState(false);
@@ -119,6 +121,7 @@ function Phase({ phase, onLook, onDone }: { phase: RestorePhase; onLook: () => v
           </li>
         ))}
       </ul>
+      {keeps ? <p data-restored="keeps">{t("restored-keeps")}</p> : null}
       <div>
         <Button variant="ruled" onClick={onLook}>
           {t("restored-refresh")}
