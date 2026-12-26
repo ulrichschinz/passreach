@@ -14,7 +14,7 @@ use pr_account::{AccountSecretKey, ChainState, Composite, DeviceKeys, RecoveryCo
 use pr_format::{EnvelopeUpdateRequest, PwEnvelope, Wire as _};
 use pr_sync::{Api, Bootstrap, SyncError, fetch_bootstrap};
 
-use super::chainstate::{Boot, anchored, boot_of, untrusted, with_own_page};
+use super::chainstate::{Boot, OpensWith, anchored, boot_of, untrusted, with_own_page};
 use super::enrol::{Token, append, arrived, look_for};
 use super::{
     AccountState, RealClient, account_err, derive_password, internal, now_secs, parse_kit,
@@ -493,9 +493,11 @@ impl RealClient {
     /// there (ADR 0836). So it is set anew each time, whatever was noted. If
     /// the server cannot be asked, a device that has set it before shows the
     /// kit all the same, and so does one that does not fit the server: it may
-    /// be the only one left. [`Self::kit_checked`] then says `false`. But not
-    /// if the server's chain names another password envelope: nobody gets in
-    /// with this kit then (ADR 0838).
+    /// be the only one left. [`Self::kit_checked`] then says `false`. If the
+    /// server's chain names another password envelope there, the kit opens
+    /// the account only with that password, and [`Self::kit_password_set`]
+    /// says which one it is; if it names other keys, the kit opens nothing
+    /// and is not shown (ADR 0838).
     pub(super) async fn emergency_kit_impl(
         &self,
         proof: AccessProof,
@@ -507,12 +509,24 @@ impl RealClient {
             let unlocked = self.prove(proof, true).await?;
             let envelope = self.with_account(|a| Ok(*a.chain.pw_envelope_hash()))?;
             let set = self.set_k_auth(&unlocked.k_auth, &envelope).await;
-            self.lock_inner().kit_checked = set.is_ok();
+            let mut other = None;
             let refused = if self.fits_server() {
                 set.is_err() && !self.k_auth_noted(&envelope).await
             } else {
-                self.server_opens_otherwise(&envelope).await
+                match self.server_opens_with(&envelope).await {
+                    OpensWith::Nothing => true,
+                    OpensWith::Other(at) => {
+                        other = Some(at);
+                        false
+                    }
+                    OpensWith::This | OpensWith::Unknown => false,
+                }
             };
+            {
+                let mut g = self.lock_inner();
+                g.kit_checked = set.is_ok();
+                g.kit_password_set = other;
+            }
             if refused {
                 return Err(ClientError::InvalidState {
                     reason: KIT_NOT_YET.to_owned(),
@@ -550,6 +564,14 @@ impl RealClient {
     /// so next to it (ADR 0836). Not part of the client API (frozen).
     pub fn kit_checked(&self) -> bool {
         self.lock_inner().kit_checked
+    }
+
+    /// If the kit that was shown last opens the account only with another
+    /// master password than the one this device knows: when that one was set
+    /// (Unix seconds). The server has it from a backup, or from a device that
+    /// went on without this one (ADR 0838). Not part of the client API (frozen).
+    pub fn kit_password_set(&self) -> Option<u64> {
+        self.lock_inner().kit_password_set
     }
 
     pub(super) fn has_recovery_code_now(&self) -> ClientResult<bool> {

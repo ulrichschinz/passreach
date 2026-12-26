@@ -93,7 +93,9 @@ const META_NEW_KEYS_DUE: &[u8] = b"new-keys-due";
 const META_K_AUTH_SET: &[u8] = b"k-auth-set";
 /// Present once this device has refused a chain that continues its own,
 /// because the others had gone on without its commits (ADR 0838). Gone when
-/// it joins them, or when the user decides for its line.
+/// it joins them, when the user decides for its line, or when a sync has found
+/// it on the server's line. Every refusal writes a new random value: a process
+/// whose sync began before it does not remove it then.
 const META_GIVEN_UP: &[u8] = b"given-up";
 const VERSION: u8 = 1;
 /// The row `account`. 1 was the format before SCR-22, whose accounts nothing
@@ -708,21 +710,31 @@ impl Storage {
         Ok(noted.map_err(internal)?.as_deref() == Some(&mark[..]))
     }
 
-    /// Notes, or no longer does, that the others went on without what this
-    /// device has.
-    pub async fn note_given_up(&self, given_up: bool) -> ClientResult<()> {
+    /// Notes that the others went on without what this device has, unless
+    /// another process has left `branch`, on which that was judged.
+    pub async fn note_given_up(&self, branch: Option<Vec<u8>>) -> ClientResult<()> {
+        let mut value = vec![VERSION; 17];
+        pr_crypto::random_bytes(&mut value[1..]).map_err(internal)?;
         let (table, key) = (Table::Meta, META_GIVEN_UP.to_vec());
-        let op = if given_up {
-            let value = vec![VERSION];
-            StoreOp::Put { table, key, value }
-        } else {
-            StoreOp::Delete { table, key }
-        };
-        self.store.commit(vec![op]).await.map_err(internal)
+        let op = StoreOp::Put { table, key, value };
+        // Refused: the device is on another branch, and nothing is to note.
+        self.commit_meta(META_BRANCH, branch, vec![op])
+            .await
+            .map(drop)
     }
 
-    pub async fn given_up(&self) -> ClientResult<bool> {
-        Ok(self.meta(META_GIVEN_UP).await?.is_some())
+    /// The note of [`Self::note_given_up`], for [`Self::clear_given_up`].
+    pub async fn given_up(&self) -> ClientResult<Option<Vec<u8>>> {
+        self.meta(META_GIVEN_UP).await
+    }
+
+    /// Removes the note, unless there is a newer one than `note`.
+    pub async fn clear_given_up(&self, note: Vec<u8>) -> ClientResult<()> {
+        let (table, key) = (Table::Meta, META_GIVEN_UP.to_vec());
+        let op = StoreOp::Delete { table, key };
+        self.commit_meta(META_GIVEN_UP, Some(note), vec![op])
+            .await
+            .map(drop)
     }
 
     /// Notes (or, with `None`, clears) that the keys of `epoch` are to be

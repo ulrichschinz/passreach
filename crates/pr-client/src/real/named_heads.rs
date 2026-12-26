@@ -13,7 +13,10 @@
 
 use std::collections::BTreeMap;
 
-use pr_format::{ChainPayload, CommitPushRequest, Id16, SignedChainEntry, VaultHead, VaultHeads};
+use pr_format::{
+    AccountResponse, ChainPayload, CommitPushRequest, Id16, ReconcileRequest, SignedChainEntry,
+    VaultHead, VaultHeads,
+};
 use pr_sync::{Api, SyncError};
 
 use super::{RealClient, chainstate, restored, sync_err};
@@ -153,6 +156,52 @@ impl RealClient {
         let g = self.lock_inner();
         g.owes_entries || g.given_up
     }
+
+    /// `req` with no more than the server has, for a device that keeps the
+    /// rest to itself.
+    pub(super) fn only_shared(
+        &self,
+        req: &mut ReconcileRequest,
+        server: &AccountResponse,
+    ) -> ClientResult<()> {
+        self.with_vaults(|v, a| {
+            let at = &server.chain_head;
+            if a.chain.entry_hash(at.seq) == Some(&at.entry_hash) {
+                req.chain_head.clone_from(at);
+            }
+            for info in &server.vaults {
+                if let Some(own) = req.vault_heads.0.get_mut(&info.vault_id) {
+                    let personal = info.vault_id == *v.personal.state().vault_id();
+                    let (r, _, _) = v.side(personal);
+                    lower(own, &info.head, r.commit_hash_at(info.head.counter));
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Whether the server waits for a device that has signed one of the
+    /// entries this one owes: the one that can bring them back.
+    pub(super) fn waits_for_the_signer(&self, server: &AccountResponse) -> ClientResult<bool> {
+        let phase = self.lock_inner().phase.clone();
+        let waiting = phase.map(|p| p.waiting).unwrap_or_default();
+        self.with_account(|a| {
+            let owed = a.chain.events().iter();
+            let mut signers = owed
+                .filter(|e| e.seq > server.chain_head.seq)
+                .filter_map(|e| e.signer);
+            Ok(signers.any(|id| id != a.device_id && waiting.contains(&id)))
+        })
+    }
+}
+
+/// `own`, the head this device has verified, becomes the server's if that lies
+/// before it on the same line. `there`: the commit of this device at the
+/// server's counter, if it knows it.
+fn lower(own: &mut VaultHead, server: &VaultHead, there: Option<pr_format::Hash32>) {
+    if own.counter > server.counter && there.is_none_or(|h| h == server.commit_hash) {
+        own.clone_from(server);
+    }
 }
 
 /// Sends a commit. `true` if the server has it now, in the vault or kept until
@@ -163,5 +212,32 @@ async fn takes(api: &Api, vault_id: &Id16, request: &CommitPushRequest) -> Clien
         Err(SyncError::Api { code, .. }) if code == chainstate::RESTORING => Ok(true),
         Err(SyncError::Api { status: 409, .. }) => Ok(false),
         Err(e) => Err(sync_err(e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device states a head of the server only if that lies before its own
+    /// and not on another line: never one it has not verified.
+    #[test]
+    fn a_head_is_only_ever_lowered() {
+        let head = |counter, n| VaultHead {
+            counter,
+            commit_hash: [n; 32],
+        };
+        for (server, there, want) in [
+            (head(3, 1), Some([1; 32]), head(3, 1)),
+            // Known no longer.
+            (head(3, 1), None, head(3, 1)),
+            (head(3, 1), Some([2; 32]), head(5, 9)),
+            (head(5, 1), Some([9; 32]), head(5, 9)),
+            (head(7, 1), None, head(5, 9)),
+        ] {
+            let mut own = head(5, 9);
+            lower(&mut own, &server, there);
+            assert_eq!(own, want);
+        }
     }
 }

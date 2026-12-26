@@ -91,20 +91,20 @@ impl RealClient {
     /// that lost those commits can have such a chain. `DeviceRemoved`: it
     /// removes this device, which may hold something of its own
     /// ([`nothing_left_behind`]). Such a refusal is noted on the disk: the
-    /// server may lose that chain ([`Self::holds_back`]).
+    /// server may lose that chain ([`Self::holds_back`]). `branch` is the one
+    /// `local` belongs to.
     pub(super) async fn cuts_off(
         &self,
         local: &ChainState,
         next: &ChainState,
         own: &Id16,
+        branch: Option<Vec<u8>>,
     ) -> ClientResult<Option<UntrustedReason>> {
         let why = self.why_cut_off(local, next, own).await?;
-        if let (Some(_), Some(storage)) = (why, &self.storage)
-            && !storage.given_up().await.unwrap_or(false)
-        {
+        if let (Some(_), Some(storage)) = (why, &self.storage) {
             // A full disk must not keep the device from opening; it is noted
             // the next time then.
-            let _ = storage.note_given_up(true).await;
+            let _ = storage.note_given_up(branch).await;
         }
         Ok(why)
     }

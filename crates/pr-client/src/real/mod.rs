@@ -528,11 +528,18 @@ struct Inner {
     k_auth_set: Option<chainstate::KitMark>,
     /// [`RealClient::kit_checked`].
     kit_checked: bool,
+    /// [`RealClient::kit_password_set`].
+    kit_password_set: Option<u64>,
     /// [`RealClient::owes_entries`], as of the last look at the chain.
     owes_entries: bool,
     /// The server is in the restore phase, and the others had gone on without
     /// this device before ([`RealClient::holds_back`]).
     given_up: bool,
+    /// The user ends the restore phase here and gives those others up: the
+    /// line of this device counts although it still has the note.
+    line_counts: bool,
+    /// A commit the server had lost was sent since this was last reset.
+    sent_again: bool,
 }
 
 impl Default for Inner {
@@ -551,8 +558,11 @@ impl Default for Inner {
             recovery_auth_set: None,
             k_auth_set: None,
             kit_checked: false,
+            kit_password_set: None,
             owes_entries: false,
             given_up: false,
+            line_counts: false,
+            sent_again: false,
         }
     }
 }
@@ -688,7 +698,9 @@ impl RealClient {
         if let (Some(l), Ok(s)) = (&local, &server)
             && s.0.require_at_least(&l.0.head()).is_ok()
             && l.0.require_at_least(&pin).is_ok()
-            && let Some(why) = self.cuts_off(&l.0, &s.0, &saved.device_id).await?
+            && let Some(why) = self
+                .cuts_off(&l.0, &s.0, &saved.device_id, branch.clone())
+                .await?
         {
             server = Err(chainstate::untrusted(why));
         }
@@ -1759,6 +1771,10 @@ impl RealClient {
     async fn sync_once(&self) -> ClientResult<SyncReport> {
         self.with_vaults(|_, _| Ok(()))?;
         self.follow_branch().await?;
+        let note = match &self.storage {
+            Some(s) => s.given_up().await?,
+            None => None,
+        };
         self.login().await?;
         // The chain on disk only moves forward, and before the vaults.
         self.refresh_account_chain().await?;
@@ -1773,13 +1789,17 @@ impl RealClient {
         // Another device rotated the keys: take the new epoch over first
         // (R-02, `spec/protocol.md` §8.2).
         self.adopt_rotation().await?;
-        let (mut pulled, _) = self.unless_owed(self.pull_vault(false).await)?;
+        let account = self.pull_vault(false).await;
+        let mut whole = account.is_ok();
+        let (mut pulled, _) = self.unless_owed(account)?;
         if !restoring {
             // In the restore phase another device may still bring back what
             // is missing: the records are judged after it.
             self.mend_account_vault().await?;
         }
-        let (p, split) = self.unless_owed(self.pull_vault(true).await)?;
+        let personal = self.pull_vault(true).await;
+        whole &= personal.is_ok();
+        let (p, split) = self.unless_owed(personal)?;
         pulled += p;
         self.tell_exhausted().await?;
         let new_conflicts = self.with_vaults(|v, _| {
@@ -1801,6 +1821,11 @@ impl RealClient {
             self.flush(true).await?;
             return Err(chainstate::restoring());
         }
+        if !whole {
+            // The phase ended while this device kept its commits to itself:
+            // now they go there.
+            return Box::pin(self.sync_once()).await;
+        }
         self.tend_vaults().await?;
         let mut pushed = self.push_vault(false).await?;
         pushed += self.push_vault(true).await?;
@@ -1808,6 +1833,13 @@ impl RealClient {
         self.flush(false).await?;
         self.flush(true).await?;
         self.drop_settled_requests().await?;
+        if let (Some(storage), Some(note)) = (&self.storage, note) {
+            // No restore phase is on, the server's chain was taken, and both
+            // vaults have one line here and there: whatever this device had
+            // refused before, nobody goes on without it now (ADR 0838). If
+            // the disk refuses this, the next sync does it.
+            let _ = storage.clear_given_up(note).await;
+        }
         let report = SyncReport {
             pulled,
             pushed,

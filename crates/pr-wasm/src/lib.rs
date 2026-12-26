@@ -562,6 +562,18 @@ impl WasmClient {
         true
     }
 
+    /// If that kit opens the account only with another master password than
+    /// the one just typed: when it was set, in Unix seconds (ADR 0838). Not
+    /// part of the client API (frozen).
+    #[wasm_bindgen(js_name = kitPasswordSet)]
+    pub fn kit_password_set(&self) -> Option<f64> {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        if let Some(live) = &self.live {
+            return live.kit_password_set().map(|at| at as f64);
+        }
+        None
+    }
+
     /// The items that hold `password` in a password field, for the reuse
     /// warning of a submitted login (`spec/protocol.md` §13). Reveals and
     /// logs nothing. Not part of the client API (frozen, ADR 0719).

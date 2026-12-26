@@ -156,8 +156,8 @@ fn confirm(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         let question = tr_arg("restored-lost", "name", &shown(&d.device.name));
         if yes || !term::confirm(&question, false).map_err(io_err)? {
             return Err(format!(
-                "nothing was changed: \"{}\" is still missing. Unlock it once, or name it with \
-                 --lost if you no longer have it",
+                "nothing was changed: \"{}\" is not complete yet. Unlock it once, and bring its \
+                 changes over if it has fallen behind, or name it with --lost to go on without it",
                 shown(&d.device.name)
             ));
         }

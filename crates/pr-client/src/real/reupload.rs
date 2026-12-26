@@ -111,6 +111,7 @@ impl RealClient {
         let next = server.counter.saturating_add(1);
         for (_, request) in self.stored_commits(personal, next, local.counter).await? {
             let request = request.ok_or_else(restoring)?;
+            self.lock_inner().sent_again = true;
             match api.push(&vault_id, &request).await {
                 Ok(_) => {}
                 Err(SyncError::Api { status: 409, .. }) => return Ok(()),
