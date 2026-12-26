@@ -65,6 +65,7 @@ export const APP_IDS = [
   "kit-page-password",
   "kit-saved",
   "kit-unchecked",
+  "kit-older-password",
   "rotate-title",
   "rotate-intro",
   "rotate-start",

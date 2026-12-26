@@ -2337,14 +2337,24 @@ fn hand_over(ctx: &mut Ctx<'_>, text: &str) -> std::io::Result<()> {
 }
 
 /// The kit as text, with a word on it if the server has not confirmed that
-/// it opens the account (ADR 0836), and whether it has.
-fn shown_kit(kit: &pr_client::EmergencyKit) -> (zeroize::Zeroizing<String>, bool) {
-    let checked = crate::backend::live().is_none_or(|c| c.kit_checked());
+/// it opens the account (ADR 0836), and that word. It says which password
+/// belongs to the kit if that is not the present one (ADR 0838).
+fn shown_kit(kit: &pr_client::EmergencyKit) -> (zeroize::Zeroizing<String>, Option<String>) {
+    let live = crate::backend::live();
+    let doubt = live
+        .filter(|c| !c.kit_checked())
+        .map(|c| match c.kit_password_set() {
+            Some(at) => {
+                let date = format!("{} UTC", crate::extra::utc_minutes(at));
+                tr_arg("kit-older-password", "date", &date)
+            }
+            None => tr("kit-unchecked"),
+        });
     let mut text = kit_text(kit);
-    if !checked {
-        text.push_str(&format!("\n{}\n", tr("kit-unchecked")));
+    if let Some(doubt) = &doubt {
+        text.push_str(&format!("\n{doubt}\n"));
     }
-    (text, checked)
+    (text, doubt)
 }
 
 /// `kit [--out <path>]`: the emergency kit again, on screen or as a file.
@@ -2355,7 +2365,7 @@ pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         .client
         .account()
         .emergency_kit(AccessProof::Password(pw)))?;
-    let (text, checked) = shown_kit(&kit);
+    let (text, doubt) = shown_kit(&kit);
     match args.value("out") {
         Some(path) => {
             write_new_private(path, text.as_bytes())
@@ -2365,8 +2375,8 @@ pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 "Emergency kit written to {path}. Print it, then delete the file: it holds \
                  your Account Secret Key."
             );
-            if !checked {
-                say!(ctx, "{}", tr("kit-unchecked"));
+            if let Some(doubt) = doubt {
+                say!(ctx, "{doubt}");
             }
         }
         None => say!(ctx, "{}", text.as_str()),
@@ -2390,7 +2400,7 @@ fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: 
         .account()
         .emergency_kit(AccessProof::Password(pw)))
     .map_err(|e| format!("{e} {KIT_IS_DUE}"))?;
-    let (text, checked) = shown_kit(&kit);
+    let (text, doubt) = shown_kit(&kit);
     say!(
         ctx,
         "Your keys have changed, so you need a new emergency kit. Print or save it now. \
@@ -2410,11 +2420,10 @@ fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: 
         None => hand_over(ctx, &text)
             .map_err(|e| format!("the new emergency kit could not be shown: {e}. {KIT_IS_DUE}"))?,
     }
-    if !checked {
+    if let Some(doubt) = doubt {
         return Err(format!(
-            "{} The key rotation stays open until you confirm the new kit: `passreach kit`, \
-             then `passreach rotate confirm-kit`.",
-            tr("kit-unchecked")
+            "{doubt} The key rotation stays open until you confirm the new kit: `passreach kit`, \
+             then `passreach rotate confirm-kit`."
         ));
     }
     let confirmed = yes

@@ -516,10 +516,10 @@ export function createHandlers(ctx: Context): Handlers {
     "account.changePassword": async ({ old, new: next }) => changing(c().changePassword(old, next)),
     "account.changeKnownPassword": async ({ old, new: next }) => changing(c().changeKnownPassword(old, next)),
     "account.newKeysDue": async () => c().newKeysDue(),
-    // `checked`: the server confirmed that this kit opens the account now (ADR 0836).
+    // `checked`: the server confirmed that this kit opens the account now (ADR 0836). `passwordSet`: it needs another master password, set then (ADR 0838).
     "account.kit": async ({ password }) => {
       const kit = await c().emergencyKit({ kind: "password", value: password });
-      return { ...kit, checked: c().kitChecked() };
+      return { ...kit, checked: c().kitChecked(), passwordSet: c().kitPasswordSet() };
     },
     "account.rotate": async ({ stay, password }) => c().rotateKeys(stay, { kind: "password", value: password }),
     "account.confirmRotationKit": async () => c().confirmRotationKit(),

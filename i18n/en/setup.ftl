@@ -206,6 +206,8 @@ kit-hide = Hide
 kit-not-yet = The server has not confirmed that this emergency kit opens your account with your present master password. Check the connection, let your devices sync, and if the server was restored, finish that first. Then show the kit again.
 # Next to a kit that is shown although the server could not be asked, or this device does not fit it (docs/adr/0836).
 kit-unchecked = The server has not confirmed that this emergency kit opens your account now. Keep it, and keep an older one too. Show the kit again once this device is connected and reports no problem.
+# $date (text) – when the master password this kit needs was set.
+kit-older-password = This emergency kit does not work with the password you have just typed. The server has another master password for your account, the one that was set on { $date }: only with that one does this kit open it, and the server has not confirmed that either. Write down which password belongs to this kit, and keep an older kit too. Show the kit again once this device reports no problem.
 kit-page-title = { -brand-name } emergency kit
 kit-page-warning = Keep this sheet somewhere safe. With your master password it signs you in on a new device. Anyone holding this sheet and your master password can open your vault.
 kit-page-link = Kit link

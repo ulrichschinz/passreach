@@ -26,11 +26,15 @@ async fn waits(d: &Device) {
 
 /// The user of `d` ends the restore phase and gives up whoever is missing.
 async fn finish(d: &Device) {
+    ended(d).await.expect("ended");
+}
+
+async fn ended(d: &Device) -> Result<(), ClientError> {
     let sync = d.client.sync();
     let p = sync.restore_phase().await.unwrap().expect("a phase");
     let lost = p.devices.iter().filter(|d| d.missing);
     let lost = lost.map(|d| d.device.id.clone()).collect();
-    sync.finish_restore(p.head_seq, lost).await.expect("ended");
+    sync.finish_restore(p.head_seq, lost).await.map(drop)
 }
 
 async fn untrusted(d: &Device) {
@@ -85,7 +89,12 @@ async fn a_server_that_hides_commits_and_is_set_back_gets_none() {
     w.restore();
     let from = w.evil.history().len();
     waits(&d).await;
-    finish(&d).await;
+    // The phase ends, but nobody has the keys this device knows of.
+    let text = ended(&d).await.err().and_then(|e| {
+        let text = pr_client::real::message_of(&e);
+        text.map(|m| m.id)
+    });
+    assert_eq!(text.as_deref(), Some("restored-keys-gone"));
     let mine = ["Bank", "From d", "Mail"];
     for _ in 0..2 {
         untrusted(&d).await;

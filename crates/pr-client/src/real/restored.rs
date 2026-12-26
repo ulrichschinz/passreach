@@ -34,6 +34,35 @@ use crate::*;
 /// Rounds of losing against a change made meanwhile before giving up.
 const MAX_ROUNDS: usize = 5;
 
+/// What the reason begins with if the restore phase is over and this device
+/// has no way on: it knows of keys nobody brought back ([`super::message_of`]
+/// knows it by it, like the next one).
+pub(super) const KEYS_GONE: &str = "the account goes on without the newest keys";
+
+/// What the reason begins with if the end of the restore phase was not
+/// confirmed, but this device has already sent what it had kept to itself.
+pub(super) const MAYBE_SENT: &str =
+    "not confirmed, but changes of this device may be on the server";
+
+/// While it lives, the line of this device counts although it still has the
+/// note that the others went on without it. Ends also if the call is dropped.
+struct LineCounts<'a>(&'a RealClient);
+
+impl<'a> LineCounts<'a> {
+    fn begin(client: &'a RealClient) -> Self {
+        let mut g = client.lock_inner();
+        (g.line_counts, g.sent_again) = (true, false);
+        drop(g);
+        Self(client)
+    }
+}
+
+impl Drop for LineCounts<'_> {
+    fn drop(&mut self) {
+        self.0.lock_inner().line_counts = false;
+    }
+}
+
 /// The server's side of one vault, verified from its first commit.
 struct Side {
     replica: Replica,
@@ -254,11 +283,56 @@ impl RealClient {
         {
             return Err(restoring());
         }
-        let given_up = self.lock_inner().given_up;
-        if let (Some(storage), true) = (&self.storage, given_up) {
+        let owes = self.owes_entries();
+        // Whether this device can join the others afterwards.
+        let stuck = owes && {
+            let api = self.with_account(|a| Ok(a.api.clone()))?;
+            let server = self.server_chain(&api).await?.0;
+            self.blocked(&server, true).await? == Some(ReanchorBlock::KeysDiffer)
+        };
+        let note = match &self.storage {
+            Some(s) if self.lock_inner().given_up => s.given_up().await?,
+            _ => None,
+        };
+        if let (Some(storage), Some(note)) = (&self.storage, note) {
             // The user goes on without the devices that had gone on without
-            // this one: what it has counts, and goes there now (ADR 0838).
-            storage.note_given_up(false).await?;
+            // this one: what it has counts, and goes there now. The note
+            // stays until the server has taken the end of the phase (ADR
+            // 0838).
+            let counts = LineCounts::begin(self);
+            let ended = self.send_and_end(&lost, true).await;
+            drop(counts);
+            if let Err(e) = ended {
+                if self.lock_inner().sent_again {
+                    return Err(ClientError::InvalidState {
+                        reason: format!("{MAYBE_SENT}: {e}"),
+                    });
+                }
+                return Err(e);
+            }
+            let _ = storage.clear_given_up(note).await;
+        } else {
+            self.send_and_end(&lost, false).await?;
+        }
+        match self.sync_in_gate().await {
+            // The phase is over, but that is no way on for this device.
+            Err(ClientError::ServerUntrusted { .. }) if stuck => Err(ClientError::InvalidState {
+                reason: KEYS_GONE.to_owned(),
+            }),
+            // The status says that this device has to join the others.
+            Err(ClientError::ServerUntrusted { .. }) if owes => Ok(SyncReport {
+                pulled: 0,
+                pushed: 0,
+                new_conflicts: 0,
+            }),
+            r => r,
+        }
+    }
+
+    /// Ends the restore phase without the devices `lost`. `send`: the commits
+    /// this device had kept to itself go there before.
+    async fn send_and_end(&self, lost: &[DeviceId], send: bool) -> ClientResult<()> {
+        if send {
             match self.sync_in_gate().await {
                 Err(e) if !is_restoring(&e) => return Err(e),
                 _ => {}
@@ -268,8 +342,7 @@ impl RealClient {
             return Err(restoring());
         };
         let mut without: BTreeSet<Id16> = lost.iter().map(DeviceId::to_bytes).collect();
-        let owes = self.owes_entries();
-        if owes {
+        if self.owes_entries() {
             // Whoever could bring back its last entries was given up: the
             // phase ends where the server is. There the devices those entries
             // remove are active and missing; nobody waits for them.
@@ -279,16 +352,9 @@ impl RealClient {
                 without.extend(waiting.into_iter().flatten().filter(removed));
                 Ok(())
             })?;
-            let server = api.account().await.map_err(sync_err)?;
-            req.chain_head = server.chain_head;
             // Its own commits stay here as well, and nobody waits for them.
-            for v in server.vaults {
-                if let Some(h) = req.vault_heads.0.get_mut(&v.vault_id)
-                    && h.counter > v.head.counter
-                {
-                    *h = v.head;
-                }
-            }
+            let server = api.account().await.map_err(sync_err)?;
+            self.only_shared(&mut req, &server)?;
         }
         req.finish_without = Some(without.into_iter().collect());
         let answer = api.reconcile(&req).await.map_err(sync_err)?;
@@ -296,16 +362,7 @@ impl RealClient {
         if answer.is_some_and(|a| a.restoring) {
             return Err(ClientError::DevicesChanged);
         }
-        match self.sync_in_gate().await {
-            // The phase is over; the status says that this device has to
-            // join the others.
-            Err(ClientError::ServerUntrusted { .. }) if owes => Ok(SyncReport {
-                pulled: 0,
-                pushed: 0,
-                new_conflicts: 0,
-            }),
-            r => r,
-        }
+        Ok(())
     }
 
     /// The server's chain with the envelopes it names, verified from the

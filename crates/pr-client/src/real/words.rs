@@ -2,23 +2,25 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! User texts for the refusals around a key rotation or a changed master
-//! password (ADR 0807, 0808, 0818).
+//! password, and after a restore (ADR 0807, 0808, 0818, 0838).
 //!
 //! `ClientError` is frozen, and [`ClientError::InvalidState`] carries only a
 //! reason for developers. These refusals tell the user what to do next, so
 //! each has a text in the catalogue; the interfaces ask here if
 //! [`ClientError::message`] has none.
 
-use super::{mend, recovery, rotation};
+use super::{mend, recovery, restored, rotation};
 use crate::{ClientError, UserMessage};
 
 /// What a reason contains, and the text for it.
-const WORDS: [(&str, &str); 5] = [
+const WORDS: [(&str, &str); 7] = [
     (rotation::OTHER_WINDOW, "rotate-other-window"),
     (rotation::STILL_BELOW, "rotate-still-below"),
     (mend::LEFT_BEHIND, "rotate-left-behind"),
     (recovery::NEWER_PASSWORD, "device-pair-newer-password"),
     (recovery::KIT_NOT_YET, "kit-not-yet"),
+    (restored::KEYS_GONE, "restored-keys-gone"),
+    (restored::MAYBE_SENT, "restored-maybe-sent"),
 ];
 
 /// The user text for `e`: its own, or one of those above.

@@ -31,10 +31,31 @@ since the keys differ, and the newest emergency kit opened nothing.
    commits to itself. The note goes when the device joins the others, or when the user ends the
    phase **on this device** and gives the others up: then its line counts, and it sends what it
    has. Only a verified chain that continues the device's own one sets the note.
-3. **No kit that opens nothing.** A device that does not fit the server shows its emergency kit
-   only if the server's chain names the same password envelope. Otherwise the answer is the one
-   of ADR 0818: the kit would not open the account yet. If the server does not answer, nothing
-   changes.
+   - *The note also goes when a sync ends in order outside the restore phase.* Then the device
+     has taken the server's chain, and both vaults have one line here and there, so nobody goes
+     on without it any more. It may have got there without joining, because the user ended the
+     phase on another device of the same line.
+   - *It does not go too early.* A sync during which the phase ends is run again, because the
+     device may still have commits of its own that it had kept back. Every refusal writes a new
+     random value, and a sync removes only the value it found when it began: what another process
+     has refused since stays noted. A restore ends every session, so no sync begun before it
+     ends in order after it with anything still to ask. A hostile server gains nothing: to make
+     such a sync succeed without a phase it must already have been given those commits.
+   - *It is written only on the branch that was judged.* If another process has joined the
+     others meanwhile, nothing is noted.
+   - *While the user ends the phase, it stays until the server has confirmed the end.* If the end
+     fails and nothing was sent, nothing has changed. If commits were sent, the error says so
+     (`restored-maybe-sent`). They have to go first: after the end another device could write in
+     their place.
+3. **No kit that opens nothing.** A device that does not fit the server compares its chain with
+   the server's before it shows its emergency kit. With another key envelope the kit opens
+   nothing there, and the answer is the one of ADR 0818: the kit would not open the account yet.
+   With the same key envelope but another password envelope the kit is right, because the Account
+   Secret Key changes only with the keys, and it needs the password of that envelope. A blocked
+   device can be the only one left, so the kit is shown, marked as not confirmed, with the time
+   that password was set (`kit-older-password`, `RealClient::kit_password_set`). The device
+   cannot try it out, because it does not know that password. If the server does not answer,
+   nothing changes.
 4. **An account that is stuck already gets going by one more restore**, with the device that has
    the newest state first. The handbook says so. A way out in the app needs a server that
    replaces commits; see below.
@@ -52,26 +73,54 @@ there it can take one of two ways, and both are closed:
 
 SCR-26 proposes the missing rule. It is not built.
 
+## Who is missing
+A device that holds back states in `reconcile` only the heads the server has on its line. All of
+them are heads it has verified, as `spec/protocol.md` §6.9 asks. Before, it stated its own, the
+server lacked them, and every other device called it missing although it was connected: two such
+devices asked for each other, and the phase could be ended only by declaring one of them lost.
+
+- What it keeps to itself is then named by no other device. The device itself says that it waits,
+  and after the phase that it has fallen behind.
+- A device that owes entries does this only while the server waits for a device that signed one
+  of them. If the server does not know that device, nothing else on the list would say that
+  something is missing, and the one that waits stays there.
+- Before it uploads the commits an entry names it states its own heads, or the server would
+  refuse them.
+- A device that finds a fork during the phase is still "not complete", because the server lacks
+  what it stated. The texts say to look at that device, and no longer that it is lost.
+
 ## Consequences
 - A device that is merely behind waits with its own commits too, until another device brings the
   entry back. Before, it sent them at once. Nothing is lost by that; the others see them later.
 - The user can still end the phase on such a device. The server asks whether it holds all the
   device has stated; the device then states only what the server has, because it keeps the rest.
 - If the only device that has the commits never comes back, the user ends the phase without it,
-  as before (ADR 0797, decision 6).
+  as before (ADR 0797, decision 6). After a removal the others can then go on: a device with the
+  note sends its line, one that owes the entry joins what the server has.
+- **That is not so if the others renewed the keys and only the newest device could bring them
+  back.** A device that knows of those keys has no way on: it cannot go back to the older ones,
+  and joining needs equal keys. `finish_restore` then ends the phase, because the server lets no
+  new device in before, and reports an error that says what to do (`restored-keys-gone`): export,
+  then sign in with the kit from the time of the backup, or use a new account.
 - **Limit:** a device that has not connected since before the first restore knows nothing of the
   new keys. If it comes first after the second one, it brings its commits back like any other
   device, and the account goes on there with the older keys. It works and shows a kit that works;
   the devices with the newer keys stay readable and say that the keys differ. The user takes
   their items over with a file, or restores once more and opens the newer device first.
 - Outside the restore phase the note has no effect: nobody can be asked there whose line counts.
-  `passreachd restore` always starts the phase.
+  `passreachd restore` always starts the phase. A server set back without a phase therefore gets
+  the commits, and the note goes with that.
 - Two devices that have both extended the chain on lines of their own have no older and newer
   side. Whoever comes first goes on, as before, and has working keys and a working kit.
 - A hostile server that shows an entry, hides its commits and goes back gets no commits. It
   could always refuse them. The device says that it does not trust the server and keeps
   everything.
-- Tests: `a_given_up_line_*` and `a_device_that_never_heard_of_the_new_keys_comes_first` in
+- That a held-back device goes on to read the second vault when the first one waits changes no
+  result for a device with the note, only when it says that it has fallen behind: a commit that
+  followed its own line would need the ones it keeps back, so all the second vault can show is a
+  fork. For a device that owes entries it matters, and there it has tests.
+- Tests: `a_given_up_line_*`, `a_device_that_never_heard_of_the_new_keys_comes_first` and the
+  tests from `devices_that_wait_are_not_missing_and_need_not_join` on in
   `crates/pr-server/tests/restored_server.rs`, `dead_branch_*` in
   `crates/pr-server/tests/final_loss.rs`, `tools/evil-server/tests/attacks/given_up.rs`.
 - Rejected for decision 1: remembering that a fork was seen, and sending otherwise. The connection may break

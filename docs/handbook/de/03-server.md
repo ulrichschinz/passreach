@@ -514,9 +514,16 @@ So gehst du vor:
    hast: Der Server kennt sie nicht und kann sie nicht nennen.
 2. Öffne auf einem Gerät in der Erweiterung **Verbindung prüfen** (der Hinweis oben
    im Tresor führt dorthin), oder gib `passreach after-restore` ein. Du siehst, von
-   wann die Sicherung ist, welche Geräte der Server kennt und welches noch fehlt.
-3. Fehlt keins, bestätige es dort oder mit `passreach after-restore confirm`. Danach
-   gleichen sich alle Geräte wieder ab.
+   wann die Sicherung ist, welche Geräte der Server kennt und welches noch nicht
+   vollständig ist.
+3. Sind alle verbunden, bestätige es dort oder mit `passreach after-restore confirm`.
+   Danach gleichen sich alle Geräte wieder ab.
+
+**Ein Gerät bleibt „noch nicht vollständig“, obwohl du es entsperrt hast?** Sieh nach, was
+es selbst sagt. Ist es zurückgeblieben, übernimm dort seine Änderungen (siehe unten); danach
+gilt es als verbunden. Geht das nicht, oder wartet es auf ein Gerät, das du nicht mehr hast,
+mach ohne es weiter, wie im nächsten Absatz beschrieben. Es behält alles, was es hat. Ein
+Gerät, das nur auf ein anderes wartet, gilt als verbunden; entsperren musst du das andere.
 
 Sperre nach der Wiederherstellung das Gerät, auf dem du die Phase beendet hast, und
 entsperre es einmal mit dem Master-Passwort: Bis dahin kann sich ein Gerät, das du ohne neue
@@ -593,6 +600,10 @@ Du gibst das Master-Passwort ein, das deine anderen Geräte verwenden. Das Gerä
 schließt sich ihnen wieder an und nimmt mit, was nur es hat. Wurde ein Eintrag auf
 beiden Seiten geändert, zeigt PassReach beide Werte.
 
+**Das Notfallkit eines zurückgebliebenen Geräts** braucht vielleicht ein anderes Passwort als
+das heutige, weil der Server noch das aus der Zeit der Sicherung hat. PassReach schreibt dann
+neben das Kit, wann dieses Passwort gesetzt wurde. Ein Kit, das nichts öffnet, zeigt es nicht.
+
 Vielleicht nennt PassReach Geräte, die du entfernt hattest und die der Server wieder
 zulässt, weil das Entfernen mit der Sicherung verloren ging. Entferne sie auf einem
 anderen Gerät noch einmal und versuche es dann erneut. Hat ein solches Gerät auf dem
@@ -629,6 +640,19 @@ Reihenfolge ist jetzt wichtiger:
 Ein Gerät, ohne das du nach dem ersten Mal weitergemacht hast, behält, was nur es hat. Es
 wartet und sagt, dass es zurückgeblieben ist, sobald die anderen wieder da sind. Übernimm
 dann seine Änderungen.
+
+**Das zuletzt benutzte Gerät ist endgültig weg, und du hattest darauf die Schlüssel
+erneuert.** Die anderen warten dann vielleicht auf Schlüssel, die niemand mehr zurückbringen
+kann. PassReach sagt es, wenn du ohne dieses Gerät bestätigst. Noch einmal zurückspielen hilft
+hier nicht. Exportiere auf jedem Gerät, das du noch hast, melde dich dann mit Notfallkit und
+Master-Passwort **aus der Zeit der Sicherung** an und importiere die Dateien (Schritte 1 bis 5
+oben). Hast du dieses Kit nicht mehr, importiere sie in ein neues Konto. Hattest du die
+Schlüssel nicht erneuert, bestätige einfach ohne dieses Gerät: Die anderen machen dann mit
+dem weiter, was sie haben.
+
+**Die Bestätigung ist fehlgeschlagen.** Sagt PassReach, dass Änderungen schon auf dem Server
+sein können, hatte das Gerät sie gesendet, bevor die Verbindung abbrach. Sieh dir die Liste
+noch einmal an und bestätige erneut, auf demselben Gerät.
 
 **Kein Gerät kommt weiter, und das neueste Notfallkit meldet nicht an.** Das geschieht, wenn
 du nach dem ersten Zurückspielen die Schlüssel erneuert hast und nach dem zweiten zuerst ein

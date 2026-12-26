@@ -206,6 +206,8 @@ kit-hide = Ausblenden
 kit-not-yet = Der Server hat nicht bestätigt, dass dieses Notfallkit dein Konto mit deinem aktuellen Master-Passwort öffnet. Prüfe die Verbindung und lass deine Geräte sich abgleichen. Wurde der Server aus einer Sicherung wiederhergestellt, schließe das zuerst ab. Zeige das Kit dann noch einmal an.
 # Neben einem Kit, das angezeigt wird, obwohl der Server nicht gefragt werden konnte oder dieses Gerät nicht zu ihm passt (docs/adr/0836).
 kit-unchecked = Der Server hat nicht bestätigt, dass dieses Notfallkit dein Konto jetzt öffnet. Bewahre es auf, und ein älteres auch. Zeige das Kit noch einmal an, sobald dieses Gerät verbunden ist und kein Problem meldet.
+# $date (Text) – wann das Master-Passwort gesetzt wurde, das dieses Kit braucht.
+kit-older-password = Dieses Notfallkit funktioniert nicht mit dem Passwort, das du gerade eingegeben hast. Der Server hat ein anderes Master-Passwort für dein Konto, das vom { $date }: Nur damit öffnet dieses Kit es, und auch das hat der Server nicht bestätigt. Schreib dazu, welches Passwort zu diesem Kit gehört, und bewahre ein älteres Kit auch auf. Zeige das Kit noch einmal an, sobald dieses Gerät kein Problem meldet.
 kit-page-title = { -brand-name } Notfallkit
 kit-page-warning = Bewahre dieses Blatt sicher auf. Mit deinem Master-Passwort meldet es dich auf einem neuen Gerät an. Wer dieses Blatt und dein Master-Passwort hat, kann deinen Tresor öffnen.
 kit-page-link = Kit-Link

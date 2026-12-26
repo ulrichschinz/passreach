@@ -10,7 +10,7 @@ import { useEffect, useState } from "preact/hooks";
 import { request, RequestFailed } from "../shared/channel";
 import { webext } from "../shared/webext";
 import type { ExtMode } from "../shared/protocol";
-import type { SecurityEvent, Settings, Status } from "../shared/core";
+import type { EmergencyKit, SecurityEvent, Settings, Status } from "../shared/core";
 import { MAX_IMPORT_BYTES, type DemoScenario, type ImportKind, type ImportOutcome, type OpenRotation } from "../shared/protocol";
 import { Button, Field, InputField } from "../ui";
 import { l10n, languageChoice, setLanguageChoice, setThemeChoice, themeChoice, type LanguageChoice, type ThemeChoice } from "../app/boot";
@@ -20,7 +20,7 @@ import { useAppText, type AppTextId } from "../app/texts";
 import { PasswordDialog } from "../app/PasswordDialog";
 import { fromBase64, toBase64 } from "./Attachments";
 import { StayList } from "./Devices";
-import { printKit, saveKit, type ShownKit } from "./kit";
+import { kitDoubt, printKit, saveKit, type ShownKit } from "./kit";
 import type { StayChoice } from "../shared/core";
 import type { Say } from "./Shell";
 
@@ -802,11 +802,20 @@ function ChangePassword({ say, onKnown }: { say: Say; onKnown: () => void }) {
   );
 }
 
+/** The kit as it is shown, with the time in the words of the user. */
+function dated(kit: EmergencyKit & { checked: boolean; passwordSet?: number | undefined }): ShownKit {
+  const { passwordSet, ...rest } = kit;
+  if (passwordSet === undefined) return rest;
+  const format = new Intl.DateTimeFormat(l10n.locale, { dateStyle: "medium", timeStyle: "short" });
+  return { ...rest, passwordSet: format.format(new Date(passwordSet * 1000)) };
+}
+
 /** The emergency kit again (master password), to print or save. */
 function KitSetting({ say }: { say: Say }) {
   const t = useAppText();
   const [asking, setAsking] = useState(false);
   const [kit, setKit] = useState<ShownKit | undefined>(undefined);
+  const doubt = kit === undefined ? undefined : kitDoubt(kit, t);
   return (
     <div class="pr-kit">
       <p class="pr-note">{t("kit-intro")}</p>
@@ -828,7 +837,7 @@ function KitSetting({ say }: { say: Say }) {
             <Field label={t("setup-kit-secret")} value={kit.secretKey} secret mono />
             <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
           </div>
-          {kit.checked === false ? <p class="pr-note">{t("kit-unchecked")}</p> : null}
+          {doubt === undefined ? null : <p class="pr-note">{doubt}</p>}
           <div class="pr-setting__options">
             <Button
               variant="ruled"
@@ -866,7 +875,7 @@ function KitSetting({ say }: { say: Say }) {
             setAsking(false);
           }}
           onPassword={async (password) => {
-            setKit(await request("account.kit", { password }));
+            setKit(dated(await request("account.kit", { password })));
             setAsking(false);
           }}
         />
@@ -922,6 +931,7 @@ function RotateSetting({ say, renew, onRenew }: { say: Say; renew: boolean; onRe
       setBusy(false);
     }
   };
+  const doubt = kit === undefined ? undefined : kitDoubt(kit, t);
   return (
     <div class="pr-kit">
       <p class="pr-note">{open === null ? t(due ? "rotate-due" : "rotate-intro") : open.outdated ? t("rotate-kit-outdated") : kit === undefined ? t("rotate-kit-reminder") : t("rotate-kit-new")}</p>
@@ -933,7 +943,7 @@ function RotateSetting({ say, renew, onRenew }: { say: Say; renew: boolean; onRe
           <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
         </div>
       ) : null}
-      {kit?.checked === false ? <p class="pr-note">{t("kit-unchecked")}</p> : null}
+      {doubt === undefined ? null : <p class="pr-note">{doubt}</p>}
       <div class="pr-setting__options">
         {open === null || open.outdated ? (
           <Button
@@ -1010,7 +1020,7 @@ function RotateSetting({ say, renew, onRenew }: { say: Say; renew: boolean; onRe
                 throw e;
               }
             }
-            setKit(await request("account.kit", { password }));
+            setKit(dated(await request("account.kit", { password })));
             setNext(false);
             setAsking(null);
           }}
