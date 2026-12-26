@@ -525,12 +525,15 @@ etwas, was dem Server fehlt. Sieh auf diesem Gerät unter **Verbindung prüfen**
 
 - **Es ist zurückgeblieben:** Übernimm dort seine Änderungen (siehe unten); danach gilt es
   als verbunden. Geht das nicht, mach ohne es weiter, wie unten beschrieben.
-- **Es hält etwas zurück:** Es wartet auf Geräte, die vielleicht ohne es weitergemacht haben.
+- **Es sendet nichts und hält vielleicht etwas zurück:** Es wartet auf Geräte, die vielleicht ohne es weitergemacht haben.
   Entsperre das Gerät, das du zuletzt benutzt hast. Hast du es nicht mehr, mach ohne es
   weiter. Halten zwei Geräte etwas zurück, nennt jedes das andere: Bestätige auf einem davon
   und mach dort auch ohne das andere weiter.
+- **Ihm fehlen neue Schlüssel:** Exportiere dort, mach ohne es weiter, melde es neu an und
+  importiere die Datei.
 
-Ein Gerät, ohne das du so weitermachst, behält alles, was es hat. Entsperre es nach der
+Ein Gerät, das zurückgeblieben ist oder etwas zurückhält, behält auch dann, wenn du ohne es
+weitermachst, alles, was es hat. Entsperre es nach der
 Bestätigung noch einmal: Es gleicht sich wieder ab oder sagt, was zu tun ist. Entferne es
 nicht aus der Geräteliste, sonst kann es seine Änderungen nicht mehr übernehmen.
 
@@ -670,8 +673,9 @@ sich die Schlüssel des Kontos unterscheiden. Sie bleiben lesbar, und nichts dar
 verloren. PassReach zeigt dort kein Kit an, das nichts öffnen würde. So kommst du heraus:
 
 1. Exportiere vorsichtshalber auf **jedem** Gerät (Schritt 1 oben).
-2. Lass alle Geräte gesperrt oder ihre Programme beendet und spiele dieselbe Sicherung noch
-   einmal zurück.
+2. Lass alle Geräte gesperrt oder ihre Programme beendet und spiele die Sicherung noch einmal
+   zurück, nach der du die Schlüssel erneuert hast. Hast du danach eine andere zurückgespielt,
+   nimm nicht diese: Mit ihr kommt kein Gerät weiter.
 3. Entsperre das Gerät mit dem neuesten Stand **zuerst**, warte, bis es verbunden ist, und
    bestätige dort das Ende der Phase. Nenne die anderen als fehlend.
 4. Entsperre die anderen. Übernimm ihre Änderungen, oder nimm den Weg über die Datei, wenn

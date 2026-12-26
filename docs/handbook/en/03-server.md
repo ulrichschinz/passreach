@@ -495,12 +495,14 @@ the server lacks. Look on that device under **Check connection** or with
 
 - **It has fallen behind:** bring its changes over there (see below); after that it counts
   as connected. If that is not possible, go on without it as described below.
-- **It is holding something back:** it waits for devices that may have gone on without it.
+- **It sends nothing and may be holding something back:** it waits for devices that may have gone on without it.
   Unlock the device you used last. If you no longer have that one, go on without it. If two
   devices are holding something back, each names the other: confirm on one of them, and go on
   without the other one there as well.
+- **It lacks new keys:** export there, go on without it, sign it in again and import the file.
 
-A device you go on without in this way keeps everything it has. Unlock it once more after you
+A device that has fallen behind or is holding something back keeps everything it has, also if
+you go on without it. Unlock it once more after you
 have confirmed: it syncs again or says what to do. Do not remove it from the device list, or
 it can no longer bring its changes over.
 
@@ -627,7 +629,9 @@ They stay readable, and nothing on them is lost. PassReach does not show a kit t
 would open nothing. To get out of it:
 
 1. Export on **every** device, as a precaution (step 1 above).
-2. Keep all devices locked, or their programs closed, and restore the same backup once more.
+2. Keep all devices locked, or their programs closed, and restore the backup once more after
+   which you renewed the keys. If you restored a different one later, do not take that one: no
+   device gets on with it.
 3. Unlock the device with the newest state **first**, wait until it is connected, and confirm
    the end of the phase there. Name the others as missing.
 4. Unlock the others. Bring their changes over, or, if they say that new keys are missing,

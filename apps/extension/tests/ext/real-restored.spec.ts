@@ -239,7 +239,7 @@ test("a device that holds changes back says so, and goes on without the others (
     await send(d, "sync.now", {});
     await d.open("vault.html#diagnosis");
     await panel(d, "keeps");
-    expect(await text(d, "keeps")).toContain("This device is holding back something the server lacks");
+    expect(await text(d, "keeps")).toContain("It may be holding back something the server lacks");
     expect(await text(d, "phase")).toContain("first: not complete yet");
     await click(d, '[data-restored="sure"] input');
     // Both boxes, one after the other.
