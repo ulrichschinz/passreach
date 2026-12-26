@@ -410,6 +410,26 @@ impl Model {
         }
     }
 
+    /// Whether the device that brought the value `t` back with `restore`
+    /// deleted the item for good afterwards. As with what it wrote itself,
+    /// `t` may by then have been in a conflict entry of its own unsent merge,
+    /// which neither the device's lines nor a revision show.
+    fn deleted_after(&self, restore: &Op, t: &str, s: &Stores<'_>) -> bool {
+        let sent = s.since(restore).any(|r| {
+            let there = r.item.as_ref().is_some_and(|i| i.body.contains(t));
+            r.author == restore.client && there
+        });
+        let same = |o: &&Op| o.client == restore.client && o.item == restore.item;
+        self.ops
+            .values()
+            .filter(|o| o.kind == "delete" && o.id > restore.id)
+            .filter(same)
+            .any(|o| {
+                let by = (!o.acknowledged).then_some(o.client.as_str());
+                s.tombstone_since(o, by) || (!sent && (o.acknowledged || s.other_since(o)))
+            })
+    }
+
     /// Whether `op` came before `restore` (or is it) for the device that
     /// brought the old revision back, and so says nothing about the value
     /// after it.
@@ -468,6 +488,7 @@ impl Model {
             let again = again.get(t.as_str()).into_iter().flatten();
             let open: Vec<&&Op> = again
                 .filter(|r| by.iter().all(|op| self.is_before(op, r, s)))
+                .filter(|r| !self.deleted_after(r, t, s))
                 .collect();
             let accounted = !by.is_empty() && open.is_empty();
             let what = format!(
@@ -486,7 +507,10 @@ impl Model {
                 // its absence. With a full history and no trace of it there
                 // the test cannot tell.
                 let home = s.items.get(id);
-                let edited = by.iter().any(|op| op.kind == "edit" || op.kind == "stale");
+                // So does one that the return to an old revision replaced.
+                let edited = by
+                    .iter()
+                    .any(|op| matches!(op.kind.as_str(), "edit" | "stale" | "revision"));
                 let deleted = by.iter().any(|op| op.kind == "delete");
                 let kept = home.is_some_and(|i| !i.deleted)
                     && (!s.full(id) || s.replaced_at(id, t).is_some());
@@ -868,6 +892,39 @@ mod tests {
     }
 
     #[test]
+    fn a_value_brought_back_goes_with_the_item_its_device_deletes() {
+        // Device b replaced 1 by 2. Device a brings 1 back, unsent, while b
+        // writes 3: in the merge of a, value 1 is a conflict entry.
+        let run = |deleter: Option<&str>, sent: bool| {
+            let mut m = saved("notes");
+            edit(&mut m, "b", 2, 1, "notes", 1, 2);
+            ack(&mut m, "b", 2);
+            let two = notes(&[2]);
+            let more = json!({"before": before(2, &two), "seen": two.fields, "restores": 1});
+            intent(&mut m, "a", 3, "revision", more);
+            ack(&mut m, "a", 3);
+            edit(&mut m, "b", 4, 2, "notes", 2, 3);
+            ack(&mut m, "b", 4);
+            let mut revs = vec![("a", notes(&[1])), ("b", two), ("b", notes(&[3]))];
+            if sent {
+                revs.push(("a", notes(&[1, 3])));
+            }
+            let Some(d) = deleter else {
+                return kinds(&mut m, &audit(notes(&[3]), &revs));
+            };
+            delete(&mut m, d, 5, revs.len() as u64, &notes(&[3]));
+            ack(&mut m, d, 5);
+            revs.push((d, gone()));
+            kinds(&mut m, &audit(gone(), &revs))
+        };
+        assert!(run(Some("a"), false).is_empty());
+        // Nobody deleted it, or a device that never had value 1.
+        assert_eq!(run(None, false), ["lost-value"]);
+        assert_eq!(run(None, true), ["lost-value"]);
+        assert_eq!(run(Some("b"), false), ["lost-value"]);
+    }
+
+    #[test]
     fn a_kill_during_a_restore_leaves_a_trace_in_any_field() {
         // Value 2 replaced 1, unsent; then revision 1 is brought back, killed.
         // Another device replaced 1 as well: the merge takes its value.
@@ -928,6 +985,24 @@ mod tests {
     }
 
     #[test]
+    fn a_password_replaced_by_an_old_revision_stays_in_the_password_history() {
+        let run = |old: &[(u64, u64)]| {
+            let mut m = saved("password");
+            edit(&mut m, "a", 2, 1, "password", 1, 2);
+            ack(&mut m, "a", 2);
+            let two = password(2, &[(1, 50)]);
+            let more = json!({"before": before(2, &two), "seen": two.fields, "restores": 1});
+            intent(&mut m, "a", 3, "revision", more);
+            ack(&mut m, "a", 3);
+            let now = password(1, old);
+            let revs = [("a", password(1, &[])), ("a", two), ("a", now.clone())];
+            kinds(&mut m, &audit(now, &revs))
+        };
+        assert!(run(&[(2, 60), (1, 50)]).is_empty());
+        assert_eq!(run(&[(1, 50)]), ["password-history"]);
+    }
+
+    #[test]
     fn a_password_brought_back_and_dropped_may_be_pushed_out() {
         // Value 1 was replaced; device a brings it back and deletes the item,
         // which yields to a change made elsewhere. Later 20 newer ones follow.
@@ -955,7 +1030,7 @@ mod tests {
         };
         assert!(run(&[(1, 50)], false).is_empty());
         assert!(run(&twenty(100), false).is_empty());
-        assert_eq!(run(&twenty(40), false), ["lost-value"]);
+        assert_eq!(run(&twenty(40), false), ["password-history"]);
         assert_eq!(run(&twenty(100), true), ["lost-value"]);
     }
 

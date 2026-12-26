@@ -30,8 +30,9 @@ reader opens the store of every device, verifies all commits and compares:
   is what is on its disk;
 - every acknowledged value exists: in its item, the password history or a
   conflict entry, unless a change whose author saw it replaced it, or its item
-  was deleted for good. A replaced password leaves the history only when 20
-  entries that are not older push it out. A change that was not acknowledged (its process was
+  was deleted for good. A replaced password, also one that the return to an
+  old revision replaced, leaves the history only when 20 entries that are not
+  older push it out. A change that was not acknowledged (its process was
   killed) is an excuse only if its new value or its tombstone is there: after
   a kill, the old or the new value must exist;
 - an item only one device changed since the last checkpoint is exactly what
@@ -50,11 +51,15 @@ changes, or, from 180 seconds on, a kind of change, kill, lost answer or
 conflict that never occurred.
 
 Limits: trash, archive and favourite are not checked for an item that several
-devices changed between two checkpoints. If a client is killed while it deletes
-an item that another device changes at the same time, a value only the killed
-client had counts as deleted. A value in a conflict entry counts as given up when the item is then
-deleted for good, because clients do not show conflict entries yet. Three
-devices, one personal vault, no extension, no attachments, no key rotation.
+devices changed between two checkpoints. If a client is killed while it
+deletes an item that another device changes at the same time, a value only the
+killed client had counts as deleted. So does a value that a device brought
+back from an old revision, did not send and then deleted with the item. A
+value in a conflict entry counts as given up when the item is then deleted for
+good, because clients do not show conflict entries yet. A replaced password
+that no stored revision ever had in its history is not missed if the history
+is full: the limit may have kept it out in a merge. Three devices, one
+personal vault, no extension, no attachments, no key rotation.
 
 ## Report, seeds, exit codes
 
