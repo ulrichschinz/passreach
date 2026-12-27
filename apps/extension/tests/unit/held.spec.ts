@@ -69,6 +69,23 @@ test("limited in time: each goes after five minutes, also when nobody looks", as
   h.clear();
 });
 
+test("a timer that fires before the clock is there tells nothing", async () => {
+  let expired = 0;
+  const h = new HeldLogins(site, () => { expired += 1; });
+  const real = Date.now;
+  const now = real();
+  try {
+    Date.now = () => now;
+    h.add(login("https://a.test", "mara", "1"), now - CAPTURE_MS + 1);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(expired).toBe(0);
+  } finally {
+    Date.now = real;
+  }
+  await expect.poll(() => expired).toBe(1);
+  expect(h.size).toBe(0);
+});
+
 test("an answer takes one out; a failure brings it back, but not after a lock or a newer submission", () => {
   const h = make();
   h.add(login("https://a.test", "mara", "1"));

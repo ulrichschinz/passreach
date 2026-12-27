@@ -178,9 +178,11 @@ export class HeldLogins {
     if (this.#list.length === 0) return;
     const next = Math.min(...this.#list.map((h) => h.until));
     this.#timer = setTimeout(() => {
+      const before = this.#list.length;
       this.#sweep(Date.now());
       this.#schedule();
-      this.#expired();
+      // A timer can fire a moment before the clock is there; then the next one tells.
+      if (this.#list.length < before) this.#expired();
     }, Math.max(0, next - Date.now()) + 1);
   }
 }
