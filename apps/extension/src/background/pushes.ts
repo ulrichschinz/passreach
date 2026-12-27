@@ -97,7 +97,8 @@ export class Pushes {
    * else with the next sync that works.
    */
   synced(status: Status, report?: unknown, error?: ClientError): void {
-    this.#busy = report === undefined && askedToWait(error);
+    // A sync the lock ended says nothing about the server.
+    if (error?.kind !== "locked") this.#busy = report === undefined && askedToWait(error);
     this.status(status);
     // A locked page shows no items, and asks for them after the unlock.
     if (status.lock !== "unlocked") return;

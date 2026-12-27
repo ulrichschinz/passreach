@@ -48,16 +48,17 @@ export class Live {
 
   /** Runs until the client is replaced. */
   async run(): Promise<void> {
-    const { client, current, done, retry, retryMax, locked } = this.#o;
+    const { client, current, done, retry, retryMax, locked: lookEvery } = this.#o;
     let pause = retry;
     let caughtUp = false;
     while (current() && client.liveSync()) {
       if (client.status().lock !== "unlocked") {
         caughtUp = false;
-        await new Promise((r) => setTimeout(r, locked));
+        await new Promise((r) => setTimeout(r, lookEvery));
         continue;
       }
       let watching: number | undefined;
+      let locked = false;
       try {
         if (!caughtUp) {
           const report = await client.syncNow();
@@ -75,9 +76,16 @@ export class Live {
         }
       } catch (e) {
         if (!current()) return;
-        done(undefined, e);
+        locked = client.status().lock !== "unlocked" || (e as { error?: { kind?: unknown } } | null)?.error?.kind === "locked";
+        if (!locked) done(undefined, e);
       }
       caughtUp = false;
+      // A lock ends a sync or the stream, and that is no failure: no pause
+      // that grows, and what the last sync said of the server still holds.
+      if (locked) {
+        await new Promise((r) => setTimeout(r, lookEvery));
+        continue;
+      }
       // Only a stream that lasted shows that all is well again: where one is
       // cut at once although a sync works, this must not become a busy loop.
       if (watching !== undefined && performance.now() - watching > pause) pause = retry;

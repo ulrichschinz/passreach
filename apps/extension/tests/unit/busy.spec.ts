@@ -33,6 +33,10 @@ test("the pages hear why there is no connection, and when that changes", () => {
   expect(threadState(p.shown(status({ pendingWrites: 2 })))).toEqual({ kind: "busy", count: 2 });
   p.answered("sync.now", { ok: false, failure: { code: "Server", error: LIMITED } }, status({}));
   expect(shown()).toEqual([]);
+  // A lock that ends a sync says nothing about the server.
+  p.synced(status({ lock: "locked" }), undefined, { kind: "locked" });
+  p.status(status({}));
+  expect(shown().at(-1)).toEqual({ kind: "busy" });
   // The server is gone after all; then it is back.
   p.synced(status({}), undefined, { kind: "offline" });
   expect(shown()).toEqual([{ kind: "offline" }]);

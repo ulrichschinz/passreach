@@ -13,7 +13,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function setup(retry = 10, retryMax = 40) {
   const s = { lock: "unlocked", down: false, current: true, calls: [] as string[], done: [] as unknown[] };
   /** Ends the stream that is open: with a report, without one, or with an error. */
-  let end: { ok: (report?: unknown) => void; no: () => void } | undefined;
+  let end: { ok: (report?: unknown) => void; no: () => void; locked: () => void } | undefined;
   const client = {
     status: () => ({ lock: s.lock }) as Status,
     liveSync: () => true,
@@ -26,7 +26,7 @@ function setup(retry = 10, retryMax = 40) {
     watchOnce() {
       s.calls.push("watch");
       return new Promise<unknown>((ok, no) => {
-        end = { ok, no: () => { no(new Error("cut")); } };
+        end = { ok, no: () => { no(new Error("cut")); }, locked: () => { no(Object.assign(new Error("Locked"), { error: { kind: "locked" } })); } };
       });
     },
   };
@@ -68,6 +68,23 @@ test("syncs before it watches, and again after an error, an end of the stream an
   await calls(7, []);
   s.lock = "unlocked";
   await calls(7, ["sync", "watch"]);
+  await stop();
+});
+
+test("a lock that ends the stream is no failure: the next unlock syncs at once, however often", async () => {
+  const { s, stream, stop } = setup(50, 10_000);
+  for (let i = 0; i < 6; i += 1) {
+    await expect.poll(() => s.calls.length).toBe(2 * (i + 1));
+    if (i % 2 === 0) s.lock = "locked";
+    stream().locked();
+    // An unlock so soon that the loop never saw the lock counts as well.
+    await wait(i % 2 === 0 ? 10 : 0);
+    s.lock = "unlocked";
+    const since = performance.now();
+    await expect.poll(() => s.calls.length, { intervals: [2] }).toBe(2 * (i + 2));
+    expect(performance.now() - since).toBeLessThan(45);
+  }
+  expect(s.done).toEqual(Array<string>(7).fill("caught up"));
   await stop();
 });
 
