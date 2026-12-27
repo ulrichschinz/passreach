@@ -9,7 +9,7 @@ seiner Antworten und gibt Einladungen aus. Einen Schlüssel, der einen Tresor
 > eigenes TLS; andere Geräte erreichen ihn über `tailscale serve`. Ohne
 > Seed-Schlüssel liegt sein Signaturschlüssel unverschlüsselt auf der Platte
 > (siehe [Der Seed-Schlüssel](#der-seed-schlüssel)). Agenten des Projekts haben den
-> Code bis zum 24.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein
+> Code bis zum 26.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein
 > externes Audit gab es nicht.
 
 ## Den Server starten

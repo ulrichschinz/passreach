@@ -9,8 +9,9 @@ before. Plan an afternoon.
 PassReach is an alpha. Know this before you decide:
 
 - Project agents reviewed the code independently of its authors several times up
-  to 2026-12-24; there was no external audit.
-- The 24-hour endurance test is still missing.
+  to 2026-12-26; there was no external audit.
+- The 24-hour endurance test ended without a finding. It tests the server and the
+  native client, not the browser extension.
 - After a restored server backup, every device has to connect once and you
   confirm that none is missing, before the account takes new changes
   ([if the server is lost](#if-the-server-is-lost)).

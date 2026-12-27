@@ -94,11 +94,12 @@ geprüft. Das Arbeitsprotokoll ist [`docs/STATUS.md`](../../STATUS.md)
 
 **Prüfungen und Tests**
 
-- Agenten des Projekts haben den Code bis zum 24.12.2026 mehrmals unabhängig von
+- Agenten des Projekts haben den Code bis zum 26.12.2026 mehrmals unabhängig von
   seinen Autoren geprüft; ein externes Audit gab es nicht.
 - Ein Testserver, der den nativen Client absichtlich angreift (T-01), und ein
   Dauertest mit zufälligen Änderungen und Abstürzen (T-02) laufen bei jedem vollen
-  Prüflauf mit. Der Lauf über 24 Stunden und langes Fuzzing stehen noch aus.
+  Prüflauf mit. Ein Lauf über 24 Stunden und langes Fuzzing endeten im
+  Dezember 2026 ohne Befund.
 
 **Kann dich Daten oder den Zugang kosten**
 

@@ -7,10 +7,11 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 
 ## Current state (2026-12-26): getting ready for real passwords
 
-The release candidate is `integ/live-8`: `integ/live-7` with the fixes of five independent checks and
-of the soak. Nothing is released. Long fuzzing is done
-(33 targets, one hour each, clean). Before real passwords: an independent check of the new parts and the
-24-hour soak (`just soak`) on the final commit. Clients and server must be updated together.
+The release candidate is on `main` since 2026-12-27; every CI job is green. Nothing is released. The last
+independent check (2026-12-26) found no blocker and nothing major: fit for a trial with real passwords next to
+the old password manager. Long fuzzing (33 targets, one hour each) and the 24-hour soak are clean.
+What is left is for the owner: G0, the proposals below, one real Bitwarden export, the installation.
+Clients and server must be updated together.
 
 - **Client storage and sync:** an acknowledged change is on disk before it is reported, and survives a lost answer, a key rotation elsewhere, a second process and a cut at any point (ADR 0720 to 0722). The device opens its own copy whatever the server does (ADR 0725, 0726). A new login never replaces a stored device (ADR 0727); password proofs are checked after a sync (ADR 0728).
 - **Restore phase** (spec §6.9, SCR-18, ADR 0765): server and client are done. After `passreachd restore` an account waits until every active device has stated its heads and the server holds them all. The restored server ends the sessions of the backup, so that every device signs in and states its heads.
@@ -56,6 +57,13 @@ of the soak. Nothing is released. Long fuzzing is done
 - **Extension** (ADR 0837): what the user typed stays after a fill, only what the user typed or had generated counts for a script's button, and one address asks for one server. The capture checks that could be removed unnoticed have tests. A page that rewrites a password in another way than shortening it, and sends it from a script's button, gets no save offer (handbook, chapter 6).
 - **Ninth and tenth live check:** one major and five minor findings, all fixed, then four minor ones in texts, handbook and CI, fixed too. The tenth ran 1728 orders of three devices over one and two restores: every device that alone held an acknowledged change was named, and every case ended with nothing lost. `final_loss` with 64 fresh seeds and 300 dense ones is clean.
 - **CI:** the coverage job leaves out the attack tests and `real_lock_steps`; both run in the four test parts, and every coverage limit holds without them.
+
+**Last runs on the release candidate (2026-12-27)**
+
+- **24-hour soak** (`just soak`, commit `3c109c2a`, seed 1798324259): 24 of 24 rounds without a finding or an interruption; 341 547 changes, 106 711 commits, 24 069 kills of a client, 5 288 of the server, 15 174 pushes whose answer was lost. `main` differs from that commit only in the extension's background (below), tests and documents; the soak does not run the extension.
+- **After the last independent check**, not reviewed by anyone else: a lock no longer lengthens the pause of the live sync or clears its busy mark, and a login that waits for the save offer reports only once that it has expired. CI found both; both have tests that fail without the fix.
+- **Popup time** on the quiet machine, 1982 items, five runs of 20 openings each: the median is 114 to 130 ms in Chromium and 141 to 143 ms in Firefox (budget 150), and 215 to 248 ms and 268 to 274 ms after a restart of the background (budget 600). Single openings took longer than 150 ms: up to 193 ms in Chromium, 168 ms in Firefox.
+- **A server test corrected:** `refused_requests_do_not_write_and_are_rate_limited` could count the first state, which `passreachd` stores just after it opens its port, as a write of a refused request.
 
 **Checked on `integ/live-6` (2026-12-24):** all Rust tests and the attack tests, clippy (native and
 wasm32), the vectors (native, Node, Chromium, Firefox), the wasm builds, the extension's unit tests and

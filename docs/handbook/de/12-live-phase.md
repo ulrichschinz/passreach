@@ -8,9 +8,10 @@ vorigen auf. Nimm dir einen Nachmittag Zeit.
 
 PassReach ist eine Alpha. Das solltest du vor deiner Entscheidung wissen:
 
-- Agenten des Projekts haben den Code bis zum 24.12.2026 mehrmals unabhängig von
+- Agenten des Projekts haben den Code bis zum 26.12.2026 mehrmals unabhängig von
   seinen Autoren geprüft; ein externes Audit gab es nicht.
-- Der Dauertest über 24 Stunden fehlt noch.
+- Der Dauertest über 24 Stunden endete ohne Befund. Er prüft den Server und den
+  nativen Client, nicht die Browser-Erweiterung.
 - Nach dem Zurückspielen einer Server-Sicherung muss sich jedes Gerät einmal
   verbinden, und du bestätigst, dass keines fehlt, bevor das Konto neue Änderungen
   annimmt

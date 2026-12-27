@@ -3,7 +3,7 @@
 ### Kann ich PassReach für meine echten Passwörter benutzen?
 
 **Wir empfehlen es noch nicht.** Agenten des Projekts haben den Code bis zum
-24.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein externes Audit gab
+26.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein externes Audit gab
 es nicht, und 0.2.0-alpha.1 hat bekannte
 Lücken ([Kapitel 8](08-security-guide.md#abweichungen-der-alpha)). Entscheidest
 du dich trotzdem dafür, geh nach [Kapitel 12](12-live-phase.md) vor: Pflege

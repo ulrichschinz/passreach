@@ -21,7 +21,7 @@ open points are in [docs/STATUS.md](docs/STATUS.md).
 ### Round of 2026-12-23: getting ready for real passwords
 
 Merged, not released. The final review, the 24-hour soak test and long fuzzing
-are still to come. Update the server and PassReach on all devices together:
+are done (2026-12-27). Update the server and PassReach on all devices together:
 older versions refuse to sync after a device was renamed, show other words when
 pairing, and cannot read new exports. Accounts and stores of earlier test versions
 cannot be used any more: the client says so and changes nothing. Export with the

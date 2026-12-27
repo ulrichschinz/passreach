@@ -1,7 +1,7 @@
 # 8. Sicherheitsleitfaden
 
 > **PassReach ist eine Alpha.** Agenten des Projekts haben den Code bis zum
-> 24.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein externes Audit
+> 26.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein externes Audit
 > gab es nicht. PassReach weicht auf die [unten](#abweichungen-der-alpha) aufgeführten Weisen
 > vom Entwurf ab. Wo dieses Kapitel den Entwurf beschreibt, sagt dir diese
 > Tabelle, was heute gilt. Willst du trotzdem echte Passwörter speichern, geh
@@ -184,7 +184,7 @@ Englisch).
 | `passreach`, `passreach-admin` und `passreachd` hinterlassen nie eine Core-Datei, und unter Linux können andere Programme ohne Root-Rechte ihren Speicher nicht lesen (ADR 0825). Nicht erfasst sind ein Absturzabbild des Browsers, das enthalten kann, was die Erweiterung im Speicher hat, sowie Auslagerung und Ruhezustand, die den Speicher auf die Platte schreiben. | Verschlüssele die Platte samt Auslagerungsspeicher. |
 | Ein Browser löscht Daten, die die Erweiterung ersetzt hat, nicht aus seinen Dateien. Nach einer Änderung des Master-Passworts bleiben der alte Passwort-Umschlag und die alten versiegelten Geräteschlüssel im Browserprofil (ADR 0830). | Das alte Master-Passwort öffnet den Tresor aus diesen Dateien oder einer Kopie davon weiterhin, auch nach neuen Schlüsseln. Was hilft, steht in [Kapitel 7](07-sync-and-devices.md#jemand-kennt-das-alte-master-passwort). |
 | In der Erweiterung läuft Argon2id in einer eigenen WebAssembly-Instanz, die nach jeder Ableitung gelöscht und verworfen wird (ADR 0544, 0696). Das Passwort selbst läuft durch JavaScript-Zeichenketten, die sich nicht löschen lassen. | Kopien des Master-Passworts können bis zur Speicherbereinigung im Browser-Speicher bleiben. |
-| Agenten des Projekts haben den Code bis zum 24.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein externes Audit gab es nicht. Der Angriffsserver (T-01) findet keinen offenen Fehler mehr, prüft aber nur den nativen Client; der 24-Stunden-Lauf und langes Fuzzing stehen aus. | Unbekannte Fehler sind wahrscheinlich. |
+| Agenten des Projekts haben den Code bis zum 26.12.2026 mehrmals unabhängig von seinen Autoren geprüft; ein externes Audit gab es nicht. Der Angriffsserver (T-01) findet keinen offenen Fehler mehr, prüft aber nur den nativen Client. Ein Lauf über 24 Stunden und langes Fuzzing endeten im Dezember 2026 ohne Befund. | Unbekannte Fehler sind wahrscheinlich. |
 
 ## Ein Sicherheitsproblem melden
 

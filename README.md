@@ -31,7 +31,7 @@ browser extension for Chromium and Firefox and from a command-line client.
 > [!WARNING]
 > **PassReach is an alpha (0.2.0-alpha.1). Try it with test data.**
 > Project agents reviewed the code independently of its authors several times up
-> to 2026-12-24; there was no external audit. Some gaps can cost you access or data
+> to 2026-12-26; there was no external audit. Some gaps can cost you access or data
 > (see [Known alpha gaps](#known-alpha-gaps)).
 > We do not recommend it for real passwords yet. If you decide to use it
 > anyway, follow

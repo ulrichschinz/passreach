@@ -6,7 +6,7 @@ today: the **alpha 0.2.0-alpha.1**. It covers the server
 extension.
 
 > **Alpha warning.** Project agents reviewed the code independently of its
-> authors several times up to 2026-12-24; there was **no external audit**. Known gaps are listed in
+> authors several times up to 2026-12-26; there was **no external audit**. Known gaps are listed in
 > [what the alpha cannot do](01-introduction.md#what-the-alpha-cannot-do).
 > Try it with test data first. If you then decide to store real passwords,
 > follow [chapter 12](12-live-phase.md): keep your previous password manager

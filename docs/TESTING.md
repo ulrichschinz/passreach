@@ -7,9 +7,8 @@ into Chrome, and use it every day while collecting bugs. It is written so that
 a person or a coding agent can follow it top to bottom. The long version of
 every step is in the [handbook](handbook/en/index.md).
 
-> **Alpha.** The full `just ci` passed on 2026-12-15, but the final review
-> of the round of 2026-12-23, the 24-hour soak (T-02) and long fuzzing are still
-> open. Keep your current password manager as the primary one and keep its
+> **Alpha.** The final review, the 24-hour soak (T-02) and long fuzzing were
+> finished on 2026-12-27; there was no external audit. Keep your current password manager as the primary one and keep its
 > exports. Put into PassReach only what you can afford to re-enter.
 > Starting with your real passwords is a separate step with its own guide:
 > [handbook chapter 12](handbook/en/12-live-phase.md).

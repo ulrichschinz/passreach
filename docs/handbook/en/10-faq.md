@@ -3,7 +3,7 @@
 ### Can I use PassReach for my real passwords?
 
 **We do not recommend it yet.** Project agents reviewed the code independently of
-its authors several times up to 2026-12-24; there was no external audit, and
+its authors several times up to 2026-12-26; there was no external audit, and
 0.2.0-alpha.1 has known gaps
 ([chapter 8](08-security-guide.md#alpha-deviations)). If you decide to do it
 anyway, follow [chapter 12](12-live-phase.md): keep your previous password

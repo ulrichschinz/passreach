@@ -89,10 +89,10 @@ These are the known gaps and deviations. They were checked against the code on
 **Reviews and tests**
 
 - Project agents reviewed the code independently of its authors several times up
-  to 2026-12-24; there was no external audit.
+  to 2026-12-26; there was no external audit.
 - A test server that attacks the native client on purpose (T-01) and a soak test
-  with random changes and kills (T-02) run with every full check. The 24-hour run
-  and long fuzzing are still to come.
+  with random changes and kills (T-02) run with every full check. A 24-hour run
+  and long fuzzing ended without a finding in December 2026.
 
 **Can cost you data or access**
 

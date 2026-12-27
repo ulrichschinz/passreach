@@ -11,7 +11,7 @@ The current state is the alpha **0.2.0-alpha.1**
 2026-12-24.
 
 - Project agents reviewed the code independently of its authors several times up
-  to 2026-12-24; there was no external audit.
+  to 2026-12-26; there was no external audit.
 - The packages merged since 2026-12-14 (the server `passreachd`, the real
   client and sync, the CLI `passreach`, the extension on the real core,
   filling, pairing, key rotation, recovery, passkeys, import and export) were
