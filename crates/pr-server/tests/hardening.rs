@@ -504,6 +504,17 @@ fn refused_requests_do_not_write_and_are_rate_limited() {
         c.query_row("PRAGMA data_version", [], |r| r.get(0))
             .unwrap()
     };
+    // The daemon stores its first state just after it opens the port. That
+    // write belongs to the start, not to a request.
+    let t = Instant::now();
+    let stored = || -> i64 {
+        c.query_row("SELECT count(*) FROM state", [], |r| r.get(0))
+            .unwrap()
+    };
+    while stored() == 0 {
+        assert!(t.elapsed() < Duration::from_secs(20), "no first state");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let before = version();
     // This one is refused by its handler, not before it.
     let ch = encode(&Value::map([(1, Value::bytes(&[7; 16]))]));
