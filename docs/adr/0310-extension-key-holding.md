@@ -1,6 +1,6 @@
 # ADR 0310: Key holding in the extension across background restarts (spike F-03g, BX-1)
 
-- Status: proposed, revised after security critique rounds 1 to 4 (decisions of
+- Status: accepted by the owner 2026-12-28; revised after security critique rounds 1 to 4 (decisions of
   coordinator and owner of 2026-12-12 applied; see "Revision 1" to "Revision 4")
 - Date: 2026-12-12, revisions 3 and 4 on 2026-12-13
 - Work package: F-03g; binds E-01, E-08, C-07; informs C-01, E-11, E-12

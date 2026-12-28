@@ -1,6 +1,6 @@
 # PassReach threat model
 
-Status: **DRAFT** (F-02). English version of `docs/02-bedrohungsmodell.md`, updated to the
+Status: **frozen** at checkpoint G0 on 2026-12-28 (F-02). English version of `docs/02-bedrohungsmodell.md`, updated to the
 binding protocol decisions of `docs/08-protokoll-praezisierung.md` and `spec/protocol.md`.
 Where this text differs from `02`, the difference is marked “(updated)” and explained.
 Licence: CC-BY-4.0.

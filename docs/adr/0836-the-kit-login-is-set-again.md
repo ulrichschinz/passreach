@@ -1,6 +1,6 @@
 # 0836 — The kit login is set again with every kit and after every removal
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-26
 - Work package: C-07, S-01 (SCR-23); proposes SCR-25
 - Corrects ADR 0818 (items 1 to 3); extends ADR 0817 and 0825

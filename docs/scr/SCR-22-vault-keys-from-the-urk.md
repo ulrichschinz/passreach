@@ -1,6 +1,6 @@
 # SCR-22 — Vault keys come from the URK, old ones travel in the key envelope
 
-- Status: **proposed and implemented** 2026-12-23, owner review pending.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-23.
 - Origin: reviews of the client fixes for SCR-19 and SCR-21. Every round found another way in
   which a device of the account, or bad timing, could make personal items unreadable.
 - Affected packages: F-02, C-02, C-03, C-04, C-07, S-01, T-01, the mock server, the

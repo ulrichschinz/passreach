@@ -1,6 +1,6 @@
 # PassReach label register
 
-Status: **draft** (suite 0). Source: `docs/08-protokoll-praezisierung.md` §9.
+Status: **frozen** at checkpoint G0 on 2026-12-28 (suite 0). Source: `docs/08-protokoll-praezisierung.md` §9.
 
 Every derived key, signature, MAC and labelled hash in PassReach carries exactly one
 label from this register (domain separation, `protocol.md` §3.1). A label is the ASCII

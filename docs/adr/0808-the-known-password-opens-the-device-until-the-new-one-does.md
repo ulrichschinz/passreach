@@ -1,6 +1,6 @@
 # 0808 — The known password opens the device until the new one was typed there
 
-- Status: accepted; what counts as opening an envelope is in ADR 0816; what a browser keeps in its files is in ADR 0830 (proposed)
+- Status: accepted; what counts as opening an envelope is in ADR 0816; what a browser keeps in its files is in ADR 0830
 - Date: 2026-12-23
 - Work package: `spec/protocol.md` §4.2, §5.6, §8.2; client (SCR-22)
 - Extends ADR 0722, 0726 and 0771, replaces decisions 1 and 2 of ADR 0805

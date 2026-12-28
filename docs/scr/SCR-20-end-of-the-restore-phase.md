@@ -1,6 +1,6 @@
 # SCR-20 — A person ends the restore phase, and a late device can come back
 
-- Status: **proposed** 2026-12-23, owner review pending.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-23.
 - Origin: review of data loss and daily use after a restore; ADR 0775, ADR 0776, ADR 0777, ADR 0795,
   ADR 0796, ADR 0797, ADR 0798, ADR 0799.
 - Affected: `spec/protocol.md` §6.9, `spec/api.md` §2.6, §2.7, §3, `spec/errors.md`,

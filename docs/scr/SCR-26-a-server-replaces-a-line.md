@@ -1,6 +1,7 @@
 # SCR-26 — A restored server replaces commits by those the newer chain names
 
-- Status: **proposed** 2026-12-26, owner review pending. Nothing of it is built.
+- Status: **accepted** by the owner 2026-12-28, to be built after the start with real passwords.
+  Nothing of it is built. Until then the way out is in the handbook, chapter 3.
 - Origin: seventh live check (data loss and lock-out), seed 700013; ADR
   [0838](../adr/0838-a-given-up-line-sends-nothing.md).
 - Would affect: `spec/protocol.md` §6.4, §6.7, §6.9, `spec/api.md` §2.6, §2.7,

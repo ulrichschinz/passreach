@@ -1,7 +1,7 @@
 # PassReach protocol v1 — draft (suite 0)
 
-Status: **DRAFT**, work package F-02. Frozen at checkpoint G0 after the results of
-spikes F-03b, c, e and f are in. Sources: `docs/03-sicherheitsarchitektur-krypto.md` and
+Status: **frozen** at checkpoint G0 on 2026-12-28, work package F-02; a change needs a spec
+change request. “Draft” is the name of suite 0 (§1.3). Sources: `docs/03-sicherheitsarchitektur-krypto.md` and
 `docs/08-protokoll-praezisierung.md`; where they disagree, `08` wins. Decisions taken
 while writing this draft are recorded as ADRs 0100–0128 in `docs/adr/` (spec change
 packages SCR-01 to SCR-12 in `docs/scr/`; SCR-08: ADRs 0124–0128; SCR-05 is not applied).

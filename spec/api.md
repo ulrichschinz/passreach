@@ -1,6 +1,6 @@
 # PassReach HTTP API v1 — draft (suite 0)
 
-Status: **DRAFT** (F-02; request handling, paging and edge cases settled by SCR-03). Source: `docs/08-protokoll-praezisierung.md` §8 (binding).
+Status: **frozen** at checkpoint G0 on 2026-12-28 (F-02; request handling, paging and edge cases settled by SCR-03). Source: `docs/08-protokoll-praezisierung.md` §8 (binding).
 Schemas: `spec/cddl/70-api.cddl` (and the structures it references); vectors:
 `spec/vectors/api/`. Error codes: `spec/errors.md`. Licence: CC-BY-4.0.
 

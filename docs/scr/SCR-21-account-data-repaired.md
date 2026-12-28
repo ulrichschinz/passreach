@@ -1,6 +1,6 @@
 # SCR-21 — Security log entry for repaired account data
 
-- Status: **proposed and implemented** 2026-12-23, owner review pending.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-23.
 - Origin: review of the client fixes, finding 1 (ADR 0785, 0790).
 - Affected packages: C-07 (real client), CLI, extension, I-01.
 

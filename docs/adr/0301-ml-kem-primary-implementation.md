@@ -1,6 +1,6 @@
 # ADR 0301 — Primary ML-KEM-1024 implementation (spike F-03a, K-01)
 
-- Status: proposed. The 🔐 security critique round 1 found no blockers and five majors, all fixed. Round 2 found no blockers and no majors; its minors are fixed in this revision.
+- Status: accepted by the owner 2026-12-28. The 🔐 security critique round 1 found no blockers and five majors, all fixed. Round 2 found no blockers and no majors; its minors are fixed in this revision.
 - Date: 2026-12-11, revised 2026-12-12
 - Spike: `spikes/f03a/`. Numbers are in `spikes/f03a/RESULTS.md`, raw logs in `spikes/f03a/results/`.
 - Related: `03` (crypto table, hybrid KEM row, K-01), `08` §2 (`seal_to`, key formats), `08` §7.1 (pairing), ADR 0303 / F-03c (`seal_to` construction), `research/05-pq.md`

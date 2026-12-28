@@ -1,6 +1,6 @@
 # SCR-09 — Encrypted PassReach export PRX1
 
-- Status: **proposed** 2026-12-14 (branch `f-export`), owner review pending.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-14.
 - Origin: H-2 open point (ADR 0685 "not built": `aead_seal` needs a registered AAD struct type).
 - Affected: `spec/cddl/50-local.cddl`, `spec/protocol.md` §11.6 (new), `spec/labels.md`
   (`passreach/v1/export` reserved → in use), `spec/vectors/local/Export{Header,File}.json`,

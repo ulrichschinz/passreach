@@ -1,6 +1,6 @@
 # 0827 — A session reads the local store before every command
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: H-5
 - Extends ADR 0697, ADR 0721

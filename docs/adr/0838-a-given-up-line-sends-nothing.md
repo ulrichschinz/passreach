@@ -1,6 +1,6 @@
 # 0838 — A device on a line the others gave up sends no commits to a restored server
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-26
 - Work package: client, `spec/protocol.md` §6.9 (seventh live check, seed 700013)
 - Changes ADR 0797: what a device does while it owes an entry

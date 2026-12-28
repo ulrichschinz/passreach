@@ -1,6 +1,6 @@
 # 0825 — Output nobody reads is no abort, and there are no core files
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: H-2, S-01, A-01
 

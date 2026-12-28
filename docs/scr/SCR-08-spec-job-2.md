@@ -1,6 +1,6 @@
 # SCR-08 — Second spec job before G0
 
-- Status: **proposed** 2026-12-14 (branch `scr08-spec-job-2`); to be merged before batch 2. The owner has since decided the points listed (SCR-12). Owner decisions listed under "Pending owner decisions" are applied as defaults and can each be reverted on its own.
+- Status: **accepted** by the owner 2026-12-28; proposed and applied 2026-12-14. The owner has since decided the points listed (SCR-12). Owner decisions listed under "Pending owner decisions" are applied as defaults and can each be reverted on its own.
 - Date: 2026-12-14
 - Origin: plan `05` §2.1 (change packages) and STATUS "Batch 1 finished": SCR-04 (F-03h), SCR-06 (F-03g), SCR-07 (C-01), ADR 0528 (C-02), F-04's protocol questions (ADR 0570, 0572, `crates/pr-client/pending-messages.md`), F-05's open questions (ADR 0503); SCR-05 (F-03i) deliberately not applied.
 - Decision rule for everything open (`05` §2.4): security (`docs/02`) > data preservation > simple use > simple code > features. Protocol decisions are recorded as ADRs 0124–0128.

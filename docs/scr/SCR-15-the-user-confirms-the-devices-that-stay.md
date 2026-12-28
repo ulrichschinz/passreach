@@ -1,7 +1,7 @@
 # SCR-15 — The user confirms the devices that stay
 
-- Status: **proposed and implemented** 2026-12-22, from the findings of the
-  account review; accepted by the owner with the merge.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-22,
+  from the findings of the account review.
 - Decision and reasons: ADR 0741.
 - Affected: C-03 (`pr-account`), E-01/C-07 (client API and real client), CLI,
   extension, I-01.

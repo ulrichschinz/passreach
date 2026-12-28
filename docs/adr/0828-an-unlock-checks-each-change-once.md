@@ -1,6 +1,6 @@
 # 0828 — An unlock checks the signature of each change once
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: client, C-07 (final review, finding 3)
 - Extends ADR 0680 and 0720

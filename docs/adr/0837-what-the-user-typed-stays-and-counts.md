@@ -1,6 +1,6 @@
 # 0837 — What the user typed stays, and only that counts; one address asks for one server
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-26
 - Work package: extension (E-05, E-06; findings of the checks of live 7)
 - Extends ADR 0207, corrects ADR 0824

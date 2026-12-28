@@ -1,6 +1,6 @@
 # 0823 — A server that asks for a pause is not shown as offline
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: extension
 

@@ -1,6 +1,7 @@
 # SCR-25 — A removal closes the way of the removed device in one step
 
-- Status: **proposed** 2026-12-26, owner review pending. Not built.
+- Status: **accepted** by the owner 2026-12-28, to be built after the start with real passwords.
+  Not built. Until then: remove devices with new keys. The third gap (below) is decided when it is built.
 - Origin: ADR [0836](../adr/0836-the-kit-login-is-set-again.md).
 - Would affect: `spec/api.md` §2.5 and §2.6, `spec/cddl/70-api.cddl`, the vectors of
   `ChainAppendRequest`, `crates/pr-format`, the server and the mock server.

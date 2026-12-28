@@ -1,6 +1,6 @@
 # SCR-24 — The kit has no line for the master password; memory that reaches the disk
 
-- Status: proposed
+- Status: **accepted** by the owner 2026-12-28; applied 2026-12-24
 - Date: 2026-12-24
 - Affected: `docs/08` §11, `docs/09` §8, `spec/threat-model.md` §7. Text only: no format, no
   protocol and no code changes.

@@ -1,6 +1,6 @@
 # 0833 — A device without the newest keys does not wait for a restore
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: client, C-07 (final review, alarms of seeds 42006 and 42023)
 - Extends ADR 0771 and 0803

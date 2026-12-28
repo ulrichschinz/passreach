@@ -1,7 +1,7 @@
 # SCR-12 — Provisional items settled for G0
 
-- Status: **applied** 2026-12-22. It prepares checkpoint G0 and does not
-  declare it.
+- Status: **applied** 2026-12-22. It prepares checkpoint G0, which the
+  owner declared on 2026-12-28 (section 6).
 - Origin: `spec/protocol.md` §15 and every PROVISIONAL mark in `spec/`.
 - Affected: `spec/protocol.md`, `spec/api.md`, `spec/labels.md`, `spec/cddl/`,
   `spec/vectors/`, `docs/08`, `docs/06` (D-21), `docs/G0-freeze.md`; C-02
@@ -74,3 +74,8 @@ only opened since.
 ## Settled elsewhere
 **Words of the safety number (§9.1).** Word list, extraction and vectors are
 the subject of SCR-16, which removed the PROVISIONAL mark of §9.1.
+
+## 6. G0 declared
+The owner declared G0 on 2026-12-28. The status lines of `spec/protocol.md`, `spec/api.md`,
+`spec/errors.md`, `spec/labels.md` and `spec/threat-model.md` say so. Nothing else in `spec/`
+changes with it: no format, no label, no vector.

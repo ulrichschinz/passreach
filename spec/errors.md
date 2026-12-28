@@ -1,6 +1,6 @@
 # PassReach error codes and client states — draft (suite 0)
 
-Status: **DRAFT** (F-02; edge cases settled by SCR-03). Licence: CC-BY-4.0.
+Status: **frozen** at checkpoint G0 on 2026-12-28 (F-02; edge cases settled by SCR-03). Licence: CC-BY-4.0.
 
 Two kinds of errors exist:
 1. **API errors** — returned by the server as HTTP status plus

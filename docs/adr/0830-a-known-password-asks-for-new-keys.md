@@ -1,6 +1,6 @@
 # 0830 — A password change asks whether somebody else may know the old one
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28; the known limit on copies of a browser profile is accepted for now, disks are to be encrypted
 - Date: 2026-12-24
 - Work package: extension, CLI, client; `spec/threat-model.md` §7 no. 20 (SCR-22)
 - Corrects ADR 0808 on copies of a browser profile

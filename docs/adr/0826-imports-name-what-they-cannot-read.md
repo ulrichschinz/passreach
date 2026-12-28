@@ -1,6 +1,6 @@
 # 0826 — CSV with backslashes, codes of KeePass, and what works differently
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: H-1, C-09
 - Extends ADR 0745

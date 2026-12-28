@@ -1,6 +1,6 @@
 # 0834 — A full password history loses its oldest entry, wherever it stands
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28; the limit of 20 passwords stays
 - Date: 2026-12-24
 - Work package: client, C-04, C-07 (findings of the 24-hour soak, rounds 7 and 9)
 - Extends ADR 0622 and 0761

@@ -1,6 +1,6 @@
 # 0824 — The capture also notices logins that a script sends
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: extension (E-06)
 

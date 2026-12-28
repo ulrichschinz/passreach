@@ -1,6 +1,6 @@
 # SCR-13 — Server files, trusted proxy, refused changes
 
-- Status: **proposed** 2026-12-22, owner review pending.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-22.
 - Origin: server review of 2026-12-22 (S-1, S-2, S-8 and the unregistered AAD
   purposes); open points of ADR 0688 and ADR 0694.
 - Affected: `spec/cddl/50-local.cddl`, `spec/protocol.md` §3.2 and §10.3,

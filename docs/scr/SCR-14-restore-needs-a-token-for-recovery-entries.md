@@ -1,7 +1,7 @@
 # SCR-14 — A recovery entry in a restore upload needs a token
 
-- Status: **proposed and implemented** 2026-12-22, from the findings of the
-  account review; accepted by the owner with the merge.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-22,
+  from the findings of the account review.
 - Changes SCR-01 item 12 (ADR 0122). Decision and reasons: ADR 0740.
 - Affected: S-02/F-05 (`tools/mock-server`, `passreachd`), Q-02 (contract
   suite), C-07 (restore upload of the client, ADR 0725).

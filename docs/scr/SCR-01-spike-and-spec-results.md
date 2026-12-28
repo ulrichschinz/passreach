@@ -1,6 +1,6 @@
 # SCR-01 — Spike results and specification draft F-02
 
-- Status: proposed (to be merged before the packages that depend on `08`)
+- Status: **accepted** by the owner 2026-12-28; applied 2026-12-12
 - Date: 2026-12-12
 - Author package: F-02 (spec draft, including the security-critique fix round)
 - Kind: spec change request per `docs/05-implementierungsplan.md` §2.1

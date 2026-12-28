@@ -1,6 +1,6 @@
 # 0831 — The CLI reads and shows secrets without the buffers of `std`
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: CLI, deployment
 - Extends ADR 0697

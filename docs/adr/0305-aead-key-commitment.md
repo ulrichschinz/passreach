@@ -1,6 +1,6 @@
 # ADR 0305: AEAD with context commitment (spike F-03e, K-05)
 
-Status: proposed (needs external review of the glue code, `03` principle 7)
+Status: accepted by the owner 2026-12-28, adopted by SCR-01 (still needs external review of the glue code, `03` principle 7)
 Date: 2026-12-11
 Supersedes: the `aead_seal` / `aead_open` definition in `docs/08-protokoll-praezisierung.md` §2
 Evidence: `spikes/f03e/` (code, tests, `vectors.json` with positive and negative vectors,

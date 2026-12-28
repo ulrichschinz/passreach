@@ -1,6 +1,6 @@
 # 0819 — The keys a device holds decide whether it can bring its changes over
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: C-07
 - Extends ADR 0776

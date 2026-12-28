@@ -1,6 +1,6 @@
 # SCR-18 — Restore phase
 
-- Status: **proposed** 2026-12-23, owner review pending.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-23.
 - Origin: recommendation at the end of `spec/protocol.md` §6.9, which left open
   how the phase ends; ADR 0765.
 - Affected: `spec/protocol.md` §6.9, `spec/api.md` §1.9, §2.6, §2.9 and §3,

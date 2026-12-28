@@ -1,6 +1,6 @@
 # 0832 — A page goes to the disk only on the line of the stored head
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: client, C-07 (final review, alarm of seed 51061)
 - Extends ADR 0720, 0721 and 0777; decisions 3 and 4 narrowed by ADR 0835

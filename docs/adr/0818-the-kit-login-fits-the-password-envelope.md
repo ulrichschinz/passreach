@@ -1,6 +1,6 @@
 # 0818 — The kit login fits the password envelope, and a kit is shown only then
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: C-07, S-01 (SCR-23)
 - Extends ADR 0122 and ADR 0725 (item 7)

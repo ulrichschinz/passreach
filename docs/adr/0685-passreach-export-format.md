@@ -1,6 +1,6 @@
 # 0685 — Encrypted PassReach export: format decision
 
-- Status: proposed; built in branch `f-export` (SCR-09), 2026-12-14
+- Status: accepted by the owner 2026-12-28; built in branch `f-export` (SCR-09), 2026-12-14
 - Date: 2026-12-14
 - Work package: H-2
 

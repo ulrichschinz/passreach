@@ -1,6 +1,6 @@
 # ADR 0306 — Deterministic CBOR: own strict tokenizer, minicbor as test oracle
 
-- Status: proposed (result of spike F-03f / K-06; input for F-02 and C-02)
+- Status: accepted by the owner 2026-12-28 (result of spike F-03f / K-06; input for F-02 and C-02)
 - Date: 2026-12-11, revised 2026-12-12 after the critique round
 - Evidence: `spikes/f03f/` (code, tests, fuzz targets), numbers in `spikes/f03f/RESULTS.md`
 - Normative source: the F-02 spec draft (`spec/protocol.md` §2.1–2.2, `spec/cddl/`,

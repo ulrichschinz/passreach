@@ -1,7 +1,7 @@
 # SCR-16 — Safety number: 66 bits from a fixed word list
 
-- Status: **proposed and implemented** 2026-12-22, from the findings of the
-  account review; accepted by the owner with the merge.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-22,
+  from the findings of the account review.
 - Settles the PROVISIONAL entry "SAS word list" and the open point "the exact
   SAS word extraction". Decision and reasons: ADR 0744.
 - Affected: C-03 (`pr-account`), C-07 (pairing), Q-02 (vectors).

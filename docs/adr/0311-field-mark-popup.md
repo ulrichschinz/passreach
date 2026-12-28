@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # 0311 — Field mark opens the popup with `action.openPopup()`; badge and hint as fallback (spike F-03h, BX-2)
 
-- Status: proposed (revised after security critique rounds 1, 2, 3 and 4)
+- Status: accepted by the owner 2026-12-28 (revised after security critique rounds 1, 2, 3 and 4)
 - Date: 2026-12-12
 - Work package: F-03h (BX-2). Measurements: `spikes/f03h/RESULTS.md`, raw data `spikes/f03h/results/` (round 1), `results/fix1/` (after critique 1), `results/fix2/` (after critique 2), `results/fix3/` (after critique 3), `results/fix4/` (after critique 4).
 - Related: `07` §3, §4.2, §4.3, `09` §6.2 and §6.4, `04` §6.2, `06` D-11 and D-20, `research/03` §3.2, `research/07` no. 1, `docs/scr/SCR-04-field-mark-popup.md`

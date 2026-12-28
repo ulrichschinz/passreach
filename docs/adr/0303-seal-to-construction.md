@@ -1,6 +1,6 @@
 # ADR 0303 — `seal_to` construction (spike F-03c, K-03)
 
-- Status: proposed (input for `spec/protocol.md`; frozen at G0)
+- Status: accepted by the owner 2026-12-28 (input for `spec/protocol.md`; frozen at G0)
 - Date: 2026-12-11
 - Evidence: `spikes/f03c/` (`RESULTS.md`, tests, vectors)
 

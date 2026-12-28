@@ -1,6 +1,6 @@
 # 0835 — Healing by itself needs both vaults, and unsent work keeps its base
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-26
 - Work package: client, C-07 (checks of the release candidate, local store and security)
 - Extends ADR 0720, 0725, 0777 and 0832

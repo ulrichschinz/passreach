@@ -1,6 +1,6 @@
 # SCR-23 — A login verifier names the envelope it belongs to
 
-- Status: **proposed** 2026-12-24, owner review pending.
+- Status: **accepted** by the owner 2026-12-28; proposed and implemented 2026-12-24.
 - Origin: final review for data loss and lock-out; ADR
   [0818](../adr/0818-the-kit-login-fits-the-password-envelope.md).
 - Affected: `spec/api.md` §2.6, `spec/protocol.md` §6.9, `spec/errors.md`,

@@ -1,6 +1,6 @@
 # 0528 — Spec questions from C-02 for G0
 
-- Status: proposed (for the spec owner at G0; `spec/` is not changed by C-02)
+- Status: accepted by the owner 2026-12-28 as answered by SCR-08 (`spec/` is not changed by C-02)
 - Date: 2026-12-12
 - Work package: C-02
 

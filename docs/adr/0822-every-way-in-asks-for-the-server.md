@@ -1,6 +1,6 @@
 # 0822 — Every way in asks the browser for the server, and the normal build is tested
 
-- Status: proposed
+- Status: accepted by the owner 2026-12-28
 - Date: 2026-12-24
 - Work package: extension
 
