@@ -55,7 +55,7 @@ state on `main`:
 | P5 | Browser extension | Chromium and Firefox, TypeScript + core as WASM | alpha (Chromium tested; Firefox not re-tested with the real core) |
 | P6 | Android app | Kotlin + core via UniFFI | planned (Wave B), see [ROADMAP.md](../../ROADMAP.md) |
 | P7 | Deployment kit | systemd units, container, `tailscale serve`, backups | planned; `deploy/` is empty |
-| P8 | Specification and test vectors | `spec/` | draft, not yet frozen (checkpoint G0) |
+| P8 | Specification and test vectors | `spec/` | frozen since 2026-12-28 (checkpoint G0) |
 | P9–P11 | Desktop app, iOS app, status dashboard | — | later; see [ROADMAP.md](../../ROADMAP.md) |
 
 ## Component diagram
@@ -252,7 +252,7 @@ keeps vectors, server and clients in step.
 
 When documents disagree, this order applies:
 
-1. `spec/` (English) is the normative draft. `spec/threat-model.md` wins over
+1. `spec/` (English) is normative. `spec/threat-model.md` wins over
    [docs/02](../02-bedrohungsmodell.md).
 2. [docs/08](../08-protokoll-praezisierung.md) (German) wins over
    [docs/03](../03-sicherheitsarchitektur-krypto.md) and

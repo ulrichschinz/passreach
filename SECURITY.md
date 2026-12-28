@@ -17,8 +17,8 @@ The current state is the alpha **0.2.0-alpha.1**
   filling, pairing, key rotation, recovery, passkeys, import and export) were
   merged before anybody had reviewed them; the reviews came afterwards. What they
   left open is in [`docs/STATUS.md`](docs/STATUS.md).
-- The specification is a draft (suite 0) and not yet frozen (checkpoint G0 is
-  open). Database changes ship with tested migrations (ADR 0699).
+- The specification is frozen since 2026-12-28 (checkpoint G0); suite 0 applies
+  until an external audit. Database changes ship with tested migrations (ADR 0699).
 - Clients verify the signature of every server response, the account chain
   from the pinned genesis and every signed vault commit, and take nothing
   over that fails a check. An attack server tests this for the native client

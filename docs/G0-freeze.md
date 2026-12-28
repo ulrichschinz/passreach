@@ -1,8 +1,9 @@
 # G0 freeze: what is frozen, and how it changes
 
-Status 2026-12-22 (package H6, ADR 0699; brought up to date with SCR-12).
-Prepares checkpoint G0 of [plan `05` §1](05-implementierungsplan.md).
-**G0 is not declared.** The owner declares it.
+**The owner declared G0 on 2026-12-28**, checkpoint G0 of
+[plan `05` §1](05-implementierungsplan.md) (package H6, ADR 0699, SCR-12). The
+reviews of the release candidate from 2026-12-24 to 2026-12-26 stand in for the
+phase critique. No external audit has taken place; until then suite 0 applies.
 
 ## Readiness
 
@@ -16,8 +17,9 @@ Prepares checkpoint G0 of [plan `05` §1](05-implementierungsplan.md).
 | Characters of a device name | rule `device-name-text` in the formats (SCR-10) |
 | Warning before a second passkey replaces the first | rule in `spec/protocol.md` §7.1, implemented in the client and the extension ([SCR-17](scr/SCR-17-passkey-replacement.md)); no format change |
 | Words of the safety number | list, extraction and vectors settled by [SCR-16](scr/SCR-16-safety-number.md) |
-| **Open:** SCR-08 and SCR-09 are applied, but their status still reads "proposed" | owner review |
-| **Open:** hashes of the freeze commit | the owner records them when declaring G0 (below) |
+| Proposals SCR-01, SCR-07 to 09, SCR-13 to 16, SCR-18 and SCR-20 to 24 | accepted by the owner 2026-12-28 |
+| SCR-25 and SCR-26 | accepted 2026-12-28, not built; they change frozen files later, as SCRs do |
+| Hashes of the freeze commit | recorded below |
 
 ## What is frozen
 
@@ -43,24 +45,23 @@ Changing that list is a contract change too: it needs an SCR.
 
 ## Version hashes
 
-**Outdated:** these are the git object ids at `main` = `1ec85c57` (2026-12-14),
-before SCR-09 to SCR-12 (a tree id covers every byte below a directory). They
-are kept until the owner replaces them. Recompute with `just g0-freeze-hashes`; when G0 is declared, the
-owner records the hashes of that commit here.
+The git object ids of the freeze commit `1286d5c2` (2026-12-28); a tree id
+covers every byte below a directory. They stay as the record of G0. A later SCR
+changes the files, not this table; `just g0-freeze-hashes` prints the present ids.
 
 | Path | Git object id |
 |---|---|
-| `spec` | `e0099a94601c51510ea2da0eff10215de81bce5d` |
-| `design/tokens.json` | `729c336fd0efa5b4ed2137fb779afc643f43979d` |
-| `crates/pr-client/src/lib.rs` | `6dd101f8cb3562071fa923acdfe28badeadaf6e2` |
-| `crates/pr-client/src/api.rs` | `5aff9ebc5615d64cba4f08a8c3eb50b59b3f0c3e` |
+| `spec` | `9ae01f7776d696d790e25446addedf55c0a00256` |
+| `design/tokens.json` | `050838f85963548d642607ebe814070a4254ca5a` |
+| `crates/pr-client/src/lib.rs` | `628a2c166cc3c5e709f590d83d11351bb75e1a73` |
+| `crates/pr-client/src/api.rs` | `a2bb702e9604be5d576d886640d626a19b8e5ce3` |
 | `crates/pr-client/src/autofill.rs` | `938b03c282cc5a4ad8b65ed5a1fb9fd31401c991` |
-| `crates/pr-client/src/error.rs` | `8150d1c396ff3cb643725089f3d3cb0b647d54bf` |
+| `crates/pr-client/src/error.rs` | `fc99fac043d3142d622b815ad153621e157d285e` |
 | `crates/pr-client/src/future.rs` | `e525d834713ecfa23716728275369c244652baa6` |
 | `crates/pr-client/src/ids.rs` | `0c97ff2429859dfc5ed9d0c1a1609e75bdbc3489` |
-| `crates/pr-client/src/item.rs` | `790c58efc9a7291fd32930b7bd540659bba81aca` |
-| `crates/pr-client/src/model.rs` | `3d080d4b74bbdaa3b985b811cc776d3dbb2a7980` |
-| `crates/pr-client/src/platform.rs` | `94c2285a892aa0bf90b3ef56fb8cdad4a48c9a83` |
+| `crates/pr-client/src/item.rs` | `057f076e79a2616d257c219567d479bb363c9554` |
+| `crates/pr-client/src/model.rs` | `6d3aa0c11558373d5efc4e3a9400b825ca47b425` |
+| `crates/pr-client/src/platform.rs` | `c1eaef0eb3fc4002f8d604bd5648f5c0f370a157` |
 | `crates/pr-client/src/secret.rs` | `df85e825a76902a004f26a5669e2909c9e0f85f8` |
 | `crates/pr-client/src/status.rs` | `0196e4409fccf73b90f7dc301634aa6c7cd9fcae` |
 

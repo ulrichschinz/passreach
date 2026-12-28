@@ -105,8 +105,8 @@ These are contracts between packages:
 - the public API of `crates/pr-client`,
 - `design/tokens.json`.
 
-They are frozen from checkpoint G0 on (G0 is still open in 0.1.0-alpha.1),
-and already today they change only through a **spec change request**: a file
+They are frozen since checkpoint G0 (declared on 2026-12-28)
+and change only through a **spec change request**: a file
 `docs/scr/SCR-nn-short-title.md` that states
 
 - the reason for the change,

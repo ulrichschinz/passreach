@@ -1,7 +1,7 @@
 # Protocol summary
 
 A reader's summary of the PassReach protocol, API and data formats. It is
-**not normative**. The normative draft is in `spec/` (English); its German
+**not normative**. The normative text is in `spec/` (English); its German
 source is [docs/08](../08-protokoll-praezisierung.md), which wins over
 [docs/03](../03-sicherheitsarchitektur-krypto.md) and
 [docs/04](../04-systemarchitektur.md). Where this page and `spec/` disagree,
@@ -15,15 +15,15 @@ source is [docs/08](../08-protokoll-praezisierung.md), which wins over
 | [spec/labels.md](../../spec/labels.md) | register of domain-separation labels |
 | [spec/threat-model.md](../../spec/threat-model.md) | threat model (summarised in [security-model.md](security-model.md)) |
 | [spec/cddl/](../../spec/cddl/) | CDDL schemas of every structure |
-| [spec/vectors/](../../spec/vectors/) | 142 structures, 237 valid and 1149 invalid vectors |
+| [spec/vectors/](../../spec/vectors/) | 149 structures, 267 valid and 1202 invalid vectors |
 | [docs/adr/](../adr/README.md) 0100–0128 | decisions taken while writing the spec |
-| [docs/scr/](../scr/) | spec change packages SCR-01 to SCR-12 |
+| [docs/scr/](../scr/) | spec change packages SCR-01 to SCR-26 |
 
 ## Status
 
-The spec is a **draft of suite 0 ("PR1 draft")**. It is not frozen yet:
-freezing is checkpoint G0, declared by the owner
-([G0-freeze.md](../G0-freeze.md)). [SCR-12](../scr/SCR-12-provisional-items-settled.md)
+The spec describes **suite 0 ("PR1 draft")** and is **frozen** since
+2026-12-28 (checkpoint G0, declared by the owner,
+[G0-freeze.md](../G0-freeze.md)). [SCR-12](../scr/SCR-12-provisional-items-settled.md)
 settled the provisional items. Attachments, the passkey PRF slot and sharing
 are marked **RESERVED** (not part of the G0 freeze); the words of the
 safety number are settled by SCR-16. `spec/protocol.md` §15 is the register.

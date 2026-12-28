@@ -9,8 +9,9 @@ All notable changes to PassReach are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project intends to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-Before 1.0 the protocol, the storage formats and every API may change without
-notice. What comes next is in [ROADMAP.md](ROADMAP.md).
+Before 1.0 the protocol, the storage formats and every API may still change. Since
+2026-12-28 (checkpoint G0) the protocol and the stored formats change only through a
+spec change request, and stored data is migrated. What comes next is in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
@@ -26,6 +27,9 @@ older versions refuse to sync after a device was renamed, show other words when
 pairing, and cannot read new exports. Accounts and stores of earlier test versions
 cannot be used any more: the client says so and changes nothing. Export with the
 old version, create a new account and import (ADR 0804).
+
+The specification and the contracts between the packages are frozen since 2026-12-28
+(checkpoint G0, [docs/G0-freeze.md](docs/G0-freeze.md)).
 
 Added
 - If another device changes the master password or renews the keys, your unlocked devices show which one it was and when. If it was not you, the password you used until now still opens this device, also after a restart: you can read, export, set the password again and remove that device (ADR 0805, 0808).

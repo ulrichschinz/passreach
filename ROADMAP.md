@@ -72,7 +72,7 @@ reports are committed; hosted CI runs a short version on every merge.
 
 | Checkpoint | State |
 |---|---|
-| G0 | open: the specification is a draft and not frozen yet |
+| G0 | declared by the owner on 2026-12-28: specification and contracts are frozen ([docs/G0-freeze.md](docs/G0-freeze.md)) |
 | G1 | open |
 | G2A | open |
 | G3 | open |
@@ -93,8 +93,8 @@ The full `just ci` passed on macOS and x86_64 Linux (2026-12-15). The project
 owner tests PassReach in daily use ([docs/TESTING.md](docs/TESTING.md)). The first
 test round, with the Docker deployment behind Tailscale and the extension in
 Chrome, ended on 2026-12-22; its findings are fixed. Open decisions keep their
-defaults; the hardening round and G0 are still to come. See `docs/STATUS.md`
-"Test phase".
+defaults. The hardening round is done and G0 was declared on 2026-12-28; next come a
+trial import, the installation and four weeks of daily use. See `docs/STATUS.md`.
 
 ## Current priority (from 2026-12-14)
 
@@ -111,7 +111,7 @@ keeping data and security first.
 | H-3 | Server backup and operations | `passreachd backup` and `restore` (consistent, encrypted SQLite snapshot), a backup schedule, a systemd unit, running behind `tailscale serve`; a test that a backup can be restored | no server backup or restore yet | done in part: encrypted backup and restore, nightly schedule, Docker and systemd installers, `passreach-admin doctor`. Open: clients refuse a server that was restored to an older state; backups over 64 MiB |
 | H-4 🔐 | Extension security | Security critique and fixes of filling (origin, frames, redirects); client check of the server's response signatures; Argon2id in a separate, discarded instance (ADR 0304/0544); Account Secret Key in the keychain; server key stored wrapped | fill not yet critiqued; no response signature check; Argon2id in the core instance; Account Secret Key as a file; server key unencrypted | done, critique pending: response signatures checked, foreign and http form targets refused, isolated Argon2id, wrapped server seed, macOS keychain. Open: Account Secret Key on Linux and in the extension |
 | H-5 | CLI session | A short-lived session, so that `passreachd` runs with its default rate limits | one-shot commands logged in every time and needed `--no-rate-limits` | done, critique pending: `passreach unlock` / `lock` serves reads and simple changes with default rate limits. Open: unix only |
-| H-6 | Format stability | Checkpoint G0 (freeze specification and contracts) and a migration rule: every later format change ships with a tested migration | the specification is a draft; formats may change without migration | done in part: tested SQLite migrations, G0 freeze list and guard. Open: G0 itself (the freeze) |
+| H-6 | Format stability | Checkpoint G0 (freeze specification and contracts) and a migration rule: every later format change ships with a tested migration | before: formats could change without migration | done: tested SQLite migrations, freeze list and guard; G0 declared 2026-12-28 |
 
 Pairing through the mailbox and attachments on the server, which this list left
 out, are built too (alpha). The mobile app (wave B) is not started.
@@ -155,7 +155,7 @@ required, 🎨 = design critique required.
 |---|---|---|---|
 | F-00 | Tools | Development tool chain, `docs/dev-setup.md`, `justfile` | done |
 | F-01 | Repository and CI | Monorepo, Cargo workspace, licence files with SPDX headers and `reuse lint`, CI workflow (actions pinned by commit) | done; first hosted CI run and branch protection wait for the public repository |
-| F-02 🔐 | Specification draft | `spec/protocol.md`, `spec/api.md`, CDDL for every structure, labels, errors, threat model, test vectors | done as a draft; SCR-01 to SCR-04, SCR-06, SCR-07 and SCR-08 applied; **not frozen** (G0) |
+| F-02 🔐 | Specification draft | `spec/protocol.md`, `spec/api.md`, CDDL for every structure, labels, errors, threat model, test vectors | done; SCR-01 to SCR-24 applied except SCR-05 and the replaced SCR-19; frozen at G0 on 2026-12-28 |
 | F-03a 🔐 | Spike: ML-KEM | Choose the primary ML-KEM implementation | done: `libcrux-ml-kem` primary, `ml-kem` as test oracle (ADR 0301) |
 | F-03b 🔐 | Spike: composite signature | ML-DSA-87 + ECDSA P-384 per RFC 10073 | done (ADR 0302) |
 | F-03c 🔐 | Spike: `seal_to` | HPKE with a hybrid ML-KEM-1024 + P-384 KEM, or a fallback | done: HPKE variant (ADR 0303) |
@@ -394,13 +394,12 @@ recommended for real data:
 
 Deferred by owner decision of 2026-12-14 and still open:
 
-- the critique and security critique of every package marked **alpha** above;
-- the phase critique at G0;
-- the attack server T-01;
-- the soak run (T-02);
-- long fuzzing runs, and fuzzing of the import parsers and server endpoints.
+- a critique of its own for every package marked **alpha** above.
 
-Done since then: the full `just ci` with coverage and short fuzzing, on macOS and
+Done since then: independent reviews of the release candidate, which stand in for
+the phase critique at G0; the attack server T-01; the 24-hour soak run (T-02); one
+hour of fuzzing for each of 33 targets, among them import parsers and server
+endpoints (2026-12-24 to 2026-12-27, see `docs/STATUS.md`); the full `just ci` with coverage and short fuzzing, on macOS and
 on x86_64 Linux (2026-12-15).
 
 ## Open owner decisions

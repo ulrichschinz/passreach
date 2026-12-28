@@ -297,7 +297,7 @@ If you installed with the script, run `just install` (or
 
 Before you update a server that holds data you care about, read
 [upgrading the server](03-server.md#upgrading). The databases are upgraded by
-tested migrations (ADR 0699), but the specification is not frozen yet (G0), so
+tested migrations (ADR 0699), and the specification is frozen (G0). Still
 make a backup and an [export](05-cli.md#export) first.
 
 ## Uninstalling

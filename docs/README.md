@@ -59,8 +59,8 @@ sind deutsch.
 
 ## Specification (`spec/`, English, draft suite 0)
 
-The specification is the binding contract between the components. It is a
-draft and becomes frozen at checkpoint G0; until then and afterwards it
+The specification is the binding contract between the components. It is
+frozen since checkpoint G0 (2026-12-28) and
 changes only through spec change requests ([scr/](#spec-change-requests-scr)).
 
 | Document | Content |
@@ -131,8 +131,11 @@ Every change to a frozen contract (`spec/`, the public API of
 | [SCR-21](scr/SCR-21-account-data-repaired.md) | Security log entry for repaired account data |
 | [SCR-22](scr/SCR-22-vault-keys-from-the-urk.md) | Vault keys come from the URK, old ones travel in the key envelope |
 | [SCR-23](scr/SCR-23-a-verifier-names-its-envelope.md) | A login verifier names the envelope it belongs to |
+| [SCR-24](scr/SCR-24-kit-without-the-password-and-memory-on-disk.md) | The kit has no line for the master password; memory that reaches the disk |
+| [SCR-25](scr/SCR-25-a-removal-and-the-kit-login-in-one-step.md) | A removal closes the way of the removed device in one step |
+| [SCR-26](scr/SCR-26-a-server-replaces-a-line.md) | A restored server replaces commits by those the newer chain names |
 
-Each SCR states its own status (proposed or applied) in its header.
+Each SCR states its own status (accepted, applied, replaced or not built yet) in its header.
 
 ## Architecture decision records (ADR)
 

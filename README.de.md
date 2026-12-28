@@ -268,9 +268,9 @@ Am 24.12.2026 am Code geprüft; das Arbeitsprotokoll ist
 - JavaScript-Kopien des Master-Passworts in der Erweiterung lassen sich nicht
   löschen.
 - Der `unlock`-Agent der CLI läuft nur unter Unix.
-- Noch offen: die Phasenkritik G0 (die Spezifikation ist nicht
-  eingefroren), der 24-Stunden-Dauertest, langes Fuzzing und ein externes
-  Audit.
+- Noch offen: ein externes Audit. Die Spezifikation ist seit dem 28.12.2026
+  eingefroren (Prüfpunkt G0) und ändert sich nur über ein
+  Spec-Änderungspaket.
 
 ## Architektur
 

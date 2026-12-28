@@ -5,12 +5,13 @@ If your context starts fresh: read "Current state" first; the sections below it 
 
 States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 
-## Current state (2026-12-26): getting ready for real passwords
+## Current state (2026-12-28): getting ready for real passwords
 
 The release candidate is on `main` since 2026-12-27; every CI job is green. Nothing is released. The last
 independent check (2026-12-26) found no blocker and nothing major: fit for a trial with real passwords next to
 the old password manager. Long fuzzing (33 targets, one hour each) and the 24-hour soak are clean.
-What is left is for the owner: G0, the proposals below, one real Bitwarden export, the installation.
+The owner declared G0 on 2026-12-28 and accepted the proposals. What is left: a trial import of one real
+Bitwarden export, the installation, a restore trial, and four weeks of daily use next to the old password manager.
 Clients and server must be updated together.
 
 - **Client storage and sync:** an acknowledged change is on disk before it is reported, and survives a lost answer, a key rotation elsewhere, a second process and a cut at any point (ADR 0720 to 0722). The device opens its own copy whatever the server does (ADR 0725, 0726). A new login never replaces a stored device (ADR 0727); password proofs are checked after a sync (ADR 0728).
@@ -29,7 +30,7 @@ Clients and server must be updated together.
 **Final review, step one (`integ/live-7`, 2026-12-24)**
 
 - **Single checks:** the checks the review could remove unnoticed (10 on the server, 12 and 2 undecided in the extension) have a test each, or a proof that a second check covers them (server 16 and 45). The answer verification of `pr-sync` and the rate limits were mutated in the same way (34 and 47 mutants); one survivor in `pr-sync` is redundant. This found one server bug, now fixed: a kept commit with a wrong signature blocked the right one. The gap table in `docs/architecture/security-model.md` was checked against the code.
-- **Secrets:** a password change asks whether somebody may know the old password and then renews the keys (ADR 0830); the CLI passes no secret through the buffers of `std` (ADR 0831). **Known limit, for the owner to decide:** replaced envelopes and device keys stay in the files of a browser profile and open the present data with the old password, also after new keys. A cure needs a change of the store or of the protocol.
+- **Secrets:** a password change asks whether somebody may know the old password and then renews the keys (ADR 0830); the CLI passes no secret through the buffers of `std` (ADR 0831). **Known limit** (accepted 2026-12-28, see below): replaced envelopes and device keys stay in the files of a browser profile and open the present data with the old password, also after new keys. A cure needs a change of the store or of the protocol.
 - **CLI and import:** closed pipes and core files (ADR 0825), CSV with backslashes, KeePass codes and silent losses (ADR 0826), a session that reads the store before every command (ADR 0827). At the join: all output goes through one writer that follows both ADR 0825 and 0831, and a session ends when another process on the device has renewed the keys; before, it went on with the old ones and refused changes.
 - **Extension:** every way in asks for the server (ADR 0822), a pause of the server is not "offline" (ADR 0823), more logins are offered (ADR 0824). The first day runs with the real client and `passreachd` on the normal build in both browsers (`just ext-first-day`). Not covered: the browser's own prompt and its refusal. Capture gaps are listed in handbook chapter 6.
 - **A flaky test:** the tests of `passreachd` took a port the system had just handed out and closed; another program could take it first, and the daemon ended at once ("no invite printed" after 0.03 s). They now take ports outside that range and keep them (`crates/pr-server/tests/ports`). The extension's specs and `tools/soak` still pick ports the old way.
@@ -70,9 +71,14 @@ wasm32), the vectors (native, Node, Chromium, Firefox), the wasm builds, the ext
 its browser tests in Chromium and Firefox on the demo and on the real client, `cargo deny` and
 the table of fuzz targets. Not run on this tree: the soak test, long fuzzing, the planted bugs, coverage.
 
-**For the owner to accept:** SCR-13 to SCR-16, SCR-18, SCR-20 to SCR-22 (SCR-19 is replaced by
-SCR-22; SCR-22 has an addendum), SCR-23 and SCR-24; SCR-25 and SCR-26 (proposed, not built); ADR 0818, 0819, 0822 to 0828 and 0830 to 0838; the status of SCR-08
-and SCR-09 still reads "proposed". `unicode-normalization`, `tinyvec`, `rustix` and `linux-raw-sys` are cargo-vet exemptions, not audited. G0 is not declared.
+**Decisions of the owner (2026-12-28)**
+
+- G0 is declared: specification and contracts are frozen ([G0-freeze.md](G0-freeze.md)).
+- Accepted: SCR-01, SCR-07 to SCR-09, SCR-13 to SCR-16, SCR-18, SCR-20 to SCR-24, and the ADRs that still read "proposed".
+- SCR-25 and SCR-26 are accepted and will be built after the start. Until then devices are removed with new keys, and handbook chapter 3 has the way out of a stuck account.
+- An old master password together with a copy of the browser profile still opens the data (ADR 0830): accepted for now; the disks are to be encrypted.
+- The password history keeps 20 entries (ADR 0834).
+- `unicode-normalization`, `tinyvec`, `rustix` and `linux-raw-sys` stay cargo-vet exemptions, not audited.
 
 **Open besides the above**
 
@@ -88,7 +94,7 @@ and SCR-09 still reads "proposed". `unicode-normalization`, `tinyvec`, `rustix` 
 
 | Checkpoint | State | Date |
 |---|---|---|
-| G0 | open | |
+| G0 | declared by the owner | 2026-12-28 |
 | G1 | open | |
 | G2A | open | |
 | G3 | open | |

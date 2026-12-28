@@ -248,7 +248,7 @@ State of the contract suite against the real server: see
 
 | Path | Content |
 |---|---|
-| `protocol.md` | normative protocol draft, suite 0 |
+| `protocol.md` | normative protocol, suite 0 |
 | `api.md` | HTTP API v1 with field lists, edge cases, rate limits |
 | `errors.md` | error codes and client states |
 | `labels.md` | label register (`passreach/v1/<purpose>`) |
@@ -257,7 +257,7 @@ State of the contract suite against the real server: see
 | `vectors/` | test vectors, one file per structure; counts in [protocol.md](protocol.md) |
 | `tools/` | Python validator, generator, label check and the reference strict CBOR decoder |
 
-State: **draft**, not yet frozen. Freezing is checkpoint G0. See
+State: **frozen** at checkpoint G0 (2026-12-28). See
 [protocol.md](protocol.md).
 
 ## Spikes (`spikes/`)

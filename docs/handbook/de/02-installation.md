@@ -318,8 +318,8 @@ aus; es ersetzt die Programme und startet den Benutzerdienst neu.
 Die letzte Zeile brauchst du nur, wenn du die Erweiterung benutzt. Bevor du
 einen Server aktualisierst, auf dem Daten liegen, die dir wichtig sind, lies
 [Den Server aktualisieren](03-server.md#den-server-aktualisieren). Die
-Datenbanken werden mit getesteten Migrationen angehoben (ADR 0699), aber die
-Spezifikation ist noch nicht eingefroren (G0). Mach deshalb vorher eine
+Datenbanken werden mit getesteten Migrationen angehoben (ADR 0699), und die
+Spezifikation ist eingefroren (G0). Mach trotzdem vorher eine
 Sicherung und einen [Export](05-cli.md#export).
 
 ## Deinstallieren

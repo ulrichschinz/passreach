@@ -244,8 +244,8 @@ Checked against the code on 2026-12-24; the working log is
   `tailscale serve` in front.
 - JavaScript copies of the master password in the extension cannot be wiped.
 - The `unlock` session agent of the CLI is unix only.
-- Still to do: the phase critique at G0 (the specification is not frozen), the
-  24-hour soak test, long fuzzing, and an external audit.
+- Still to do: an external audit. The specification is frozen since 2026-12-28
+  (checkpoint G0); it changes only through a spec change request.
 
 ## Architecture
 

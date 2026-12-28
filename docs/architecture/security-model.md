@@ -156,9 +156,10 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
   attack-test` runs a malicious server against the real client; the browser
   transport is not covered. The client loads no snapshots yet, so an
   incomplete snapshot is only checked with `pr_vault::verify_snapshot`.
-- **The 24-hour soak run has not been done.** `just soak` (T-02, three real
-  clients with kills and network trouble) has run for minutes at a time only.
-- **No phase critique** at checkpoint G0 or later; the spec is not frozen.
+- **The 24-hour soak run** (`just soak`, T-02, three real clients with kills and
+  network trouble) is clean (2026-12-27). It does not run the extension.
+- **No phase critique of its own** at checkpoint G0; the reviews of the release
+  candidate (2026-12-24 to 2026-12-26) stand in for it. No external audit.
 - **No memory-residue test** of the real client after `lock()` (C-07
   acceptance criterion). What the CLI reads and shows is tested
   (`fdio::tests::nothing_stays_in_memory`, ADR 0831).
