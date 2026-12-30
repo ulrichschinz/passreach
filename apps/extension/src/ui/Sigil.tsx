@@ -59,8 +59,8 @@ export function ListSigil({ source, size, label }: SigilProps) {
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (box.current === null) return;
-    // scrollMargin: the list scrolls in a box of its own (ignored where unknown).
-    const options: IntersectionObserverInit & { scrollMargin: string } = { rootMargin: "400px 0px", scrollMargin: "400px 0px" };
+    // One screen before and after. scrollMargin: the list scrolls in a box of its own (ignored where unknown).
+    const options: IntersectionObserverInit & { scrollMargin: string } = { rootMargin: "100% 0%", scrollMargin: "100% 0%" };
     const seen = new IntersectionObserver((entries) => {
       setNear(entries.at(-1)?.isIntersecting === true);
     }, options);
