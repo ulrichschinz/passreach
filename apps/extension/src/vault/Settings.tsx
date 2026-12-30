@@ -6,7 +6,7 @@
 // fake build a last section holds the demo switches (ADR 0603).
 
 import type { ComponentChildren, VNode } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { request, RequestFailed } from "../shared/channel";
 import { webext } from "../shared/webext";
 import type { ExtMode } from "../shared/protocol";
@@ -471,6 +471,11 @@ function Transfer({ say }: { say: Say }) {
   const [master, setMaster] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
+  const top = useRef<HTMLDivElement>(null);
+  // Opened by the setup's "Import": this part is far down the page.
+  useEffect(() => {
+    if (window.location.hash === "#import") top.current?.querySelector("input")?.focus();
+  }, []);
 
   /** Why the file was refused, in words that say what to do. */
   const importFailure = (e: unknown): string => {
@@ -529,7 +534,7 @@ function Transfer({ say }: { say: Say }) {
   };
 
   return (
-    <div class="pr-transfer">
+    <div class="pr-transfer" ref={top}>
       <h3>{t("transfer-import")}</h3>
       <Choices
         name="transfer-kind"

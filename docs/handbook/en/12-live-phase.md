@@ -151,9 +151,10 @@ is off the server, keep the old kit and remember the old password.
 Do this before you rely on PassReach. The trial uses its own directory and does
 not touch the running server.
 
-> The same steps without Docker were run successfully on 2026-12-22. The
-> Docker commands below are derived from the deployment files and have not been
-> run yet. If one fails, your server is not affected.
+> These commands were run on 2026-12-30 with a freshly built image, other
+> directories and other ports, and a vault of 2000 invented items: every item was
+> there afterwards. Only the tunnel was not tried. If a command fails for you,
+> your server is not affected.
 
 Pick the newest file in `/srv/passreach/backups`, which is the one you just made,
 and restore it into a trial directory:
@@ -206,7 +207,8 @@ sudo docker run --rm --network host --user 10001:10001 \
   passreach/passreachd:local --data /trial --seed-key /seed-key --listen 127.0.0.1:8788
 ```
 
-On your own computer, open a tunnel and leave it running:
+On your own computer, open a tunnel and leave it running. (If the server runs on
+the computer you are sitting at, you need no tunnel.)
 
 ```sh
 ssh -N -L 8788:127.0.0.1:8788 <server>
@@ -245,18 +247,28 @@ instead of the files.
    ```
 
    Or in the extension: **Settings → Data → Import**.
-3. Read the report. It lists what was not taken over.
+3. Read the report. It lists what was not taken over and what works differently
+   here. For example, an address with Bitwarden's default rule matches only its
+   own host in PassReach (with or without `www.`); on another subdomain
+   PassReach asks before it fills.
 4. Compare the number of items with Bitwarden, open about ten of them, and check
    some one-time codes against Bitwarden.
 5. Make a backup: `sudo passreach-docker backup`.
 6. Delete the export file.
 
-**Attachments** stay in Bitwarden: its JSON export does not contain them. Store
-them by hand ([chapter 5](05-cli.md)). Everything else is taken over, including
-passkeys, SSH keys, the password history and collections (as tags). Try every
-passkey once: a website that counts sign-ins may refuse a copied one. The report
-names passkeys at risk. Then create a new one for PassReach on the website, and
-keep the old one until it works.
+**Three things are not in the file, and the report cannot name them**, because
+Bitwarden leaves them out without a word:
+
+- **Attachments.** Look for the items with a paper clip in Bitwarden, download
+  the files and add them by hand ([chapter 5](05-cli.md#attach-alias-attachment)).
+- **Items that belong to an organization.** Export the organization's vault as
+  well, in the web app of Bitwarden, and import that file too.
+- **The trash.** Restore there first what you still need.
+
+Everything else is taken over, including passkeys, SSH keys, the password
+history and collections (as tags). Try every passkey once: a website that counts
+sign-ins may refuse a copied one. The report names passkeys at risk. Then create
+a new one for PassReach on the website, and keep the old one until it works.
 
 Other password managers: CSV files and KeePass XML work too
 ([chapter 5](05-cli.md#import)).
@@ -352,10 +364,10 @@ sudo install -d -m 0700 -o 10001 -g 10001 /srv/passreach/old-backup
 sudo install -m 0400 -o 10001 -g 10001 <your-copy>.prbak /srv/passreach/old-backup/restore.prbak
 ```
 
-> The same steps without Docker were run successfully on 2026-12-22. The Docker
-> commands in this section are derived from the deployment files and have not
-> been run yet. They only move the current data directory aside and delete
-> nothing. If one fails, stop there and keep all files.
+> The commands from here on were run on 2026-12-30 with a freshly built image and
+> other directories; the installer on a new machine was not part of that. They
+> only move the current data directory aside and delete nothing. If one fails,
+> stop there and keep all files.
 
 Restore it:
 

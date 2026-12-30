@@ -46,9 +46,9 @@ function Dots({ step }: { step: Step }) {
   );
 }
 
-function openVault(): void {
+function openVault(hash: "" | "#import"): void {
   const api = webext();
-  if (api !== undefined) void api.tabs.create({ url: api.runtime.getURL("vault.html") });
+  if (api !== undefined) void api.tabs.create({ url: api.runtime.getURL(`vault.html${hash}`) });
 }
 
 export function SetupApp() {
@@ -137,6 +137,7 @@ export function SetupApp() {
       const err = e instanceof RequestFailed ? e.failure.error : undefined;
       if (err?.kind === "passwordTooShort") setError(t("setup-password-too-short", { min: err.min }));
       else if (failureKind(e) === "inviteInvalid") setError(t("setup-server-link-expired"));
+      else if (failureKind(e) === "inviteUsed") setError(t("setup-server-link-used"));
       else if (failureKind(e) === "invalidInput") setError(t("setup-server-link-unusable"));
       else setError(failureText(l10n, e));
     } finally {
@@ -442,7 +443,7 @@ export function SetupApp() {
         </div>
         <p class="pr-note">{t("setup-import-offer")}</p>
         <div class="pr-actions">
-          <Button variant="ruled" onClick={() => { say(t("common-not-yet")); }}>
+          <Button variant="ruled" onClick={() => { setStep(5); openVault("#import"); }}>
             {t("setup-import")}
           </Button>
         </div>
@@ -458,7 +459,7 @@ export function SetupApp() {
       <>
         <p class="pr-note">{t("setup-done")}</p>
         <div class="pr-actions">
-          <Button variant="filled" onClick={openVault}>
+          <Button variant="filled" onClick={() => { openVault(""); }}>
             {t("setup-done-action")}
           </Button>
         </div>

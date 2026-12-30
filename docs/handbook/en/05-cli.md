@@ -1009,14 +1009,15 @@ master-password re-prompt, archive and trash. Cards and identities become
 typed items (card number, security code, expiry as month/year, address
 joined into one field), so the extension fills them like items created here.
 
-What PassReach cannot take over is listed in the report at the end (titles
-and names only, never values), for example attachments, which Bitwarden only
-lists, or data PassReach does not know. It also names what is taken over but
-works differently here: one-time codes that are not readable or counted by use,
-and addresses with a regular expression, which has to match the whole address
-here. Items in Bitwarden's trash are not in its export; restore them there first
-if you need them. Read the report before you give up Bitwarden. Delete the
-unencrypted export file afterwards; it holds every password in clear text.
+What PassReach cannot take over is listed in the report at the end (titles and
+names only, never values), for example data PassReach does not know. It also
+names what is taken over but works differently here: one-time codes that are not
+readable or counted by use, and addresses with a regular expression, which has
+to match the whole address here. What Bitwarden leaves out of its export without
+a word, the report cannot name: attachments, the trash (restore there first what
+you need) and items that belong to an organization (export its vault as well).
+Read the report before you give up Bitwarden. Delete the unencrypted export file
+afterwards; it holds every password in clear text.
 
 The same import a second time creates nothing twice: entries that are in the
 vault with the same content are counted as "already in the vault".

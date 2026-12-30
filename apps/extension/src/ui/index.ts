@@ -26,7 +26,7 @@ export { Menu, type MenuItem } from "./Menu";
 export { MotionContext, useReducedMotion } from "./motion";
 export { charKind, LargeDisplay, PasswordText } from "./PasswordText";
 export { ReachLine, reachMode, type ReachMode } from "./ReachLine";
-export { Sigil, type SigilSize, type SigilSource } from "./Sigil";
+export { ListSigil, Sigil, type SigilSize, type SigilSource } from "./Sigil";
 export { StatusThread, UntrustedBanner, type Hint, type SyncState } from "./StatusThread";
 export { I01_IDS, TextContext, useLocale, useText, type TextId, type TextSource } from "./text";
 export { Slip, timedNotice, type Notice } from "./Toast";

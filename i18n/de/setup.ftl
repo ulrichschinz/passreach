@@ -23,6 +23,7 @@ setup-server-link-label = Einladungslink
 setup-server-link-empty = Füge zuerst den Einladungslink ein.
 setup-server-connect = Verbinden
 setup-server-link-unusable = Mit diesem Link kann { -brand-name } nichts anfangen. Kopiere ihn noch einmal vollständig.
+setup-server-link-used = Mit dieser Einladung wurde schon ein Konto angelegt. Ist es deins, geh zurück und wähle „Ich habe schon ein Konto“. Für ein weiteres Konto brauchst du eine neue Einladung.
 setup-server-link-expired = Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben.
 setup-server-fingerprint-intro = Das ist der Fingerabdruck deines Servers. Vergleiche die vier Gruppen der Reihe nach mit dem Fingerabdruck, den dir die Person gegeben hat, die den Server betreibt. Dort kann er ohne Lücken stehen.
 setup-server-fingerprint-match = Stimmt überein

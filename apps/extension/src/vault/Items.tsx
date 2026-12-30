@@ -19,7 +19,7 @@ import { request } from "../shared/channel";
 import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shared/core";
 import { neverRead, rowText } from "../shared/damaged";
 import type { ItemDetail, ShownItem } from "../shared/protocol";
-import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
+import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, ListSigil, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
 import { l10n } from "../app/boot";
 import { asksAgain, confirmed } from "../app/PasswordDialog";
 import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
@@ -536,7 +536,7 @@ export function Items({ say, route }: { say: Say; route: Route }) {
                   id={rowId(i)}
                   leading={
                     chosen === undefined ? (
-                      <Sigil source={svg(item.sigilSvg)} size="row" />
+                      <ListSigil source={svg(item.sigilSvg)} size="row" />
                     ) : (
                       <span class="pr-vault__check" data-checked={chosen.has(item.id) ? "true" : "false"}>
                         {chosen.has(item.id) ? <Icon name="check" size="sm" label={t("vault-bulk.select-item", { name: rowText(item, t("item-damaged")).title })} /> : null}

@@ -82,6 +82,8 @@ Security
 
 Fixed
 - Deleting an item now also applies if the other side only wrote the item in another way, for example without a list that was stored empty. Before, that counted as a change and the item stayed. Removing the last attachment no longer stores such an empty list. Nothing was lost either way.
+- The vault page and a search in the popup stay quick with thousands of items: only the rows in sight draw their sigil. With 2000 items the page was busy for many seconds after opening.
+- The last step of the extension's setup opens the import instead of saying that it is not built, and an invitation that was already used says so.
 - After a server was restored twice with new keys or a removed device in between, a device the others had gone on without could block the account for everyone. It now keeps its changes to itself and brings them along when it joins. An emergency kit that opens nothing in this state is not shown; one that opens the account is shown as not confirmed, and if it needs another master password than the one just typed, with the time that password was set (ADR 0838).
 - After a server restore, the list of devices says "not complete yet" for every device that has something the server lacks, also if it is connected, and where to look. Such a device says itself that it may be holding something back, which device to unlock first, and that you can go on without it: it keeps everything it has. The command line no longer suggests by name to remove a device you went on without (ADR 0838).
 - A server that says in turn that it waits for the devices and that it does not can no longer make a sync repeat without end (ADR 0838).

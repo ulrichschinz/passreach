@@ -117,9 +117,9 @@ Der letzte Schritt fragt, wie PassReach anbieten soll, neue Anmeldungen zu
 speichern: **Nur nach einem Ausfüllen durch PassReach** (streng) oder **Ja:
 Anmeldungen auf allen Websites bemerken** (Komfort; dafür fragt der Browser
 nach dem Zugriff auf alle Websites). Du
-kannst das später unter **Einstellungen** ändern. Die Schaltflächen für PIN,
-Passkey und Import im letzten Schritt antworten „Das kann diese Vorabversion
-noch nicht.“; importieren kannst du später unter **Einstellungen** > **Daten**.
+kannst das später unter **Einstellungen** ändern. **Importieren** öffnet
+**Einstellungen** > **Daten** in einem neuen Tab. Die Schaltflächen für PIN und
+Passkey im letzten Schritt antworten „Das kann diese Vorabversion noch nicht.“
 
 ## Die Schaltfläche in der Symbolleiste
 

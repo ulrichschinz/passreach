@@ -157,10 +157,10 @@ Passwort.
 Mach das, bevor du dich auf PassReach verlässt. Die Probe nutzt ein eigenes
 Verzeichnis und lässt den laufenden Server in Ruhe.
 
-> Dieselben Schritte ohne Docker liefen am 22.12.2026 erfolgreich durch. Die
-> Docker-Befehle hier sind aus den Dateien der Installation abgeleitet und
-> wurden noch nicht ausgeführt. Schlägt einer fehl, ist dein Server nicht
-> betroffen.
+> Diese Befehle liefen am 30.12.2026 mit einem frisch gebauten Image, anderen
+> Verzeichnissen und anderen Ports durch, mit einem Tresor aus 2000 erfundenen
+> Einträgen: Danach war jeder Eintrag da. Nur der Tunnel wurde nicht ausprobiert.
+> Schlägt bei dir ein Befehl fehl, ist dein Server nicht betroffen.
 
 Nimm die neueste Datei in `/srv/passreach/backups`, also die, die du gerade
 gemacht hast, und spiel sie in ein Probeverzeichnis zurück:
@@ -215,7 +215,8 @@ sudo docker run --rm --network host --user 10001:10001 \
   passreach/passreachd:local --data /trial --seed-key /seed-key --listen 127.0.0.1:8788
 ```
 
-Öffne auf deinem eigenen Rechner einen Tunnel und lass ihn laufen:
+Öffne auf deinem eigenen Rechner einen Tunnel und lass ihn laufen. (Läuft der
+Server auf dem Rechner, an dem du sitzt, brauchst du keinen Tunnel.)
 
 ```sh
 ssh -N -L 8788:127.0.0.1:8788 <server>
@@ -254,19 +255,30 @@ Schlüssel statt mit den Dateien.
    ```
 
    Oder in der Erweiterung: **Einstellungen → Daten → Importieren**.
-3. Lies den Bericht. Er nennt, was nicht übernommen wurde.
+3. Lies den Bericht. Er nennt, was nicht übernommen wurde und was hier anders
+   wirkt. So passt eine Adresse mit der Standardregel von Bitwarden in PassReach
+   nur zu ihrem eigenen Host (mit oder ohne `www.`); auf einer anderen Subdomain
+   fragt PassReach vor dem Ausfüllen nach.
 4. Vergleiche die Zahl der Einträge mit Bitwarden, öffne etwa zehn davon und
    vergleiche ein paar Einmal-Codes mit Bitwarden.
 5. Mach eine Sicherung: `sudo passreach-docker backup`.
 6. Lösche die Exportdatei.
 
-**Anhänge** bleiben in Bitwarden, weil der JSON-Export sie nicht enthält. Trag
-sie von Hand ein ([Kapitel 5](05-cli.md)). Alles andere wird übernommen, auch
-Passkeys, SSH-Schlüssel, der Passwortverlauf und Sammlungen (als Tags). Probier
-jeden Passkey einmal aus: Eine Website, die Anmeldungen mitzählt, kann einen
-kopierten Passkey ablehnen. Der Bericht nennt die gefährdeten Passkeys. Leg dann
-auf der Website einen neuen für PassReach an und behalte den alten, bis der neue
-funktioniert.
+**Drei Dinge stehen nicht in der Datei, und der Bericht kann sie nicht nennen**,
+weil Bitwarden sie ohne Hinweis weglässt:
+
+- **Anhänge.** Such in Bitwarden die Einträge mit einer Büroklammer, lade die
+  Dateien herunter und füg sie von Hand hinzu
+  ([Kapitel 5](05-cli.md#attach-alias-attachment)).
+- **Einträge, die einer Organisation gehören.** Exportiere in der Web-App von
+  Bitwarden auch den Tresor der Organisation und importiere diese Datei ebenso.
+- **Der Papierkorb.** Stell dort vorher wieder her, was du noch brauchst.
+
+Alles andere wird übernommen, auch Passkeys, SSH-Schlüssel, der Passwortverlauf
+und Sammlungen (als Tags). Probier jeden Passkey einmal aus: Eine Website, die
+Anmeldungen mitzählt, kann einen kopierten Passkey ablehnen. Der Bericht nennt
+die gefährdeten Passkeys. Leg dann auf der Website einen neuen für PassReach an
+und behalte den alten, bis der neue funktioniert.
 
 Andere Passwort-Manager: CSV-Dateien und KeePass-XML gehen auch
 ([Kapitel 5](05-cli.md#import)).
@@ -369,11 +381,10 @@ sudo install -d -m 0700 -o 10001 -g 10001 /srv/passreach/old-backup
 sudo install -m 0400 -o 10001 -g 10001 <deine-kopie>.prbak /srv/passreach/old-backup/restore.prbak
 ```
 
-> Dieselben Schritte ohne Docker liefen am 22.12.2026 erfolgreich durch. Die
-> Docker-Befehle in diesem Abschnitt sind aus den Dateien der Installation
-> abgeleitet und wurden noch nicht ausgeführt. Sie schieben das jetzige
-> Datenverzeichnis nur beiseite und löschen nichts. Schlägt einer fehl, hör dort
-> auf und behalte alle Dateien.
+> Die Befehle ab hier liefen am 30.12.2026 mit einem frisch gebauten Image und
+> anderen Verzeichnissen durch; das Installationsskript auf einem neuen Rechner
+> war nicht Teil davon. Sie schieben das jetzige Datenverzeichnis nur beiseite
+> und löschen nichts. Schlägt einer fehl, hör dort auf und behalte alle Dateien.
 
 Spiel sie zurück:
 
