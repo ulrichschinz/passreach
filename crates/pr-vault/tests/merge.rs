@@ -11,10 +11,13 @@
 )]
 
 mod common;
+#[path = "common/normal.rs"]
+mod normal;
 
 use std::collections::BTreeMap;
 
 use common::*;
+use normal::{normal, spelled};
 use pr_format::{
     ConflictRef, FieldKind, FieldValue, ItemBody, KnownKind, MatchMode, PasswordHistoryEntry,
     RawCbor, Uri, UriMatch, Wire,
@@ -380,6 +383,35 @@ fn explicit_defaults_are_the_absent_value() {
     assert_eq!(m.body.uris.as_ref().unwrap()[0].match_mode, None);
 }
 
+/// The finding of the nightly fuzz run of 2026-12-29: `conflicts` as an empty
+/// list on the wire. The list holds nothing, so the merge writes it as absent,
+/// as every writer must, and the same goes for each other key with a default,
+/// whichever of the three bodies spells it and with or without a base.
+#[test]
+fn an_empty_list_on_the_wire_is_the_absent_list() {
+    let found = [
+        0xa6, 0x01, 0x01, 0x02, 0x65, b'l', b'o', b'g', b'g', b'n', 0x03, 0x61, b'b', 0x0a, 0x01,
+        0x0b, 0x01, 0x18, 0x63, 0x80,
+    ];
+    let found = ItemBody::decode(&found).unwrap();
+    assert_eq!(found.conflicts, Some(vec![]));
+    let short = base();
+    let long = spelled(&short);
+    // Every key that may be absent is written out, and nothing else changed.
+    let keys = |b: &ItemBody| b.encode().unwrap()[0] & 0x1f;
+    assert_eq!((keys(&short), keys(&long)), (9, 19));
+    assert_eq!(normal(&long), short);
+    for (body, plain) in [(&found, &normal(&found)), (&long, &short)] {
+        for b in [None, Some(body), Some(plain)] {
+            for (l, r) in [(body, body), (body, plain), (plain, body)] {
+                let m = merge(b, l, r);
+                assert_eq!(&m.body, plain);
+                assert_eq!((m.conflicts_added, m.trash_cleared), (0, false));
+            }
+        }
+    }
+}
+
 #[test]
 fn password_history_union_keeps_the_20_newest() {
     let entry = |v: &str, time| PasswordHistoryEntry {
@@ -561,6 +593,18 @@ fn content_merge_with_deletions() {
     // Both deleted.
     let m = merge_content(Some(&b), side(&t), side(&t)).unwrap();
     assert_eq!(m.content, RecordContent::Tombstone);
+    // Unchanged is also a side that only writes out or drops a default
+    // (SCR-08): the deletion applies.
+    let long = content(spelled(&base()));
+    for (known, kept) in [(&b, &long), (&long, &b)] {
+        for (l, r) in [(&t, kept), (kept, &t)] {
+            let m = merge_content(Some(known), side(l), side(r)).unwrap();
+            assert_eq!(
+                (m.content, m.deletion_dropped),
+                (RecordContent::Tombstone, false)
+            );
+        }
+    }
     // Without base a deletion never wins against content.
     let m = merge_content(None, side(&t), side(&b)).unwrap();
     assert_eq!(m.content, b);

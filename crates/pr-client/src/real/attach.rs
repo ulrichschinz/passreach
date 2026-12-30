@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use pr_crypto::limits::ATTACHMENT_CHUNK;
 use pr_crypto::{COMMIT_LEN, NONCE_LEN, SymmetricKey, TAG_LEN};
-use pr_format::{Attachment, AttachmentChunkAad, Wire};
+use pr_format::{Attachment, AttachmentChunkAad, ItemBody, Wire};
 use pr_sync::{Api, SyncError};
 use sha2::{Digest, Sha512};
 use zeroize::Zeroizing;
@@ -373,9 +373,7 @@ impl RealClient {
         let undo = self.with_vaults(|v, _| {
             let (_, mut b) = super::items::get_body(&v.personal, &id)?;
             find(&b, &att)?;
-            if let Some(list) = b.attachments.as_mut() {
-                list.retain(|a| a.blob_id != att.to_bytes());
-            }
+            remove(&mut b, &att);
             b.modified_at = now_secs();
             v.personal
                 .edit_undoable(&id.to_bytes(), b)
@@ -385,12 +383,41 @@ impl RealClient {
     }
 }
 
+/// Take `att` out of the body. Without the last one the key is absent, not an
+/// empty list: writers omit defaults (`spec/protocol.md` §7.1).
+fn remove(b: &mut ItemBody, att: &AttachmentId) {
+    b.attachments.take_if(|list| {
+        list.retain(|a| a.blob_id != att.to_bytes());
+        list.is_empty()
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn key() -> SymmetricKey {
         SymmetricKey::from_bytes(&[7; 32])
+    }
+
+    #[test]
+    fn the_last_attachment_leaves_no_empty_list() {
+        let attachment = |n: u8| Attachment {
+            blob_id: [n; 16],
+            file_name: pr_format::SecretString::from("a.txt"),
+            size: 1,
+            key: pr_format::Key32::new([n; 32]),
+            blob_hash: [n; 32],
+            media_type: None,
+            unknown: Default::default(),
+        };
+        let mut b = ItemBody::new("note".into(), "n".into(), 1, 1);
+        let plain = b.clone();
+        b.attachments = Some(vec![attachment(1), attachment(2)]);
+        remove(&mut b, &AttachmentId::from_bytes([1; 16]));
+        assert_eq!(b.attachments, Some(vec![attachment(2)]));
+        remove(&mut b, &AttachmentId::from_bytes([2; 16]));
+        assert_eq!(b, plain);
     }
 
     #[test]

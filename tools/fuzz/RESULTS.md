@@ -9,6 +9,20 @@ Reports of `tools/fuzz/fuzz.py run`, newest first. The machine was shared with
 other builds, so the rates are low. These are short first runs; the 24 hours
 of SEC-01 are not done.
 
+## 2026-12-30: pr-vault/merge, 1300 s
+
+Commit `5aab4f2a` with the new plant `merge-empty-list`, `nightly-2026-12-10`, 14:23Z to 14:45Z.
+
+| Target | Executions | exec/s | cov | ft | Corpus | Peak RSS MB | Exit | Findings |
+|---|---:|---:|---:|---:|---|---:|---:|---:|
+| pr-vault/merge | 1103516 | 848 | 2507 | 8238 | 688/54Kb | 516 | 0 | 0 |
+
+After the correction of the target (the nightly run of 2026-12-29 took an
+empty list on the wire for a finding). Before that, four processes at a time on
+an overloaded machine, 29 to 30 minutes each, 12 471 116 executions in all: no
+check failed. Three inputs were reported as slow; alone they take as long as
+the seeds.
+
 ## 2026-12-22: 3 targets, 60 s each
 
 Commit `db54e627` with local changes, `nightly-2026-12-10`, 3 at a time, 23:32Z to 23:33Z.

@@ -145,3 +145,10 @@ target = "pr-client/local_state"
 file = "crates/pr-client/src/real/verified.rs"
 old = "if self.digest(mark.count)? != mark.digest {"
 new = "if self.digest(mark.count)? == [0; 32] {"
+
+# An empty list on the wire is no longer the absent list (SCR-08).
+[merge-empty-list]
+target = "pr-vault/merge"
+file = "crates/pr-vault/src/merge.rs"
+old = "APP_LINKS | PASSKEYS | CONFLICTS => {"
+new = "APP_LINKS | PASSKEYS => {"

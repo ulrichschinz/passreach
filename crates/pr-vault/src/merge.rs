@@ -665,7 +665,8 @@ fn oldest(history: &[Buf], room: usize) -> Result<BTreeSet<usize>, MergeError> {
 
 /// The merge of two record contents, with deletions (`spec/protocol.md`
 /// §6.1, §7.2; ADR 0622): a tombstone against a content change loses (the
-/// change wins); against an unchanged side it applies.
+/// change wins); against an unchanged side it applies, also if that side
+/// spells a default in another way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MergedContent {
     /// The merged content.
@@ -694,7 +695,7 @@ pub fn merge_content(
     local: ContentSide<'_>,
     remote: ContentSide<'_>,
 ) -> Result<MergedContent, MergeError> {
-    let base_body = base.and_then(RecordContent::body);
+    let unchanged = |content| base.is_some_and(|b| same_content(b, content));
     let only = |content: &RecordContent, dropped| MergedContent {
         content: content.clone(),
         conflicts_added: 0,
@@ -704,19 +705,19 @@ pub fn merge_content(
         (RecordContent::Tombstone, RecordContent::Tombstone) => {
             Ok(only(&RecordContent::Tombstone, false))
         }
-        (RecordContent::Tombstone, RecordContent::Item(r)) => Ok(if Some(&**r) == base_body {
+        (RecordContent::Tombstone, RecordContent::Item(_)) => Ok(if unchanged(remote.content) {
             only(&RecordContent::Tombstone, false)
         } else {
             only(remote.content, true)
         }),
-        (RecordContent::Item(l), RecordContent::Tombstone) => Ok(if Some(&**l) == base_body {
+        (RecordContent::Item(_), RecordContent::Tombstone) => Ok(if unchanged(local.content) {
             only(&RecordContent::Tombstone, false)
         } else {
             only(local.content, true)
         }),
         (RecordContent::Item(l), RecordContent::Item(r)) => {
             let m = merge_items(
-                base_body,
+                base.and_then(RecordContent::body),
                 Side {
                     body: l,
                     device_id: local.device_id,
