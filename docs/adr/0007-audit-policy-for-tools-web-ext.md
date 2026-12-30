@@ -58,3 +58,12 @@ sends every user of domutils there. Checked with it: the linter's report on
 the built extension is the same as before. `check-npm-pins.mjs` accepts the
 exact alias, the local folder and the reference this needs. Remove all of it
 when cheerio uses a fixed domutils itself.
+
+## Addendum 2026-12-30: node-forge
+29 advisories, 13 of them high, were published for node-forge up to 1.4.x. It
+comes in through web-ext's Android runner (`@devicefarmer/adbkit`), which uses
+it for ADB keys; neither the linter nor the extension uses it. None is on the
+allow-list. adbkit's range allows the fixed 1.5.0, so only the lockfile
+changes, with no override. 1.5.0 was three days old, but it is the oldest
+version with every fix; its changes were read before it was installed. The
+newer 1.6.0 was left out: no known advisory applies to 1.5.0.
