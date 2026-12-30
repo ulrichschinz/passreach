@@ -81,7 +81,7 @@ Security
 - After a restore of the server, a device that no longer fits it could replace the check value of the emergency-kit login, and the newest kit was refused for good. The request now names the password envelope, and the server refuses any other one. Accounts that were hit are repaired the next time the master password is entered on a device that fits the server (SCR-23, ADR 0818).
 
 Fixed
-- Deleting an item now also applies if the other side only wrote the item in another way, for example without a list that was stored empty. Before, that counted as a change and the item stayed. Removing the last attachment no longer stores such an empty list. Nothing was lost either way.
+- Removing the last attachment of an item no longer stores an empty list, and a deletion no longer counts such a list as a change of the other side. No client was found where this had an effect, and nothing was lost.
 - The vault page and a search in the popup stay quick with thousands of items: only the rows in sight draw their sigil. With 2000 items the page was busy for many seconds after opening.
 - The last step of the extension's setup opens the import instead of saying that it is not built, and an invitation that was already used says so.
 - After a server was restored twice with new keys or a removed device in between, a device the others had gone on without could block the account for everyone. It now keeps its changes to itself and brings them along when it joins. An emergency kit that opens nothing in this state is not shown; one that opens the account is shown as not confirmed, and if it needs another master password than the one just typed, with the time that password was set (ADR 0838).

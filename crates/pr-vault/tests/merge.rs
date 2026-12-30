@@ -511,6 +511,32 @@ fn conflicts_union_and_resolution() {
     assert_eq!(m2.body, m1.body);
 }
 
+/// Each side holds a conflict entry the other has not seen: both stay.
+#[test]
+fn open_conflicts_of_both_sides_are_kept() {
+    let b = base();
+    let renamed = |name: &str| {
+        let mut x = b.clone();
+        x.name = text(name);
+        x
+    };
+    // Each merge loses another name of its L side to `conflicts`.
+    let r = renamed("R");
+    let l = merge(Some(&b), &renamed("one"), &r).body;
+    let r = merge(Some(&b), &renamed("two"), &r).body;
+    assert_eq!((conflicts(&l).len(), conflicts(&r).len()), (1, 1));
+    for base in [Some(&b), None] {
+        for (l, r) in [(&l, &r), (&r, &l)] {
+            let mut got: Vec<_> = conflicts(&merge(base, l, r).body)
+                .into_iter()
+                .map(|c| c.1)
+                .collect();
+            got.sort();
+            assert_eq!(got, [t("one"), t("two")]);
+        }
+    }
+}
+
 #[test]
 fn without_base_everything_is_added_on_both_sides() {
     let mut l = base();

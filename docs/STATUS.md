@@ -74,7 +74,7 @@ the table of fuzz targets. Not run on this tree: the soak test, long fuzzing, th
 **Nightly fuzzing (2026-12-29)**
 
 - `pr-vault/merge` stopped at an item whose `conflicts` is an empty list on the wire. The merge was right: it writes defaults as absent (`spec/protocol.md` §7.1, SCR-08). The check in the target compared bytes; it now compares values and also demands that the result does not depend on how the three bodies spell their defaults, in both directions. The input is kept as `keep-fixed-merge-empty-conflicts`, and the planted bug `merge-empty-list` shows that the check still finds the real fault.
-- Two places of the product did not follow the same rule, both fixed with a test. A deletion compared the other side with the base as written, so a side that had only written out or dropped a default counted as changed and the item stayed (`merge_content`). And removing the last attachment stored an empty list instead of none. Neither could lose a value. Open: `Template::instantiate` of `pr-vault`, which only tests use, still writes an empty `uris`.
+- Two places of the product did not follow the same rule, both fixed with a test. A deletion compared the other side with the base as written, so a side that had only written out or dropped a default counted as changed and the item stayed (`merge_content`). Every client write also sets `modified_at`, which still counts as a change, so no user should have seen this. And removing the last attachment stored an empty list instead of none. Neither could lose a value. Open: `Template::instantiate` of `pr-vault` still writes an empty `uris`; it is reached only through `Replica::create_from_template`, which only tests call.
 
 **Decisions of the owner (2026-12-28)**
 
