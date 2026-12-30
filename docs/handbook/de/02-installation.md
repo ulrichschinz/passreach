@@ -279,8 +279,16 @@ den Browser dann nach Zugriff auf diesen Host.
 4. Die Einrichtungsseite öffnet sich in einem neuen Tab. Weiter geht es mit
    [Kapitel 4](04-first-account.md) oder [Kapitel 6](06-extension.md#anmelden).
 
-Andere Chromium-basierte Browser (Edge, Brave, Vivaldi) haben dieselbe Seite
-unter eigenem Namen; sie wurden nicht getestet.
+Der Browser erkennt die Erweiterung am Pfad dieses Ordners und bewahrt darunter
+das Konto auf. Lass den Ordner, wo er ist: Aus einem anderen Pfad geladen, ist
+sie eine neue Erweiterung ohne Konto. `cargo clean` löscht den Ordner; baue
+wieder, bevor du den Browser startest. Ist das Konto weg, meldest du dich mit
+dem Kit-Link neu an.
+
+Brave hat dieselbe Seite als `brave://extensions`, mit denselben Schaltflächen.
+Ausprobiert wurde die Erweiterung in Google Chrome 159 und Brave 159
+(30.12.2026: Konto anlegen, importieren, sperren, entsperren, ausfüllen). Auch
+Edge und Vivaldi haben eine solche Seite; sie wurden nicht getestet.
 
 ### Die Erweiterung in Firefox laden
 

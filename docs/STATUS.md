@@ -80,6 +80,13 @@ the table of fuzz targets. Not run on this tree: the soak test, long fuzzing, th
 - The password history keeps 20 entries (ADR 0834).
 - `unicode-normalization`, `tinyvec`, `rustix` and `linux-raw-sys` stay cargo-vet exemptions, not audited.
 
+**Rehearsal of the first day (2026-12-30, on `a420369c`, invented data only)**
+
+- **Docker, handbook chapter 12:** the image builds, and the commands of sections 4 and 5 and of "If the server is lost" ran with other directories, ports and tag: backup, restore into a trial directory, `accounts reopen`, trial server, login with the edited kit link, all 2001 items there. Not run: `install.sh` beyond `--help`, the Tailscale container, the SSH tunnel.
+- **Import:** a synthetic password-protected Bitwarden export of 2000 items, its format checked against Bitwarden's source: nothing lost, each loss in the report, nothing twice on a second import, the same after an export into a fresh account. KeePass XML and the CSV files of Bitwarden, Chrome and Firefox on a small scale. Bitwarden leaves attachments, the trash and items of an organization out of the file without a word, so the report cannot name them; the handbook now says so.
+- **Extension:** the normal build in Chromium, Google Chrome 159 and Brave 159, loaded through the browser's debugging interface: account, import, lock, unlock, fill. Found and fixed: with 2000 items opening the vault page took about 30 s of processor time (on a loaded machine; now about 3 s), because every row had an SVG image of its own; now only the rows in sight have one; the import button of the setup said it was not built; a used invitation only said "that did not work". Not run: the browser's own permission prompt, loading the folder by hand.
+- **`spec/tools/validate.py`** ran in a throwaway container with `cddl` 0.10.7: 149 structures, 267 valid examples accepted, 1202 invalid ones refused.
+
 **Open besides the above**
 
 - `restore_revision` has no base: a change that a sync brings between looking at the history and pressing "restore" is replaced without a conflict entry. It stays in the item's history. The API is frozen, so this needs an SCR.
@@ -88,7 +95,7 @@ the table of fuzz targets. Not run on this tree: the soak test, long fuzzing, th
 - Without the confirmation window, saving a guessed password for an "ask again" item shows whether the guess was right. It needs an unlocked client.
 - A client that keeps its unlocked state offline accepts a password changed elsewhere until its next sync (ADR 0728).
 - Attachments newer than a backup do not come back after a restore.
-- Not run: `spec/tools/validate.py` (needs the `cddl` tool), the Docker commands of handbook chapter 12, one real Bitwarden and one real KeePass export.
+- Not run: `deploy/docker/install.sh` with Tailscale, one real Bitwarden and one real KeePass export.
 
 ## Checkpoints
 

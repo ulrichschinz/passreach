@@ -1073,12 +1073,13 @@ Papierkorb. Karten und Identitäten werden zu typisierten Einträgen
 sodass die Erweiterung sie wie hier angelegte Einträge ausfüllt.
 
 Was PassReach nicht übernehmen kann, steht im Bericht am Ende (nur Titel und
-Namen, nie Werte), zum Beispiel Dateianhänge, die Bitwarden nur aufzählt,
-oder Angaben, die PassReach nicht kennt. Er nennt auch, was übernommen wird,
-aber hier anders wirkt: Einmal-Codes, die nicht lesbar sind oder nach Benutzung
-gezählt werden, und Adressen mit einem regulären Ausdruck, der hier auf die ganze
-Adresse passen muss. Was in Bitwarden im Papierkorb liegt, steht nicht in dessen
-Export; stell es dort vorher wieder her, wenn du es brauchst. Lies den Bericht,
+Namen, nie Werte), zum Beispiel Angaben, die PassReach nicht kennt. Er nennt
+auch, was übernommen wird, aber hier anders wirkt: Einmal-Codes, die nicht
+lesbar sind oder nach Benutzung gezählt werden, und Adressen mit einem regulären
+Ausdruck, der hier auf die ganze Adresse passen muss. Was Bitwarden ohne Hinweis
+aus seinem Export weglässt, kann der Bericht nicht nennen: Anhänge, den
+Papierkorb (stell dort vorher wieder her, was du brauchst) und Einträge, die
+einer Organisation gehören (exportiere auch deren Tresor). Lies den Bericht,
 bevor du Bitwarden aufgibst. Lösche die unverschlüsselte Exportdatei danach; sie
 enthält alle Passwörter im Klartext.
 

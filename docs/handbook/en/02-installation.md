@@ -260,8 +260,16 @@ the setup and sign-in pages then ask the browser for access to that host.
 4. The setup page opens in a new tab. Continue with
    [chapter 4](04-first-account.md) or [chapter 6](06-extension.md#sign-in).
 
-Other Chromium-based browsers (Edge, Brave, Vivaldi) have the same page
-under their own name; they were not tested.
+The browser knows the extension by the path of this folder and keeps the
+account under it. Leave the folder where it is: loaded from another path, it is
+a new extension without an account. `cargo clean` deletes the folder; build
+again before you start the browser. If the account is gone, sign in again with
+the kit link.
+
+Brave has the same page as `brave://extensions`, with the same buttons. The
+extension was tried in Google Chrome 159 and Brave 159 (2026-12-30: create an
+account, import, lock, unlock, fill). Edge and Vivaldi have such a page too; they
+were not tested.
 
 ### Load the extension in Firefox
 
