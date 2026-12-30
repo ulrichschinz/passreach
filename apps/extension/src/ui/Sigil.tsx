@@ -7,6 +7,8 @@
 // engraved empty grid stands in: no colour, no dots, nothing that could be
 // read as a sigil (ADR 0445).
 
+import { useEffect, useRef, useState } from "preact/hooks";
+
 export type SigilSource = { kind: "svg"; svg: string } | { kind: "empty" };
 
 /** docs/09 §5: 20 (compact list), 32 (popup row), 56 (detail), 96 (lock screen). */
@@ -42,6 +44,34 @@ export function Sigil({ source, size, label }: SigilProps) {
           </g>
         ))}
       </svg>
+    </span>
+  );
+}
+
+/**
+ * A sigil in a list of any length, drawn only while it is in or near the
+ * visible part. The browser makes a document of its own for every SVG image,
+ * and with one per entry a vault of 2 000 kept the page busy for many
+ * seconds. The box always has its size, so nothing moves.
+ */
+export function ListSigil({ source, size, label }: SigilProps) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (box.current === null) return;
+    // scrollMargin: the list scrolls in a box of its own (ignored where unknown).
+    const options: IntersectionObserverInit & { scrollMargin: string } = { rootMargin: "400px 0px", scrollMargin: "400px 0px" };
+    const seen = new IntersectionObserver((entries) => {
+      setNear(entries.at(-1)?.isIntersecting === true);
+    }, options);
+    seen.observe(box.current);
+    return () => {
+      seen.disconnect();
+    };
+  }, []);
+  return (
+    <span ref={box} class={`pr-sigil pr-sigil--${size}`}>
+      {near ? <Sigil source={source} size={size} {...(label === undefined ? {} : { label })} /> : null}
     </span>
   );
 }

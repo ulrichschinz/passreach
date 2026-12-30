@@ -368,6 +368,7 @@ export const APP_IDS = [
   "setup-server-link-expired",
   "setup-server-link-label",
   "setup-server-link-unusable",
+  "setup-server-link-used",
   "setup-server-mismatch-help",
   "setup-step-home-seal",
   "setup-step-kit",

@@ -214,12 +214,13 @@ extension name the step that fails:
 | That does not match. | wrong master password | type it again |
 | That did not work. Try again. | an error without its own text, for example the server is not reachable or the kit was rejected | check that the server runs and the kit link is complete |
 | This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one. | the invitation link was not accepted. This text also appears for a damaged link. Invitations are valid for 7 days; `passreach-admin invite create --expires-days` sets another time. | copy the link again in full; or ask for a new one |
+| This invitation was already used to create an account. … | each invitation is for one account | if the account is yours: back, then **I already have an account** and the kit link; otherwise ask for a new invitation |
 | Paste the invitation link first. / Paste the pairing link first. | the field is empty | paste the link; an invitation and a pairing link have a field of their own each |
 | PassReach cannot use this link. Copy it again in full. | the link is malformed | copy it again |
 | Your master password needs at least 8 characters. | too short | choose a longer one |
 | The passwords do not match. | the two entries differ | type them again |
 | First confirm that you have stored the emergency kit. | the checkbox in the kit step is not ticked | store the kit, tick the box |
-| This pre-release build cannot do that yet. | the feature is not built (in the last setup step: PIN, passkey, import; import works under **Settings → Data**) | see the [roadmap](../../../ROADMAP.md) |
+| This pre-release build cannot do that yet. | the feature is not built (in the last setup step: PIN and passkey) | see the [roadmap](../../../ROADMAP.md) |
 | This device is not set up yet. | no account in this browser | **Set up** → sign in |
 
 ## Extension: lock screen

@@ -225,12 +225,13 @@ nennen den Schritt, der scheitert:
 | Das passt nicht. | falsches Master-Passwort | erneut eingeben |
 | Das hat nicht geklappt. Versuche es noch einmal. | ein Fehler ohne eigenen Text, zum Beispiel ist der Server nicht erreichbar oder das Kit wurde abgelehnt | prüfen, dass der Server läuft und der Kit-Link vollständig ist |
 | Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben. | der Einladungslink wurde nicht angenommen. Dieser Text erscheint auch bei einem beschädigten Link. Einladungen gelten 7 Tage; `passreach-admin invite create --expires-days` setzt eine andere Frist. | den Link noch einmal vollständig kopieren; oder um einen neuen bitten |
+| Mit dieser Einladung wurde schon ein Konto angelegt. … | jede Einladung gilt für ein Konto | ist es dein Konto: zurück, dann **Ich habe schon ein Konto** und der Kit-Link; sonst um eine neue Einladung bitten |
 | Füge zuerst den Einladungslink ein. / Füge zuerst den Kopplungslink ein. | das Feld ist leer | den Link einfügen; Einladung und Kopplung haben je ein eigenes Feld |
 | Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. | der Link ist fehlerhaft | erneut kopieren |
 | Das Master-Passwort braucht mindestens 8 Zeichen. | zu kurz | ein längeres wählen |
 | Die beiden Eingaben sind nicht gleich. | die beiden Eingaben unterscheiden sich | beide erneut eingeben |
 | Bestätige zuerst, dass du das Notfallkit aufbewahrt hast. | das Kästchen im Schritt „Notfallkit“ ist nicht angehakt | das Kit aufbewahren, das Kästchen anhaken |
-| Das kann diese Vorabversion noch nicht. | die Funktion ist nicht gebaut (im letzten Schritt der Einrichtung: PIN, Passkey, Import; importieren kannst du unter **Einstellungen → Daten**) | siehe [Roadmap](../../../ROADMAP.md) |
+| Das kann diese Vorabversion noch nicht. | die Funktion ist nicht gebaut (im letzten Schritt der Einrichtung: PIN und Passkey) | siehe [Roadmap](../../../ROADMAP.md) |
 | Dieses Gerät ist noch nicht eingerichtet. | kein Konto in diesem Browser | **Einrichten** → anmelden |
 
 ## Erweiterung: Sperrbildschirm

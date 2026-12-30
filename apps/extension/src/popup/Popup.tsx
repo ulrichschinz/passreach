@@ -37,6 +37,7 @@ import {
   Menu,
   ReachLine,
   reachMode,
+  ListSigil,
   Sigil,
   SiteCompared,
   StatusThread,
@@ -807,13 +808,15 @@ function Unlocked({ state }: { state: AppState }) {
     ...(r.item?.hasTotp === true ? [{ id: "code", icon: "clock-countdown" as const, label: t("popup-hint-code"), onClick: () => void copyCode(r) }] : []),
     { id: "quick", icon: "dots-three" as const, label: t("popup-hint-quick-view"), onClick: () => void showDetail(r, false) },
   ];
-  const renderGroup = (group: Group) =>
-    rows.map((r, i) =>
+  const renderGroup = (group: Group) => {
+    // Only a search can find the whole vault; the other groups are short.
+    const RowSigil = group === "results" ? ListSigil : Sigil;
+    return rows.map((r, i) =>
       r.group !== group ? null : (
         <EntryRow
           key={r.key}
           id={rowId(i)}
-          leading={r.command !== undefined ? <Icon name="caret-right" /> : <Sigil source={r.item === undefined ? { kind: "empty" } : svg(r.item.sigilSvg)} size="row" />}
+          leading={r.command !== undefined ? <Icon name="caret-right" /> : <RowSigil source={r.item === undefined ? { kind: "empty" } : svg(r.item.sigilSvg)} size="row" />}
           title={r.title}
           {...(r.detail === undefined ? {} : { detail: r.detail })}
           {...(shownRelation(r, i) === undefined ? {} : { relation: shownRelation(r, i) as Relation })}
@@ -830,6 +833,7 @@ function Unlocked({ state }: { state: AppState }) {
         />
       ),
     );
+  };
 
   const seal = state.homeSeal === undefined ? undefined : homeSealShape(state.homeSeal);
   let body;

@@ -5,7 +5,7 @@
 // duplicate and empty trash through the channel, and bulk archive through
 // the page itself.
 
-import { send } from "./driver";
+import { fill, send, waitFor, waitReady } from "./driver";
 import { expect, test } from "./fixture";
 
 interface Summary { id: string; name: string; archived: boolean; trashedAt?: number }
@@ -197,4 +197,39 @@ test("an item nobody can read offers to be deleted for good, and nothing else", 
   expect(shown.texts[0]).toMatch(/Delete for good|Endgültig löschen/i);
   expect(shown.open).toBe(false);
   expect(await unread()).toHaveLength(0);
+});
+
+test("a long list draws only the sigils in sight, in the vault and in the popup's search", async ({ driver: d }) => {
+  test.setTimeout(120_000);
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 1800 });
+  // An SVG image per entry is a document per entry: 2 000 kept the page busy for many seconds.
+  const drawn = () => {
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    const inSight = (r: HTMLElement) => { const b = r.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight; };
+    const has = (r: HTMLElement) => r.querySelector("img.pr-sigil, .pr-sigil--empty") !== null;
+    const seen = rows.filter(inSight);
+    return { rows: rows.length, sigils: rows.filter(has).length, complete: seen.length > 0 && seen.every(has) };
+  };
+  const settled = (min: number) => waitFor(d, (n) => {
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    const seen = rows.filter((r) => { const b = r.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight; });
+    return rows.length >= n && seen.length > 0 && seen.every((r) => r.querySelector("img.pr-sigil, .pr-sigil--empty") !== null);
+  }, min, 60_000);
+
+  await d.open("vault.html");
+  await settled(1900);
+  const first = await d.evaluate(drawn, null);
+  expect(first.complete).toBe(true);
+  expect(first.sigils).toBeLessThan(200);
+  // At the end of the list its last entries have theirs, and the first ones are gone again.
+  await d.evaluate(() => { [...document.querySelectorAll('[role="option"]')].at(-1)?.scrollIntoView(); }, null);
+  await settled(1900);
+  expect((await d.evaluate(drawn, null)).sigils).toBeLessThan(200);
+
+  await d.open("popup.html", { width: 380, height: 560 });
+  await waitReady(d);
+  await fill(d, "input", "e");
+  await settled(500);
+  expect((await d.evaluate(drawn, null)).sigils).toBeLessThan(200);
 });

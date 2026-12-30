@@ -73,4 +73,39 @@ test("the setup wizard creates an account with strength meter and kit file", asy
   await click(d, "input[name=setup-mode]");
   await waitFor(d, () => document.querySelector<HTMLInputElement>("input[name=setup-mode]")?.checked === true, null);
   expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { mode: "strict" } });
+
+  // The offer to import leads to the import, not to a word that it does not exist.
+  await d.evaluate(() => {
+    const g = globalThis as unknown as Record<"browser" | "chrome", { tabs: { create(p: { url: string }): Promise<void> } } | undefined>;
+    const tabs = (g.browser ?? g.chrome)?.tabs;
+    if (tabs !== undefined) tabs.create = (p) => { document.body.dataset["opened"] = p.url; return Promise.resolve(); };
+  }, null);
+  await click(d, "button", "Importieren");
+  await waitFor(d, () => document.body.dataset["opened"]?.endsWith("/vault.html#import") === true, null);
+  await d.open("vault.html#import");
+  await waitFor(d, () => {
+    const at = document.querySelector(".pr-transfer input:focus")?.getBoundingClientRect().top ?? -1;
+    return at >= 0 && at < window.innerHeight;
+  }, null);
+});
+
+test("a used invitation says so and shows the way to the account", async ({ driver: d }) => {
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "noAccount", extraItems: 0 });
+  await d.open("setup.html");
+  expect(await waitReady(d)).toBe("setup");
+  await click(d, "button", "Beispiel-Einladung einsetzen");
+  // The fake server's used invitation (`FakeClient::USED_INVITE_LINK`): of the same length.
+  const link = await d.evaluate(() => document.querySelector<HTMLInputElement>("main input, main textarea")?.value ?? "", null);
+  const used = link.replace(/t=FAKEINVITEVALID(A+)$/, (_, a: string) => `t=FAKEINVITEUSED${a}A`);
+  expect(used).not.toBe(link);
+  await fill(d, "main input, main textarea", used);
+  await click(d, "button", "Verbinden");
+  await waitFor(d, () => document.querySelector(".pr-fingerprint") !== null, null);
+  await click(d, "button", "Stimmt überein");
+  await waitFor(d, () => document.querySelectorAll("input[type=password]").length === 2, null);
+  await click(d, "button", "Passphrase vorschlagen");
+  await waitFor(d, () => Array.from(document.querySelectorAll<HTMLInputElement>(".pr-setup input[type=password]")).every((i) => i.value !== ""), null);
+  await click(d, "button", "Weiter");
+  await waitFor(d, () => document.body.innerText.includes("Mit dieser Einladung wurde schon ein Konto angelegt.") && document.body.innerText.includes("Ich habe schon ein Konto"), null);
 });

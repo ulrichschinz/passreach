@@ -29,6 +29,7 @@ const SECTIONS: readonly Section[] = ["items", "health", "devices", "settings", 
 
 function sectionOf(hash: string): Section {
   const s = hash.replace(/^#/, "");
+  if (s === "import") return "settings"; // the setup's last step; Settings.tsx shows the import
   return SECTIONS.find((x) => x === s) ?? "items";
 }
 

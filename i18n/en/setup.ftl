@@ -23,6 +23,7 @@ setup-server-link-label = Invitation link
 setup-server-link-empty = Paste the invitation link first.
 setup-server-connect = Connect
 setup-server-link-unusable = { -brand-name } cannot use this link. Copy it again in full.
+setup-server-link-used = This invitation was already used to create an account. If the account is yours, go back and choose “I already have an account”. For another account you need a new invitation.
 setup-server-link-expired = This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one.
 setup-server-fingerprint-intro = This is your server’s fingerprint. Compare the four groups in order with the fingerprint the person who runs the server gave you. It may be written there without gaps.
 setup-server-fingerprint-match = They match
