@@ -13,6 +13,10 @@
     reason = "fuzz fixture: a failure while building it is a bug in the harness"
 )]
 
+/// The default rule of the specification, shared with the tests.
+#[path = "../../tests/common/normal.rs"]
+pub mod normal;
+
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 

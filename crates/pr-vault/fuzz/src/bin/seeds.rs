@@ -16,11 +16,23 @@ use std::fs;
 use std::path::Path;
 
 use pr_format::{CommitPushRequest, ItemBody, SecretString, SnapshotResponse, VaultGenesis, Wire};
+use pr_vault_fuzz::normal::spelled;
 use pr_vault_fuzz::{chain_bytes, fixture};
 
 fn write(dir: &Path, name: &str, bytes: &[u8]) {
     fs::create_dir_all(dir).unwrap();
     fs::write(dir.join(name), bytes).unwrap();
+}
+
+/// An input of `merge`: base and local with their lengths, then remote.
+fn triple(base: &[u8], local: &[u8], remote: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in [base, local] {
+        out.push(u8::try_from(part.len()).expect("small body"));
+        out.extend_from_slice(part);
+    }
+    out.extend_from_slice(remote);
+    out
 }
 
 fn main() {
@@ -95,11 +107,8 @@ fn main() {
         l.encode().unwrap(),
         r.encode().unwrap(),
     );
-    let mut seed = Vec::new();
-    for part in [&bb, &lb] {
-        seed.push(u8::try_from(part.len()).expect("small body"));
-        seed.extend_from_slice(part);
-    }
-    seed.extend_from_slice(&rb);
-    write(&m, "triple", &seed);
+    write(&m, "triple", &triple(&bb, &lb, &rb));
+    // The same bodies with every default written out.
+    let [bs, ls, rs] = [&base, &l, &r].map(|x| spelled(x).encode().unwrap());
+    write(&m, "defaults", &triple(&bs, &ls, &rs));
 }
