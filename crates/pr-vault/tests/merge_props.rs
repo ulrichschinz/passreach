@@ -21,10 +21,13 @@
 )]
 
 mod common;
+#[path = "common/normal.rs"]
+mod normal;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::*;
+use normal::{normal, spelled};
 use pr_format::{
     Field, FieldKind, FieldValue, ItemBody, KnownKind, MatchMode, PasswordHistoryEntry, RawCbor,
     SigilOverride, Uri, UriMatch, Wire,
@@ -121,51 +124,6 @@ struct Facts {
 }
 
 const SETS: [u64; 5] = [5, 6, 15, 17, 18];
-
-/// `body` with every explicit default written as absent (SCR-08:
-/// "Defaults: writers omit them"; an absent key and its default are the
-/// same value).
-fn normal(body: &ItemBody) -> ItemBody {
-    fn list<T>(v: &mut Option<Vec<T>>) {
-        if v.as_ref().is_some_and(Vec::is_empty) {
-            *v = None;
-        }
-    }
-    let mut b = body.clone();
-    list(&mut b.fields);
-    list(&mut b.uris);
-    list(&mut b.tags);
-    list(&mut b.password_history);
-    list(&mut b.attachments);
-    list(&mut b.app_links);
-    list(&mut b.passkeys);
-    list(&mut b.conflicts);
-    if b.notes.as_ref().is_some_and(|n| n.expose().is_empty()) {
-        b.notes = None;
-    }
-    for flag in [&mut b.favorite, &mut b.reprompt, &mut b.archived] {
-        if *flag == Some(false) {
-            *flag = None;
-        }
-    }
-    if b.trashed_at == Some(None) {
-        b.trashed_at = None;
-    }
-    if b.sigil_override == Some(None) {
-        b.sigil_override = None;
-    }
-    for f in b.fields.iter_mut().flatten() {
-        if f.section == Some(None) {
-            f.section = None;
-        }
-    }
-    for u in b.uris.iter_mut().flatten() {
-        if u.match_mode == Some(UriMatch::Known(MatchMode::Host)) {
-            u.match_mode = None;
-        }
-    }
-    b
-}
 
 fn facts(body: &ItemBody) -> Facts {
     let mut f = Facts::default();
@@ -506,6 +464,17 @@ proptest! {
         let again = mrg(base, &l, &m.body);
         prop_assert_eq!(&again.body, &m.body);
         prop_assert_eq!(again.conflicts_added, 0);
+    }
+
+    /// An absent key and its default are the same value (SCR-08): however
+    /// each of the three bodies spells its defaults, the merge gives the same
+    /// bytes, in both directions.
+    #[test]
+    fn spelling_of_defaults_changes_nothing((b, l, r, known) in triple(), how in any::<[bool; 3]>()) {
+        let spell = |x: &ItemBody, long| if long { spelled(x) } else { normal(x) };
+        let (sb, sl, sr) = (spell(&b, how[0]), spell(&l, how[1]), spell(&r, how[2]));
+        prop_assert_eq!(mrg(known.then_some(&b), &l, &r), mrg(known.then_some(&sb), &sl, &sr));
+        prop_assert_eq!(mrg(known.then_some(&b), &r, &l), mrg(known.then_some(&sb), &sr, &sl));
     }
 
     /// Commutativity (ADR 0622): swapping L and R gives the same values,
